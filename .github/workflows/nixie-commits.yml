@@ -1,0 +1,28 @@
+name: "Nixie: Send Commit Notifications"
+
+"on":
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout notifier
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+
+      - name: Post landed commits
+        env:
+          NIXIE_COMMITS_WEBHOOK_URL: ${{ secrets.NIXIE_COMMITS_WEBHOOK_URL }}
+        run: node ./tools/ci/nixie-notify-commits.mjs
