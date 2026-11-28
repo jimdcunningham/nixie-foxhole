@@ -328,7 +328,7 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
         const metricPreview = assembly ? 'assembly' : true as const;
         const metrics = [
             ...(powerDelta === null ? [] : [{ label: 'Power', value: powerDelta / 1000, unit: 'MW', icon: 'nx:lightning',
-                detailsLabel: powerDelta > 0 ? 'Power Output' : false as const, preview: metricPreview }]),
+                detailsLabel: powerDelta > 0 ? 'Outputs' : false as const, preview: metricPreview }]),
             ...(recipe?.durationSeconds == null ? [] : [{ label: 'Duration', value: recipe.durationSeconds, unit: 's', scale: 'repeat' as const, icon: 'ph:timer', preview: metricPreview }]),
         ];
         const outputLabels = outputs.map(resourceLabel);

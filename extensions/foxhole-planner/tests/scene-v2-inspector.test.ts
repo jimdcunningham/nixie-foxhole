@@ -65,7 +65,7 @@ test('power-generating recipes expose a named output and unscaled MW in their br
     const diesel = options.find(option => (option.value as { recipeId: string }).recipeId === 'structure:facilitypowerdiesel:recipe:0');
     assert.equal(diesel?.label, 'Power');
     assert.deepEqual(diesel?.details?.metrics?.find(metric => metric.label === 'Power'), {
-        label: 'Power', value: 5, unit: 'MW', icon: 'nx:lightning', detailsLabel: 'Power Output', preview: true,
+        label: 'Power', value: 5, unit: 'MW', icon: 'nx:lightning', detailsLabel: 'Outputs', preview: true,
     });
     const oil = inspect('facilitypoweroil').components.find(component => component.componentId === 'production-order')!;
     const mixed = oil.fields[0]!.choices!.options.find(option => option.label === 'Sulfur, Power');
