@@ -347,7 +347,7 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
     result.set('production-order', [{ path: ['orders'], title: 'Production Orders', hidden: !asset.supportsProduction,
         maxItems: Math.min(64, resolveFoxholeSdkProductionOrderLimit(String(assetId), asset.production?.maxOrders)),
         choices: { presentation: 'add-dialog', valuePropertyIds: ['recipeId', 'parent'], matchDefaults: { parent: false }, options: recipes,
-            collection: { title: 'Add Production Orders', itemLabel: 'Order', pluralLabel: 'Production Orders',
+            collection: { title: 'Add Production Order', itemLabel: 'Order', pluralLabel: 'Production Orders',
                 detailsTitle: 'Recipe Breakdown', countLabel: 'Orders',
                 sectionPresentation: [
                     { title: 'Inputs', displayTitle: 'Production Input', valueFormat: 'count', valueTone: 'cost' },
