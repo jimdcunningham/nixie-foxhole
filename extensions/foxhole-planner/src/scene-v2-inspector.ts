@@ -240,7 +240,9 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
         return true;
     }).map(code => {
         const item = itemByCode.get(code.toLowerCase());
-        return { label: label(item?.label ?? code), value: code, image: item?.browserIcon };
+        const description = item?.description && label(item.description, 1024);
+        return { label: label(item?.label ?? code), value: code, image: item?.browserIcon,
+            ...(description ? { description } : {}) };
     })
         .sort((left, right) => left.label.localeCompare(right.label));
     const groups = cargo?.groups ?? [];
@@ -251,7 +253,9 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
     const stockpileOptions = groups.flatMap(group => group.allowed.map(codename => {
         const match = Object.values(assets).find(candidate => candidate.codeName.toLowerCase() === codename.toLowerCase()
             && (group.entryType === 'Items' ? candidate.isItem : !candidate.isItem && candidate.isVehicle === (group.entryType === 'Vehicles')));
+        const description = match?.description && label(match.description, 1024);
         return { label: match?.label ?? codename, value: { groupKey: group.key, codename }, image: match?.browserIcon,
+            ...(description ? { description } : {}),
             ...(legacyCargo?.has(codename.toLowerCase()) ? { initiallySelected: true as const } : {}) };
     }));
     result.set('cargo', [{ path: ['items'], title: cargo?.limit === 1 ? 'Select stored item...' : 'Select stored items...',

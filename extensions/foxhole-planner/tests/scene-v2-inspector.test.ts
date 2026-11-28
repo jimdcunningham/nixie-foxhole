@@ -140,12 +140,25 @@ test('Bowhead storage exposes all five typed groups and native limits through th
     const hauler = field.choices!.options.find(option => option.label.includes('Scrap Hauler'))!;
     assert.ok(hauler.image);
     const codename = (hauler.value as Record<string, string>).codename!;
+    assert.equal(hauler.description, Object.values(assets).find(asset => asset.isVehicle && asset.codeName === codename)?.description);
     const legacy = inspect('largeshipresourceship', { cargo: { items: [codename] } }).components.find(component => component.componentId === 'cargo')!;
     assert.equal(legacy.fields[0]?.hidden, true);
     const legacyOptions = legacy.fields[1]!.choices!.options;
     assert.ok(legacyOptions.some(option => option.initiallySelected && option.label === hauler.label));
     const explicit = inspect('largeshipresourceship', { cargo: { items: [codename], stockpileItems: [] } });
     assert.ok(explicit.components.find(component => component.componentId === 'cargo')!.fields[1]!.choices!.options.every(option => !option.initiallySelected));
+});
+
+test('Resource Transfer Station cargo choices carry their catalog descriptions', () => {
+    const cargo = inspect('facilitytransferresource').components.find(component => component.componentId === 'cargo')!;
+    const options = cargo.fields.find(field => field.path[0] === 'items')!.choices!.options;
+    for (const id of ['components', 'metal']) {
+        const asset = assets[id]!;
+        const option = options.find(choice => choice.value === asset.codeName);
+        assert.equal(option?.label, asset.label);
+        assert.ok(asset.description);
+        assert.equal(option?.description, asset.description);
+    }
 });
 
 test('modification choices are paired and unique per slot; recipes follow selected variants', () => {
