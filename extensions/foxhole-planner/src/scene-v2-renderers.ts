@@ -182,12 +182,19 @@ function baseFoxholeSceneV2Visual(
     };
 }
 
+const defaultContainerColors: Readonly<Record<string, string>> = {
+    liquidcontainer: 'fd9d06',
+    resourcecontainer: '080909',
+    shippingcontainer: '231111',
+};
+
 function resolveFoxholeSceneV2Visual(
     assetId: string,
     metadata: FoxholeSceneV2AssetMetadata,
     appearance: FoxholeSceneV2Appearance,
 ): FoxholeSceneV2VisualMetadata {
-    const base = baseFoxholeSceneV2Visual(assetId, metadata);
+    // The base images for these containers can be inventory icons.
+    const base = metadata.colorVariants[defaultContainerColors[assetId] ?? ''] ?? baseFoxholeSceneV2Visual(assetId, metadata);
     if (appearance.packaged) {
         return metadata.packaged?.structure
             ?? (appearance.colorHex ? metadata.colorVariants[appearance.colorHex] : undefined)

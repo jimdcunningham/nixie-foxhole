@@ -352,7 +352,7 @@ test('derives an Ammo Factory icon texture from extension data and Nixie-owned p
     assert.equal(texture?.kind === 'sprite' && texture.tint, 0xDDEEFF);
 });
 
-test('renders every published Foxhole asset from manifest-owned sprite metadata', () => {
+test('renders default Shipping Container artwork at its authored size', () => {
     const plan = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity({
         entityId: 'shipping-container-1',
         revision: 1,
@@ -368,9 +368,9 @@ test('renders every published Foxhole asset from manifest-owned sprite metadata'
         }],
     }));
 
-    const texture = plan.root.children[0];
+    const texture = surfaceNodes(plan).find(node => node.id === 'building-texture');
     assert.equal(texture?.kind, 'sprite');
-    assert.equal(texture?.kind === 'sprite' && texture.resourceId, 'foxhole.asset.shippingcontainer');
+    assert.equal(texture?.kind === 'sprite' && texture.resourceId, 'foxhole.visual.shippingcontainer-color-231111');
     assert.equal(texture?.kind === 'sprite' && texture.width, 98.5);
     assert.equal(texture?.kind === 'sprite' && texture.height, 195);
 });
@@ -484,6 +484,21 @@ test('selects manifest-owned faction and color variants from persisted appearanc
         && factionTexture.resourceId, 'foxhole.visual.engineeringcenter-faction-w');
     assert.equal(colorTexture?.kind === 'sprite'
         && colorTexture.resourceId, 'foxhole.visual.liquidcontainer-color-fd9d06');
+
+    for (const [assetId, color] of Object.entries({ liquidcontainer: 'fd9d06', resourcecontainer: '080909', shippingcontainer: '231111' })) {
+        for (const selectedColor of [undefined, '162033']) {
+            const container = renderFoxholeSceneV2Entity({
+                entityId: assetId,
+                revision: 1,
+                components: [{ ownerId: 'nixie.foxhole-planner', componentId: 'asset', version: 1, definitionAvailable: true,
+                    data: { catalogId: 'foxhole.structures', assetId } },
+                ...(selectedColor ? [{ ownerId: 'nixie.foxhole-planner', componentId: 'appearance', version: 1,
+                    definitionAvailable: true, data: { colorHex: selectedColor } }] : [])],
+            });
+            const texture = surfaceNodes(container).find(node => node.id === 'building-texture');
+            assert.equal(texture?.kind === 'sprite' && texture.resourceId, `foxhole.visual.${assetId}-color-${selectedColor ?? color}`);
+        }
+    }
 });
 
 test('renders destroyed and packaged Foxhole appearances from published resources', () => {
