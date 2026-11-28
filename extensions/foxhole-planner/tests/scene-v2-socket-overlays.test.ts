@@ -6,8 +6,8 @@ import { renderFoxholeStructureSocketOverlays, renderFoxholeSpatialSocketMarkers
 
 const generated = createFoxholeSceneV2AssetMetadata({ assets: [{ id: 'socket-fixture', sprite: { width: 256, height: 256 }, buildSockets: [
     { name: 'PowerSocket', x: 100, y: 200, rotation: 45 },
-    { name: 'PipeInput', x: -100, y: 20, pipeType: 'input' },
-    { name: 'PipeOutput', x: 100, y: 20, pipeType: 'output' },
+    { name: 'PipeInput0', x: -100, y: 20, pipeType: 'input' },
+    { name: 'PipeOutput0', x: 100, y: 20, pipeType: 'output' },
     { name: 'GenericSocket', x: 50, y: 50 },
     { name: 'LandscapeCheckSocket1', x: 0, y: 0 },
 ] }] });
@@ -19,7 +19,7 @@ test('model socket markers retain height, selected upgrade sockets and occupancy
     assert.ok(markers.length > 0);
     assert.equal(markers[0]!.point[2], 80);
     const hidden = renderFoxholeSpatialSocketMarkers(elevated, [], [{ localSocketName: 'PowerSocket' }], {}, { destroyed: false, packaged: false });
-    assert.ok(hidden.every(marker => marker.label !== 'PowerSocket'));
+    assert.ok(hidden.every(marker => marker.label !== 'Power Connection'));
     assert.doesNotThrow(() => parseNixieExtensionRenderPlanV1({ schemaVersion: 1, root: { id: 'root', kind: 'group', children: [] },
         spatial: { contractVersion: 1, supplementModel: true, nodes: [], markers } }));
 });
@@ -28,9 +28,9 @@ test('multi-connection power sockets remain targetable until capacity is exhaust
     const multiple = { ...asset, powerSocketMaxConnections: 3 };
     const row = { localSocketName: 'PowerSocket' };
     const render = (attachments: unknown[]) => renderFoxholeSpatialSocketMarkers(multiple, [], attachments, {}, { destroyed: false, packaged: false });
-    assert.ok(render([row]).some(marker => marker.label === 'PowerSocket'));
-    assert.ok(render([row, row]).some(marker => marker.label === 'PowerSocket'));
-    assert.ok(render([row, row, row]).every(marker => marker.label !== 'PowerSocket'));
+    assert.ok(render([row]).some(marker => marker.label === 'Power Connection'));
+    assert.ok(render([row, row]).some(marker => marker.label === 'Power Connection'));
+    assert.ok(render([row, row, row]).every(marker => marker.label !== 'Power Connection'));
 });
 
 test('2D power socket indicators respect connection capacity like spatial markers', () => {
@@ -59,7 +59,7 @@ test('socket display retains Native positions, occupancy exclusions and independ
     const before = structuredClone(asset);
     const sockets = resolveFoxholeStructureDisplaySockets(asset, [], new Set(['PowerSocket']), {});
     assert.deepEqual(sockets.map(entry => [entry.socket.name, entry.kind, entry.x, entry.y, entry.flow]), [
-        ['PipeInput', 'pipe', -32, 6.4, 'input'], ['PipeOutput', 'pipe', 32, 6.4, 'output'],
+        ['PipeInput0', 'pipe', -32, 6.4, 'input'], ['PipeOutput0', 'pipe', 32, 6.4, 'output'],
     ]);
     assert.equal(resolveFoxholeStructureDisplaySockets(asset, [], new Set(), { 'foxhole.debug.structure.pipeSockets': false }).length, 1);
     assert.equal(resolveFoxholeStructureDisplaySockets(asset, [], new Set(), { 'foxhole.debug.structure.pipeSockets': false, 'foxhole.debug.structure.powerSockets': false }).length, 0);
@@ -67,6 +67,15 @@ test('socket display retains Native positions, occupancy exclusions and independ
     const children = renderFoxholeStructureSocketOverlays(asset, [], [], { 'foxhole.debug.structure.socketLabels': true }, { destroyed: false, packaged: false });
     assert.equal(children.length, 1);
     assert.deepEqual(children[0]?.presentation, { contractVersion: 1, excludeFromBounds: true });
+    const root = children[0]!;
+    assert.ok(root.kind === 'group');
+    const expectedLabels = ['Power Connection', 'Pipe Input', 'Pipe Output'];
+    assert.deepEqual(root.children.flatMap(node => node.kind === 'group' ? node.children.filter(child => child.kind === 'text').map(child => child.text) : []),
+        expectedLabels);
+    const markers = (all: boolean) => renderFoxholeSpatialSocketMarkers(asset, [], [], { 'foxhole.debug.structure.allSockets': all },
+        { destroyed: false, packaged: false }).map(marker => marker.label);
+    assert.deepEqual(markers(false), expectedLabels);
+    assert.deepEqual(markers(true), ['PowerSocket', 'PipeInput0', 'PipeOutput0']);
     assert.doesNotThrow(() => parseNixieExtensionRenderPlanV1({ schemaVersion: 1, root: { id: 'root', kind: 'group', children } }));
     assert.equal(renderFoxholeStructureSocketOverlays(asset, [], [], {}, { destroyed: true, packaged: false }).length, 0);
     assert.equal(renderFoxholeStructureSocketOverlays(asset, [], [], {}, { destroyed: false, packaged: true }).length, 0);
@@ -112,7 +121,7 @@ test('all-socket SDK output includes occupied and generic terminals, grouped leg
     const status = first.children[0]!; assert.ok(status.kind === 'graphics');
     assert.ok(status.commands.some(c => c.op === 'fill' && c.color === 0x53D769));
     const labels = first.children.filter(n => n.kind === 'text');
-    assert.deepEqual(labels.map(n => n.text), ['2 — Front', '0 — Back']);
+    assert.deepEqual(labels.map(n => n.text), ['2 — FrontFortSocket', '0 — BackFortSocket']);
     assert.deepEqual(labels.map(n => n.y), [18, 34]);
     assert.ok(labels.every(n => n.presentation?.worldUpright === true));
     assert.doesNotThrow(() => parseNixieExtensionRenderPlanV1({ schemaVersion: 1, root: { id: 'root', kind: 'group', children: overlays } }));

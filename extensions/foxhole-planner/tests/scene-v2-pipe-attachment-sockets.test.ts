@@ -6,7 +6,7 @@ import assets from '../src/scene-v2-assets-node.ts';
 import { createFoxholeSpatialProjection } from '../src/scene-v2-spatial-transforms.ts';
 import { resolveFoxholeSceneV2SplineAttachments } from '../src/scene-v2-attachments.ts';
 import { resolveFoxholeSpatialSplineAttachments } from '../src/scene-v2-spatial-attachments.ts';
-import { resolveFoxholeConnectorDisplaySockets } from '../src/scene-v2-connector-socket-overlays.ts';
+import { renderFoxholeConnectorSocketOverlays, renderFoxholeConnectorSpatialMarkers, resolveFoxholeConnectorDisplaySockets } from '../src/scene-v2-connector-socket-overlays.ts';
 import type { FoxholeSceneV2SplineConnectorData } from '../src/scene-v2-spline-connectors.ts';
 
 function pipe(id: string, x: number, y: number): Entity {
@@ -18,6 +18,22 @@ function pipe(id: string, x: number, y: number): Entity {
 }
 const spline = (entity: Entity) => entity.components.find(component => component.componentId === 'spline-connector')!.data;
 const close = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 1e-8, `${actual} != ${expected}`);
+
+test('pipe connector labels use friendly text in both render paths and raw IDs in All Sockets', () => {
+    const data = spline(pipe('labels', 0, 0)) as unknown as FoxholeSceneV2SplineConnectorData;
+    const asset = assets.facilitypipe!;
+    for (const all of [false, true]) {
+        const settings = { 'foxhole.debug.structure.pipeSockets': true, 'foxhole.debug.structure.socketLabels': true,
+            'foxhole.debug.structure.allSockets': all };
+        const expected = all ? 'BackSocket' : 'Pipe Connection';
+        assert.equal(renderFoxholeConnectorSpatialMarkers(data, asset, [], settings)[0]?.label, expected);
+        const root = renderFoxholeConnectorSocketOverlays(data, asset, [], settings)[0]!;
+        assert.ok(root.kind === 'group');
+        const first = root.children[0]!;
+        assert.ok(first.kind === 'group');
+        assert.ok(first.children.some(node => node.kind === 'text' && (node.text === expected || all && node.text.endsWith(' — ' + expected))));
+    }
+});
 
 for (const name of ['BackSocket', 'FrontSocket', 'LeftSocket', 'RightSocket']) {
     test(`attached pipe follows the reshaped target's ${name} in 2D and spatial views`, () => {

@@ -11,6 +11,13 @@ export type FoxholeSocketDisplayKind = 'power' | 'pipe' | 'generic';
 export type FoxholePipeDisplayFlow = 'input' | 'output' | 'bidirectional';
 export const FOXHOLE_POWER_SOCKET_COLOR = 0xFFD800;
 export const FOXHOLE_PIPE_SOCKET_COLORS = { input: 0xFF2A2A, output: 0x3DDC4E, bidirectional: 0x3D8BFF };
+const PIPE_SOCKET_LABELS: Record<FoxholePipeDisplayFlow, string> = {
+    input: 'Pipe Input', output: 'Pipe Output', bidirectional: 'Pipe Connection',
+};
+
+export function foxholeUtilitySocketLabel(kind: 'power' | 'pipe', flow: FoxholePipeDisplayFlow): string {
+    return kind === 'power' ? 'Power Connection' : PIPE_SOCKET_LABELS[flow];
+}
 
 /** A power socket remains available until all of its connection slots are used. */
 export function resolveOccupiedSockets(asset: FoxholeSceneV2AssetMetadata,
@@ -42,7 +49,8 @@ export function renderFoxholeSpatialSocketMarkers(asset: FoxholeSceneV2AssetMeta
     const occupied = resolveOccupiedSockets(asset, variants, attachments);
     const markers: NixieSpatialMarkerV1[] = resolveFoxholeStructureDisplaySockets(asset, variants, occupied, settings).slice(0, 128).map((entry, index) => ({
         id: `socket-${index}`, point: [entry.x, entry.y, Number(entry.socket.z ?? 0) * 0.32],
-        color: entry.kind === 'power' ? FOXHOLE_POWER_SOCKET_COLOR : FOXHOLE_PIPE_SOCKET_COLORS[entry.flow], label: entry.socket.name.slice(0, 128),
+        color: entry.kind === 'power' ? FOXHOLE_POWER_SOCKET_COLOR : FOXHOLE_PIPE_SOCKET_COLORS[entry.flow],
+        label: settings[FOXHOLE_ALL_SOCKETS_SETTING_ID] === true ? entry.socket.name.slice(0, 128) : foxholeUtilitySocketLabel(entry.kind, entry.flow),
     }));
     for (const socket of resolveFoxholeEffectiveStructureSocketSources(asset, variants)) {
         if (settings[FOXHOLE_ALL_SOCKETS_SETTING_ID] !== true || markers.length >= 128 || resolveFoxholeSocketDisplayKind(socket) !== 'generic' || occupied.has(socket.name)
@@ -91,12 +99,6 @@ export function resolveFoxholeStructureDisplaySockets(asset: FoxholeSceneV2Asset
     });
 }
 
-function socketLabel(name: string, componentType: string | null | undefined, fallback: string): string {
-    const value = name.trim() || String(componentType ?? '').trim();
-    const stripped = value.slice(value.lastIndexOf(':') + 1).replace(/_C$/i, '').replace(/Component$/i, '').replace(/_GEN_VARIABLE$/i, '');
-    return stripped.replace(/_/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').trim() || stripped || fallback;
-}
-
 function pipeCommands(flow: FoxholePipeDisplayFlow): NixieExtensionGraphicsCommandV1[] {
     const left = 9;
     const right = left + (flow === 'bidirectional' ? 32 : 22);
@@ -128,7 +130,7 @@ export const FOXHOLE_LIGHTNING_POLYGON = Array.from({ length: FOXHOLE_SOCKET_LIG
 }));
 
 export function renderFoxholeSocketIndicatorGroups(sockets: ReturnType<typeof resolveFoxholeStructureDisplaySockets>,
-    showLabels: boolean, prefixBase = 'structure-socket', rawNames = false): NixieExtensionRenderNodeV1[] {
+    showLabels: boolean, prefixBase = 'structure-socket'): NixieExtensionRenderNodeV1[] {
     const children = sockets.map((entry, index): NixieExtensionRenderNodeV1 => {
         const prefix = `${prefixBase}-${index}`;
         const content: NixieExtensionRenderNodeV1[] = entry.kind === 'power'
@@ -143,7 +145,7 @@ export function renderFoxholeSocketIndicatorGroups(sockets: ReturnType<typeof re
         if (showLabels) {
             const directionX = Math.cos(entry.rotation);
             const side = directionX >= 0 ? 1 : -1;
-            content.push({ id: `${prefix}-label`, kind: 'text', text: rawNames ? entry.socket.name : socketLabel(entry.socket.name, entry.socket.componentType, entry.kind),
+            content.push({ id: `${prefix}-label`, kind: 'text', text: foxholeUtilitySocketLabel(entry.kind, entry.flow),
                 x: directionX * 36 + side * 6, y: Math.sin(entry.rotation) * 36 - 10, anchorX: side > 0 ? 0 : 1, anchorY: 0.5,
                 presentation: { contractVersion: 1, worldUpright: true }, style: { fontFamily: 'monospace', fontSize: 11, fontWeight: '700',
                     fill: entry.kind === 'power' ? FOXHOLE_POWER_SOCKET_COLOR : FOXHOLE_PIPE_SOCKET_COLORS[entry.flow],
@@ -160,7 +162,7 @@ export function renderFoxholeSocketStatusGroups(sockets: Array<{ socket: Foxhole
     const color = (name: string) => occupied.has(name) ? 0x53D769 : 0xFF4D4D;
     const groups = new Map<string, typeof sockets>();
     const positionKey = (entry: typeof sockets[number]) => entry.x.toFixed(3) + ':' + entry.y.toFixed(3);
-    if (showLabels && !options.connector) for (const entry of sockets) groups.set(positionKey(entry), [...groups.get(positionKey(entry)) ?? [], entry]);
+    if (showLabels) for (const entry of sockets) groups.set(positionKey(entry), [...groups.get(positionKey(entry)) ?? [], entry]);
     return sockets.map((entry, index) => {
         const half = options.connector ? 4.5 : 6;
         const commands: NixieExtensionGraphicsCommandV1[] = [{ op: 'rect', x: -half, y: -half, width: half * 2, height: half * 2 },
@@ -172,9 +174,8 @@ export function renderFoxholeSocketStatusGroups(sockets: Array<{ socket: Foxhole
         const group = groups.get(positionKey(entry));
         if (group?.[0] === entry) group.forEach((row, rowIndex) => {
             const name = row.socket.name.trim(), legacy = resolveLegacyPlanSocketId(assetId, name);
-            const display = name.replace(/FortSocket$/, '') || socketLabel(name, row.socket.componentType, 'generic');
             const side = Math.cos(entry.rotation) >= 0 ? 1 : -1;
-            children.push({ id: 'status-label-' + index + '-' + rowIndex, kind: 'text', text: legacy ? legacy + ' — ' + display : display,
+            children.push({ id: 'status-label-' + index + '-' + rowIndex, kind: 'text', text: legacy ? legacy + ' — ' + name : name,
                 x: Math.cos(entry.rotation) * 36 + side * 6, y: Math.sin(entry.rotation) * 36 - 10 + (rowIndex - (group.length - 1) / 2) * 16,
                 anchorX: side > 0 ? 0 : 1, anchorY: 0.5,
                 presentation: { contractVersion: 1, worldUpright: true },

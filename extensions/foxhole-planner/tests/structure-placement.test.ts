@@ -128,7 +128,7 @@ test('the real diesel plant keeps its model while placement feedback updates aga
         && unsupported.spatial.nodes[0].color, FOXHOLE_PLACEMENT_FOUNDATION_COLOR);
     const supported = renderFoxholeSceneV2Entity(diesel, { contractVersion: 1, entities: [diesel, foundation], settings });
     assert.deepEqual(supported.spatial?.nodes, []);
-    assert.ok(supported.spatial?.markers?.some(marker => marker.label === 'PowerSocket'));
+    assert.ok(supported.spatial?.markers?.some(marker => marker.label === 'Power Connection'));
     const neighbor = product('facilitypowerdiesel');
     neighbor.entityId = 'neighbor';
     neighbor.components.find(component => component.componentId === 'transform')!.data.x = 16;

@@ -5,7 +5,8 @@ import { resolveConnectorBehavior, requiresStraightConnectorSocketAlignment } fr
 import { resolveFacilityPipeSideSocketsFromPath } from './connector-side-sockets.ts';
 import { sampleFoxholeSceneV2Connector } from './scene-v2-connector-path.ts';
 import { renderFoxholeSocketIndicatorGroups, resolveFoxholeSocketDisplayKind, resolveFoxholeSocketDisplayFlow, FOXHOLE_SOCKET_DISPLAY_SETTING_IDS,
-    FOXHOLE_POWER_SOCKET_COLOR, FOXHOLE_PIPE_SOCKET_COLORS, FOXHOLE_ALL_SOCKETS_SETTING_ID, renderFoxholeSocketStatusGroups } from './scene-v2-socket-overlays.ts';
+    FOXHOLE_POWER_SOCKET_COLOR, FOXHOLE_PIPE_SOCKET_COLORS, FOXHOLE_ALL_SOCKETS_SETTING_ID, renderFoxholeSocketStatusGroups,
+    foxholeUtilitySocketLabel } from './scene-v2-socket-overlays.ts';
 import { FOXHOLE_SPLINE_CONNECTOR_RENDER_LANE, foxholeRenderLane } from './render-lanes.ts';
 
 function normalizedAngle(value: number): number {
@@ -92,7 +93,8 @@ export function renderFoxholeConnectorSpatialMarkers(data: FoxholeSceneV2SplineC
     return visibleConnectorSockets(data, asset, attachments, settings).slice(0, 128).map((entry, index) => ({
         id: `connector-socket-${index}`, point: [entry.x, entry.y, entry.endpoint === 'start' ? data.startZ ?? 0
             : entry.endpoint === 'end' ? data.endZ ?? 0 : ((data.startZ ?? 0) + (data.endZ ?? 0)) / 2],
-        color: entry.kind === 'power' ? FOXHOLE_POWER_SOCKET_COLOR : FOXHOLE_PIPE_SOCKET_COLORS[entry.flow], label: entry.socket.name.slice(0, 128),
+        color: entry.kind === 'power' ? FOXHOLE_POWER_SOCKET_COLOR : FOXHOLE_PIPE_SOCKET_COLORS[entry.flow],
+        label: settings[FOXHOLE_ALL_SOCKETS_SETTING_ID] === true ? entry.socket.name.slice(0, 128) : foxholeUtilitySocketLabel(entry.kind, entry.flow),
     }));
 }
 
@@ -104,10 +106,11 @@ export function renderFoxholeConnectorSocketOverlays(data: FoxholeSceneV2SplineC
     const allSockets = asset ? resolveFoxholeConnectorDisplaySockets(data, asset) : [];
     for (const entry of allSockets) if (entry.endpoint !== 'side' && typeof data[`${entry.endpoint}AttachmentNodeId`] === 'string'
         && typeof data[`${entry.endpoint}AttachmentSocketName`] === 'string') occupied.add(entry.socket.name);
+    const showLabels = settings[FOXHOLE_SOCKET_DISPLAY_SETTING_IDS[2]] === true;
     const children = settings[FOXHOLE_ALL_SOCKETS_SETTING_ID] === true
-        ? renderFoxholeSocketStatusGroups(allSockets, occupied, data.foxholeKey, false,
+        ? renderFoxholeSocketStatusGroups(allSockets, occupied, data.foxholeKey, showLabels,
             { connector: true, worldUpright: requiresStraightConnectorSocketAlignment(data.foxholeKey) })
-        : renderFoxholeSocketIndicatorGroups(sockets, settings[FOXHOLE_SOCKET_DISPLAY_SETTING_IDS[2]] === true, 'spline-socket', true);
+        : renderFoxholeSocketIndicatorGroups(sockets, showLabels, 'spline-socket');
     return [{ id: 'spline-connector-socket-presentation', kind: 'group', ...foxholeRenderLane(FOXHOLE_SPLINE_CONNECTOR_RENDER_LANE),
         presentation: { contractVersion: 1, excludeFromBounds: true },
         children }];
