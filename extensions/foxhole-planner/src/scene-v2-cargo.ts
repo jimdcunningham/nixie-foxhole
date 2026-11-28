@@ -2,12 +2,15 @@ import { parseNixieRenderPresentationV1 } from '@nixiejs/extension-sdk';
 import type { NixieExtensionRenderNodeV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import { resolveFoxholeStockpileGroupSelection, stockpileEntriesToSelections } from './stockpile-groups.ts';
+import { FOXHOLE_LIGHTNING_POLYGON } from './scene-v2-socket-overlays.ts';
 
 const CARGO_MAX_ITEMS = 256;
 const CARGO_FRAME_BACKGROUND = 0x18181B;
 const CARGO_FRAME_BORDER = 0x52525B;
 const PRODUCTION_FRAME_BORDER = 0x22C55E;
 const OVERLAY_COLUMN_GAP = 12;
+const POWER_OUTPUT = Symbol('power output');
+type OverlayItem = string | typeof POWER_OUTPUT;
 const spatialBillboardsSupported = (() => {
     try {
         parseNixieRenderPresentationV1({ contractVersion: 1, spatialBillboard: true });
@@ -94,7 +97,9 @@ function normalizeCargoItems(value: unknown, limit: number | null): string[] {
 function resolveProductionOutputs(
     data: Record<string, unknown> | undefined,
     productionOutputsByRecipeId: Readonly<Record<string, readonly string[]>>,
-): string[] {
+    producesPower: (recipeId: string) => boolean,
+    assetIds: ReadonlyMap<string, string>,
+): OverlayItem[] {
     if (data?.disabled === true || !Array.isArray(data?.orders)) {
         return [];
     }
@@ -103,13 +108,19 @@ function resolveProductionOutputs(
             return [];
         }
         const recipeId = typeof order.recipeId === 'string' ? order.recipeId.trim() : '';
-        return recipeId ? [...(productionOutputsByRecipeId[recipeId] ?? [])] : [];
+        if (!recipeId) return [];
+        const outputs: OverlayItem[] = (productionOutputsByRecipeId[recipeId] ?? []).flatMap(codeName => {
+            const assetId = assetIds.get(codeName.toLowerCase());
+            return assetId ? [assetId] : [];
+        });
+        if (producesPower(recipeId)) outputs.push(POWER_OUTPUT);
+        return outputs;
     }).slice(0, CARGO_MAX_ITEMS);
 }
 
 function renderOverlayCells(options: {
     prefix: 'cargo' | 'production';
-    itemIds: string[];
+    itemIds: OverlayItem[];
     sizing: CargoSizing;
     border: number;
 }): NixieExtensionRenderNodeV1[] {
@@ -139,7 +150,16 @@ function renderOverlayCells(options: {
                 width: 1,
                 alpha: 0.9,
             }],
-        }, {
+        }, itemId === POWER_OUTPUT ? {
+            id: `${options.prefix}-icon-${index + 1}`,
+            kind: 'graphics' as const,
+            x: -options.sizing.inner / 2,
+            y: -options.sizing.inner / 2,
+            scaleX: options.sizing.inner / 16,
+            scaleY: options.sizing.inner / 16,
+            commands: [{ op: 'polygon' as const, points: FOXHOLE_LIGHTNING_POLYGON, close: true },
+                { op: 'fill' as const, color: 0xFFFFFF, alpha: 1 }],
+        } : {
             id: `${options.prefix}-icon-${index + 1}`,
             kind: 'sprite' as const,
             resourceId: `foxhole.icon.${itemId}`,
@@ -156,6 +176,7 @@ export function renderFoxholeSceneV2Cargo(options: {
     developmentPreview?: Record<string, number>;
     productionData: Record<string, unknown> | undefined;
     productionOutputsByRecipeId: Readonly<Record<string, readonly string[]>>;
+    producesPower: (recipeId: string) => boolean;
     asset: FoxholeSceneV2AssetMetadata;
     assetIdByCodeName: ReadonlyMap<string, string>;
     stockpileAssetIds?: ReadonlyMap<string, string>;
@@ -179,9 +200,6 @@ export function renderFoxholeSceneV2Cargo(options: {
     const cargoCodenames = options.packaged && options.asset.cargo?.retainsWhenPackaged !== true
         ? []
         : normalizeCargoItems(supportedCargo, options.asset.cargo?.limit ?? null);
-    const productionCodenames = options.packaged
-        ? []
-        : resolveProductionOutputs(options.productionData, options.productionOutputsByRecipeId);
     const cargoItemIds = groups.length && options.stockpileAssetIds
         ? (options.packaged && options.asset.cargo?.retainsWhenPackaged !== true ? [] : [...new Set(groups.flatMap(group =>
             resolveFoxholeStockpileGroupSelection(group, groupedSelections, options.cargoData?.items).flatMap(code => {
@@ -192,10 +210,8 @@ export function renderFoxholeSceneV2Cargo(options: {
         const itemId = options.assetIdByCodeName.get(codeName.toLocaleLowerCase());
         return itemId ? [itemId] : [];
     });
-    const productionItemIds = productionCodenames.flatMap(codeName => {
-        const itemId = options.assetIdByCodeName.get(codeName.toLocaleLowerCase());
-        return itemId ? [itemId] : [];
-    });
+    const productionItemIds = options.packaged ? [] : resolveProductionOutputs(options.productionData,
+        options.productionOutputsByRecipeId, options.producesPower, options.assetIdByCodeName);
     if (cargoItemIds.length === 0 && productionItemIds.length === 0) {
         return null;
     }

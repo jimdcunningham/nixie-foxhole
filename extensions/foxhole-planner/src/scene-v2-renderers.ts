@@ -59,7 +59,8 @@ import { isFoxholeBunkerSocketUnbreachable, isFoxholeBreachIndicatorSocket } fro
 import { isFoxholeEcsBunkerMember } from './bunker-statistics.ts';
 import { buildFoxholeModelLightOverrides, shouldEnableFoxholePoweredModelLights } from './model-light-presentation.ts';
 import {buildFoxholeModelTextureTransforms, FOXHOLE_SCENE_FACTION_SETTING_ID} from './model-texture-presentation.ts';
-import foxholeSceneV2Assets, { productionOutputsByRecipeId, modelLightHintsByResourceId, flagAtlasesByResourceId } from '#foxhole-scene-v2-assets';
+import foxholeSceneV2Assets, { productionOutputsByRecipeId, productionRecipesById, modelLightHintsByResourceId, flagAtlasesByResourceId } from '#foxhole-scene-v2-assets';
+import { resolveFoxholeRecipePowerDelta } from './production-statistics.ts';
 import type {
     FoxholeSceneV2AssetMetadata,
     FoxholeSceneV2ModificationSlotMetadata,
@@ -1003,6 +1004,10 @@ function renderFoxholeSceneV2EntityPlan(
             developmentPreview: context.developmentPreview,
             productionData: production?.data,
             productionOutputsByRecipeId,
+            producesPower: recipeId => {
+                const recipe = productionRecipesById[recipeId];
+                return !!recipe && (resolveFoxholeRecipePowerDelta(recipe, foxholeSceneV2Assets[recipe.sourceStructureId]?.production) ?? 0) > 0;
+            },
             asset: assetMetadata,
             assetIdByCodeName: itemAssetIdByCodeName,
             stockpileAssetIds: stockpileAssetIdsByCodeName,

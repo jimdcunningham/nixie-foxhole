@@ -59,6 +59,20 @@ test('the Mass Production Factory keeps every recipe within the Inspector payloa
     assert.ok(options.every(option => option.details?.sections?.length === 2));
 });
 
+test('power-generating recipes expose a named output and unscaled MW in their breakdown', () => {
+    const orders = inspect('facilitypowerdiesel').components.find(component => component.componentId === 'production-order')!;
+    const options = orders.fields.find(field => field.path[0] === 'orders')!.choices!.options;
+    const diesel = options.find(option => (option.value as { recipeId: string }).recipeId === 'structure:facilitypowerdiesel:recipe:0');
+    assert.equal(diesel?.label, 'Power');
+    assert.deepEqual(diesel?.details?.metrics?.find(metric => metric.label === 'Power'), {
+        label: 'Power', value: 5, unit: 'MW', icon: 'nx:lightning', detailsLabel: 'Power Output', preview: true,
+    });
+    const oil = inspect('facilitypoweroil').components.find(component => component.componentId === 'production-order')!;
+    const mixed = oil.fields[0]!.choices!.options.find(option => option.label === 'Sulfur, Power');
+    assert.ok(mixed?.details?.sections?.some(section => section.title === 'Outputs' && section.rows.some(row => row.label === 'Sulfur')));
+    assert.equal(mixed?.details?.metrics?.find(metric => metric.label === 'Power')?.value, 16);
+});
+
 test('the train engine contributes simulation Controls before Storage', () => {
     const tabs = inspect('trainengine').layout!.tabs;
     const controls = tabs.findIndex(tab => tab.id === 'controls');

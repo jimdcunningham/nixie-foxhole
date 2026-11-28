@@ -1,7 +1,7 @@
 import { foxholeColorLabel } from './color-label.ts';
 import { FOXHOLE_BOARD_UNITS_PER_METRE } from './scene-v2-footprints.ts';
 import { localizedFoxholeCatalog } from './catalog-localization.ts';
-import { resolveFoxholeSdkProductionOrderLimit } from './production-statistics.ts';
+import { resolveFoxholeRecipePowerDelta, resolveFoxholeSdkProductionOrderLimit } from './production-statistics.ts';
 import { FOXHOLE_MAINTENANCE_CATEGORIES, includesFoxholeMaintenanceNeighbor, isFoxholeMaintenanceTunnel, normalizeFoxholeMaintenanceFilters, resolveFoxholeMaintenanceCoverage } from './maintenance-supply.ts';
 import { NIXIE_INSPECTOR_MAX_BYTES } from '@nixiejs/extension-sdk/scene-v2';
 import type { NixieComponentJsonObjectV1, NixieInspectorFieldV1,
@@ -324,13 +324,16 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
         const omitFromPicker = (recipeFaction === 'c' || recipeFaction === 'w') && factions.length > 0 && !factions.includes(recipeFaction);
         const inputs = [...rows(recipe?.itemInput), ...rows(recipe?.crateInput, 'crates'), ...rows(recipe?.liquidInput, 'L')];
         const products = [...rows(recipe?.itemOutput), ...rows(recipe?.crateOutput, 'crates'), ...rows(recipe?.liquidOutput, 'L')];
-        const powerDelta = recipe?.powerDelta || asset.production?.powerDelta;
+        const powerDelta = resolveFoxholeRecipePowerDelta(recipe, recipe ? assets[recipe.sourceStructureId]?.production : asset.production);
         const metricPreview = assembly ? 'assembly' : true as const;
         const metrics = [
-            ...(powerDelta == null ? [] : [{ label: 'Power', value: powerDelta / 1000, unit: 'MW', icon: 'nx:lightning', preview: metricPreview }]),
+            ...(powerDelta === null ? [] : [{ label: 'Power', value: powerDelta / 1000, unit: 'MW', icon: 'nx:lightning',
+                detailsLabel: powerDelta > 0 ? 'Power Output' : false as const, preview: metricPreview }]),
             ...(recipe?.durationSeconds == null ? [] : [{ label: 'Duration', value: recipe.durationSeconds, unit: 's', scale: 'repeat' as const, icon: 'ph:timer', preview: metricPreview }]),
         ];
-        const name = outputs.map(resourceLabel).join(', ') || 'Production';
+        const outputLabels = outputs.map(resourceLabel);
+        if (powerDelta !== null && powerDelta > 0) outputLabels.push('Power');
+        const name = outputLabels.join(', ') || 'Production';
         return [{ label: name.slice(0, 128), value: { recipeId, parent: source === 'structure' && hasUpgrade },
             ...(actionId ? { actionId } : {}),
             details: { group: label(variant?.label ?? 'Base Facility'),
@@ -351,7 +354,6 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
                     { title: 'Outputs', displayTitle: 'Production Output', valueFormat: 'count', valueTone: 'gain' },
                 ],
                 metricPresentation: [
-                    { label: 'Power', detailsLabel: false },
                     { label: 'Duration', detailsLabel: 'Cycle Time', detailsFormat: 'duration' },
                 ],
                 labelPropertyId: 'label', repeatPropertyId: 'cycles', repeatLabel: 'Cycles',

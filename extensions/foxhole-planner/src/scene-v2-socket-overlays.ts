@@ -123,7 +123,9 @@ function pipeCommands(flow: FoxholePipeDisplayFlow): NixieExtensionGraphicsComma
 // 8.20.1 polygon. Rounded SVG arcs are flattened once, without a runtime SVG
 // parser or a texture resource. https://github.com/twbs/icons/blob/main/LICENSE.md
 export const FOXHOLE_SOCKET_LIGHTNING_POINTS: readonly number[] = [5.52, 0.359, 5.590193497134145, 0.21305515518997964, 5.840168545091762, 0.026094650571678736, 6, 0, 10, 0, 10.117894829321138, 0.014183720608598602, 10.32496572111496, 0.12032025151425021, 10.405317445078234, 0.2077500471624889, 10.462797233059163, 0.31165597906548465, 10.497886169079628, 0.5416822471087837, 10.474, 0.658, 8.694, 6, 12.5, 6, 12.639007474731402, 6.019593886682177, 12.870645491504568, 6.164000310792449, 12.949436742150004, 6.280185237733269, 12.992857016013582, 6.413683096308331, 12.964800522610533, 6.685201455387136, 12.895, 6.807, 5.895, 15.807, 5.764905698601395, 15.924837840090351, 5.436424491928209, 15.997005359845184, 5.268916857187877, 15.94455084509908, 5.129782364283831, 15.837537403429895, 5.000234798392308, 15.527173935514263, 5.0219999999999985, 15.353, 6.823, 9.5, 3.5, 9.5, 3.3842112915609115, 9.486483597122394, 3.1797550324957653, 9.384234560456305, 3.0994825142746736, 9.299700301323178, 3.040956942272541, 9.198881277470704, 3.0003826899393067, 8.973912485373543, 3.02, 8.859];
-const LIGHTNING_POINTS = FOXHOLE_SOCKET_LIGHTNING_POINTS;
+export const FOXHOLE_LIGHTNING_POLYGON = Array.from({ length: FOXHOLE_SOCKET_LIGHTNING_POINTS.length / 2 }, (_, point) => ({
+    x: FOXHOLE_SOCKET_LIGHTNING_POINTS[point * 2]!, y: FOXHOLE_SOCKET_LIGHTNING_POINTS[point * 2 + 1]!,
+}));
 
 export function renderFoxholeSocketIndicatorGroups(sockets: ReturnType<typeof resolveFoxholeStructureDisplaySockets>,
     showLabels: boolean, prefixBase = 'structure-socket', rawNames = false): NixieExtensionRenderNodeV1[] {
@@ -134,7 +136,7 @@ export function renderFoxholeSocketIndicatorGroups(sockets: ReturnType<typeof re
                 { op: 'rect', x: -4.5, y: -4.5, width: 9, height: 9 }, { op: 'fill', color: FOXHOLE_POWER_SOCKET_COLOR, alpha: 1 },
             ] }, { id: `${prefix}-bolt`, kind: 'group', presentation: { contractVersion: 1, worldUpright: true }, children: [{
                 id: `${prefix}-bolt-path`, kind: 'graphics', x: -11, y: -30.5, scaleX: 22 / 16, scaleY: 22 / 16,
-                commands: [{ op: 'polygon', points: Array.from({ length: LIGHTNING_POINTS.length / 2 }, (_, point) => ({ x: LIGHTNING_POINTS[point * 2]!, y: LIGHTNING_POINTS[point * 2 + 1]! })), close: true },
+                commands: [{ op: 'polygon', points: FOXHOLE_LIGHTNING_POLYGON, close: true },
                     { op: 'fill', color: 0xffffff, alpha: 1 }],
             }] }]
             : [{ id: `${prefix}-pipe`, kind: 'graphics', commands: pipeCommands(entry.flow) }];

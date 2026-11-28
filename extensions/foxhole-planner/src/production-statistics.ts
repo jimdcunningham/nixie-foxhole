@@ -28,6 +28,11 @@ export interface FoxholeStatisticsStructure {
     powerDelta?: number | null;
 }
 
+export function resolveFoxholeRecipePowerDelta(recipe: Pick<FoxholeStatisticsRecipe, 'powerDelta'> | undefined,
+    structure: FoxholeStatisticsStructure | undefined): number | null {
+    return recipe?.powerDelta || structure?.powerDelta || null;
+}
+
 function quantities(resources: Record<string, unknown> | undefined): Record<string, number> {
     return Object.fromEntries(Object.entries(resources ?? {}).flatMap(([key, value]) => {
         const resource = value && typeof value === 'object' ? value as Record<string, unknown> : {};
