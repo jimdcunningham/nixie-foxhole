@@ -1009,6 +1009,7 @@ function renderFoxholeSceneV2EntityPlan(
             rotation: typeof rotation === 'number' ? rotation : 0,
             destroyed: appearance.destroyed,
             packaged: appearance.packaged,
+            spatialBillboards: settings?.['nixie.scene.spatialBillboards'] === true,
         });
     if (!cargoNode) {
         return {

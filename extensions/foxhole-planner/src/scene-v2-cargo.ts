@@ -1,3 +1,4 @@
+import { parseNixieRenderPresentationV1 } from '@nixiejs/extension-sdk';
 import type { NixieExtensionRenderNodeV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import { resolveFoxholeStockpileGroupSelection, stockpileEntriesToSelections } from './stockpile-groups.ts';
@@ -7,6 +8,14 @@ const CARGO_FRAME_BACKGROUND = 0x18181B;
 const CARGO_FRAME_BORDER = 0x52525B;
 const PRODUCTION_FRAME_BORDER = 0x22C55E;
 const OVERLAY_COLUMN_GAP = 12;
+const spatialBillboardsSupported = (() => {
+    try {
+        parseNixieRenderPresentationV1({ contractVersion: 1, spatialBillboard: true });
+        return true;
+    } catch {
+        return false;
+    }
+})();
 
 interface CargoSizing {
     frame: number;
@@ -153,6 +162,7 @@ export function renderFoxholeSceneV2Cargo(options: {
     rotation: number;
     destroyed: boolean;
     packaged: boolean;
+    spatialBillboards?: boolean;
 }): NixieExtensionRenderNodeV1 | null {
     if (options.destroyed) {
         return null;
@@ -230,7 +240,8 @@ export function renderFoxholeSceneV2Cargo(options: {
         x: options.developmentPreview?.cargoOffsetX ?? options.asset.cargo?.offsetX ?? 0,
         y: options.developmentPreview?.cargoOffsetY ?? options.asset.cargo?.offsetY ?? 0,
         rotation: -options.rotation,
-        presentation: { contractVersion: 1, worldUpright: true },
+        presentation: { contractVersion: 1, worldUpright: true,
+            ...(options.spatialBillboards && spatialBillboardsSupported ? { spatialBillboard: true } : {}) },
         children,
     };
 }
