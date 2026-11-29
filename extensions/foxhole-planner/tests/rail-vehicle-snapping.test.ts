@@ -687,6 +687,35 @@ test('a turnout along an open line bakes matching alternate poses for both vehic
     assert.ok(cannon!.frames.at(-1)!.position[1] > 40);
 });
 
+test('a turnout on an alternate route can lead back through track used by the primary route', () => {
+    const main = track('railtrackspline', 'main');
+    Object.assign(main.components[0]!.data, { x: -1000 });
+    Object.assign(main.components.at(-1)!.data, { endX: 4000, maxLength: 4200 });
+    const outer = track('railtrackspline', 'outer');
+    Object.assign(outer.components[0]!.data, { x: 1200 });
+    Object.assign(outer.components.at(-1)!.data, { endX: 4000, endY: 700, maxLength: 4300,
+        startAttachmentNodeId: 'main', startAttachmentSocketName: 'RailPath-5500-f' });
+    const returnTrack = track('railtrackspline', 'return');
+    Object.assign(returnTrack.components[0]!.data, { x: 3000 });
+    Object.assign(returnTrack.components.at(-1)!.data, { endX: 1000, endY: 550, maxLength: 1800,
+        startAttachmentNodeId: 'main', startAttachmentSocketName: 'FrontSocket',
+        endAttachmentNodeId: 'outer', endAttachmentSocketName: 'RailPath-7000-b' });
+
+    const proposal = request('trainengine', [main, outer, returnTrack]);
+    Object.assign(proposal.transform, { x: 0, y: 0, rotation: 0 });
+    const result = parseNixieTransformFinalizeResultV1(finalizeFoxholeRailVehicleSnap(proposal));
+    const routes = result.transaction?.operations.flatMap(operation => operation.op === 'add'
+        && operation.componentId.startsWith('rail-simulation-routing')
+        ? parseNixieSimulationRoutingV1(operation.data.simulationRouting) : []) ?? [];
+    assert.deepEqual(routes.map(route => [route.id, route.start?.route, route.end?.route]), [
+        ['outer', '', undefined],
+        ['return', undefined, 'outer'],
+    ]);
+    assert.equal(routes[1]!.end?.id, 'outer:RailPath-7000-b');
+    assert.deepEqual(routes[1]!.sources, ['return', 'main']);
+    assert.ok(routes[1]!.frames[0]!.position[0] < 0, 'the return route continues onto the primary track');
+});
+
 test('a Black Bolt added at the Tempest front coupler drives both vehicles through a curve', () => {
     const approach = track('railtrackspline', 'approach');
     const bend = track('railtrackspline', 'bend');

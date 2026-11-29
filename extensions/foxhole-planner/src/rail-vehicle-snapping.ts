@@ -21,6 +21,7 @@ import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 
 const SNAP_DISTANCE = 20;
 const PLACEMENT_SNAP_DISTANCE = 2 * UNITS_PER_METRE;
+const MAX_ROUTE_SOURCE_RAILS = 64;
 // RailZOffset on the standard and small-gauge RailTrackSpline blueprint CDOs (cm).
 const RAIL_Z_OFFSET_CM = { standard: 36, small: 20 };
 // The crane track blueprint has no RailZOffset. Use the exported railhead
@@ -911,7 +912,7 @@ function buildConsistRoutes(rails: RunningRail[], line: ReturnType<typeof openRu
     const geometries: RouteGeometry[] = [
         { path: mainPath, spans: mainSpans, first, last: first + primaryLength, loop: manual.loop },
     ];
-    const used = new Set(line.rails);
+    const usedJunctions = new Set<string>();
     const encoder = new TextEncoder();
     let remaining = byteBudget;
     const result: NixieSimulationRouteV1[][] = Array.from({ length: vehicleCount }, () => []);
@@ -920,8 +921,9 @@ function buildConsistRoutes(rails: RunningRail[], line: ReturnType<typeof openRu
     let overBudget = false;
     const station = (span: RouteSpan, fraction: number) =>
         span.offset + routeLength(span.rail) * (span.step > 0 ? fraction : 1 - fraction);
+    const junctionId = (railId: string, socket: string) => `${railId}:${socket}`;
     const connection = (geometry: RouteGeometry, span: RouteSpan, name: string, point: number, transfer: number): NixieSimulationRouteConnectionV1 => ({
-        id: `${span.rail.entityId}:${name}`,
+        id: junctionId(span.rail.entityId, name),
         rail: span.rail.entityId,
         position: locationAtStation(geometry.path, point)!.point,
         route: geometry.path.entityId,
@@ -929,11 +931,13 @@ function buildConsistRoutes(rails: RunningRail[], line: ReturnType<typeof openRu
         occupancyRadius: 1.5 * UNITS_PER_METRE,
     });
     for (const source of geometries) for (const span of source.spans) for (const branch of rails) {
-        if (used.has(branch) || result[0]!.length >= 16) continue;
+        if (result[0]!.length >= 16 || result[0]!.some(route => route.id === branch.entityId)) continue;
         const side = branch.endpointLinks.findIndex((id, i) => id === span.rail.entityId
             && readRailPathSocket(branch.endpointSockets?.[i] ?? ''));
         if (side < 0) continue;
         const socket = branch.endpointSockets![side]!;
+        const entryId = junctionId(span.rail.entityId, socket);
+        if (usedJunctions.has(entryId)) continue;
         const entry = readRailPathSocket(socket)!;
         const direction = span.step * (entry.reverse ? -1 : 1);
         const fork = station(span, entry.fraction);
@@ -955,24 +959,33 @@ function buildConsistRoutes(rails: RunningRail[], line: ReturnType<typeof openRu
             const socketName = rail.endpointSockets?.[end] ?? '';
             const location = readRailPathSocket(socketName);
             if (location) {
-                const target = geometries.find(geometry => geometry.spans.some(entry => entry.rail.entityId === rail.endpointLinks[end]));
-                const targetSpan = target?.spans.find(entry => entry.rail.entityId === rail.endpointLinks[end]);
-                if (target && targetSpan && targetSpan.step * (location.reverse ? 1 : -1) === direction) {
+                const targetRailId = rail.endpointLinks[end];
+                const exitId = junctionId(targetRailId, socketName);
+                if (exitId === entryId || usedJunctions.has(exitId)) break;
+                for (const target of geometries) {
+                    const targetSpan = target.spans.find(entry => entry.rail.entityId === targetRailId);
+                    if (!targetSpan || targetSpan.step * (location.reverse ? 1 : -1) !== direction) continue;
                     const mergeAt = station(targetSpan, location.fraction);
                     const transfer = mergeAt + direction * (direction > 0 ? handoff.after : handoff.before);
                     if (target.loop || (transfer >= target.first && transfer <= target.last)) {
                         suffix = routePiece(target, mergeAt, transfer + direction * fittingRoom);
-                        if (suffix.length) merge = connection(target, targetSpan, socketName, mergeAt, transfer);
+                        if (suffix.length) {
+                            merge = connection(target, targetSpan, socketName, mergeAt, transfer);
+                            break;
+                        }
                     }
                 }
                 break;
             }
             const heading = Math.atan2(point[1] - previous[1], point[0] - previous[0]);
-            const continuation = railContinuation(rails, rail, step, point, heading, candidate => !used.has(candidate) && !visited.has(candidate));
+            // A different route can use the same track in either direction.
+            const continuation = railContinuation(rails, rail, step, point, heading, candidate => !visited.has(candidate));
             if (!continuation?.connected) break;
             rail = continuation.candidate;
             step = continuation.sign;
         }
+        const sources = [...visited].filter(rail => !rail.fixed).map(rail => rail.entityId);
+        if (sources.length > MAX_ROUTE_SOURCE_RAILS) continue;
         const path = makePath(branch.entityId);
         appendRoutePoints(path, direction > 0 ? prefix : [...suffix].reverse());
         const spans = appendRouteSpans(path, direction > 0 ? run : [...run].reverse().map(entry => ({ ...entry, step: -entry.step })));
@@ -1000,7 +1013,7 @@ function buildConsistRoutes(rails: RunningRail[], line: ReturnType<typeof openRu
             const frames = poses.map(row => row[vehicle]!);
             const indices = simplifyConsistFrames(frames, frames, tolerance);
             return { id: branch.entityId, ...(start ? { start } : {}), ...(end ? { end } : {}),
-                sources: [...visited].filter(rail => !rail.fixed).map(rail => rail.entityId),
+                sources,
                 ...packRailFrames(indices.map(index => frames[index]!)) };
         });
         const size = encoder.encode(JSON.stringify(routes)).byteLength;
@@ -1012,7 +1025,8 @@ function buildConsistRoutes(rails: RunningRail[], line: ReturnType<typeof openRu
         }
         remaining -= size;
         routes.forEach((route, index) => result[index]!.push(route));
-        for (const rail of visited) used.add(rail);
+        usedJunctions.add(entryId);
+        if (merge) usedJunctions.add(merge.id);
         geometries.push({ path, spans, first: firstPose, last: poses.at(-1)![0]!.distance, loop: false });
     }
     return { routes: result, overBudget };
