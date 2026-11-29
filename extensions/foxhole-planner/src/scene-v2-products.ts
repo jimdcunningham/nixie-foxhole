@@ -58,7 +58,7 @@ function catalogForQuery(settings: Readonly<Record<string, boolean | string>> = 
     return result;
 }
 function formatDuration(seconds: number): string {
-    if (!Number.isFinite(seconds) || seconds <= 0) { return 'â€”'; }
+    if (!Number.isFinite(seconds) || seconds <= 0) { return '—'; }
     const rounded = Math.round(seconds);
     const days = Math.floor(rounded / 86400);
     const hours = Math.floor(rounded % 86400 / 3600);
@@ -76,7 +76,7 @@ function productDetails(assetId: string, selections: AssetProductEntry['selectio
     if (!recipes.length) {
         return {};
     }
-    const resources = (items: Record<string, number>, crates: Record<string, number>, liquids: Record<string, number>) =>
+    const resources = (items: Record<string, number>, crates: Record<string, number>, liquids: Record<string, number>): NonNullable<NixieProductDetailCellV1['resources']> =>
         [[items, false], [crates, true], [liquids, false]].flatMap(([entries, crate]) =>
             Object.entries(entries as Record<string, number>).map(([id, quantity]) => {
                 const asset = resourcesByCode.get(id.toLowerCase()) ?? dictionary[id];
@@ -88,7 +88,8 @@ function productDetails(assetId: string, selections: AssetProductEntry['selectio
         const inputs = resources(recipe.itemInput, recipe.crateInput, recipe.liquidInput);
         const outputs = resources(recipe.itemOutput, recipe.crateOutput, recipe.liquidOutput);
         const power = recipe.powerDelta || dictionary[assetId]?.production?.powerDelta || 0;
-        return { inputs, outputs, power, duration: recipe.durationSeconds };
+        return { inputs, outputs: power > 0 ? [...outputs, { label: 'Power', icon: { resourceId: 'foxhole.icon.power-output' } }] : outputs,
+            power, duration: recipe.durationSeconds };
     });
     // Like Native, large factories expose an output list rather than hundreds of recipe rows.
     const outputOnly = recipes.length > 12;
@@ -100,12 +101,12 @@ function productDetails(assetId: string, selections: AssetProductEntry['selectio
     const hasPower = rows.some(row => row.power !== 0);
     const hasDuration = rows.some(row => row.duration != null && row.duration > 0);
     const resourceCell = (entries: ReturnType<typeof resources>, showLabels: boolean): NixieProductDetailCellV1 => entries.length
-        ? { resources: entries, showLabels, tone: showLabels ? 'success' : 'danger' } : { text: 'â€”', tone: 'muted' };
+        ? { resources: entries, showLabels, tone: showLabels ? 'success' : 'danger' } : { text: '—', tone: 'muted' };
     return { details: { title: 'Production', columns: [{ label: 'Inputs', compact: true }, 'Outputs',
         ...(hasPower ? [{ label: 'Power', compact: true, align: 'center' as const }] : []),
         ...(hasDuration ? [{ label: 'Time', compact: true, align: 'center' as const }] : [])],
     rows: rows.map(row => [resourceCell(row.inputs, false), resourceCell(row.outputs, true),
-        ...(hasPower ? [{ text: row.power ? `${row.power > 0 ? '+' : ''}${Number.isInteger(row.power / 1000) ? row.power / 1000 : (row.power / 1000).toFixed(1)} MW` : 'â€”', tone: 'warning' as const }] : []),
+        ...(hasPower ? [{ text: row.power ? `${row.power > 0 ? '+' : ''}${Number.isInteger(row.power / 1000) ? row.power / 1000 : (row.power / 1000).toFixed(1)} MW` : '—', tone: 'warning' as const }] : []),
         ...(hasDuration ? [{ text: formatDuration(row.duration ?? 0), tone: 'info' as const }] : [])]),
     } };
 }

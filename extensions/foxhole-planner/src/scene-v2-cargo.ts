@@ -10,6 +10,8 @@ const CARGO_FRAME_BACKGROUND = 0x18181B;
 const CARGO_FRAME_BORDER = 0x52525B;
 const PRODUCTION_FRAME_BORDER = 0x22C55E;
 const OVERLAY_COLUMN_GAP = 12;
+// The vector fills its view box, while catalog textures include transparent margins.
+const POWER_ICON_SIZE_RATIO = 0.85;
 const POWER_OUTPUT = Symbol('power output');
 type OverlayItem = string | typeof POWER_OUTPUT;
 const spatialBillboardsSupported = (() => {
@@ -123,6 +125,7 @@ function renderOverlayCells(options: {
     border: number;
 }): NixieExtensionRenderNodeV1[] {
     const positions = cargoPositions(options.itemIds.length, options.sizing);
+    const powerIconSize = options.sizing.inner * POWER_ICON_SIZE_RATIO;
     return options.itemIds.map((itemId, index) => ({
         id: `${options.prefix}-${index + 1}`,
         kind: 'group' as const,
@@ -151,10 +154,10 @@ function renderOverlayCells(options: {
         }, itemId === POWER_OUTPUT ? {
             id: `${options.prefix}-icon-${index + 1}`,
             kind: 'graphics' as const,
-            x: -options.sizing.inner / 2,
-            y: -options.sizing.inner / 2,
-            scaleX: options.sizing.inner / 16,
-            scaleY: options.sizing.inner / 16,
+            x: -powerIconSize / 2,
+            y: -powerIconSize / 2,
+            scaleX: powerIconSize / 16,
+            scaleY: powerIconSize / 16,
             commands: [{ op: 'polygon' as const, points: FOXHOLE_LIGHTNING_POLYGON, close: true },
                 { op: 'fill' as const, color: 0xFFFFFF, alpha: 1 }],
         } : {

@@ -3211,6 +3211,7 @@
       {"contractVersion":1,"id":"foxhole.model.shared.17011a3592eef74f597d2af29adb49001b7d25573ea05daf6470f997dce7fa0c","kind":"model","path":"shared/models/part-0001.glb","assetPack":"foxhole.catalog"},
       {"contractVersion":1,"id":"foxhole.model.shared.1825c33af5f41b79a2ddd6e56de129d2f8f955a7b4eaf8390a9b8610c0f0d544","kind":"model","path":"shared/models/part-0002.glb","assetPack":"foxhole.catalog"},
       {"contractVersion":1,"id":"foxhole.model.shared.945d2f10087afa93e85f5d1302da7f947c5a082ec5b8013c6dbc80686fb482f1","kind":"model","path":"shared/models/part-0003.glb","assetPack":"foxhole.catalog"},
+      {"contractVersion":1,"id":"foxhole.icon.power-output","kind":"texture","path":"dist/icons/power-output.png"},
       {"contractVersion":1,"id":"foxhole.audio.steam-chuff","kind":"audio","path":"dist/audio/steam-chuff.wav"},
       {"contractVersion":1,"id":"foxhole.audio.steam-idle","kind":"audio","path":"dist/audio/steam-idle.wav"},
       {"contractVersion":1,"id":"foxhole.audio.steam-whistle","kind":"audio","path":"dist/audio/steam-whistle.wav"},
