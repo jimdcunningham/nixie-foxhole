@@ -11,8 +11,12 @@ const landscapeGlobal={...globalBitGpu,name:'nativeLandscapeGlobal',bindings:{gl
  Object.fromEntries(Object.entries(globalBitGpu.bindings.global).filter(([name])=>!unused.has(name)))}};
 
 export function compileNativeTerrainShader(renderer,bits,template){
- return 'gl' in renderer?renderer.material3d.compilePassShader(bits,template)
-  :renderer.material3d.compileIsolatedShader([landscapeGlobal,cameraBit,...bits],template);
+ if('gl' in renderer){
+  // WebGL supplies the global uniforms as a uniform block.
+  const bindGroups=template.bindGroups.map(group=>group==='global'?{name:'global',ubo:true}:group);
+  return renderer.material3d.compilePassShader(bits,{...template,bindGroups});
+ }
+ return renderer.material3d.compileIsolatedShader([landscapeGlobal,cameraBit,...bits],template);
 }
 
 export function nativeTerrainGlobalGroup(session,previous){
