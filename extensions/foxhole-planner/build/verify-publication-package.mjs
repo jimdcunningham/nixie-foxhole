@@ -23,11 +23,18 @@ export async function verifyRemotePublicationPackage(packageFile) {
         return !expected || file.bytes !== expected.length || file.sha256 !== createHash('sha256').update(expected).digest('hex');
     })) throw Error('Planner locale files differ from the pinned input.');
     if (verified.manifest.contributes.assetPacks?.length) throw Error('Planner must not declare a remote resource index.');
-    if (verified.metadata.files.some(file => /\.(?:glb|webp|png|jpe?g|dds|ktx2?)$/i.test(file.path))) throw Error('Planner package must not contain game model or image bytes.');
     if (verified.metadata.files.filter(file => file.path.endsWith('/catalog.v1.json')).length !== 1) throw Error('Planner must contain exactly one catalog file.');
     const resources = verified.manifest.contributes.resources ?? [], templates = verified.manifest.contributes.resourceTemplates ?? [];
+    const powerIcon = resources.find(resource => resource.id === 'foxhole.icon.power-output' && resource.kind === 'texture'
+        && resource.path === 'dist/icons/power-output.png' && !resource.assetPack);
+    const powerIconSha256 = powerIcon && createHash('sha256')
+        .update(await fs.readFile(new URL('../public/icons/power-output.png', import.meta.url))).digest('hex');
+    if (verified.metadata.files.some(file => /\.(?:glb|webp|png|jpe?g|dds|ktx2?)$/i.test(file.path)
+        && !(file.path === powerIcon?.path && file.sha256 === powerIconSha256))) {
+        throw Error('Planner package must not contain game model or image bytes.');
+    }
     const audio = resources.filter(resource => resource.kind === 'audio');
-    const remote = resources.filter(resource => resource.kind !== 'audio');
+    const remote = resources.filter(resource => resource.kind !== 'audio' && resource !== powerIcon);
     if ([...remote, ...templates].some(resource => resource.assetPack !== declaration.id)) throw Error('Planner models and images must resolve through its packaged catalog.');
     const declaredAudio = new Set(audio.map(resource => resource.path));
     const audioFiles = verified.metadata.files.filter(file => /\.(?:wav|flac)$/i.test(file.path));
