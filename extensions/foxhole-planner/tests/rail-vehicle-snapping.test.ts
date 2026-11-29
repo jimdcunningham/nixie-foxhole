@@ -687,6 +687,22 @@ test('a turnout along an open line bakes matching alternate poses for both vehic
     assert.ok(cannon!.frames.at(-1)!.position[1] > 40);
 });
 
+test('a small locomotive can switch onto a branch along a short straight track', () => {
+    const main = track('smallrailtrackspline', 'main');
+    const branch = track('smallrailtrackspline', 'branch');
+    Object.assign(branch.components[0]!.data, { x: 176 });
+    Object.assign(branch.components.at(-1)!.data, { endX: 200, endY: 128,
+        startAttachmentNodeId: 'main', startAttachmentSocketName: 'RailPath-4400-f' });
+    const proposal = request('smalltrainengine', [main, branch]);
+    Object.assign(proposal.transform, { x: 73, y: 0, rotation: 0 });
+    const result = parseNixieTransformFinalizeResultV1(finalizeFoxholeRailVehicleSnap(proposal));
+    const routing = result.transaction?.operations.find(operation => operation.op === 'add' && operation.componentId === 'rail-simulation-routing');
+    assert.equal(routing?.op, 'add');
+    const [route] = parseNixieSimulationRoutingV1(routing.data.simulationRouting);
+    assert.equal(route?.start?.id, 'main:RailPath-4400-f');
+    assert.ok(route!.frames.at(-1)!.position[1] > 64);
+});
+
 test('a turnout on an alternate route can lead back through track used by the primary route', () => {
     const main = track('railtrackspline', 'main');
     Object.assign(main.components[0]!.data, { x: -1000 });

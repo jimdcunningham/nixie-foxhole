@@ -407,10 +407,14 @@ function railModelNodeTransforms(bogies: NonNullable<(typeof foxholeRailVehicleB
 type PoweredTestVehicle = 'trainengine' | 'trainlrartillery';
 type RailChassis = ReturnType<typeof resolveRailChassis>;
 
-function railSimulationFrame(assetId: string, chassis: RailChassis, distance: number) {
+function railPoseClearance(assetId: string) {
+    return Math.max((foxholeRailWheelbase(assetId) ?? 0) / 2,
+        ...(foxholeRailVehicleBogies[assetId] ?? []).flatMap(bogie => bogie.wheelOffsets
+            .map(offset => Math.abs(bogie.pivot + offset) * UNITS_PER_METRE))) + 6;
+}
+
+function railSimulationFrame(assetId: string, chassis: RailChassis, distance: number, clearance = railPoseClearance(assetId)) {
     const bogies = foxholeRailVehicleBogies[assetId] ?? [];
-    const clearance = Math.max((foxholeRailWheelbase(assetId) ?? 0) / 2,
-        ...bogies.flatMap(bogie => bogie.wheelOffsets.map(offset => Math.abs(bogie.pivot + offset) * UNITS_PER_METRE))) + 6;
     const compact = (vector: FoxholeSpatialPoint): FoxholeSpatialPoint => vector.map(value => Number(value.toFixed(5))) as FoxholeSpatialPoint;
     if (!chassis.sample(-clearance) || !chassis.sample(clearance)) return undefined;
     const { point, heading } = chassis;
@@ -782,7 +786,7 @@ function buildTrainDrive(leader: ParkedRailVehicle, vehicles: ParkedRailVehicle[
             point: couplerPoint(vehicle.chassis, socket.point),
             side: Math.sign(socket.point.x) * parked.facing,
         }));
-        return [{ ...vehicle, offset, facing: parked.facing, sockets }];
+        return [{ ...vehicle, offset, facing: parked.facing, sockets, clearance: railPoseClearance(vehicle.assetId) }];
     });
     const members = [candidates[0]!];
     const matched = new Set([leader.entity.entityId]);
@@ -820,7 +824,7 @@ function buildTrainDrive(leader: ParkedRailVehicle, vehicles: ParkedRailVehicle[
         if (!rail.loop && (target < 0 || target > routeLength(rail))) return;
         const position = locationAtStation(rail, rail.loop ? wrapStation(target, routeLength(rail)) : target);
         if (!position) return;
-        return railSimulationFrame(member.assetId, resolveRailChassis(member.assetId, [rail], position, member.facing), distance);
+        return railSimulationFrame(member.assetId, resolveRailChassis(member.assetId, [rail], position, member.facing), distance, member.clearance);
     });
     const samples: SimulationFrame[][] = members.map(() => []);
     const pose = (distance: number) => {
@@ -849,8 +853,8 @@ function buildTrainDrive(leader: ParkedRailVehicle, vehicles: ParkedRailVehicle[
     const drive = railDrive(leader.entity.entityId, mass, 0 - samples[0]![0]!.distance, loop, options?.passive,
         vehicleGauge.get(leader.assetId) === 'small');
     const encoder = new TextEncoder();
-    const before = Math.max(...members.map(member => member.offset)) + 192;
-    const after = -Math.min(...members.map(member => member.offset)) + 192;
+    const before = Math.max(...members.map(member => member.offset + member.clearance));
+    const after = Math.max(...members.map(member => member.clearance - member.offset));
     const shouldRoute = (!closed || loop) && rails.some(rail => rail.endpointSockets?.some(socket => readRailPathSocket(socket)));
     const pack = (member: (typeof members)[number], index: number, tolerance: number) => {
         const frames = samples[index]!;
@@ -872,7 +876,7 @@ function buildTrainDrive(leader: ParkedRailVehicle, vehicles: ParkedRailVehicle[
                 members.length, (rail, station) => {
                     const frames = sample(rail, station, station);
                     return frames.every((frame): frame is SimulationFrame => !!frame) ? frames : undefined;
-                }, { before, after, room: Math.max(before, after) + 180 }, tolerance)
+                }, { before, after }, tolerance)
             : undefined;
         const plan = members.map((member, index) => ({ ...member, path: paths[index]!, routes: routing?.routes[index] ?? [] }));
         if (!routing?.overBudget || routing.routes[0]!.length) return plan;
@@ -900,7 +904,7 @@ function routePiece(geometry: RouteGeometry, from: number, to: number): FoxholeS
 function buildConsistRoutes(rails: RunningRail[], line: ReturnType<typeof openRunningLine>,
     engineStart: DirectedRailLocation, primary: NixieSimulationPathV1, byteBudget: number, vehicleCount: number,
     sample: (path: RunningRail, station: number) => SimulationFrame[] | undefined,
-    handoff = { before: 192, after: 800, room: 900 }, tolerance = 1) {
+    handoff: { before: number; after: number; room?: number } = { before: 192, after: 800, room: 900 }, tolerance = 1) {
     const makePath = (entityId: string): RunningRail => ({ entityId, points: [], stations: [], endpointLinks: ['', ''] });
     const mainPath = makePath('');
     const mainSpans = appendRouteSpans(mainPath, line.spans);
@@ -916,8 +920,9 @@ function buildConsistRoutes(rails: RunningRail[], line: ReturnType<typeof openRu
     const encoder = new TextEncoder();
     let remaining = byteBudget;
     const result: NixieSimulationRouteV1[][] = Array.from({ length: vehicleCount }, () => []);
-    // Leave room for the entire consist on either side of a switch handoff.
-    const fittingRoom = handoff.room;
+    // Include the entire consist on the shared track at each handoff.
+    const startRoom = handoff.room ?? handoff.after;
+    const endRoom = handoff.room ?? handoff.before;
     let overBudget = false;
     const station = (span: RouteSpan, fraction: number) =>
         span.offset + routeLength(span.rail) * (span.step > 0 ? fraction : 1 - fraction);
@@ -940,10 +945,12 @@ function buildConsistRoutes(rails: RunningRail[], line: ReturnType<typeof openRu
         if (usedJunctions.has(entryId)) continue;
         const entry = readRailPathSocket(socket)!;
         const direction = span.step * (entry.reverse ? -1 : 1);
+        const entryRoom = direction > 0 ? startRoom : endRoom;
+        const exitRoom = direction > 0 ? endRoom : startRoom;
         const fork = station(span, entry.fraction);
         const startTransfer = fork - direction * (direction > 0 ? handoff.before : handoff.after);
         if (!source.loop && (startTransfer < source.first || startTransfer > source.last)) continue;
-        const prefix = routePiece(source, startTransfer - direction * fittingRoom, fork);
+        const prefix = routePiece(source, startTransfer - direction * entryRoom, fork);
         if (!prefix.length) continue;
         const run: { rail: RunningRail; step: number }[] = [];
         const visited = new Set<RunningRail>();
@@ -968,7 +975,7 @@ function buildConsistRoutes(rails: RunningRail[], line: ReturnType<typeof openRu
                     const mergeAt = station(targetSpan, location.fraction);
                     const transfer = mergeAt + direction * (direction > 0 ? handoff.after : handoff.before);
                     if (target.loop || (transfer >= target.first && transfer <= target.last)) {
-                        suffix = routePiece(target, mergeAt, transfer + direction * fittingRoom);
+                        suffix = routePiece(target, mergeAt, transfer + direction * exitRoom);
                         if (suffix.length) {
                             merge = connection(target, targetSpan, socketName, mergeAt, transfer);
                             break;
@@ -991,8 +998,8 @@ function buildConsistRoutes(rails: RunningRail[], line: ReturnType<typeof openRu
         const spans = appendRouteSpans(path, direction > 0 ? run : [...run].reverse().map(entry => ({ ...entry, step: -entry.step })));
         appendRoutePoints(path, direction > 0 ? suffix : [...prefix].reverse());
         const length = routeLength(path);
-        const from = direction > 0 || merge ? fittingRoom : 0;
-        const to = direction < 0 || merge ? length - fittingRoom : length;
+        const from = direction > 0 || merge ? startRoom : 0;
+        const to = direction < 0 || merge ? length - endRoom : length;
         const poses: SimulationFrame[][] = [];
         for (let at = from; at <= to; at += 12) {
             const row = sample(path, at);
