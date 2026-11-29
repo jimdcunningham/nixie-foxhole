@@ -1,3 +1,4 @@
+import foxholeBlueprintContribution from '#foxhole/plugins/nixie/contributions/foxhole/blueprint.contrib.ts';
 import foxholeChatMapContribution from '#foxhole/plugins/nixie/contributions/foxhole/chat-map.contrib.ts';
 import foxholeConnectorsContribution from '#foxhole/plugins/nixie/contributions/foxhole/connectors.contrib.ts';
 import foxholeSplineConnectorsContribution from '#foxhole/plugins/nixie/contributions/foxhole/spline-connectors.contrib.ts';
@@ -17,6 +18,10 @@ import foxholeToolbarContribution from '#foxhole/plugins/nixie/contributions/fox
 import foxholeSceneFactionContribution from '#foxhole/plugins/nixie/contributions/foxhole/scene-faction.contrib.ts';
 
 export const foxholeNixieContributionEntries = [
+    {
+        sourceId: FOXHOLE_NIXIE_CONTRIBUTION_SOURCE_IDS.blueprint,
+        contribution: foxholeBlueprintContribution,
+    },
     {
         sourceId: FOXHOLE_NIXIE_CONTRIBUTION_SOURCE_IDS.sceneFaction,
         contribution: foxholeSceneFactionContribution,

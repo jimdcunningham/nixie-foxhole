@@ -33,6 +33,16 @@ export function inspectFoxholeSceneV2PlanningPath(request: NixieInspectorRequest
         : [] };
 }
 const OWNER = 'nixie.foxhole-planner';
+const supportsInspectorMenuActions = (() => {
+    try {
+        parseNixieInspectorResultV1({ contractVersion: 1, components: [],
+            layout: { title: 'Variants', menu: { label: 'Variants' }, tabs: [],
+                actions: [{ id: 'toggle-blueprint', label: 'Blueprint', icon: 'ph:blueprint', menu: { checked: false } }] } });
+        return true;
+    } catch {
+        return false;
+    }
+})();
 export const supportsInspectorMutedRecordIds = (() => {
     // Bundles on earlier SDKs must still return a valid Inspector result.
     try {
@@ -69,6 +79,12 @@ function connectorVariantMenu(key: string, asset: (typeof assets)[string] | unde
         : undefined;
 }
 
+function blueprintInspectorAction(componentId: string, data: NixieComponentJsonObjectV1): NixieInspectorActionV1 {
+    const checked = data.blueprint === true;
+    return { id: 'toggle-blueprint', label: 'Blueprint', icon: 'ph:blueprint',
+        ...{ menu: { checked } }, patches: [{ componentId, set: { blueprint: !checked } }] };
+}
+
 export function inspectFoxholeSceneV2SplineConnector(request: NixieInspectorRequestV1): NixieInspectorResultV1 {
     const assets = localizedFoxholeCatalog(request.locale);
     const spline = request.subject.components.find(component => component.ownerId === OWNER && component.componentId === 'spline-connector')?.data;
@@ -89,13 +105,14 @@ export function inspectFoxholeSceneV2SplineConnector(request: NixieInspectorRequ
         ...['blueprint', 'tint', 'brightness'].map(property => ({ path: [property], hidden: true })),
     ];
     const menu = connectorVariantMenu(key, asset);
+    const blueprint = supportsInspectorMenuActions && menu ? blueprintInspectorAction('spline-connector', spline) : undefined;
     const hasAsset = request.subject.components.some(component => component.ownerId === OWNER && component.componentId === 'asset');
     return { contractVersion: 1,
         ...(!hasAsset ? { layout: {
             title: 'Foxhole',
             batch: { label: 'Foxhole Nodes', hint: 'Batch edit the selected Foxhole nodes.' },
             summary: asset ? inspectorSummary(key, asset) : { title: 'Unknown Connector', identifier: '#' + key },
-            ...(menu ? { menu } : {}),
+            ...(blueprint ? { menu: { label: 'Variants' }, actions: [blueprint] } : menu ? { menu } : {}),
             tabs: fields.some(field => !field.hidden)
                 ? [{ id: 'connector', label: 'Connector', componentIds: ['spline-connector'] }] : [],
         } } : {}),
@@ -191,7 +208,8 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
         ...(asset.destroyed
             ? [{ label: 'Demolished', icon: 'ph:bomb', value: { ...defaultState, destroyed: true } }]
             : []),
-        ...(asset.canBlueprint && !asset.isDestroyed ? [{ label: 'Blueprint', icon: 'ph:blueprint', value: { ...defaultState, blueprint: true } }] : []),
+        ...(!supportsInspectorMenuActions && asset.canBlueprint && !asset.isDestroyed
+            ? [{ label: 'Blueprint', icon: 'ph:blueprint', value: { ...defaultState, blueprint: true } }] : []),
         ...(asset.packaged ? [{ label: 'Packaged', icon: 'ph:package', value: { ...defaultState, packaged: true } }] : [])];
     result.set('appearance', [{ path: [], title: 'State', choices: { valuePropertyIds: ['destroyed', 'packaged', 'blueprint'],
         matchDefaults: defaultState, options: modes } },
@@ -438,6 +456,9 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
     const hitboxKey = String(assetId).toLowerCase();
     const splineKey = data('spline-connector')?.foxholeKey;
     const splineMenu = typeof splineKey === 'string' ? connectorVariantMenu(splineKey, assets[splineKey]) : undefined;
+    const blueprint = !supportsInspectorMenuActions || appearance.destroyed === true || appearance.packaged === true
+        ? undefined : splineMenu ? blueprintInspectorAction('spline-connector', data('spline-connector')!)
+            : !connector && asset.canBlueprint && !asset.isDestroyed ? blueprintInspectorAction('appearance', appearance) : undefined;
     const response: NixieInspectorResultV1 = { contractVersion: 1, layout: {
         title: 'Foxhole',
         batch: { label: 'Foxhole Nodes', hint: 'Batch edit the selected Foxhole nodes.' },
@@ -467,11 +488,12 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
                 'Merge the following values into the asset override and regenerate its catalog metadata.',
             ].join('\n') },
         }] } : {}),
-        actions: [...relationshipActions, ...productionActions.values()],
+        actions: [...(blueprint ? [blueprint] : []), ...relationshipActions, ...productionActions.values()],
         summary: inspectorSummary(String(assetId), asset),
         ...(data('appearance') ? { menu: { label: 'Variants', componentId: 'appearance',
             ...((asset.supportsProduction || asset.production?.powerDelta) && data('production-order') ? { toggles: [{ componentId: 'production-order', propertyId: 'disabled',
-                label: 'Production Stats', inverted: true, icon: 'ph:chart-bar-horizontal' }] } : {}) } } : splineMenu ? { menu: splineMenu } : {}),
+                label: 'Production Stats', inverted: true, icon: 'ph:chart-bar-horizontal' }] } : {}) } }
+            : blueprint ? { menu: { label: 'Variants' } } : !supportsInspectorMenuActions && splineMenu ? { menu: splineMenu } : {}),
         tabs,
     }, components: [...result].flatMap(([componentId, fields]) => {
         if (data(componentId) !== undefined) return [{ componentId, fields }];

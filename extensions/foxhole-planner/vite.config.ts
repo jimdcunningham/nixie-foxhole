@@ -1,6 +1,6 @@
 import {copyFile, readFile, writeFile, mkdir, unlink} from 'node:fs/promises';
 import {resolve, dirname} from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import {defineConfig, normalizePath, type Plugin} from 'vite';
 import {parseNixieExtensionManifestV1} from '@nixiejs/extension-sdk';
 import {parseNixieProductCatalogV1, parseNixieProductProviderV1, parseNixieResourceV1} from '@nixiejs/extension-sdk/scene-v2';
@@ -15,6 +15,11 @@ const inputFile = catalogInputPath();
 const ASSETS = '#foxhole-scene-v2-assets', MAPS = '#foxhole-scene-v2-maps';
 const catalogKeys = normalizePath(fileURLToPath(new URL('./src/catalog-keys.mjs', import.meta.url)));
 const catalogSource = normalizePath(fileURLToPath(new URL('./src/runtime-catalog-source.ts', import.meta.url)));
+const blueprintCommand = {
+    id: 'nixie.foxhole-planner.selection.toggle-blueprint', type: 'editor', name: 'Toggle Blueprint',
+    icon: 'ph:blueprint', defaultKeybinding: {primary: {key: 'b', shift: true}},
+    action: {type: 'inspector-action', actionId: 'toggle-blueprint'},
+};
 function catalogPlugin(development: boolean): Plugin {
     let runtime: ReturnType<typeof buildRuntimeCatalog>, manifest: string;
     let localFiles: ReadonlyMap<string, Buffer> | undefined;
@@ -25,7 +30,18 @@ function catalogPlugin(development: boolean): Plugin {
         async buildStart() {
             await writeFile(marker, 'Building extension output\n');
             const pin = await readCatalogPin();
-            const authored = parseNixieExtensionManifestV1(JSON.parse(await readFile(new URL('./nixie.extension.json', import.meta.url), 'utf8')));
+            const authoredSource = JSON.parse(await readFile(new URL('./nixie.extension.json', import.meta.url), 'utf8'));
+            const parseHostManifest: typeof parseNixieExtensionManifestV1 = hostSdk
+                ? (await import(pathToFileURL(resolve(hostSdk, 'packages/extension-sdk/dist/index.js')).href)).parseNixieExtensionManifestV1
+                : parseNixieExtensionManifestV1;
+            let authored = parseHostManifest(authoredSource);
+            try {
+                authored = parseHostManifest({...authoredSource, contributes: {...authoredSource.contributes,
+                    commands: [...authoredSource.contributes.commands, blueprintCommand]}});
+            } catch (error) {
+                if (!(error instanceof Error) || !error.message.includes('.action.type must be toggle-setting.')) throw error;
+                // Older SDKs retain the Nuxt layer shortcut and the original Inspector choices.
+            }
             flacAudio = [];
             const audio = authored.contributes.resources.filter(resource => resource.kind === 'audio' && resource.path.endsWith('.wav'));
             if (audio.length) {
@@ -66,7 +82,7 @@ function catalogPlugin(development: boolean): Plugin {
                     providers[assetProvider] = parseNixieProductProviderV1(scopedProvider);
                 } catch { /* Older SDKs keep legacy catalog browsing. */ }
             }
-            manifest = JSON.stringify(parseNixieExtensionManifestV1(generated)) + '\n';
+            manifest = JSON.stringify(parseHostManifest(generated)) + '\n';
             this.addWatchFile(fileURLToPath(new URL('./nixie.extension.json', import.meta.url)));
             this.addWatchFile(catalogPinPath());
         },

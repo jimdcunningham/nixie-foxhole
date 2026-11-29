@@ -312,7 +312,12 @@ test('catalog and standalone spline stencils expose only applicable authoring co
         assert.ok(!visible.includes('blueprint') && !visible.includes('tint') && !visible.includes('brightness'));
         if (spline.data.foxholeKey === 'facilitypipe') {
             assert.deepEqual(visible, ['curveT']);
-            assert.ok(layout?.menu?.toggles?.some(toggle => toggle.propertyId === 'blueprint'), product.id);
+            const action = layout?.actions?.find(entry => entry.id === 'toggle-blueprint');
+            if (action) {
+                assert.deepEqual(action.patches, [{ componentId: 'spline-connector', set: { blueprint: true } }], product.id);
+            } else {
+                assert.ok(layout?.menu?.toggles?.some(toggle => toggle.propertyId === 'blueprint'), product.id);
+            }
             assert.equal(result.components[0]!.fields.find(field => field.path[0] === 'curveT')?.description, undefined);
         } else if (spline.data.foxholeKey === 'powerline') {
             assert.deepEqual(visible, []);

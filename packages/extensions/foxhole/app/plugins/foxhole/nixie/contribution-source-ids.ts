@@ -4,6 +4,7 @@ export const FOXHOLE_NIXIE_CONTRIBUTION_SOURCE_IDS = {
     map: 'layer:foxhole:nixie:map',
     sceneFaction: 'layer:foxhole:nixie:scene-faction',
     structures: 'layer:foxhole:nixie:structures',
+    blueprint: 'layer:foxhole:nixie:blueprint',
     tacticalLines: 'layer:foxhole:nixie:tactical-lines',
     binocularLines: 'layer:foxhole:nixie:binocular-lines',
     ranges: 'layer:foxhole:nixie:ranges',
@@ -15,3 +16,5 @@ export const FOXHOLE_NIXIE_CONTRIBUTION_SOURCE_IDS = {
     toolbar: 'layer:foxhole:nixie:toolbar',
     assistantTools: 'layer:foxhole:nixie:assistant-tools',
 } as const;
+
+export const FOXHOLE_TOGGLE_BLUEPRINT_COMMAND_ID = 'foxhole.selection.toggleBlueprint';

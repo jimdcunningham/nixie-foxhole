@@ -10,13 +10,14 @@ import { registerNixieEditorDocumentSessionBridge } from '#nixie/utils/nixie-edi
 import { createExternalDeclarativeContribution } from '#nixie-internal/desktop-extensions/contribution-adapter.ts';
 import { createNixieSurfaceRoutedSdkUi } from '#nixie-internal/desktop-extensions/ui-routing.ts';
 import { createFoxholeRetainedSceneV2Ui } from '#foxhole/plugins/foxhole/nixie/scene-v2-retained-ui.ts';
-import { FOXHOLE_NIXIE_CONTRIBUTION_SOURCE_IDS as sources } from '#foxhole/plugins/foxhole/nixie/contribution-source-ids.ts';
+import { FOXHOLE_NIXIE_CONTRIBUTION_SOURCE_IDS as sources, FOXHOLE_TOGGLE_BLUEPRINT_COMMAND_ID } from '#foxhole/plugins/foxhole/nixie/contribution-source-ids.ts';
+import blueprintContribution from '#foxhole/plugins/nixie/contributions/foxhole/blueprint.contrib.ts';
 import { foxholeMapSettings } from '#foxhole/plugins/foxhole/nixie/map-settings.ts';
 import { foxholeStatsUserSettings } from '#foxhole/plugins/foxhole/nixie/stats-settings.ts';
 import { foxholeSceneMapRendererSetting } from '#foxhole/plugins/foxhole/nixie/scene-map-renderer-setting.ts';
 
 // Real Planner metadata and real registry dispatch; private UI callbacks are poisoned.
-test('Planner SDK socket/overlay/settings UI composes with the precise retained War map controls', async context => {
+test('Planner SDK UI retains the bundled War map controls and Blueprint shortcut', async context => {
     const manifest = parseNixieExtensionManifestV1(JSON.parse(readFileSync(new URL('../../../../../extensions/foxhole-planner/nixie.extension.json', import.meta.url), 'utf8')));
     const registry = new NixieRegistry();
     registry.setEnabledExtensionIds([manifest.id]);
@@ -28,6 +29,7 @@ test('Planner SDK socket/overlay/settings UI composes with the precise retained 
     };
     const mapControls = [...foxholeMapSettings, foxholeSceneMapRendererSetting];
     registry.registerMany([
+        { sourceId: sources.blueprint, contribution: blueprintContribution },
         { sourceId: sources.toolbar, contribution: {
             settings: [{ id: socketId, name: 'Private Socket Snapping', scope: 'user', type: 'boolean', group: 'general', defaultValue: true, validate: trap }],
             primaryToolbarItems: [{ id: socketItemId, group: 'nixie.primary-toolbar.snapping', label: 'Private Socket Snapping', run: trap }],
@@ -64,8 +66,12 @@ test('Planner SDK socket/overlay/settings UI composes with the precise retained 
     });
 
     const isSceneV2Active = shallowRef(true);
-    registerNixieEditorDocumentSessionBridge({ isSceneV2Active } as never);
+    registerNixieEditorDocumentSessionBridge({ isSceneV2Active, sceneV2Editor: shallowRef(null) } as never);
     registry.refreshExtensionContributions();
+    const blueprint = registry.getCommand(FOXHOLE_TOGGLE_BLUEPRINT_COMMAND_ID);
+    assert.deepEqual(blueprint?.defaultKeybinding, { primary: { key: 'b', shift: true } });
+    assert.equal(blueprint?.ignoreKeyRepeat, true);
+    assert.equal(blueprint?.enabled?.({ capabilities: { canEdit: true } } as never), false);
     assert.equal(registry.getSettingDefinition(socketId)?.name, 'Socket Snapping');
     assert.equal(registry.normalizeSettingValue(registry.getSettingDefinition(socketId)!, false), false);
     for (const setting of foxholeStatsUserSettings) {
