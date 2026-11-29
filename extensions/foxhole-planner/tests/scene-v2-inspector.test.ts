@@ -70,11 +70,13 @@ test('power-generating recipes expose a named output and unscaled MW in their br
     const options = field.choices!.options;
     const diesel = options.find(option => (option.value as { recipeId: string }).recipeId === 'structure:facilitypowerdiesel:recipe:0');
     assert.equal(diesel?.label, 'Power');
+    assert.equal(diesel?.details?.group, 'Diesel Power Plant');
     assert.deepEqual(diesel?.details?.metrics?.find(metric => metric.label === 'Power'), {
         label: 'Power', value: 5, unit: 'MW', icon: 'nx:lightning', detailsLabel: 'Outputs', preview: true,
     });
     const oil = inspect('facilitypoweroil').components.find(component => component.componentId === 'production-order')!;
     const mixed = oil.fields[0]!.choices!.options.find(option => option.label === 'Sulfur, Power');
+    assert.equal(mixed?.details?.group, 'Power Station (Sulfuric Reactor)');
     assert.ok(mixed?.details?.sections?.some(section => section.title === 'Outputs' && section.rows.some(row => row.label === 'Sulfur')));
     assert.equal(mixed?.details?.metrics?.find(metric => metric.label === 'Power')?.value, 16);
 });
@@ -216,9 +218,31 @@ test('modification choices are paired and unique per slot; recipes follow select
 });
 
 test('production lists base recipes first and inherits operating power for Forge recipes', () => {
-    const options = inspect('facilityrefinery1').components.find(component => component.componentId === 'production-order')!.fields[0]!.choices!.options;
-    assert.equal(options[0]!.details!.group, 'Base Facility');
-    assert.equal(options.find(option => option.details?.group === 'Forge')?.details?.metrics?.find(metric => metric.label === 'Power')?.value, -2);
+    const field = inspect('facilityrefinery1').components.find(component => component.componentId === 'production-order')!.fields[0]!;
+    assert.equal(field.description, 'Up to 5 orders can run at once, one per player.');
+    const options = field.choices!.options;
+    assert.equal(options[0]!.details!.group, 'Materials Factory');
+    assert.equal(options.find(option => option.details?.group === 'Materials Factory (Forge)')?.details?.metrics?.find(metric => metric.label === 'Power')?.value, -2);
+});
+
+test('multi-output recipes distinguish CMats from ConMats while details retain full names', () => {
+    const optionsFor = (assetId: string, locale = 'en') => inspect(assetId, {}, undefined, locale).components
+        .find(component => component.componentId === 'production-order')!.fields[0]!.choices!.options;
+    const materials = optionsFor('facilityrefinery1');
+    assert.ok(materials.some(option => option.label === 'Construction Materials'));
+    assert.deepEqual(materials.filter(option => option.label.startsWith('CMats')).map(option => option.label),
+        ['CMats, Sandbag', 'CMats, Barbed Wire', 'CMats, Metal Beam']);
+    const sandbags = materials.find(option => option.label === 'CMats, Sandbag')!;
+    assert.deepEqual(sandbags.details?.sections?.find(section => section.title === 'Outputs')?.rows.map(row => row.label),
+        ['Construction Materials', 'Sandbag']);
+    const coalLiquefier = optionsFor('facilityrefinerycoal').filter(option => option.label === 'ConMats, Sulfur, Oil');
+    assert.equal(coalLiquefier.length, 2);
+    for (const option of coalLiquefier) {
+        assert.deepEqual(option.details?.sections?.find(section => section.title === 'Outputs')?.rows.map(row => row.label),
+            ['Concrete Materials', 'Sulfur', 'Oil']);
+    }
+    assert.ok(optionsFor('facilityrefinery1', 'de').every(option => !option.label.startsWith('CMats')));
+    assert.ok(optionsFor('facilityrefinerycoal', 'de').every(option => !option.label.startsWith('ConMats')));
 });
 
 test('appearance offers only published variants and atomic valid state combinations', () => {

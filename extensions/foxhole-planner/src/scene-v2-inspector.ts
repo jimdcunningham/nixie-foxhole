@@ -1,6 +1,6 @@
 import { foxholeColorLabel } from './color-label.ts';
 import { FOXHOLE_BOARD_UNITS_PER_METRE } from './scene-v2-footprints.ts';
-import { localizedFoxholeCatalog } from './catalog-localization.ts';
+import { foxholeLocalization, localizedFoxholeCatalog } from './catalog-localization.ts';
 import { foxholeProductionRecords, resolveFoxholeRecipePowerDelta, resolveFoxholeSdkProductionOrderLimit } from './production-statistics.ts';
 import { FOXHOLE_MAINTENANCE_CATEGORIES, includesFoxholeMaintenanceNeighbor, isFoxholeMaintenanceTunnel, normalizeFoxholeMaintenanceFilters, resolveFoxholeMaintenanceCoverage } from './maintenance-supply.ts';
 import { NIXIE_INSPECTOR_MAX_BYTES, parseNixieInspectorResultV1 } from '@nixiejs/extension-sdk/scene-v2';
@@ -44,6 +44,10 @@ export const supportsInspectorMutedRecordIds = (() => {
         return false;
     }
 })();
+const PRODUCTION_OUTPUT_SHORTHAND = new Map([
+    ['facilitymaterials1', 'CMats'],
+    ['concrete', 'ConMats'],
+]);
 function label(value: string, maxLength = 128): string {
     return value.replace(/\p{Cc}/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, maxLength).trimEnd();
 }
@@ -288,6 +292,7 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
     const hasUpgrade = selections.some(selection => typeof selection.slotId === 'string' && typeof selection.variantId === 'string'
         && asset.modifications[selection.slotId]?.variants[selection.variantId]?.isUpgrade);
     const productionActions = new Map<string, NixieInspectorActionV1>();
+    const useEnglishOutputNames = foxholeLocalization.resolveLocale(request.locale) === 'en';
     const recipeFaction = request.settings?.['foxhole.assets.filter.faction'];
     const recipePrefix = `structure:${assetId}:recipe:`;
     const modificationPrefix = `modification:${assetId}:`;
@@ -342,12 +347,15 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
                 detailsLabel: powerDelta > 0 ? 'Outputs' : false as const, preview: metricPreview }]),
             ...(recipe?.durationSeconds == null ? [] : [{ label: 'Duration', value: recipe.durationSeconds, unit: 's', scale: 'repeat' as const, icon: 'ph:timer', preview: metricPreview }]),
         ];
-        const outputLabels = outputs.map(resourceLabel);
-        if (powerDelta !== null && powerDelta > 0) outputLabels.push('Power');
+        const generatesPower = powerDelta !== null && powerDelta > 0;
+        const compactOutputs = useEnglishOutputNames && outputs.length + Number(generatesPower) > 1;
+        const outputLabels = outputs.map(code =>
+            (compactOutputs ? PRODUCTION_OUTPUT_SHORTHAND.get(code.toLowerCase()) : undefined) ?? resourceLabel(code));
+        if (generatesPower) outputLabels.push('Power');
         const name = outputLabels.join(', ') || 'Production';
         return [{ label: name.slice(0, 128), value: { recipeId, parent: source === 'structure' && hasUpgrade },
             ...(actionId ? { actionId } : {}),
-            details: { group: label(variant?.label ?? 'Base Facility'),
+            details: { group: label(variant ? `${asset.label} (${variant.label ?? variantId})` : asset.label),
                 ...(actionId ? { showWhen: 'upgrades' } : {}),
                 ...(omitFromPicker ? { omitFromPicker: true as const } : {}),
                 metrics, sections: [
