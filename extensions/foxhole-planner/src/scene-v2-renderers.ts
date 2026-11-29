@@ -1008,6 +1008,7 @@ function renderFoxholeSceneV2EntityPlan(
                 const recipe = productionRecipesById[recipeId];
                 return !!recipe && (resolveFoxholeRecipePowerDelta(recipe, foxholeSceneV2Assets[recipe.sourceStructureId]?.production) ?? 0) > 0;
             },
+            assetId,
             asset: assetMetadata,
             assetIdByCodeName: itemAssetIdByCodeName,
             stockpileAssetIds: stockpileAssetIdsByCodeName,

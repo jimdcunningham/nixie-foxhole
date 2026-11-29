@@ -751,16 +751,20 @@ test('renders persisted production orders as upright green output tiles', () => 
             && child.commands.some(command => command.op === 'stroke' && command.color === 0x22C55E)));
 });
 
-test('renders power-only orders as upright lightning output tiles', () => {
+test('renders only active power orders as upright lightning output tiles', () => {
     const plan = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity({
         entityId: 'diesel-power', revision: 1,
         components: [{ ownerId: 'nixie.foxhole-planner', componentId: 'asset', version: 1, definitionAvailable: true,
             data: { catalogId: 'foxhole.structures', assetId: 'facilitypowerdiesel' } },
         { ownerId: 'nixie.foxhole-planner', componentId: 'production-order', version: 1, definitionAvailable: true,
-            data: { orders: [{ id: 'order-1', recipeId: 'structure:facilitypowerdiesel:recipe:0' }] } }],
+            data: { orders: [
+                { id: 'order-1', recipeId: 'structure:facilitypowerdiesel:recipe:0' },
+                { id: 'order-2', recipeId: 'structure:facilitypowerdiesel:recipe:0' },
+            ] } }],
     }));
     const output = plan.root.children.find(child => child.id === 'production-output');
     assert.ok(output?.kind === 'group' && output.presentation?.worldUpright);
+    assert.equal(output.children.length, 1);
     const tile = output.children[0];
     assert.ok(tile?.kind === 'group');
     const icon = tile.children.find(child => child.id === 'production-icon-1');

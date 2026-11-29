@@ -67,6 +67,12 @@ export function resolveFoxholeSdkProductionOrderLimit(assetId: string, configure
         : singleOrderStructures.has(assetId.toLowerCase()) ? 1 : 5;
 }
 
+export function foxholeProductionRecords(orders: NixieComponentJsonObjectV1['orders'] | undefined): NixieComponentJsonObjectV1[] {
+    return Array.isArray(orders) ? orders.filter((value): value is NixieComponentJsonObjectV1 =>
+        value !== null && typeof value === 'object' && !Array.isArray(value)
+        && typeof value.recipeId === 'string' && !!value.recipeId.trim()) : [];
+}
+
 export function aggregateFoxholeEcsProduction(entities: readonly NixieComponentEntitySnapshotV1[],
     assets: Readonly<Record<string, { production?: FoxholeStatisticsStructure; }>>, recipes: Readonly<Record<string, FoxholeStatisticsRecipe>>, intervalSeconds: number) {
     if (!Number.isFinite(intervalSeconds) || intervalSeconds < 0) {
@@ -110,10 +116,7 @@ export function aggregateFoxholeEcsProduction(entities: readonly NixieComponentE
                 ? [value.variantId.trim()]
                 : [])
             : [];
-        const configured = Array.isArray(production?.orders)
-            ? production.orders.filter((value): value is NixieComponentJsonObjectV1 =>
-                value !== null && typeof value === 'object' && !Array.isArray(value) && typeof value.recipeId === 'string' && !!value.recipeId.trim()).slice(0, limit)
-            : [];
+        const configured = foxholeProductionRecords(production?.orders).slice(0, limit);
         let structurePower: number | null = null;
         let active = 0;
         for (const order of configured) {

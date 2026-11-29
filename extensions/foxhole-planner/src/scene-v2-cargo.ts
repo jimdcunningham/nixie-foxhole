@@ -1,8 +1,9 @@
 import { parseNixieRenderPresentationV1 } from '@nixiejs/extension-sdk';
-import type { NixieExtensionRenderNodeV1 } from '@nixiejs/extension-sdk/scene-v2';
+import type { NixieComponentJsonObjectV1, NixieExtensionRenderNodeV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import { resolveFoxholeStockpileGroupSelection, stockpileEntriesToSelections } from './stockpile-groups.ts';
 import { FOXHOLE_LIGHTNING_POLYGON } from './scene-v2-socket-overlays.ts';
+import { foxholeProductionRecords, resolveFoxholeSdkProductionOrderLimit } from './production-statistics.ts';
 
 const CARGO_MAX_ITEMS = 256;
 const CARGO_FRAME_BACKGROUND = 0x18181B;
@@ -95,20 +96,17 @@ function normalizeCargoItems(value: unknown, limit: number | null): string[] {
 }
 
 function resolveProductionOutputs(
-    data: Record<string, unknown> | undefined,
+    data: NixieComponentJsonObjectV1 | undefined,
+    orderLimit: number,
     productionOutputsByRecipeId: Readonly<Record<string, readonly string[]>>,
     producesPower: (recipeId: string) => boolean,
     assetIds: ReadonlyMap<string, string>,
 ): OverlayItem[] {
-    if (data?.disabled === true || !Array.isArray(data?.orders)) {
+    if (data?.disabled === true) {
         return [];
     }
-    return data.orders.slice(0, CARGO_MAX_ITEMS).flatMap(order => {
-        if (!order || typeof order !== 'object' || Array.isArray(order)) {
-            return [];
-        }
-        const recipeId = typeof order.recipeId === 'string' ? order.recipeId.trim() : '';
-        if (!recipeId) return [];
+    return foxholeProductionRecords(data?.orders).slice(0, orderLimit).flatMap(order => {
+        const recipeId = String(order.recipeId).trim();
         const outputs: OverlayItem[] = (productionOutputsByRecipeId[recipeId] ?? []).flatMap(codeName => {
             const assetId = assetIds.get(codeName.toLowerCase());
             return assetId ? [assetId] : [];
@@ -174,9 +172,10 @@ function renderOverlayCells(options: {
 export function renderFoxholeSceneV2Cargo(options: {
     cargoData: Record<string, unknown> | undefined;
     developmentPreview?: Record<string, number>;
-    productionData: Record<string, unknown> | undefined;
+    productionData: NixieComponentJsonObjectV1 | undefined;
     productionOutputsByRecipeId: Readonly<Record<string, readonly string[]>>;
     producesPower: (recipeId: string) => boolean;
+    assetId: string;
     asset: FoxholeSceneV2AssetMetadata;
     assetIdByCodeName: ReadonlyMap<string, string>;
     stockpileAssetIds?: ReadonlyMap<string, string>;
@@ -211,6 +210,7 @@ export function renderFoxholeSceneV2Cargo(options: {
         return itemId ? [itemId] : [];
     });
     const productionItemIds = options.packaged ? [] : resolveProductionOutputs(options.productionData,
+        resolveFoxholeSdkProductionOrderLimit(options.assetId, options.asset.production?.maxOrders),
         options.productionOutputsByRecipeId, options.producesPower, options.assetIdByCodeName);
     if (cargoItemIds.length === 0 && productionItemIds.length === 0) {
         return null;

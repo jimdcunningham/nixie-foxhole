@@ -4,7 +4,7 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { parseNixieExtensionManifestV1 } from '@nixiejs/extension-sdk';
 import { projectNixieInspectorSubjectV1, validateNixieInspectorResultV1 } from '@nixiejs/extension-sdk/scene-v2';
-import { inspectFoxholeSceneV2Structure, inspectFoxholeSceneV2SplineConnector } from '../src/scene-v2-inspector.ts';
+import { inspectFoxholeSceneV2Structure, inspectFoxholeSceneV2SplineConnector, supportsInspectorMutedRecordIds } from '../src/scene-v2-inspector.ts';
 import { listFoxholeSceneV2Products } from '../src/scene-v2-products.ts';
 import assets, { productionOutputsByRecipeId } from '#foxhole-scene-v2-assets';
 
@@ -53,7 +53,10 @@ test('an older small locomotive without cargo can still expose drive controls', 
 
 test('the Mass Production Factory keeps every recipe within the Inspector payload budget', () => {
     const orders = inspect('massproduction').components.find(component => component.componentId === 'production-order')!;
-    const options = orders.fields.find(field => field.path[0] === 'orders')!.choices!.options;
+    const field = orders.fields.find(field => field.path[0] === 'orders')!;
+    assert.equal(field.maxItems, undefined);
+    assert.equal(field.description, 'Each category can queue up to 25 orders, one per player, and runs one at a time.');
+    const options = field.choices!.options;
     const catalogRecipes = Object.keys(productionOutputsByRecipeId).filter(id => id.startsWith('structure:massproduction:recipe:'));
     assert.deepEqual(options.map(option => (option.value as { recipeId: string }).recipeId).sort(), catalogRecipes.sort());
     assert.ok(options.every(option => option.details?.sections?.length === 2));
@@ -61,7 +64,10 @@ test('the Mass Production Factory keeps every recipe within the Inspector payloa
 
 test('power-generating recipes expose a named output and unscaled MW in their breakdown', () => {
     const orders = inspect('facilitypowerdiesel').components.find(component => component.componentId === 'production-order')!;
-    const options = orders.fields.find(field => field.path[0] === 'orders')!.choices!.options;
+    const field = orders.fields.find(field => field.path[0] === 'orders')!;
+    assert.equal(field.maxItems, undefined);
+    assert.equal(field.description, 'Only 1 order can run at once.');
+    const options = field.choices!.options;
     const diesel = options.find(option => (option.value as { recipeId: string }).recipeId === 'structure:facilitypowerdiesel:recipe:0');
     assert.equal(diesel?.label, 'Power');
     assert.deepEqual(diesel?.details?.metrics?.find(metric => metric.label === 'Power'), {
@@ -71,6 +77,19 @@ test('power-generating recipes expose a named output and unscaled MW in their br
     const mixed = oil.fields[0]!.choices!.options.find(option => option.label === 'Sulfur, Power');
     assert.ok(mixed?.details?.sections?.some(section => section.title === 'Outputs' && section.rows.some(row => row.label === 'Sulfur')));
     assert.equal(mixed?.details?.metrics?.find(metric => metric.label === 'Power')?.value, 16);
+});
+
+test('queued production records are muted by saved ID and advance when a slot opens', () => {
+    const recipeId = 'structure:facilitypowerdiesel:recipe:0';
+    const orders = ['active', 'queued', 'later'].map(id => ({ id, recipeId }));
+    const mutedIds = (saved: typeof orders) => {
+        const collection = inspect('facilitypowerdiesel', { 'production-order': { orders: saved } })
+            .components.find(component => component.componentId === 'production-order')!
+            .fields[0]!.choices!.collection!;
+        return Reflect.get(collection, 'mutedRecordIds');
+    };
+    assert.deepEqual(mutedIds(orders), supportsInspectorMutedRecordIds ? ['queued', 'later'] : undefined);
+    assert.deepEqual(mutedIds(orders.slice(1)), supportsInspectorMutedRecordIds ? ['later'] : undefined);
 });
 
 test('the train engine contributes simulation Controls before Storage', () => {

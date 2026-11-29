@@ -1,9 +1,9 @@
 import { foxholeColorLabel } from './color-label.ts';
 import { FOXHOLE_BOARD_UNITS_PER_METRE } from './scene-v2-footprints.ts';
 import { localizedFoxholeCatalog } from './catalog-localization.ts';
-import { resolveFoxholeRecipePowerDelta, resolveFoxholeSdkProductionOrderLimit } from './production-statistics.ts';
+import { foxholeProductionRecords, resolveFoxholeRecipePowerDelta, resolveFoxholeSdkProductionOrderLimit } from './production-statistics.ts';
 import { FOXHOLE_MAINTENANCE_CATEGORIES, includesFoxholeMaintenanceNeighbor, isFoxholeMaintenanceTunnel, normalizeFoxholeMaintenanceFilters, resolveFoxholeMaintenanceCoverage } from './maintenance-supply.ts';
-import { NIXIE_INSPECTOR_MAX_BYTES } from '@nixiejs/extension-sdk/scene-v2';
+import { NIXIE_INSPECTOR_MAX_BYTES, parseNixieInspectorResultV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { NixieComponentJsonObjectV1, NixieInspectorFieldV1,
     NixieInspectorActionV1, NixieInspectorReadoutV1, NixieInspectorRequestV1, NixieInspectorResultV1 } from '@nixiejs/extension-sdk/scene-v2';
 import assets, { productionOutputsByRecipeId, productionRecipesById } from '#foxhole-scene-v2-assets';
@@ -33,6 +33,17 @@ export function inspectFoxholeSceneV2PlanningPath(request: NixieInspectorRequest
         : [] };
 }
 const OWNER = 'nixie.foxhole-planner';
+export const supportsInspectorMutedRecordIds = (() => {
+    // Bundles on earlier SDKs must still return a valid Inspector result.
+    try {
+        parseNixieInspectorResultV1({ contractVersion: 1, components: [{ componentId: 'production-order',
+            fields: [{ path: ['orders'], choices: { presentation: 'add-dialog', options: [],
+                collection: { title: 'Orders', itemLabel: 'Order', pluralLabel: 'Orders', mutedRecordIds: [] } } }] }] });
+        return true;
+    } catch {
+        return false;
+    }
+})();
 function label(value: string, maxLength = 128): string {
     return value.replace(/\p{Cc}/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, maxLength).trimEnd();
 }
@@ -344,10 +355,20 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
                     { title: 'Outputs', preview: true as const, rows: products },
                 ] } }];
     });
+    const maxOrders = resolveFoxholeSdkProductionOrderLimit(String(assetId), asset.production?.maxOrders);
+    // Match the facility-wide slot count used by production statistics.
+    const mutedRecordIds = Array.from(new Set(foxholeProductionRecords(data('production-order')?.orders)
+        .slice(maxOrders).flatMap(order => typeof order.id === 'string' && order.id ? [order.id] : [])));
+    const orderLimitHint = assetId === 'massproduction'
+        ? `Each category can queue up to ${maxOrders} orders, one per player, and runs one at a time.`
+        : assetId === 'factory'
+            ? `Each category can queue up to ${maxOrders} orders and runs one at a time.`
+            : maxOrders === 1 ? 'Only 1 order can run at once.' : `Up to ${maxOrders} orders can run at once, one per player.`;
     result.set('production-order', [{ path: ['orders'], title: 'Production Orders', hidden: !asset.supportsProduction,
-        maxItems: Math.min(64, resolveFoxholeSdkProductionOrderLimit(String(assetId), asset.production?.maxOrders)),
+        description: orderLimitHint,
         choices: { presentation: 'add-dialog', valuePropertyIds: ['recipeId', 'parent'], matchDefaults: { parent: false }, options: recipes,
-            collection: { title: 'Add Production Order', itemLabel: 'Order', pluralLabel: 'Production Orders',
+            collection: { title: 'Add Production Order(s)', itemLabel: 'Order', pluralLabel: 'Production Orders',
+                ...(supportsInspectorMutedRecordIds && mutedRecordIds.length ? { mutedRecordIds } : {}),
                 detailsTitle: 'Recipe Breakdown', countLabel: 'Orders',
                 sectionPresentation: [
                     { title: 'Inputs', displayTitle: 'Production Input', valueFormat: 'count', valueTone: 'cost' },
