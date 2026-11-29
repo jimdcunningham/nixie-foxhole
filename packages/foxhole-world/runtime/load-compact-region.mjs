@@ -1,4 +1,5 @@
 import {createFireStaticResolver,createFireStaticMaterial} from './fire-static.mjs';
+import {createRockSnowBlendResolver} from './rock-snow-blend.mjs';
 import {createContainedWaterResolver} from './contained-water.mjs';
 import {createTerrainMapImageSource} from './terrain-map-image.mjs';
 import {prepareAtlasRetirement} from './atlas-retirement.mjs';
@@ -190,7 +191,12 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
    const material=ctx.mat(prepared.material);material.data.waterTime=time;material.data.waterReflectionStrength=waterReflections?1:0;containedWater.add(material);return material;
   });
   const prepareFire=createFireStaticResolver((original,profile)=>{taskSignal.throwIfAborted();const material=ctx.mat(createFireStaticMaterial(original,profile));material.data.fireTime=time;fireMaterials.add(material);return material;});
-  const prepareMaterials=solidMap?undefined:async source=>new Map([...(await prepareWater(source)),...(await prepareFire(source))]);
+  const prepareRockSnow=category==='rocks'&&!homeRegion
+   ?createRockSnowBlendResolver(name=>ctx.texture(region+'/terrain-live/weather/'+name+'.png',true),ctx.mat)
+   :null;
+  const prepareMaterials=solidMap?undefined:async (source,prototype)=>new Map([
+   ...(await prepareWater(source)),...(await prepareFire(source)),...(prepareRockSnow?await prepareRockSnow(source,prototype):[]),
+  ]);
   try{taskSignal.throwIfAborted();const manifest=bridgesOnly?undefined:await catalog();
    const visibilityData=await metadata();sharedActorVisibility??=createWorldActorVisibility({region,prototypes:visibilityData.prototypes});
    group.world=await loadWorldModels({solidMap,flagSurfacePass:true,region,json:async id=>{taskSignal.throwIfAborted();const value=await modelJson(id);taskSignal.throwIfAborted();return value;},status,root:ctx.root,assetUrl:provider.url,loadModel:ctx.model,signal:taskSignal,batchLayout:'category',catalogResourceFields:true,catalog:manifest,worldData:cellData||await metadata(),visibilityData,actorVisibility:sharedActorVisibility,categories:bridgesOnly?undefined:[category],bridgesOnly,progressive,optimize:modelLod,vegetationDensity,vegetationShadows,windMaterials,prepareMaterials,priorityPosition,

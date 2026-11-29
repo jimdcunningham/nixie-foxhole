@@ -86,7 +86,7 @@ export async function loadWorldModels({region,json,status,root,solidMap=false,fl
  }
  const peer=nativeMaterialPeer(p,(visibilityData||data).prototypes);
  const overrides=(peer?nativeMaterialOverrides(source,peer,await partsFor(peer)):null)||new Map();
- if(prepareMaterials)for(const [original,replacement]of await prepareMaterials(source))overrides.set(original,replacement);
+ if(prepareMaterials)for(const [original,replacement]of await prepareMaterials(source,p))overrides.set(original,replacement);
  let parts=flatten(source,p,overrides.size?overrides:null);if(windMaterials){const lease=windMaterials.acquire(p,parts);windLeases.push(lease);parts=lease.parts;}counts.resources++;return parts;})();partsCache.set(key,promise);return promise;}
  async function lodsFor(p,base){const entry=lodManifest.assets[p.file];if(!entry||p.kind==='building'||!['vegetation','trees','structures','rocks'].includes(p.category))return null;const key=p.file+JSON.stringify(p.anchor||null)+!!(eligibleNightPrototype(p.name)&&nightManifest.assets[p.file]);if(lodCache.has(key))return lodCache.get(key);const promise=(async()=>{try{const materialMap=new Map(base.map(part=>[part.materialName,part.material])),levels=[];for(const level of entry.levels){const source=await loadModel(assetUrl(level.file));sources.push({source,url:assetUrl(level.file)});const parts=flatten(source,p,materialMap);if(parts.some(part=>!materialMap.has(part.materialName)))throw Error('LOD material cannot be matched to native full-detail material');levels.push(parts);counts.lodResources++;}return levels;}catch(e){counts.lodFailures.push({name:p.name,error:String(e)});return null;}})();lodCache.set(key,promise);return promise;}
  let lastPublish=0;

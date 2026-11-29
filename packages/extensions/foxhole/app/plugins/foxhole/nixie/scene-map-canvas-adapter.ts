@@ -285,6 +285,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
     if (import.meta.dev) {
         regionBakeAction.value = Object.assign(bake, {
             cacheInputs: (key: string) => JSON.stringify([
+                'rock-snow-material-v3',
                 mapSettings.value,
                 getFoxholeRegionPosition(FOXHOLE_MAP_REGIONS.find(region => region.key === key)!),
                 plugin.getSpatialWarState(key),
