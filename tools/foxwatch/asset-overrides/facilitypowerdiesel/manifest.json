@@ -1,5 +1,9 @@
 {
   "previewDirection": "ne",
+  "markedCargoOverlay": {
+    "offsetX": 8,
+    "offsetY": 54
+  },
   "lineOfSightPolygons": [
     {
       "shape": [
