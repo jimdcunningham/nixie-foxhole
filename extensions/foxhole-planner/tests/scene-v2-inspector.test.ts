@@ -10,12 +10,12 @@ import assets, { productionOutputsByRecipeId } from '#foxhole-scene-v2-assets';
 
 const manifest = parseNixieExtensionManifestV1(JSON.parse(await readFile(new URL('../nixie.extension.json', import.meta.url), 'utf8')));
 const provider = manifest.contributes.inspectorProviders![0]!;
-function inspect(assetId: string, overrides: Record<string, Record<string, unknown>> = {}, faction?: string, locale?: string) {
+function inspect(assetId: string, overrides: Record<string, Record<string, unknown> | undefined> = {}, faction?: string, locale?: string) {
     const data = { 'asset': { catalogId: 'foxhole.structures', assetId }, 'appearance': {}, 'modification': { selections: [] },
         'cargo': { items: [] }, 'production-order': { orders: [] }, 'socket-attachments': { attachments: [] }, ...overrides };
-    const subject = { entityId: 'fixture', revision: 1, components: Object.entries(data).map(([componentId, value]) => ({
+    const subject = { entityId: 'fixture', revision: 1, components: Object.entries(data).flatMap(([componentId, value]) => value ? [{
         ownerId: manifest.id, componentId, version: 1, definitionAvailable: true, data: value,
-    })) };
+    }] : []) };
     const request = projectNixieInspectorSubjectV1(subject as Parameters<typeof projectNixieInspectorSubjectV1>[0], manifest.id, provider);
     if (locale) request.locale = locale;
     if (faction) request.settings = { 'foxhole.assets.filter.faction': faction };
@@ -79,6 +79,20 @@ test('power-generating recipes expose a named output and unscaled MW in their br
     assert.equal(mixed?.details?.group, 'Power Station (Sulfuric Reactor)');
     assert.ok(mixed?.details?.sections?.some(section => section.title === 'Outputs' && section.rows.some(row => row.label === 'Sulfur')));
     assert.equal(mixed?.details?.metrics?.find(metric => metric.label === 'Power')?.value, 16);
+});
+
+test('storage and production-only assets expose the same detached overlay controls', () => {
+    for (const [result, componentId] of [
+        [inspect('facilitytransferresource'), 'cargo'],
+        [inspect('facilitypowerdiesel', { cargo: undefined }), 'production-order'],
+    ] as const) {
+        const group = result.layout?.previewControls?.[0];
+        assert.equal(group?.componentId, componentId);
+        assert.equal(group?.title, 'Storage / Production Overlay');
+        assert.equal(group?.resetLabel, 'Reset Offset Overrides');
+        assert.equal(group?.handoff?.property, 'markedCargoOverlay');
+        assert.deepEqual(group?.fields.map(field => field.exportKey), ['offsetX', 'offsetY']);
+    }
 });
 
 test('queued production records are muted by saved ID and advance when a slot opens', () => {

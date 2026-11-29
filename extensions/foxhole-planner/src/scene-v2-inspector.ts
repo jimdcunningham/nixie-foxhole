@@ -283,12 +283,6 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
                     const hint = formatFoxholeStockpileLimits(group);
                     return { value: group.key, label: stockpileLabels.get(group.key)!, ...(hint ? { hint } : {}) };
                 }) } } } : {}) }]);
-    if (cargo && (groups.length || cargoOptions.length || Array.isArray(cargoItems) && cargoItems.length)) {
-        result.get('cargo')!.push(
-            { path: ['cargoOffsetX'], title: 'Offset X (px)', suffix: 'px', preview: cargo.offsetX },
-            { path: ['cargoOffsetY'], title: 'Offset Y (px)', suffix: 'px', preview: cargo.offsetY },
-        );
-    }
     const hasUpgrade = selections.some(selection => typeof selection.slotId === 'string' && typeof selection.variantId === 'string'
         && asset.modifications[selection.slotId]?.variants[selection.variantId]?.isUpgrade);
     const productionActions = new Map<string, NixieInspectorActionV1>();
@@ -395,6 +389,14 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
                     { id: 'upgrades', label: 'Show All Upgrades', icon: 'ph:circles-three-plus', enabled: true },
                 ] } },
     }, { path: ['disabled'], hidden: true }]);
+    const overlayComponentId = data('cargo') && (groups.length || cargoOptions.length || (Array.isArray(cargoItems) && cargoItems.length))
+        ? 'cargo' : asset.supportsProduction && data('production-order') ? 'production-order' : undefined;
+    if (overlayComponentId) {
+        result.get(overlayComponentId)!.push(
+            { path: ['cargoOffsetX'], title: 'Offset X', suffix: 'px', preview: cargo?.offsetX ?? 0 },
+            { path: ['cargoOffsetY'], title: 'Offset Y', suffix: 'px', preview: cargo?.offsetY ?? 0 },
+        );
+    }
     result.set('socket-attachments', [{ path: ['attachments'], hidden: true }]);
     const connector = data('spline-connector') ? inspectFoxholeSceneV2SplineConnector(request).components[0] : undefined;
     if (connector) {
@@ -453,8 +455,8 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
             frame: resolveFoxholeSceneV2HitboxFrame(request.subject, String(assetId), asset),
             defaults: resolveFoxholeDefaultHitboxPolygons(asset, wallSelections.map(selection =>
                 asset.modifications[selection.slotId]!.variants[selection.variantId]!)).slice(0, 128) } } : {}),
-        ...(data('cargo') && result.get('cargo')?.some(field => field.preview !== undefined) ? { previewControls: [{
-            componentId: 'cargo', title: 'Offset', resetLabel: 'Reset Offset Overrides', fields: [
+        ...(overlayComponentId ? { previewControls: [{
+            componentId: overlayComponentId, title: 'Storage / Production Overlay', resetLabel: 'Reset Offset Overrides', fields: [
                 { propertyId: 'cargoOffsetX', label: 'X', exportKey: 'offsetX' },
                 { propertyId: 'cargoOffsetY', label: 'Y', exportKey: 'offsetY' },
             ], handoff: { label: 'Copy Handoff Prompt', property: 'markedCargoOverlay', before: [
