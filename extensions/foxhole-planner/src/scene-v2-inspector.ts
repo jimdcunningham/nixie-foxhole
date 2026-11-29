@@ -83,7 +83,8 @@ export function inspectFoxholeSceneV2SplineConnector(request: NixieInspectorRequ
         ...['startX', 'startY', 'startRotation', 'startHandleLength', 'endX', 'endY', 'endRotation', 'endHandleLength',
             'minLength', 'maxLength', 'minRadius', 'maxRadius', 'maxBuffer', 'maxTargetAngleDeg', 'maxArcAngleDeg',
             'startSocketName', 'endSocketName', 'startAttachmentNodeId', 'startAttachmentSocketName',
-            'endAttachmentNodeId', 'endAttachmentSocketName'].map(property => ({ path: [property], hidden: true })),
+            'endAttachmentNodeId', 'endAttachmentSocketName', 'startFixedRailEnd', 'endFixedRailEnd']
+            .map(property => ({ path: [property], hidden: true })),
         { path: ['curveT'], title: 'Curvature', hidden: !usesPipeCurveScale(asset?.connector?.pathStyle, key, asset?.connector) },
         ...['blueprint', 'tint', 'brightness'].map(property => ({ path: [property], hidden: true })),
     ];

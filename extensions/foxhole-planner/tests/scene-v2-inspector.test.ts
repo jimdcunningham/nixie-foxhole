@@ -304,6 +304,9 @@ test('catalog and standalone spline stencils expose only applicable authoring co
         assert.equal(layout?.title, 'Foxhole', product.id);
         assert.equal(layout?.summary?.identifier, '#' + spline.data.foxholeKey, product.id);
         const visible = result.components[0]!.fields.filter(field => !field.hidden).map(field => field.path[0]);
+        for (const property of ['startFixedRailEnd', 'endFixedRailEnd']) {
+            assert.equal(result.components[0]!.fields.find(field => field.path[0] === property)?.hidden, true, product.id);
+        }
         assert.equal(layout?.tabs.some(tab => tab.componentIds.includes('spline-connector')), visible.length > 0, product.id);
         assert.ok(!visible.includes('minLength') && !visible.includes('startAttachmentNodeId'));
         assert.ok(!visible.includes('blueprint') && !visible.includes('tint') && !visible.includes('brightness'));
