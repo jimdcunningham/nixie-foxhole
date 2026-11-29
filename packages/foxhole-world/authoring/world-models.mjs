@@ -14,6 +14,7 @@ import {craneSpawnPlacements} from './crane-spawn-placements.mjs';
 import {isMirroredTransform,createMirroredGeometryCache} from './mirrored-geometry.mjs';
 import {solidMapColors} from '../runtime/solid-map-materials.mjs';
 import {modelMaterialNames} from '../runtime/model-material-names.mjs';
+import {applyCoastalRockRoughness} from '../runtime/coastal-rock-roughness.mjs';
 import {BridgeRoadSeams} from './bridge-road-seams.mjs';
 import{eligibleNightPrototype,emitterShapes,placeEmitter}from'./night-light-policy.mjs';
 import{createDistanceLod,setLodSlotVisible}from'./distance-lod.mjs';
@@ -84,6 +85,7 @@ export async function loadWorldModels({region,json,status,root,solidMap=false,fl
    }
   }
  }
+ if(!solidMap)applyCoastalRockRoughness(source,p);
  const peer=nativeMaterialPeer(p,(visibilityData||data).prototypes);
  const overrides=(peer?nativeMaterialOverrides(source,peer,await partsFor(peer)):null)||new Map();
  if(prepareMaterials)for(const [original,replacement]of await prepareMaterials(source,p))overrides.set(original,replacement);
