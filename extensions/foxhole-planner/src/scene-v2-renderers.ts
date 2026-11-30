@@ -35,7 +35,7 @@ import {
     resolveFoxholeStructurePlacement,
 } from './structure-placement.ts';
 import { createFoxholeBarbedWireSplineGeometry, createFoxholeSandbagSplineGeometry } from './modification-spline.ts';
-import { resolveFoxholeConnectorSelectionGeometry } from './connector-selection-geometry.ts';
+import { foxholeRailSelectionOutline, resolveFoxholeConnectorSelectionGeometry } from './connector-selection-geometry.ts';
 import { renderFoxholeStructureRangeOverlays, renderFoxholeStructureFiringVolumes } from './scene-v2-structure-range-overlays.ts';
 import { resolveFoxholeBunkerSpotlightLights, showFoxholeBunkerSpotlightGlow } from './bunker-spotlights.ts';
 import { createFoxholeSpotlightBeamGraphics } from './spotlight-beam.ts';
@@ -768,9 +768,12 @@ function renderFoxholeSceneV2EntityPlan(
             ? renderPlanarTrench(entity, rendered, splineAsset,
                 assetMetadataById[rendered.foxholeKey === 'trenchconnectort3' ? 'trencht3' : 'trencht1']?.renderLayers.floor, settings)
             : renderFoxholeSceneV2SplineConnector(destroyedAsset ? { ...rendered, ...appearance } : rendered, splineAsset, destroyedAsset);
+        const localOutline = settings?.['nixie.scene.selectionOutline'] === true
+            ? foxholeRailSelectionOutline(resolved, splineAsset, spatialResolved.startZ, spatialResolved.endZ) : undefined;
         return {
             schemaVersion: 1,
             selectionGeometry: { ...resolveFoxholeConnectorSelectionGeometry(resolved, splineAsset, content), geometryHandles,
+                ...(localOutline ? { localOutline } : {}),
                 ...(wheel ? { geometryWheelControl: wheel } : {}) },
             ...(spatial ? { spatial: spatial } : {}),
             root: { id: 'root', kind: 'group', children: [...content, ...renderFoxholeConnectorGuides(resolved,

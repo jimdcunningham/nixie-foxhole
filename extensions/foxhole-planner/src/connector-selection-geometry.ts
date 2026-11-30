@@ -4,6 +4,29 @@ import { resolveConnectorBehavior, resolveConnectorVisualPathStyle } from './con
 import { FOXHOLE_POWERLINE_CORE_WIDTH } from './powerline-stroke.ts';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
+import { sampleFoxholeSceneV2Connector } from './scene-v2-connector-path.ts';
+
+export function foxholeRailSelectionOutline(data: FoxholeSceneV2SplineConnectorData,
+    asset: FoxholeSceneV2AssetMetadata | undefined, startZ = 0, endZ = 0) {
+    if (!resolveConnectorBehavior(data.foxholeKey, asset?.connector).railTrack) return;
+    const path = sampleFoxholeSceneV2Connector(data, asset);
+    if (path.totalLength <= 1e-6) return;
+    const radius = Math.max(4, (asset?.renderLayers.underlay?.height ?? asset?.renderLayers.span?.height ?? 19) / 2);
+    const left = [], right = [];
+    const count = Math.min(128, path.points.length);
+    for (let i = 0; i < count; i++) {
+        const index = Math.round(i * (path.points.length - 1) / (count - 1));
+        const point = path.points[index]!;
+        const before = path.points[Math.max(0, index - 1)]!;
+        const after = path.points[Math.min(path.points.length - 1, index + 1)]!;
+        const tangent = Math.atan2(after.y - before.y, after.x - before.x);
+        const dx = -Math.sin(tangent) * radius, dy = Math.cos(tangent) * radius;
+        const z = startZ + (endZ - startZ) * path.lengths[index]! / path.totalLength;
+        left.push({ x: point.x + dx, y: point.y + dy, z });
+        right.push({ x: point.x - dx, y: point.y - dy, z });
+    }
+    return [...left, ...right.reverse()];
+}
 
 /** Bounds for the rendered spline leaves only; guides and socket overlays are excluded by the caller. */
 function renderedPoints(nodes: readonly NixieExtensionRenderNodeV1[], asset?: FoxholeSceneV2AssetMetadata) {

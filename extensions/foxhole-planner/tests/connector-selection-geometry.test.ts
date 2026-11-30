@@ -5,12 +5,35 @@ import { parseNixieExtensionRenderPlanV1 } from '@nixiejs/extension-sdk/scene-v2
 import { renderFoxholeSceneV2SplineConnector } from '../src/scene-v2-spline-connectors.ts';
 import test from 'node:test';
 import { parseNixieSelectionGeometryV1 } from '@nixiejs/extension-sdk/scene-v2';
-import { resolveFoxholeConnectorSelectionGeometry } from '../src/connector-selection-geometry.ts';
+import { foxholeRailSelectionOutline, resolveFoxholeConnectorSelectionGeometry } from '../src/connector-selection-geometry.ts';
 import type { FoxholeSceneV2SplineConnectorData } from '../src/scene-v2-spline-connectors.ts';
 
 const data: FoxholeSceneV2SplineConnectorData = { foxholeKey: 'powerline', startX: 10, startY: 20, startRotation: 0,
     endX: 110, endY: 120, endRotation: Math.PI, minLength: 0, maxLength: 1000, minRadius: 0, maxRadius: 1000,
     maxBuffer: 0, curveT: 0, blueprint: false };
+
+for (const key of ['railtracksplinefoundation', 'smallrailtracksplinefoundation']) {
+    test(key + ' outlines the curved bed and leaves the empty corner outside', () => {
+        const outline = foxholeRailSelectionOutline({ ...data, foxholeKey: key, startX: 0, startY: 0,
+            endX: 400, endY: 400, endRotation: -Math.PI / 2, minRadius: 48 }, assets[key], 12, 44)!;
+        assert.ok(outline.length > 4 && outline.length <= 256);
+        assert.equal(outline[0]!.z, 12);
+        assert.equal(outline[outline.length / 2 - 1]!.z, 44);
+        const contains = (x: number, y: number) => {
+            let inside = false;
+            for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+                const a = outline[i]!, b = outline[j]!;
+                if ((a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+            }
+            return inside;
+        };
+        const middle = Math.floor(outline.length / 4);
+        const a = outline[middle]!, b = outline[outline.length - 1 - middle]!;
+        assert.equal(contains((a.x + b.x) / 2, (a.y + b.y) / 2), true);
+        assert.equal(contains(25, 375), false);
+        assert.deepEqual(parseNixieSelectionGeometryV1({ contractVersion: 1, localOutline: outline }).localOutline, outline);
+    });
+}
 test('power-line selection uses its oriented core stroke and every connector retains its endpoint midpoint', () => {
     const before = structuredClone(data);
     const geometry = resolveFoxholeConnectorSelectionGeometry(data);
