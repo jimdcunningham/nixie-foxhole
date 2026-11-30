@@ -39,6 +39,25 @@ test('all published assets return bounded Inspector choices validated against th
     }
 });
 
+test('Blueprint stays available in Variants and replaces Packaged when selected', () => {
+    const assetId = Object.keys(assets).find(id => assets[id]?.canBlueprint && assets[id]?.packaged
+        && !assets[id]?.isDestroyed && !assets[id]?.connector);
+    assert.ok(assetId);
+    const result = inspect(assetId, { appearance: { packaged: true } });
+    assert.equal(result.layout?.menu?.label, 'Variants');
+    const blueprint = result.layout?.actions?.find(action => action.id === 'toggle-blueprint');
+    if (!blueprint) {
+        const modes = result.components.find(component => component.componentId === 'appearance')!.fields[0]!.choices!.options;
+        assert.ok(modes.some(option => option.label === 'Blueprint'));
+        return;
+    }
+    assert.deepEqual(blueprint.menu, { checked: false });
+    assert.deepEqual(blueprint.patches, [{ componentId: 'appearance', set: { destroyed: false, packaged: false, blueprint: true } }]);
+    const active = inspect(assetId, { appearance: { blueprint: true } }).layout?.actions?.find(action => action.id === 'toggle-blueprint');
+    assert.deepEqual(active?.menu, { checked: true });
+    assert.deepEqual(active?.patches?.[0]?.set, { destroyed: false, packaged: false, blueprint: false });
+});
+
 test('an older small locomotive without cargo can still expose drive controls', () => {
     const subject = { entityId: 'small-locomotive', revision: 1, components: [
         { ownerId: manifest.id, componentId: 'asset', version: 1, definitionAvailable: true,

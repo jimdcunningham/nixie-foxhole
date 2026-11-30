@@ -80,9 +80,11 @@ function connectorVariantMenu(key: string, asset: (typeof assets)[string] | unde
 }
 
 function blueprintInspectorAction(componentId: string, data: NixieComponentJsonObjectV1): NixieInspectorActionV1 {
-    const checked = data.blueprint === true;
+    const appearance = componentId === 'appearance';
+    const checked = data.blueprint === true && (!appearance || (data.destroyed !== true && data.packaged !== true));
     return { id: 'toggle-blueprint', label: 'Blueprint', icon: 'ph:blueprint',
-        ...{ menu: { checked } }, patches: [{ componentId, set: { blueprint: !checked } }] };
+        ...{ menu: { checked } }, patches: [{ componentId,
+            set: { ...(appearance ? { destroyed: false, packaged: false } : {}), blueprint: !checked } }] };
 }
 
 export function inspectFoxholeSceneV2SplineConnector(request: NixieInspectorRequestV1): NixieInspectorResultV1 {
@@ -456,9 +458,11 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
     const hitboxKey = String(assetId).toLowerCase();
     const splineKey = data('spline-connector')?.foxholeKey;
     const splineMenu = typeof splineKey === 'string' ? connectorVariantMenu(splineKey, assets[splineKey]) : undefined;
-    const blueprint = !supportsInspectorMenuActions || appearance.destroyed === true || appearance.packaged === true
-        ? undefined : splineMenu ? blueprintInspectorAction('spline-connector', data('spline-connector')!)
-            : !connector && asset.canBlueprint && !asset.isDestroyed ? blueprintInspectorAction('appearance', appearance) : undefined;
+    const blueprint = supportsInspectorMenuActions
+        ? splineMenu
+            ? blueprintInspectorAction('spline-connector', data('spline-connector')!)
+            : !connector && asset.canBlueprint && !asset.isDestroyed ? blueprintInspectorAction('appearance', appearance) : undefined
+        : undefined;
     const response: NixieInspectorResultV1 = { contractVersion: 1, layout: {
         title: 'Foxhole',
         batch: { label: 'Foxhole Nodes', hint: 'Batch edit the selected Foxhole nodes.' },
