@@ -1,6 +1,68 @@
 import {DEPTH_VIEW_PLACEHOLDER,EMPTY_BUFFER_RESOURCE,PostEffect,FullscreenPass} from '@pixi/3d';
 import {SsaoEffect} from '@pixi/3d/extras';
 import {projectionAwareSsao} from './ssao-projection.mjs';
+
+const fixedSampleCount = 32;
+const fixedHemisphere = Array.from({length: fixedSampleCount}, (_, i) => {
+ const f = Math.fround;
+ const angle = f(i * f(2.3999632));
+ const r = f(Math.sqrt((i + 0.5) / fixedSampleCount));
+ return [
+  f(f(Math.cos(angle)) * r),
+  f(f(Math.sin(angle)) * r),
+  f(Math.sqrt(Math.max(1 - f(r * r), 0))),
+  f(f(0.2) + f(f(f(0.8) * i) / fixedSampleCount)),
+ ];
+});
+
+// Pixi's kernel direction and radius multiplier depend only on its sample index
+// and count. Keep the per-pixel rotation, projection and depth comparisons.
+function precomputeSsaoSamples(fragment) {
+ const gpu = fragment.gpu.replace(
+  /let fi = f32\(i\);\s*let ang = fi \* 2\.3999632;[\s\S]*?let samplePos = P \+ dir \* \(radius \* \(0\.2 \+ 0\.8 \* fi \/ fx\.uRange\.y\)\);/,
+  `let localSample = foxholeSsaoSample(i, fx.uRange.y);
+    let dir = tangent * (localSample.x * rc - localSample.y * rs)
+      + bitangent * (localSample.x * rs + localSample.y * rc) + N * localSample.z;
+    let samplePos = P + dir * (radius * localSample.w);`,
+ );
+ const gl = fragment.gl.replace(
+  /float fi = float\(i\);\s*float ang = fi \* 2\.3999632;[\s\S]*?vec3 samplePos = P \+ dir \* \(radius \* \(0\.2 \+ 0\.8 \* fi \/ uRange\.y\)\);/,
+  `vec4 localSample = foxholeSsaoSample(i, uRange.y);
+    vec3 dir = tangent * (localSample.x * rc - localSample.y * rs)
+      + bitangent * (localSample.x * rs + localSample.y * rc) + N * localSample.z;
+    vec3 samplePos = P + dir * (radius * localSample.w);`,
+ );
+ const samples = type => fixedHemisphere.map(row => `${type}(${row.join(', ')})`).join(',\n  ');
+ const wgslKernel = `
+const foxholeSsaoSamples = array<vec4<f32>, ${fixedSampleCount}>(
+  ${samples('vec4<f32>')}
+);
+fn foxholeSsaoSample(i: i32, count: f32) -> vec4<f32> {
+  if (count == ${fixedSampleCount}.0) { return foxholeSsaoSamples[i]; }
+  let fi = f32(i);
+  let angle = fi * 2.3999632;
+  let r = sqrt((fi + 0.5) / count);
+  return vec4<f32>(cos(angle) * r, sin(angle) * r, sqrt(max(1.0 - r * r, 0.0)), 0.2 + 0.8 * fi / count);
+}
+`;
+ const glslKernel = `
+const vec4 foxholeSsaoSamples[${fixedSampleCount}] = vec4[${fixedSampleCount}](
+  ${samples('vec4')}
+);
+vec4 foxholeSsaoSample(int i, float count) {
+  if (count == ${fixedSampleCount}.0) { return foxholeSsaoSamples[i]; }
+  float fi = float(i);
+  float angle = fi * 2.3999632;
+  float r = sqrt((fi + 0.5) / count);
+  return vec4(cos(angle) * r, sin(angle) * r, sqrt(max(1.0 - r * r, 0.0)), 0.2 + 0.8 * fi / count);
+}
+`;
+ return {
+  gpu: gpu === fragment.gpu ? gpu : wgslKernel + gpu,
+  gl: gl === fragment.gl ? gl : glslKernel + gl,
+ };
+}
+
 // beta.2's SSAO leaves sceneDepth in the shared sampled-depth slot. On the next
 // frame WebGPU rejects writing that same texture as an attachment. Restore the
 // placeholder immediately after each effect draw, before the pool reuses depth.
@@ -10,7 +72,10 @@ export class SafeSsaoEffect extends SsaoEffect {
  build(graph,io){
   const addPass=graph.addPass;
   graph.addPass=function(pass){
-   if(pass.name==='ssao:compute'&&!graph.hasSceneOutput)pass._fragment=projectionAwareSsao(pass._fragment);
+   if(pass.name==='ssao:compute'){
+    if(!graph.hasSceneOutput)pass._fragment=projectionAwareSsao(pass._fragment);
+    pass._fragment=precomputeSsaoSamples(pass._fragment);
+   }
    if(pass.name==='ssao:merge'){
     // Finish in the existing AO merge instead of introducing a second presenter.
     // Keep the source's display-space daylight balance and film contrast local
