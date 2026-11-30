@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { parseNixieExtensionManifestV1, validateNixieComponentDataV1 } from '@nixiejs/extension-sdk';
+import { parseNixieExtensionManifestV1, parseNixieExtensionRenderPlanV1, validateNixieComponentDataV1 } from '@nixiejs/extension-sdk';
 import { projectNixieInspectorSubjectV1, validateNixieInspectorResultV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { NixieExtensionRenderNodeV1, NixieComponentEntitySnapshotV1 } from '@nixiejs/extension-sdk/scene-v2';
 import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
@@ -82,6 +82,20 @@ test('triangulation product uses authored edge points and renders its fitted rad
     assert.equal(entity.components[0]!.data.meterPixels, 32);
     assert.ok(rendered.some(node => node.kind === 'text' && node.text.includes('7.1m')));
     assert.ok(rendered.some(node => node.kind === 'graphics' && node.commands.some(command => command.op === 'circle')));
+});
+
+test('map-scale dashed triangulations fit the render plan budget', () => {
+    const entity = subject('triangulation', [0, 0, 8192, 28672, 57344, 40960]);
+    for (const renderScale of [1, 0.05, 100]) {
+        const plan = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(entity, {
+            contractVersion: 1, entities: [entity], viewport: { renderScale },
+        }));
+        const rendered = nodes(plan.root);
+        const graphics = rendered.find(node => node.kind === 'graphics');
+        assert.equal(graphics?.commands.filter(command => command.op === 'circle').length, 5);
+        assert.ok(graphics?.commands.some(command => command.op === 'stroke' && command.alpha === 0.65));
+        assert.ok(rendered.some(node => node.kind === 'text' && node.text.endsWith('m')));
+    }
 });
 
 test('range render plans declare their authored center as the host rotation origin', () => {

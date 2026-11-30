@@ -2,6 +2,7 @@ import type {
     NixieExtensionGraphicsCommandV1,
     NixieExtensionRenderNodeV1,
 } from '@nixiejs/extension-sdk/scene-v2';
+import { NIXIE_EXTENSION_RENDER_PLAN_MAX_GRAPHICS_COMMANDS } from '@nixiejs/extension-sdk';
 
 export interface FoxholeSceneV2TriangulationData {
     edgePoints: number[];
@@ -205,21 +206,17 @@ function pushStroke(
     });
 }
 
-function pushStyledStroke(
+function pushDashedStroke(
     commands: NixieExtensionGraphicsCommandV1[],
     points: readonly Point[],
     data: FoxholeSceneV2TriangulationData,
-    renderScale: number,
-    alpha = data.strokeAlpha,
+    dashLength: number,
+    stride: number,
+    alpha: number,
 ): void {
-    if (data.strokeStyle === 'solid') {
-        pushStroke(commands, points, data, alpha);
-        return;
-    }
     const { lengths, totalLength } = pathMetrics(points);
-    const dashLength = Math.max(data.strokeDashLength * renderScale, data.strokeWidth, 2);
-    const gapLength = Math.max(data.strokeDashGap * renderScale, 1);
-    for (let cursor = 0; cursor < totalLength; cursor += dashLength + gapLength) {
+    for (let index = 0; index * stride < totalLength; index++) {
+        const cursor = index * stride;
         const start = pointAlongPath(points, lengths, cursor);
         const end = pointAlongPath(points, lengths, Math.min(totalLength, cursor + dashLength));
         if (start && end) {
@@ -247,17 +244,25 @@ function graphicsCommands(
             y: fit.centerY + (Math.sin(angle) * fit.radius),
         };
     });
-    pushStyledStroke(commands, circlePoints, renderedData, renderScale);
+    const center = { x: fit.centerX, y: fit.centerY };
+    const paths = [{ points: circlePoints, alpha: data.strokeAlpha }];
     if (data.showSpokes) {
-        for (const edgePoint of edgePoints) {
-            pushStyledStroke(
-                commands,
-                [{ x: fit.centerX, y: fit.centerY }, edgePoint],
-                renderedData,
-                renderScale,
-                data.spokeAlpha,
-            );
+        for (const point of edgePoints) paths.push({ points: [center, point], alpha: data.spokeAlpha });
+    }
+    if (data.strokeStyle === 'dashed') {
+        const dashLength = Math.max(data.strokeDashLength * renderScale, renderedData.strokeWidth, 2);
+        const stride = dashLength + Math.max(data.strokeDashGap * renderScale, 1);
+        const markerCommands = 2 + (data.showEdgeMarkers ? edgePoints.length * 2 : 0);
+        // Each dash emits three commands. Reserve the remaining markers and one
+        // rounding slot per path so even very long circles and spokes stay whole.
+        const dashBudget = Math.floor((NIXIE_EXTENSION_RENDER_PLAN_MAX_GRAPHICS_COMMANDS - commands.length - markerCommands) / 3) - paths.length;
+        const totalLength = paths.reduce((sum, path) => sum + pathMetrics(path.points).totalLength, 0);
+        const stretch = Math.max(1, totalLength / (dashBudget * stride));
+        for (const { points, alpha } of paths) {
+            pushDashedStroke(commands, points, renderedData, dashLength * stretch, stride * stretch, alpha);
         }
+    } else {
+        for (const { points, alpha } of paths) pushStroke(commands, points, renderedData, alpha);
     }
     if (data.showEdgeMarkers) {
         for (const edgePoint of edgePoints) {
