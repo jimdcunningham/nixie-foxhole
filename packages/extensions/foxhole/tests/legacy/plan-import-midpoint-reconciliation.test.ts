@@ -12,10 +12,49 @@ import type { LegacyPlanSave } from '../../app/plugins/foxhole/legacy/plan-types
 import { resolveFoxholeBuildSocketPosition } from '../../app/plugins/foxhole/nixie/structure-socket-resolution.ts';
 import { resolveFacilityPipeSideSocketsFromPath } from '../../app/plugins/foxhole/nixie/connector-side-sockets.ts';
 import { resolveLegacyPlanSocketName } from '../../app/plugins/foxhole/legacy/plan-socket-id-map.ts';
+import { convertNixieSceneV1ToV2 } from '#nixie-internal/desktop-extensions/scene-v2-conversion.ts';
+import { convertFoxholeSceneV1NodeToV2 } from '../../app/plugins/foxhole/nixie/scene-v2-conversion.ts';
+import { railPathSocket } from '../../../../../extensions/foxhole-planner/src/rail-path-sockets.ts';
+import { sampleFoxholeSceneV2Connector } from '../../../../../extensions/foxhole-planner/src/scene-v2-connector-path.ts';
+import type { FoxholeSceneV2SplineConnectorData } from '../../../../../extensions/foxhole-planner/src/scene-v2-spline-connectors.ts';
 
 const manifest = getFoxholeManifest('/foxhole/assets/');
 const structureCatalog = buildFoxholeStructureCatalog(manifest);
 const itemCatalog = buildFoxholeItemCatalog(manifest);
+
+for (const key of ['rail_large_gauge', 'rail_small_gauge']) {
+    test(`restores a recorded ${key} branch as a reciprocal rail-path junction`, async () => {
+        const result = await new LegacyPlanImporter({ structureCatalog, itemCatalog }).importSave({
+            version: '1.0.5',
+            entities: [
+                { id: 1, key, x: 0, y: 0, rotation: 0, bezier: [{ x: 0, y: 0, rotation: 180 }, { x: 600, y: 0, rotation: 0 }],
+                    connections: { 2: { 2: 0 } } },
+                { id: 2, key, x: 240, y: 0, rotation: 0, bezier: [{ x: 0, y: 0, rotation: 180 }, { x: 240, y: 120, rotation: 0 }],
+                    connections: { 0: { 1: 2 } } },
+                { id: 3, key, x: 360, y: 0, rotation: 0, bezier: [{ x: 0, y: 0, rotation: 180 }, { x: 240, y: 120, rotation: 0 }] },
+            ],
+        });
+        const state = (id: number) => result.boardSnapshots.find(row => row.id === `legacy-${id}`)!.state as FoxholeSplineConnectorState;
+        const [station] = Object.keys(state(1).socketAttachments ?? {});
+        assert.match(station ?? '', /^RailPath-\d+-f$/);
+        assert.deepEqual(state(1).socketAttachments?.[station!], { nodeId: 'legacy-2', socketName: 'BackSocket' });
+        assert.deepEqual(state(2).startAttachment, { nodeId: 'legacy-1', socketName: station });
+        assert.equal(state(3).startAttachment, undefined);
+        assert.equal(result.report.unresolvedSocketFindings.length, 0);
+        const scene = convertNixieSceneV1ToV2(result.boardSnapshots, { nodeConverters: [convertFoxholeSceneV1NodeToV2] });
+        const [host, spur] = scene.content.entities;
+        const links = host?.components.find(component => component.componentId === 'socket-attachments')?.data.attachments;
+        const mainSpline = host?.components.find(component => component.componentId === 'spline-connector')?.data as unknown as FoxholeSceneV2SplineConnectorData;
+        const spline = spur?.components.find(component => component.componentId === 'spline-connector')?.data;
+        assert.deepEqual(links, [{ localSocketName: station, targetEntityId: spur?.entityId, targetSocketName: 'BackSocket' }]);
+        assert.equal(spline?.startAttachmentNodeId, host?.entityId);
+        assert.equal(spline?.startAttachmentSocketName, station);
+        const socket = railPathSocket(mainSpline.foxholeKey, sampleFoxholeSceneV2Connector(mainSpline), station!);
+        assert.ok(socket);
+        const actual = worldPoint(state(1), socket), branchStart = worldPoint(state(2), state(2).start);
+        assert.ok(Math.hypot(actual.x - branchStart.x, actual.y - branchStart.y) < 0.1);
+    });
+}
 
 function worldPoint(state: FoxholeSplineConnectorState, local: { x: number; y: number; }) {
     const cos = Math.cos(state.rotation);

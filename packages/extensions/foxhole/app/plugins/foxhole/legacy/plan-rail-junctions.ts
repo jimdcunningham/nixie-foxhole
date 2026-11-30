@@ -1,0 +1,65 @@
+import type { BoardNodeSnapshot } from '#nixie/plugins/nixie/board/types/node.ts';
+import { nearestRailPathSocket, railPathSocketPolicy } from '../../../../../../../extensions/foxhole-planner/src/rail-path-sockets.ts';
+import { sampleConnectorSplinePath } from '../../../../../../../extensions/foxhole-planner/src/spline-ribbon-mesh.ts';
+import type { FoxholeSplineConnectorState } from '../nixie/spline-connector.ts';
+import { isLegacyRailAlongBezierSocket } from './plan-legacy-ignored-sockets.ts';
+import type { LegacySocketAttachmentFinding } from './plan-socket-mapper.ts';
+
+type Rail = { legacyId: number; legacyKey?: string | null; foxholeKey: string; connections?: Record<string, Record<string, number | string>> | null };
+
+export function restoreLegacyRailJunctions(entities: readonly Rail[], snapshots: readonly BoardNodeSnapshot[], ids: ReadonlyMap<number, string>) {
+    const byLegacyId = new Map(entities.map(entity => [entity.legacyId, entity]));
+    const byId = new Map(snapshots.map(snapshot => [snapshot.id, snapshot]));
+    const seen = new Set<string>();
+    const findings: LegacySocketAttachmentFinding[] = [];
+    const isPath = (entity: Rail, socket: string | number) =>
+        isLegacyRailAlongBezierSocket(entity.foxholeKey, socket, entity);
+    for (const entity of entities) for (const [socket, peers] of Object.entries(entity.connections ?? {})) {
+        if (!peers || typeof peers !== 'object') continue;
+        for (const [peerId, peerSocket] of Object.entries(peers)) {
+            const peer = byLegacyId.get(Number(peerId));
+            if (!peer || peer === entity) continue;
+            const [host, hostSocket, branch, branchSocket] = isPath(entity, socket)
+                ? [entity, Number(socket), peer, Number(peerSocket)] : [peer, Number(peerSocket), entity, Number(socket)];
+            if (!isPath(host, hostSocket) || (branchSocket !== 0 && branchSocket !== 1)) continue;
+            const key = `${host.legacyId}:${hostSocket}:${branch.legacyId}:${branchSocket}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            const hostId = ids.get(host.legacyId), branchId = ids.get(branch.legacyId);
+            const main = byId.get(hostId ?? '')?.state as FoxholeSplineConnectorState | undefined;
+            const spur = byId.get(branchId ?? '')?.state as FoxholeSplineConnectorState | undefined;
+            const policy = railPathSocketPolicy(host.foxholeKey);
+            if (hostId && branchId && main?.start && main.end && spur?.start && spur.end && policy
+                && policy.mask === railPathSocketPolicy(branch.foxholeKey)?.mask) {
+                const role = branchSocket === 0 ? 'start' : 'end';
+                const endpoint = spur[role], name = spur[`${role}SocketName`];
+                if (name && !spur[`${role}Attachment`] && !spur.socketAttachments?.[name]) {
+                    const rotate = (x: number, y: number, angle: number) => ({
+                        x: x * Math.cos(angle) - y * Math.sin(angle), y: x * Math.sin(angle) + y * Math.cos(angle),
+                    });
+                    const world = rotate(endpoint.x, endpoint.y, spur.rotation);
+                    const point = rotate(world.x + spur.x - main.x, world.y + spur.y - main.y, -main.rotation);
+                    const angle = endpoint.rotation + spur.rotation - main.rotation;
+                    const path = sampleConnectorSplinePath(main.start, main.end, {
+                        minLength: main.minLength, maxLength: main.maxLength, minRadius: main.minRadius,
+                        maxRadius: main.maxRadius > main.minRadius ? main.maxRadius : undefined,
+                        defaultHandleLength: Math.hypot(main.end.x - main.start.x, main.end.y - main.start.y) * 0.4,
+                        curveT: 1, maxArcAngleDeg: main.maxArcAngleDeg, maxTargetAngleDeg: main.maxTargetAngleDeg,
+                    });
+                    const station = nearestRailPathSocket(main.foxholeKey, path, point,
+                        { x: Math.cos(angle), y: Math.sin(angle) }, Object.keys(main.socketAttachments ?? {}), 16, 32);
+                    if (station) {
+                        const link = { nodeId: hostId, socketName: station.name };
+                        (main.socketAttachments ??= {})[station.name] = { nodeId: branchId, socketName: name };
+                        (spur.socketAttachments ??= {})[name] = link;
+                        spur[`${role}Attachment`] = link;
+                        continue;
+                    }
+                }
+            }
+            findings.push({ entityId: host.legacyId, foxholeKey: host.foxholeKey, legacySocketId: String(hostSocket),
+                peerEntityId: String(branch.legacyId), peerSocketId: String(branchSocket), reason: 'misaligned_after_import' });
+        }
+    }
+    return findings;
+}

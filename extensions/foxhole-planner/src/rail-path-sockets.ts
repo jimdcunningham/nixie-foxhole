@@ -50,7 +50,8 @@ export function railPathSocket(key: string, path: ConnectorSplinePathSample, nam
 }
 
 export function nearestRailPathSocket(key: string, path: ConnectorSplinePathSample,
-    pointer: { x: number; y: number }, branchDirection: { x: number; y: number }, occupied: readonly string[], endpointClearance: number) {
+    pointer: { x: number; y: number }, branchDirection: { x: number; y: number }, occupied: readonly string[], endpointClearance: number,
+    maximumDistance = Infinity) {
     const policy = railPathSocketPolicy(key);
     if (!policy || path.totalLength <= endpointClearance * 2) return undefined;
     let bestDistance = Infinity;
@@ -67,7 +68,7 @@ export function nearestRailPathSocket(key: string, path: ConnectorSplinePathSamp
     }
     const step = Math.round(station / path.totalLength * FRACTION_STEPS);
     const distance = step / FRACTION_STEPS * path.totalLength;
-    if (distance < endpointClearance || path.totalLength - distance < endpointClearance) return undefined;
+    if (bestDistance > maximumDistance || distance < endpointClearance || path.totalLength - distance < endpointClearance) return undefined;
     if (occupied.some(name => {
         const location = readRailPathSocket(name);
         return location && Math.abs(location.fraction * path.totalLength - distance) < policy.minimumSeparation;

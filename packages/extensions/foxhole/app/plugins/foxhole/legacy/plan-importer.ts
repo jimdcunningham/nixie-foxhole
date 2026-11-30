@@ -10,6 +10,7 @@ import type { FoxholeStructureState } from '../nixie/types.ts';
 import { resolveLegacyPlanOrientationOffsetDeg } from './plan-orientation-map.ts';
 import { resolveLegacyPlanPosition } from './plan-position.ts';
 import { reconcileLegacyPlanConnectionPositions } from './plan-connection-positions.ts';
+import { restoreLegacyRailJunctions } from './plan-rail-junctions.ts';
 import { LegacyPlanArchiveReader } from './plan-archive.ts';
 import { LegacyPlanCargoMapper } from './plan-cargo-mapper.ts';
 import { LegacyPlanFacilityUpgradeResolver, listLegacyPlanParentPrefixes } from './plan-facility-upgrade.ts';
@@ -432,6 +433,7 @@ export class LegacyPlanImporter {
             links: socketResult.links,
             catalog: this.structureCatalog,
         }));
+        report.unresolvedSocketFindings.push(...restoreLegacyRailJunctions(resolvedBuildings, boardSnapshots, nodeIdByLegacyId));
 
         for (const entity of upgradeResult.save.entities ?? []) {
             if (isLegacyBuildingEntity(entity)) {

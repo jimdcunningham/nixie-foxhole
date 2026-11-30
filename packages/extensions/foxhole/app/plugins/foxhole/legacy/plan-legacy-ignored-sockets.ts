@@ -1,7 +1,7 @@
 /**
  * Legacy sockets that are not Nixie buildSockets (e.g. emplacement pads,
- * along-bezier rail fork points). Connections involving these ids are skipped
- * during import — position already comes from entity transforms / beziers.
+ * along-bezier rail fork points). The static socket mapper skips these IDs.
+ * Rail fork points are restored separately after spline geometry is imported.
  *
  * Regenerated alongside the socket map: npm run legacy:generate-socket-id-map
  * (or npm run legacy:exfil-sockets). Prefer checking type === "emplacement".
