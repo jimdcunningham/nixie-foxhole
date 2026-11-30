@@ -1,6 +1,7 @@
 import {DEPTH_VIEW_PLACEHOLDER,EMPTY_BUFFER_RESOURCE,PostEffect,FullscreenPass} from '@pixi/3d';
 import {SsaoEffect} from '@pixi/3d/extras';
 import {projectionAwareSsao} from './ssao-projection.mjs';
+import {createFusedSsaoMerge} from './ssao-fused-merge.mjs';
 
 const fixedSampleCount = 32;
 const fixedHemisphere = Array.from({length: fixedSampleCount}, (_, i) => {
@@ -71,11 +72,13 @@ export class SafeSsaoEffect extends SsaoEffect {
  constructor(options){super({...options,stage:'afterToneMapping'});}
  build(graph,io){
   const addPass=graph.addPass;
+  let vertical;
   graph.addPass=function(pass){
    if(pass.name==='ssao:compute'){
     if(!graph.hasSceneOutput)pass._fragment=projectionAwareSsao(pass._fragment);
     pass._fragment=precomputeSsaoSamples(pass._fragment);
    }
+   if(pass.name==='ssao:blurY')vertical=pass;
    if(pass.name==='ssao:merge'){
     // Finish in the existing AO merge instead of introducing a second presenter.
     // Keep the source's display-space daylight balance and film contrast local
@@ -83,6 +86,13 @@ export class SafeSsaoEffect extends SsaoEffect {
     const channel=pass._fragment.gpu.includes('sampleColor2(uv).rgb')?'rgb':'r';
     const finish=sceneColorFinish(true,channel);
     pass._fragment={gpu:pass._fragment.gpu.replace(/return vec4<f32>\(base\.rgb \* sampleColor2\(uv\)\.(?:rgb|r), base\.a\);/,finish.gpu),gl:pass._fragment.gl.replace(/return vec4\(base\.rgb \* sampleColor2\(uv\)\.(?:rgb|r), base\.a\);/,finish.gl)};
+    const fused=createFusedSsaoMerge(this,io,vertical,pass);
+    if(fused){
+     protectFullscreenPass(pass);protectFullscreenPass(fused);
+     addPass.call(this,pass);
+     addPass.call(this,fused);
+     return pass;
+    }
    }
    protectFullscreenPass(pass);
    return addPass.call(this,pass);
