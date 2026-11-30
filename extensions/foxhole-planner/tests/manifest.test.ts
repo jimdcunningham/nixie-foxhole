@@ -40,7 +40,15 @@ test('declares real Planner migrations through the public SDK', async () => {
         asset.buildSockets.map(socket => Math.hypot(socket.x, socket.y))
     )));
     assert.ok(socketFinalizer!.candidateQuery.worldRadius > largestSocketOffset * 2 + 20);
-    assert.deepEqual(manifest.contributes.transformFinalizers?.map(finalizer => finalizer.match.componentId).sort(),
+    const alignment = manifest.contributes.transformFinalizers?.find(finalizer => finalizer.id === 'align-to-foundation');
+    assert.equal(alignment?.inspectorOnly, true);
+    assert.equal(alignment?.candidateQuery.match.componentId, 'asset');
+    const command = manifest.contributes.commands.find(command => command.id.endsWith('.align-to-foundation'));
+    assert.deepEqual(command?.action, { type: 'inspector-action', actionId: alignment?.id, mode: 'vertical-transform' });
+    assert.ok(manifest.contributes.menus.some(menu => menu.menu === 'inspector.transform'
+        && menu.type === 'command' && menu.commandId === command?.id));
+    assert.deepEqual(manifest.contributes.transformFinalizers?.filter(finalizer => !finalizer.inspectorOnly)
+        .map(finalizer => finalizer.match.componentId).sort(),
         [...Array(Object.values(foxholeSceneV2Assets).filter(asset => asset.isRailVehicle).length + 2).fill('asset'),
             'connector', 'socket-attachments', 'spline-connector']);
     assert.ok(manifest.contributes.resourceTemplates?.some(resource => resource.idPrefix === 'foxhole.icon.'));

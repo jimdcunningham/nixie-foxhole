@@ -1267,9 +1267,24 @@
         "defaultKeybinding": {"primary":{"key":"m"}},
         "requiresEdit": true,
         "action": {"type":"toggle-setting","settingId":"foxhole.map.enabled"}
+      },
+      {
+        "id": "nixie.foxhole-planner.selection.align-to-foundation",
+        "type": "editor",
+        "name": "Align to Foundation",
+        "description": "Move each selected structure to the nearest foundation floor at its origin.",
+        "icon": "ph:squares-four",
+        "action": {"type":"inspector-action","actionId":"align-to-foundation","mode":"vertical-transform"}
       }
     ],
     "menus": [
+      {
+        "id": "nixie.foxhole-planner.inspector.align-to-foundation",
+        "menu": "inspector.transform",
+        "type": "command",
+        "when": "project",
+        "commandId": "nixie.foxhole-planner.selection.align-to-foundation"
+      },
       {
         "id": "nixie.foxhole-planner.overlay.placement-warnings",
         "menu": "nixie.foxhole-planner.overlays.experimental",
@@ -2242,6 +2257,14 @@
         "systemId": "transforms.surface-placement",
         "match": {"ownerId":"nixie.foxhole-planner","componentId":"asset","data":{"catalogId":"foxhole.structures"}},
         "candidateQuery": {"worldRadius":4096,"maxCandidates":256,"includeReferencedEntities":true,"spatialCoreOnly":true,"match":{"ownerId":"nixie.foxhole-planner","componentId":"asset","data":{"catalogId":"foxhole.structures"}}}
+      },
+      {
+        "contractVersion": 1,
+        "id": "align-to-foundation",
+        "systemId": "transforms.align-to-foundation",
+        "inspectorOnly": true,
+        "match": {"ownerId":"nixie.foxhole-planner","componentId":"asset","data":{"catalogId":"foxhole.structures"}},
+        "candidateQuery": {"worldRadius":1024,"maxCandidates":256,"spatialCoreOnly":true,"match":{"ownerId":"nixie.foxhole-planner","componentId":"asset","data":{"catalogId":"foxhole.structures"}}}
       },
       {
         "contractVersion": 1,

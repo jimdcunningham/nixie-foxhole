@@ -5,7 +5,7 @@ import type { NixieComponentEntitySnapshotV1 as Entity } from '@nixiejs/extensio
 import assets from '../src/scene-v2-assets-node.ts';
 import { bindFoxholeModelLayerNodes } from '../src/model-layer-nodes.ts';
 import type { FoxholeModelLayerMetadata } from '../src/model-layer-nodes.ts';
-import { finalizeFoxholeSurfacePlacement } from '../src/surface-placement.ts';
+import { finalizeFoxholeSurfacePlacement, proposeFoxholeFoundationAlignment } from '../src/surface-placement.ts';
 
 const floor = assets.foundation012x2t1 as FoxholeModelLayerMetadata;
 bindFoxholeModelLayerNodes(floor, readFoxholeGeneratedModel('foundation012x2t1'));
@@ -82,4 +82,36 @@ test('a stationary foundation beneath another group member supports the entire r
  const result=finalizeFoxholeSurfacePlacement({contractVersion:1,entityId:a.entityId,interaction:'planar-translation',movingEntityIds:[a.entityId,b.entityId],groundElevation:0,
   transform:{x:0,y:0,rotation:0,scaleX:1,scaleY:1},context:{contractVersion:1,entities:[a,b,foundation]}});
  assert.ok(Math.abs(result.transform.elevation!-(128+floor.foundationSurfaceZ!-20))<1e-6);
+});
+
+function align(subject: Entity, ...context: Entity[]) {
+    return proposeFoxholeFoundationAlignment({ contractVersion: 1, entityId: subject.entityId,
+        transform: { x: Number(subject.components[1]!.data.x), y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+        context: { contractVersion: 1, entities: [subject, ...context] } }).transform;
+}
+
+test('explicit foundation alignment picks the closest overlapping floor with a lower-floor tie break', () => {
+    const height = floor.foundationSurfaceZ!;
+    const low = entity('low', 'foundation012x2t1', 0, 32);
+    const high = entity('high', 'foundation012x2t1', 0, 96);
+    assert.equal(align(entity('near-low', 'facilitypowerdiesel', 0, 45), high, low).elevation, 32 + height);
+    assert.equal(align(entity('near-high', 'facilitypowerdiesel', 0, 100), low, high).elevation, 96 + height);
+    assert.equal(align(entity('tie', 'facilitypowerdiesel', 0, 64 + height), high, low).elevation, 32 + height);
+    assert.equal(align(entity('on-floor', 'facilitypowerdiesel', 0, 32 + height), high, low).elevation, undefined);
+    assert.equal(align(entity('outside', 'facilitypowerdiesel', 1000, 45), high, low).elevation, undefined);
+    assert.equal(align(low, high).elevation, undefined);
+});
+
+test('explicit foundation alignment samples the pitched floor and proposes translation only', () => {
+    const foundation = entity('floor', 'foundation012x2t1');
+    foundation.components[2]!.data.rotationY = 0.2;
+    const subject = entity('building', 'facilitypowerdiesel', 16, 70);
+    const result = align(subject, foundation);
+    assert.equal(result.x, 16);
+    assert.equal(result.y, 0);
+    assert.equal(result.rotation, undefined);
+    assert.ok(Math.abs(result.elevation! - (floor.foundationSurfaceZ! / Math.cos(0.2) - 16 * Math.tan(0.2))) < 1e-8);
+    foundation.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'appearance', version: 1,
+        definitionAvailable: true, data: { blueprint: true } });
+    assert.equal(align(subject, foundation).elevation, undefined);
 });

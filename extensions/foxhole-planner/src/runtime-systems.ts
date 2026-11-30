@@ -1,4 +1,4 @@
-import { finalizeFoxholeSurfacePlacement } from './surface-placement.ts';
+import { finalizeFoxholeSurfacePlacement, proposeFoxholeFoundationAlignment } from './surface-placement.ts';
 import { foxholeRailTrackFinalizers } from './rail-vehicle-snapping.ts';
 import { buildFoxholeStatisticsReport } from './statistics-report.ts';
 import { prepareFoxholeCatalogLocale } from './catalog-localization.ts';
@@ -69,6 +69,7 @@ export const sceneV2: NonNullable<ConnectNixieExtensionOptions['sceneV2']> = {
         },
         transformFinalizers: {
             'transforms.surface-placement': finalizeFoxholeSurfacePlacement,
+            'transforms.align-to-foundation': proposeFoxholeFoundationAlignment,
             ...foxholeRailTrackFinalizers,
             [FOXHOLE_SCENE_V2_TRANSFORM_FINALIZER_SYSTEM_ID]: finalizeSocketTransform,
             'transforms.spline-socket-snapping': finalizeSocketTransform,

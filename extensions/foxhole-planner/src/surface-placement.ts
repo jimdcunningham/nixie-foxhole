@@ -2,13 +2,72 @@ import type { NixieComponentEntitySnapshotV1 as Entity, NixieTransformFinalizeRe
     NixieTransformFinalizeResultV1 as Result } from '@nixiejs/extension-sdk/scene-v2';
 import assets from '#foxhole-scene-v2-assets';
 import type { FoxholeModelLayerMetadata } from './model-layer-nodes.ts';
-import { createFoxholeSpatialProjection } from './scene-v2-spatial-transforms.ts';
+import { createFoxholeSpatialProjection, type FoxholeSpatialPoint } from './scene-v2-spatial-transforms.ts';
 import { foxholeFootprintPolygons, foxholePointInPolygon } from './scene-v2-footprints.ts';
 import { foxholeAquaticWaterline } from './aquatic-placement.ts';
 import { withFoxholeSceneV2TransformProposal } from './scene-v2-core-transforms.ts';
 
 const data = (entity: Entity, owner: string, id: string) => entity.components.find(component =>
     component.ownerId === owner && component.componentId === id && component.definitionAvailable)?.data;
+const planner = 'nixie.foxhole-planner';
+const foundationAsset = (asset: FoxholeModelLayerMetadata) => asset.category === 'foundation' || /^Foundation/i.test(asset.codeName);
+
+function foundationSurfaceAt(foundation: Entity, floor: FoxholeModelLayerMetadata,
+    projection: ReturnType<typeof createFoxholeSpatialProjection>) {
+    const height = floor.foundationSurfaceZ;
+    if (height === undefined || !Number.isFinite(height)) return;
+    const a = projection.toWorld(foundation, [0, 0, height]);
+    const b = projection.toWorld(foundation, [1, 0, height]);
+    const c = projection.toWorld(foundation, [0, 1, height]);
+    const u = b.map((value, axis) => value - a[axis]!);
+    const v = c.map((value, axis) => value - a[axis]!);
+    const normal = [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!];
+    if (Math.abs(normal[2]!) < 1e-6) return;
+    let polygons: ReturnType<typeof foxholeFootprintPolygons> | undefined;
+    return ([x, y]: FoxholeSpatialPoint, above = -Infinity): number | undefined => {
+        const z = a[2] - (normal[0]! * (x - a[0]) + normal[1]! * (y - a[1])) / normal[2]!;
+        if (!Number.isFinite(z) || z <= above) return;
+        const local = projection.toLocal(foundation, [x, y, z]);
+        polygons ??= foxholeFootprintPolygons(floor);
+        return polygons.some(polygon => foxholePointInPolygon({ x: local[0], y: local[1] }, polygon)) ? z : undefined;
+    };
+}
+
+/** Explicit alignment uses the nearest floor to the current world height. Equal distances prefer the lower floor. */
+export function proposeFoxholeFoundationAlignment(request: Request, metadata = assets as Record<string, FoxholeModelLayerMetadata>): Result {
+    const result: Result = { contractVersion: 1, transform: { x: request.transform.x, y: request.transform.y } };
+    const { entities } = request.context;
+    const projection = createFoxholeSpatialProjection(entities);
+    const subject = projection.entityById(request.entityId);
+    if (!subject) return result;
+    const assetFor = (entity: Entity) => metadata[String(data(entity, planner, 'asset')?.assetId)];
+    const asset = assetFor(subject);
+    const attached = data(subject, planner, 'socket-attachments')?.attachments;
+    if (!asset || foundationAsset(asset) || asset.isVehicle || asset.isItem || asset.connector
+        || data(subject, planner, 'spline-connector') || data(subject, planner, 'connector')
+        || (Array.isArray(attached) && attached.length)) return result;
+    const origin = projection.toWorld(subject, [0, 0, 0]);
+    let target: number | undefined;
+    let distance = Infinity;
+    for (const entity of entities) {
+        const floor = assetFor(entity);
+        const appearance = data(entity, planner, 'appearance');
+        if (!floor || appearance?.destroyed || appearance?.packaged || appearance?.blueprint) continue;
+        const elevation = foundationSurfaceAt(entity, floor, projection)?.(origin);
+        if (elevation === undefined) continue;
+        const gap = Math.abs(elevation - origin[2]);
+        if (gap < distance - 1e-6 || (Math.abs(gap - distance) <= 1e-6 && elevation < target!)) {
+            target = elevation;
+            distance = gap;
+        }
+    }
+    if (target === undefined || distance < 1e-6) return result;
+    const parentId = data(subject, 'nixie.core', 'hierarchy')?.parentId;
+    const parent = typeof parentId === 'string' ? projection.entityById(parentId) : undefined;
+    const world: FoxholeSpatialPoint = [origin[0], origin[1], target];
+    const [x, y, elevation] = parent ? projection.toLocal(parent, world) : world;
+    return { contractVersion: 1, transform: { x, y, elevation } };
+}
 
 /** Vertical surface query against authored foundation footprints and their packed floor mesh.
  * Borders, underground bases, vehicles and connector geometry are not support surfaces.
@@ -63,22 +122,11 @@ export function finalizeFoxholeSurfacePlacement(request: Request, metadata = ass
     for (const foundation of supportedOrigins.length ? entities : []) {
         if (moving.has(foundation.entityId)) continue;
         const floor = metadata[String(data(foundation, 'nixie.foxhole-planner', 'asset')?.assetId)];
-        if (!floor || !Number.isFinite(floor.foundationSurfaceZ)) continue;
-        const a = projection.toWorld(foundation, [0, 0, floor.foundationSurfaceZ!]);
-        const b = projection.toWorld(foundation, [1, 0, floor.foundationSurfaceZ!]);
-        const c = projection.toWorld(foundation, [0, 1, floor.foundationSurfaceZ!]);
-        const u = b.map((value, axis) => value - a[axis]!);
-        const v = c.map((value, axis) => value - a[axis]!);
-        const normal = [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!];
-        if (Math.abs(normal[2]!) < 1e-6) continue;
-        let polygons: ReturnType<typeof foxholeFootprintPolygons> | undefined;
+        const heightAt = floor && foundationSurfaceAt(foundation, floor, projection);
+        if (!heightAt) continue;
         for (const memberOrigin of supportedOrigins) {
-            const z = a[2] - (normal[0]! * (memberOrigin[0] - a[0]) + normal[1]! * (memberOrigin[1] - a[1])) / normal[2]!;
-            const target = origin[2] + z - memberOrigin[2];
-            if (!Number.isFinite(target) || target <= surface) continue;
-            const local = projection.toLocal(foundation, [memberOrigin[0], memberOrigin[1], z]);
-            polygons ??= foxholeFootprintPolygons(floor);
-            if (polygons.some(polygon => foxholePointInPolygon({ x: local[0], y: local[1] }, polygon))) surface = target;
+            const height = heightAt(memberOrigin, surface - origin[2] + memberOrigin[2]);
+            if (height !== undefined) surface = origin[2] + height - memberOrigin[2];
         }
     }
     const parentId = data(subject, 'nixie.core', 'hierarchy')?.parentId;
