@@ -91,9 +91,15 @@ test('Planner overlay menus link to its own Scene V2 renderer settings', async (
     assert.ok(menus.every(row => row.menu !== 'overlays.debug'));
     const volumes = menus.find(row => row.type === 'submenu' && row.menu === experimental?.id && row.label === 'Structure Volumes');
     assert.ok(ranges && volumes);
+    const terrainClippingId = 'nixie.foxhole-planner.debug.terrainClipping';
+    const terrainClipping = manifest.contributes.settings.find(setting => setting.id === terrainClippingId);
+    assert.equal(terrainClipping?.defaultValue, true);
+    assert.notEqual(terrainClipping.accessibleInDev, true);
+    const terrainClippingMenu = menus.find(row => row.type === 'toggle-setting' && row.settingId === terrainClippingId);
+    assert.equal(terrainClippingMenu?.menu, foxhole.id);
+    assert.notEqual(terrainClippingMenu.accessibleInDev, true);
     for (const [menu, setting] of [[foxhole.id, 'foxhole.structure.hideRoofs'], [foxhole.id, 'foxhole.map.enabled'],
-        [ranges.id, 'foxhole.ranges.artillery'], [volumes.id, 'foxhole.debug.structure.volume.seatTrigger'],
-        [experimental!.id, 'nixie.foxhole-planner.debug.terrainClipping']]) {
+        [ranges.id, 'foxhole.ranges.artillery'], [volumes.id, 'foxhole.debug.structure.volume.seatTrigger']]) {
         assert.ok(menus.some(row => row.menu === menu && row.type === 'toggle-setting' && row.settingId === setting), setting);
     }
     const renderers = [...manifest.contributes.renderers ?? [], ...manifest.contributes.documentRenderers ?? []];

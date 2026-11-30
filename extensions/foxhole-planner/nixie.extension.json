@@ -788,8 +788,7 @@
         "id": "nixie.foxhole-planner.debug.terrainClipping",
         "name": "Foxhole Terrain Clipping",
         "description": "Cut openings in the terrain for placed structures and trenches.",
-        "group": "foxhole.debug",
-        "accessibleInDev": true,
+        "group": "general",
         "scope": "user",
         "type": "boolean",
         "defaultValue": true
@@ -1653,14 +1652,13 @@
       {
         "id": "nixie.foxhole-planner.menu.structure.terrainClipping",
         "type": "toggle-setting",
-        "menu": "nixie.foxhole-planner.overlays.experimental",
+        "menu": "nixie.foxhole-planner.overlays",
         "when": "project",
-        "order": 95,
+        "order": 45,
         "label": "Terrain Clipping",
         "icon": "ph:mountains",
         "settingId": "nixie.foxhole-planner.debug.terrainClipping",
-        "closeOnClick": false,
-        "accessibleInDev": true
+        "closeOnClick": false
       },
       {
         "id": "nixie.foxhole-planner.menu.structure.hideFloors",
