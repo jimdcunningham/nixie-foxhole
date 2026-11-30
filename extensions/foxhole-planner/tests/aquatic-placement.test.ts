@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import assets from '../src/scene-v2-assets-node.ts';
-import {foxholeAquaticWaterline} from '../src/aquatic-placement.ts';
+import {foxholeAquaticWaterline, foxholeModelWaterStencils} from '../src/aquatic-placement.ts';
 import {finalizeFoxholeSurfacePlacement} from '../src/surface-placement.ts';
 import {createFoxholeSpatialProjection} from '../src/scene-v2-spatial-transforms.ts';
 import type {NixieComponentEntitySnapshotV1 as Entity} from '@nixiejs/extension-sdk/scene-v2';
@@ -12,6 +12,20 @@ function entity(assetId:string):Entity{return{entityId:'placed',revision:0,compo
  {ownerId:'nixie.core',componentId:'spatial-transform',version:1,definitionAvailable:true,data:{elevation:0,rotationX:0,rotationY:0,scaleZ:1}},
 ]};}
 const close=(a:number,b:number)=>assert.ok(Math.abs(a-b)<.002,`${a} != ${b}`);
+
+test('ship stencils follow the exported hull heading and preserve the placement waterline', () => {
+    for (const id of ['largeshipliquidship', 'largeshipaircraftc']) {
+        const asset = assets[id]!;
+        const triangle = [-50, -500, 10, 50, -500, 20, 10, 620, 30];
+        const normalized = [-500, 50, 10, -500, -50, 20, 620, -10, 30];
+        const { x, y } = asset.model!.blueprintOrigin!;
+        const z = foxholeAquaticWaterline(asset)!;
+        const expected = [[-500 + x, 50 + y, z, -500 + x, -50 + y, z, 620 + x, -10 + y, z]];
+        assert.deepEqual(foxholeModelWaterStencils({ ...asset, waterStencils: [triangle] }), expected, id);
+        assert.deepEqual(foxholeModelWaterStencils({ ...asset, waterStencils: [normalized] }), expected, id);
+    }
+});
+
 for(const assetId of ['barge','motorboat','largeshipbattleshipw','largeshipsubmarinew']){
  test(`${assetId} floats at its native waterline and retains land, roof and explicit-height placement`,()=>{
   const subject=entity(assetId),before=structuredClone(subject),asset=assets[assetId]!;
