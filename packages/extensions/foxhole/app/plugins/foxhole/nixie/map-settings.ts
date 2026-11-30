@@ -255,6 +255,7 @@ export const FOXHOLE_WORLD_LAYER_DEFINITIONS = [
 export type FoxholeWorldLayerKey = typeof FOXHOLE_WORLD_LAYER_DEFINITIONS[number]['id'];
 
 export interface FoxholeMapSettings {
+    worldMapVisible: boolean;
     worldLayers: Record<FoxholeWorldLayerKey, boolean>;
     modelLod: boolean;
     terrainLod: boolean;
@@ -345,6 +346,7 @@ export const FOXHOLE_MAP_SETTING_KEYS = {
     grid: 'foxhole.map.grid',
     mapLabelsVisible: 'foxhole.map.labelsVisible',
     mapOverlaysVisible: 'foxhole.map.overlaysVisible',
+    worldMapVisible: 'foxhole.map.worldVisible',
     names: 'foxhole.map.names',
     majorLabels: 'foxhole.map.majorLabels',
     minorLabels: 'foxhole.map.minorLabels',
@@ -889,6 +891,7 @@ export const foxholeMapUserSettings: readonly UserSettingDefinition[] = withSett
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.terrainTopo, 'Terrain Contours', 'Draw elevation contours every 10 m, with stronger lines every 50 m, on 2.5D and 3D terrain.', 'ph:mountains', 257, false, { persist: 'local' }),
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.mapLabelsVisible, 'Map Labels', 'Show the selected map labels.', 'ph:eye', 258, true, { persist: 'local' }),
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.mapOverlaysVisible, 'Map Overlays', 'Show the selected map overlays.', 'ph:eye', 259, true, { persist: 'local' }),
+    createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.worldMapVisible, '3D Map', 'Show the 3D map in 2.5D and 3D views. Turn off to use the flat map.', 'ph:eye', 260, true, { persist: 'local' }),
     ...FOXHOLE_WORLD_LAYER_DEFINITIONS.map((layer, index) => createBooleanUserSetting(
         layer.settingId,
         'Foxhole World ' + layer.label,
@@ -991,6 +994,7 @@ export function readFoxholeMapSettings(
         vegetationDensity: (['reduced', 'minimal'].includes(readStringSetting(FOXHOLE_MAP_SETTING_KEYS.vegetationDensity)) ? readStringSetting(FOXHOLE_MAP_SETTING_KEYS.vegetationDensity) : 'full') as FoxholeMapSettings['vegetationDensity'],
         adaptiveStreaming: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.adaptiveStreaming, false),
         frustumCulling: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.frustumCulling, true),
+        worldMapVisible: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.worldMapVisible, true),
         worldLayers: Object.fromEntries(FOXHOLE_WORLD_LAYER_DEFINITIONS.map(layer => [
             layer.id, readBooleanSetting(layer.settingId, true),
         ])) as Record<FoxholeWorldLayerKey, boolean>,

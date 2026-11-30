@@ -95,6 +95,8 @@ const mapSettings = computed(() => readFoxholeMapSettings(
     { includeHiddenLayers: true },
 ));
 
+const worldMapVisibilityLabel = computed(() => mapSettings.value.worldMapVisible ? 'Hide 3D Map' : 'Show 3D Map');
+
 const hasImportedMapMod = computed(() => {
     void mapModEpoch.value;
     return mapModStore.hasImportedMapMod();
@@ -127,13 +129,14 @@ function setRoadTourOption(key: 'region' | 'speed' | 'view', value: unknown): vo
     plannerRoadTourOptions.value = { ...plannerRoadTourOptions.value, [key]: key === 'speed' ? Number(value) : String(value) };
 }
 const worldLayerOptions: NxToggleGridOption[] = FOXHOLE_WORLD_LAYER_GROUPS.map(group => ({ id: group.id, label: group.label }));
+const canShowTerrainContours = computed(() => isSpatialView.value && mapSettings.value.worldMapVisible);
 const terrainOverlayOptions = computed<NxToggleGridOption[]>(() => [
     { id: 'rdz', label: 'RDZ' },
-    { id: 'topo', label: 'Topo', disabled: !isSpatialView.value },
+    { id: 'topo', label: 'Topo', disabled: !canShowTerrainContours.value },
 ]);
-const activeTerrainOverlays = computed(() => [mapSettings.value.terrainRdz ? 'rdz' : '', isSpatialView.value && mapSettings.value.terrainTopo ? 'topo' : ''].filter(Boolean));
+const activeTerrainOverlays = computed(() => [mapSettings.value.terrainRdz ? 'rdz' : '', canShowTerrainContours.value && mapSettings.value.terrainTopo ? 'topo' : ''].filter(Boolean));
 function onTerrainOverlaysChange(ids: string[]): void {
-    patchSettings({ [FOXHOLE_MAP_SETTING_KEYS.terrainRdz]: ids.includes('rdz'), ...(isSpatialView.value ? { [FOXHOLE_MAP_SETTING_KEYS.terrainTopo]: ids.includes('topo') } : {}) }, 'foxhole-war-nx-map:terrain-overlays');
+    patchSettings({ [FOXHOLE_MAP_SETTING_KEYS.terrainRdz]: ids.includes('rdz'), ...(canShowTerrainContours.value ? { [FOXHOLE_MAP_SETTING_KEYS.terrainTopo]: ids.includes('topo') } : {}) }, 'foxhole-war-nx-map:terrain-overlays');
 }
 const activeWorldLayers = computed(() => activeWorldLayerGroups(mapSettings.value.worldLayers));
 function onWorldLayerClick({ id, nextIds }: NxToggleGridOptionClick): void {
@@ -876,9 +879,28 @@ const mapModVisibilityDisabled = computed(() => (
                 collapsible
                 :defaultOpen="true"
             >
-                <p v-if="isSpatialView && standalonePreview" class="text-muted text-sm">Home regions are available as map previews.</p>
+                <template #actions>
+                    <NxIconButton
+                        class="nixie-sidebar-row__action"
+                        :icon="mapSettings.worldMapVisible ? 'ph:eye' : 'ph:eye-slash'"
+                        :label="worldMapVisibilityLabel"
+                        :tooltip="worldMapVisibilityLabel"
+                        variant="bare"
+                        size="sm"
+                        :disabled="mapControlsDisabled"
+                        :active="!mapSettings.worldMapVisible"
+                        @click="setBoolean(FOXHOLE_MAP_SETTING_KEYS.worldMapVisible, !mapSettings.worldMapVisible)"
+                    />
+                </template>
                 <p
-                    v-else-if="isSpatialView && (!mapSettings.regionKeys.length || (!mapSettings.devMultiRegion3d && mapSettings.regionKeys.length !== 1))"
+                    v-if="!isSpatialView"
+                    class="foxhole-war-nx-map-tab__region-hint foxhole-war-nx-map-tab__view-hint text-muted text-sm"
+                >
+                    Switch to 2.5D or 3D.
+                </p>
+                <p v-else-if="mapSettings.worldMapVisible && standalonePreview" class="text-muted text-sm">Home regions are available as map previews.</p>
+                <p
+                    v-else-if="mapSettings.worldMapVisible && (!mapSettings.regionKeys.length || (!mapSettings.devMultiRegion3d && mapSettings.regionKeys.length !== 1))"
                     class="foxhole-war-nx-map-tab__region-hint text-muted text-sm"
                 >
                     {{ mapSettings.devMultiRegion3d ? 'Select regions to show the 3D map.' : 'Select one region to show the 3D map.' }}
@@ -888,7 +910,7 @@ const mapModVisibilityDisabled = computed(() => (
                         class="foxhole-war-nx-map-tab__world-layers"
                         :modelValue="activeWorldLayers"
                         :options="worldLayerOptions"
-                        :disabled="mapControlsDisabled"
+                        :disabled="mapControlsDisabled || !mapSettings.worldMapVisible"
                         aria-label="2.5D / 3D Layers"
                         @option-click="onWorldLayerClick"
                     />
@@ -1219,6 +1241,13 @@ const mapModVisibilityDisabled = computed(() => (
 
 .foxhole-war-nx-map-tab__region-hint {
     text-align: center;
+}
+
+.foxhole-war-nx-map-tab__view-hint {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .foxhole-war-nx-map-tab__mod-result-status {

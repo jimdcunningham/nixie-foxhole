@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {FOXHOLE_WORLD_LAYER_DEFINITIONS,foxholeMapUserSettings,isFoxholeMapUserSettingKey,readFoxholeMapSettings} from '../../app/plugins/foxhole/nixie/map-settings.ts';
+import {FOXHOLE_MAP_SETTING_KEYS,FOXHOLE_WORLD_LAYER_DEFINITIONS,foxholeMapUserSettings,isFoxholeMapUserSettingKey,readFoxholeMapSettings} from '../../app/plugins/foxhole/nixie/map-settings.ts';
+
+test('the 3D map visibility preference preserves the selected region and its layers', () => {
+    const { worldMapVisible, enabled, regionKeys } = FOXHOLE_MAP_SETTING_KEYS;
+    const project = { [enabled]: true, [regionKeys]: 'DeadlandsHex' };
+    const visible = readFoxholeMapSettings(project);
+    const hidden = readFoxholeMapSettings(project, id => id === worldMapVisible ? false : undefined);
+    assert.equal(visible.worldMapVisible, true);
+    assert.equal(hidden.worldMapVisible, false);
+    assert.equal(hidden.enabled, true);
+    assert.deepEqual(hidden.regionKeys, ['DeadlandsHex']);
+    assert.deepEqual(hidden.worldLayers, visible.worldLayers);
+    assert.equal(foxholeMapUserSettings.find(setting => setting.id === worldMapVisible)?.persist, 'local');
+});
 
 test('spatial layers default to full quality and persist as region independent user preferences',()=>{
  const defaults=readFoxholeMapSettings({});

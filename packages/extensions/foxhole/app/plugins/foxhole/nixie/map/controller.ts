@@ -176,6 +176,7 @@ export interface FoxholeMapViewportContext extends Omit<NixieViewportPluginConte
     manualPresentation?: boolean;
     needsSpatialWorldData?(): boolean;
     isSpatialView?(): boolean;
+    flatTerrainOverlays?(): boolean;
     session: Pick<NixieViewportPluginContext['session'], 'appRef' | 'sceneLayerRef' | 'sceneViewActive' | 'federatedHitTestingPaused' | 'cameraTo' | 'setGridOverlayRenderingSuppressed'> & {
         pointerTrackerRef: { readonly value: { pointer: { readonly value: { world: PIXI.PointData | null; }; }; } | null; };
     };
@@ -408,7 +409,8 @@ export class FoxholeMapViewportPlugin extends Plugin {
                     const parsed = Date.parse(preview.capturedAt);
                     return Number.isFinite(parsed) ? parsed : null;
                 },
-                flatTerrainOverlays: () => this.pluginContext.manualPresentation === true && !this.pluginContext.isSpatialView?.(),
+                flatTerrainOverlays: () => this.pluginContext.flatTerrainOverlays?.()
+                    ?? (this.pluginContext.manualPresentation === true && !this.pluginContext.isSpatialView?.()),
                 getAssetsBaseUrl: () => assetsBaseUrl,
                 getWorldPointer: () => pointerTracker?.pointer.value.world ?? null,
                 getZoom: () => this.pluginContext.getZoom?.() ?? this.parent.scale.x,

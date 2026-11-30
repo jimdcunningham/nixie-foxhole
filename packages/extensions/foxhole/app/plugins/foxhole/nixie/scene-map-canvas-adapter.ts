@@ -34,6 +34,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
         if (!regionKeys.length || (!devMultiRegion3d && regionKeys.length !== 1)) return [];
         return FOXHOLE_MAP_REGIONS.filter(region => (!region.standalone || hasSelectedFoxholeSpatialRegion(region.key)) && regionKeys.includes(region.key));
     });
+    const visibleSpatialRegions = computed(() => mapSettings.value.worldMapVisible ? spatialRegions.value : []);
     const auroraRegions = computed(() => spatialRegions.value
         .filter(region => winterRegions.has(region.key))
         .map(region => ({ id: regionIdForKey(region.key), center: getFoxholeRegionPosition(region) })));
@@ -230,7 +231,8 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
         resolveMapIconAsset: point => world.mapAssetAt(point.x, point.y),
         manualPresentation: true,
         isSpatialView: () => context.viewMode() !== 'flat',
-        needsSpatialWorldData: () => context.viewMode() !== 'flat' && spatialRegions.value.length > 0,
+        needsSpatialWorldData: () => context.viewMode() !== 'flat' && visibleSpatialRegions.value.length > 0,
+        flatTerrainOverlays: () => context.viewMode() === 'flat' || !mapSettings.value.worldMapVisible,
         session: {
             appRef: shallowRef(context.app),
             sceneLayerRef: shallowRef(context.before),
@@ -311,10 +313,10 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             // Fit once before either can be displayed; catalog readiness must not
             // replace a camera the user already moved while the map was loading.
             const settings = mapSettings.value;
-            const regions = spatialRegions.value;
-            const selection = regions.map(region => region.key).sort().join('|');
+            const regions = visibleSpatialRegions.value;
+            const selection = spatialRegions.value.map(region => region.key).sort().join('|');
             const viewpointCamera = consumeViewpointRegionCamera(context.runtime, selection);
-            if (settings.enabled && regions.length && mode !== 'flat' && selection !== lastSpatialRegion) {
+            if (settings.enabled && selection && mode !== 'flat' && selection !== lastSpatialRegion) {
                 const viewport = context.app.screen;
                 if (viewpointCamera) {
                     lastSpatialRegion = selection;
@@ -324,7 +326,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
                     lastSpatialRegion = selection;
                 }
             }
-            if (!settings.enabled || !regions.length) lastSpatialRegion = null;
+            if (!settings.enabled || !selection) lastSpatialRegion = null;
             // Flat and fixed top-down views share the host's planar camera.
             // Remember the region already being viewed so entering a spatial
             // mode does not replace a user's pan/zoom with another region fit.
@@ -360,10 +362,10 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             const settings = mapSettings.value;
             // Selected regions own the ground even while loading or hidden.
             // Disabling Terrain must not reveal the editor's camera-following floor.
-            return !settings.enabled || context.viewMode() === 'flat' || spatialRegions.value.length === 0;
+            return !settings.enabled || context.viewMode() === 'flat' || visibleSpatialRegions.value.length === 0;
         },
         auroraAt(x, y) {
-            if (!mapSettings.value.enabled || !mapSettings.value.worldLayers.terrain || context.viewMode() !== '3d') return 0;
+            if (!mapSettings.value.enabled || !mapSettings.value.worldMapVisible || !mapSettings.value.worldLayers.terrain || context.viewMode() !== '3d') return 0;
             let strength = 0;
             for (const { id, center } of auroraRegions.value) {
                 if (!world.records.get(id)?.scene) continue;
@@ -385,7 +387,8 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             const root = plugin.presentationRoot;
             if (!root?.visible || root.destroyed) return [];
             const settings = mapSettings.value;
-            const hideMapArt = settings.solidMap && !standalonePreview.value && context.viewMode() !== 'flat';
+            const hideMapArt = settings.worldMapVisible && settings.solidMap && !standalonePreview.value && context.viewMode() !== 'flat';
+            const showWorld = settings.worldMapVisible && world.active;
             const clip = settings.cropEnabled && settings.cropWidth > 0 && settings.cropHeight > 0
                 ? { minX: settings.cropX, minY: settings.cropY, maxX: settings.cropX + settings.cropWidth, maxY: settings.cropY + settings.cropHeight }
                 : undefined;
@@ -393,7 +396,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
                 'foxhole-map-live-icons', 'foxhole-map-victory-base-badges', 'foxhole-map-casualty-labels', 'foxhole-map-grid']);
             const pixelScale = context.zoom();
             const summaries = new Set(['foxhole-map-victory-base-badges', 'foxhole-map-casualty-labels']);
-            return root.children.filter(child => child !== root.mask && (!hideMapArt || !['foxhole-map-regions', 'foxhole-map-background', 'foxhole-map-live-icons', 'foxhole-map-victory-base-badges'].includes(child.label)) && (context.viewMode() === 'flat' || child.label !== 'foxhole-map-background') && (!world.active || !['foxhole-map-regions', 'foxhole-map-background', 'foxhole-map-borders', 'foxhole-map-frontlines', 'foxhole-map-subregions'].includes(child.label))).map(content => ({
+            return root.children.filter(child => child !== root.mask && (!hideMapArt || !['foxhole-map-regions', 'foxhole-map-background', 'foxhole-map-live-icons', 'foxhole-map-victory-base-badges'].includes(child.label)) && (context.viewMode() === 'flat' || child.label !== 'foxhole-map-background') && (!showWorld || !['foxhole-map-regions', 'foxhole-map-background', 'foxhole-map-borders', 'foxhole-map-frontlines', 'foxhole-map-subregions'].includes(child.label))).map(content => ({
                 content, liveGraphics: content.label === 'foxhole-map-borders', billboard: billboardLabels.has(content.label), billboardElevation: context.viewMode() === '3d' && billboardLabels.has(content.label) ? (x: number, y: number) => Math.max(0, world.sampleGround(x, y) ?? 0) : undefined, screenSizedBillboards: context.viewMode() === '3d' && billboardLabels.has(content.label) && !summaries.has(content.label), hoverable: content.label === 'foxhole-map-live-icons', pixelScale, clip,
                 // Warm 2.5D keeps the layout ready for the first 3D display frame.
                 billboardGroups: context.viewMode() !== 'flat' && summaries.has(content.label) ? getFoxholeMapRegionBillboardGroups(content) : undefined,
