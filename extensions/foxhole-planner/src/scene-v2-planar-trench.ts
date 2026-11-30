@@ -6,6 +6,7 @@ import { buildTrenchBuildSiteMesh, isTrenchConnectorBuildSite, isTrenchConnector
 import { centeredPolygonUvs, polygonCentroid, trenchFloorPolygon } from './trench-connector-pieces.ts';
 import { sceneV2TrenchLayers, sceneV2TrenchPieces, trenchConnectedEnds } from './scene-v2-trench-pieces.ts';
 import { FOXHOLE_HEIGHT_RENDER_LANES, FOXHOLE_STRUCTURE_RENDER_LANES, foxholeRenderLane } from './render-lanes.ts';
+import { foxholePlanarBrightness } from './scene-v2-brightness.ts';
 
 export function renderPlanarTrench(
     entity: NixieComponentEntitySnapshotV1,
@@ -17,13 +18,13 @@ export function renderPlanarTrench(
     const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
     const invalid = !isTrenchConnectorViable(start, end);
     const tint = invalid ? 0xff4444 : data.blueprint ? 0x335cff : data.tint;
-    const brightness = data.blueprint ? 2.15 : data.brightness;
+    const brightness = foxholePlanarBrightness(data.brightness, data.blueprint);
 
     if (isTrenchConnectorBuildSite(data.foxholeKey)) {
         return [{ id: 'trench-dig-site', kind: 'mesh',
             resourceId: `foxhole.asset.${data.foxholeKey}`,
             ...foxholeRenderLane(FOXHOLE_HEIGHT_RENDER_LANES.trench),
-            ...buildTrenchBuildSiteMesh(start, end), tint, brightness }];
+            ...buildTrenchBuildSiteMesh(start, end), tint, ...brightness }];
     }
 
     const layers = sceneV2TrenchLayers(asset);
@@ -49,7 +50,7 @@ export function renderPlanarTrench(
         return {
             id: `trench-${piece.id}`, kind: 'mesh', resourceId: (piece.id === 'floor' ? floor! : asset.renderLayers[piece.textureUrl]!).resourceId,
             ...foxholeRenderLane(lane),
-            positions: piece.positions, uvs: piece.uvs, alpha: piece.alpha, tint, brightness,
+            positions: piece.positions, uvs: piece.uvs, alpha: piece.alpha, tint, ...brightness,
             indices: Array.from({ length: piece.positions.length / 2 - 2 }, (_, index) => [0, index + 1, index + 2]).flat(),
         };
     });

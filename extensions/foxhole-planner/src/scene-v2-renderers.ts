@@ -42,6 +42,8 @@ import { createFoxholeSpotlightBeamGraphics } from './spotlight-beam.ts';
 import { renderFoxholeConnectorGuides } from './scene-v2-connector-guides.ts';
 import { renderFoxholeConnectorSocketOverlays, renderFoxholeConnectorSpatialMarkers } from './scene-v2-connector-socket-overlays.ts';
 import { renderFoxholeStructureSocketOverlays, renderFoxholeSpatialSocketMarkers, resolveFoxholeSocketDisplayKind, resolveOccupiedSockets } from './scene-v2-socket-overlays.ts';
+import { parseNixieSpatialPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
+import { foxholePlanarBrightness, readFoxholeBrightness } from './scene-v2-brightness.ts';
 import type {
     NixieComponentEntitySnapshotV1,
     NixieComponentJsonObjectV1,
@@ -102,6 +104,26 @@ type FoxholeSceneV2TriangulationData = Parameters<typeof renderFoxholeSceneV2Tri
 type FoxholeSceneV2SplineConnectorData = Parameters<typeof renderFoxholeSceneV2SplineConnector>[0];
 
 export const FOXHOLE_SCENE_V2_ENTITY_RENDERER_SYSTEM_ID = 'render.entity';
+
+const supportsModelTint = (() => {
+    try {
+        const plan = parseNixieSpatialPlanV1({
+            contractVersion: 1, supplementModel: true, nodes: [], modelTint: 0,
+        });
+        return 'modelTint' in plan && plan.modelTint === 0;
+    } catch {
+        return false;
+    }
+})();
+
+const supportsModelBrightness = (() => {
+    try {
+        const plan = parseNixieSpatialPlanV1({ contractVersion: 1, nodes: [], modelBrightness: 0 });
+        return 'modelBrightness' in plan && plan.modelBrightness === 0;
+    } catch {
+        return false;
+    }
+})();
 
 // These upgrades place their defining geometry under the roof.
 const interiorBunkerUpgrade = /^(?:engineroom|ammoroom|fortflame|fortfirepit|medicalroom|fortartilleryshelter)t[123]$/i;
@@ -213,18 +235,19 @@ function resolveFoxholeSceneV2Visual(
 function applyFoxholeSceneV2Appearance(
     nodes: NixieExtensionRenderNodeV1[],
     appearance: FoxholeSceneV2Appearance,
-    canBlueprint: boolean,
-): { nodes: NixieExtensionRenderNodeV1[]; brightness?: number; } {
-    const blueprint = appearance.blueprint && canBlueprint;
-    const tint = blueprint ? 0x335CFF : appearance.tint;
-    const brightness = blueprint ? 2.15 : appearance.brightness;
-    return {
-        nodes: nodes.map(node => node.id.startsWith('structure-layer-')
-            ? node
-            : ({ ...node, ...((node.kind === 'sprite' || node.kind === 'mesh') && tint !== undefined ? { tint } : {}),
-                ...(brightness === undefined || brightness === 1 ? {} : { brightness }) })),
-        ...(brightness === undefined || brightness === 1 ? {} : { brightness }),
+): NixieExtensionRenderNodeV1[] {
+    const tint = appearance.blueprint ? 0x335CFF : appearance.tint;
+    const brightness = foxholePlanarBrightness(appearance.brightness, appearance.blueprint);
+    if (tint === undefined && brightness.brightness === undefined) return nodes;
+    const style = (node: NixieExtensionRenderNodeV1): NixieExtensionRenderNodeV1 => {
+        if (node.id.endsWith('-contact-shadow')) return node;
+        if (node.kind === 'group') {
+            return { ...node, children: node.children.map(style) };
+        }
+        if (node.kind !== 'sprite' && node.kind !== 'mesh') return node;
+        return { ...node, ...(tint === undefined ? {} : { tint }), ...brightness };
     };
+    return nodes.map(style);
 }
 
 function selectedFoxholeSceneV2Modifications(
@@ -602,6 +625,7 @@ export function renderFoxholeSceneV2Entity(
     const effectiveContext = hoverEnabled || previewInterior ? { ...context, settings: { ...context.settings,
         'foxhole.structure.useStaticRender': false, ...(previewInterior ? { 'foxhole.structure.hideRoofs': true } : {}) } } : context;
     const plan = renderFoxholeSceneV2EntityPlan(entity, effectiveContext);
+    if (asset?.data.catalogId === 'foxhole.icons') return plan;
     const appearance = readFoxholeSceneV2Appearance(entity);
     if (hoverEnabled && metadata && !metadata.isDestroyed && !metadata.isBreached && !appearance.destroyed && !appearance.packaged) {
         const roofless = renderFoxholeSceneV2EntityPlan(entity, { ...effectiveContext,
@@ -643,11 +667,31 @@ export function renderFoxholeSceneV2Entity(
             plan.hover = hover;
         }
     }
-    if (metadata?.canBlueprint && !metadata.isDestroyed && !appearance.destroyed && !appearance.packaged
+    const modelPath = plan.spatial?.nodes.some(node => node.kind === 'model-path');
+    const boundModel = plan.spatial?.model === undefined
+        ? metadata?.model && (!plan.spatial || plan.spatial.supplementModel === true)
+        : plan.spatial.model !== null;
+    if ((modelPath || boundModel) && !appearance.destroyed && !appearance.packaged
         && (appearance.blueprint || spline?.data.blueprint === true)) {
         plan.spatial = {
             ...(plan.spatial ?? { contractVersion: 1, supplementModel: true, nodes: [] }),
             modelMaterial: { color: 0x4f79c6, roughness: 0.6, metallic: 0 },
+        };
+    } else if ((modelPath || boundModel) && supportsModelTint && context.settings?.['nixie.scene.modelTint'] === true) {
+        const tint = appearance.tint ?? spline?.data.tint;
+        if (typeof tint === 'number' && tint !== 0xffffff) {
+            plan.spatial = {
+                ...(plan.spatial ?? { contractVersion: 1, supplementModel: true, nodes: [] }),
+                modelTint: tint,
+            };
+        }
+    }
+    const brightness = readFoxholeBrightness(appearance.brightness ?? spline?.data.brightness);
+    if (brightness !== 1 && supportsModelBrightness && context.settings?.['nixie.scene.modelBrightness'] === true
+        && (boundModel || modelPath || plan.spatial?.nodes.some(node => node.kind === 'tube'))) {
+        plan.spatial = {
+            ...(plan.spatial ?? { contractVersion: 1, supplementModel: true, nodes: [] }),
+            modelBrightness: brightness,
         };
     }
     if (metadata?.model && (!plan.spatial || plan.spatial.supplementModel === true)) {
@@ -750,7 +794,11 @@ function renderFoxholeSceneV2EntityPlan(
             ? assetMetadataById[splineAsset.destroyedAssetId]
             : undefined;
         const powerlineObstructions = findFoxholePowerlineObstructions(entity, resolved, context, assetMetadataById);
-        const rendered = powerlineObstructions.length ? { ...resolved, powerlineObstructed: true } : resolved;
+        const rendered = { ...resolved,
+            blueprint: (resolved.blueprint || appearance.blueprint) && !appearance.destroyed && !appearance.packaged,
+            tint: appearance.tint ?? resolved.tint,
+            brightness: appearance.brightness ?? resolved.brightness,
+            ...(powerlineObstructions.length ? { powerlineObstructed: true } : {}) };
         const spatialResolved = resolveFoxholeSpatialSplineAttachments(entity, rendered, context, assetMetadataById);
         const spatial = !appearance.destroyed ? renderFoxholeSpatialConnector(entity, spatialResolved, splineAsset, settings ?? {}, context.entities) : undefined;
         if (spatial) {
@@ -866,7 +914,8 @@ function renderFoxholeSceneV2EntityPlan(
         const frameWidth = typeof icon.data.frameWidth === 'number' ? icon.data.frameWidth : 96;
         const frameHeight = typeof icon.data.frameHeight === 'number' ? icon.data.frameHeight : 96;
         const padding = typeof icon.data.padding === 'number' ? icon.data.padding : 14;
-        const tint = typeof icon.data.iconTint === 'number' ? icon.data.iconTint : 0xFFFFFF;
+        const appearance = readFoxholeSceneV2Appearance(entity);
+        const tint = appearance.blueprint ? 0x335CFF : typeof icon.data.iconTint === 'number' ? icon.data.iconTint : 0xFFFFFF;
         return {
             schemaVersion: 1,
             root: {
@@ -882,6 +931,7 @@ function renderFoxholeSceneV2EntityPlan(
                     width: Math.max(1, frameWidth - padding),
                     height: Math.max(1, frameHeight - padding),
                     tint,
+                    ...foxholePlanarBrightness(appearance.brightness, appearance.blueprint),
                 }],
             },
         };
@@ -918,15 +968,15 @@ function renderFoxholeSceneV2EntityPlan(
             if(selected)for(const id of part.replacesLayers)hiddenModelNodes.push(...structural.layers[id]??[]);
         }
     }
-    const visualState = applyFoxholeSceneV2Appearance(rendered, appearance, assetMetadata.canBlueprint && !assetMetadata.isDestroyed);
+    const renderedNodes = applyFoxholeSceneV2Appearance(rendered, appearance);
     const placement = settings?.[FOXHOLE_PLACEMENT_WARNING_SETTING_ID] === true
         ? resolveFoxholeStructurePlacement(entity, context, assetMetadataById)
         : null;
     let placementSpatial = placement ? renderFoxholeStructurePlacementSpatialOverlay(entity, assetMetadata, placement) : undefined;
-    if (placement) visualState.nodes.push(...renderFoxholeStructurePlacementOverlay(assetMetadata, placement));
+    if (placement) renderedNodes.push(...renderFoxholeStructurePlacementOverlay(assetMetadata, placement));
     const breachIndicators = resolveBreachIndicators(entity, assetMetadata, context);
-    visualState.nodes.push(...breachIndicators.map(renderPlanarBreachIndicator));
-    visualState.nodes.push(...renderFoxholeStructureRangeOverlays(assetMetadata, settings ?? {}, appearance, entity.components.find(component =>
+    renderedNodes.push(...breachIndicators.map(renderPlanarBreachIndicator));
+    renderedNodes.push(...renderFoxholeStructureRangeOverlays(assetMetadata, settings ?? {}, appearance, entity.components.find(component =>
         component.ownerId === 'nixie.foxhole-planner' && component.componentId === 'maintenance-supply' && component.definitionAvailable)?.data));
     const socketAttachments = entity.components.find(component => component.ownerId === 'nixie.foxhole-planner'
         && component.componentId === 'socket-attachments' && component.definitionAvailable)?.data.attachments;
@@ -977,13 +1027,13 @@ function renderFoxholeSceneV2EntityPlan(
     if (firingVolumes.length) {
         placementSpatial = { contractVersion: 1, supplementModel: true, nodes: [], ...placementSpatial, volumes: firingVolumes };
     }
-    visualState.nodes.push(...renderFoxholeModificationSlotOverlays(assetMetadata, settings ?? {}, appearance));
-    visualState.nodes.push(...renderFoxholeStructureVolumeOverlays(assetMetadata, settings ?? {}, appearance));
-    visualState.nodes.push(...renderFoxholeHitboxOverlays(entity, assetMetadata,
+    renderedNodes.push(...renderFoxholeModificationSlotOverlays(assetMetadata, settings ?? {}, appearance));
+    renderedNodes.push(...renderFoxholeStructureVolumeOverlays(assetMetadata, settings ?? {}, appearance));
+    renderedNodes.push(...renderFoxholeHitboxOverlays(entity, assetMetadata,
         selectedFoxholeSceneV2Modifications(entity, assetMetadata).map(entry => entry.variant), context.entities ?? [], settings ?? {}));
-    visualState.nodes.push(...renderFoxholeVehicleSeatOverlays(assetMetadata, settings ?? {}, appearance));
-    visualState.nodes.push(...renderFoxholeDebugSpotlightOverlays(assetMetadata, settings ?? {}, appearance));
-    visualState.nodes.push(...renderFoxholeStructureSocketOverlays(assetMetadata,
+    renderedNodes.push(...renderFoxholeVehicleSeatOverlays(assetMetadata, settings ?? {}, appearance));
+    renderedNodes.push(...renderFoxholeDebugSpotlightOverlays(assetMetadata, settings ?? {}, appearance));
+    renderedNodes.push(...renderFoxholeStructureSocketOverlays(assetMetadata,
         selectedFoxholeSceneV2Modifications(entity, assetMetadata).map(entry => entry.variant), socketAttachments, settings ?? {}, appearance, assetId));
     const rotation = readFoxholeSceneV2CoreTransform(entity)?.rotation.z;
     const cargo = entity.components.find(component => (
@@ -1024,11 +1074,10 @@ function renderFoxholeSceneV2EntityPlan(
             root: {
                 id: 'root',
                 kind: 'group',
-                children: visualState.nodes,
+                children: renderedNodes,
             },
         };
     }
-    const renderedNodes = visualState.nodes;
     return {
         schemaVersion: 1,
         selectionGeometry: selectionGeometry,

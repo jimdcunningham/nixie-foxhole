@@ -8,7 +8,6 @@ import type { NixieComponentJsonObjectV1, NixieInspectorFieldV1,
     NixieInspectorActionV1, NixieInspectorReadoutV1, NixieInspectorRequestV1, NixieInspectorResultV1 } from '@nixiejs/extension-sdk/scene-v2';
 import assets, { productionOutputsByRecipeId, productionRecipesById } from '#foxhole-scene-v2-assets';
 import { createFoxholeInspectorRelationships } from './scene-v2-inspector-relationships.ts';
-import { resolveConnectorBehavior } from './connector-behavior.ts';
 import { buildFoxholeInspectorModificationAvailability } from './scene-v2-modification-availability.ts';
 import { resolveFoxholeSceneV2HitboxFrame } from './scene-v2-renderers.ts';
 import { FOXHOLE_HITBOX_SETTING_ID, resolveFoxholeDefaultHitboxPolygons } from './scene-v2-hitbox-overlays.ts';
@@ -73,18 +72,24 @@ function inspectorSummary(assetId: string, asset: (typeof assets)[string]) {
     };
 }
 
-function connectorVariantMenu(key: string, asset: (typeof assets)[string] | undefined) {
-    return asset?.canBlueprint && !resolveConnectorBehavior(key, asset.connector).powerline
+function connectorVariantMenu(asset: (typeof assets)[string] | undefined) {
+    return asset
         ? { label: 'Variants', toggles: [{ componentId: 'spline-connector', propertyId: 'blueprint', label: 'Blueprint', icon: 'ph:blueprint' }] }
         : undefined;
 }
 
-function blueprintInspectorAction(componentId: string, data: NixieComponentJsonObjectV1): NixieInspectorActionV1 {
-    const appearance = componentId === 'appearance';
-    const checked = data.blueprint === true && (!appearance || (data.destroyed !== true && data.packaged !== true));
+function blueprintInspectorAction(componentId: string, data: NixieComponentJsonObjectV1,
+    linkedAppearance?: NixieComponentJsonObjectV1): NixieInspectorActionV1 {
+    const appearance = componentId === 'appearance' ? data : linkedAppearance;
+    const checked = (data.blueprint === true || appearance?.blueprint === true)
+        && appearance?.destroyed !== true && appearance?.packaged !== true;
+    const alternateStates = { destroyed: false, packaged: false };
+    const clearLinkedAppearance = linkedAppearance?.blueprint === true
+        || linkedAppearance?.destroyed === true || linkedAppearance?.packaged === true;
     return { id: 'toggle-blueprint', label: 'Blueprint', icon: 'ph:blueprint',
-        ...{ menu: { checked } }, patches: [{ componentId,
-            set: { ...(appearance ? { destroyed: false, packaged: false } : {}), blueprint: !checked } }] };
+        menu: { checked }, patches: [{ componentId,
+            set: { ...(componentId === 'appearance' ? alternateStates : {}), blueprint: !checked } },
+            ...(clearLinkedAppearance ? [{ componentId: 'appearance', set: { ...alternateStates, blueprint: false } }] : [])] };
 }
 
 export function inspectFoxholeSceneV2SplineConnector(request: NixieInspectorRequestV1): NixieInspectorResultV1 {
@@ -104,9 +109,11 @@ export function inspectFoxholeSceneV2SplineConnector(request: NixieInspectorRequ
             'endAttachmentNodeId', 'endAttachmentSocketName', 'startFixedRailEnd', 'endFixedRailEnd']
             .map(property => ({ path: [property], hidden: true })),
         { path: ['curveT'], title: 'Curvature', hidden: !usesPipeCurveScale(asset?.connector?.pathStyle, key, asset?.connector) },
-        ...['blueprint', 'tint', 'brightness'].map(property => ({ path: [property], hidden: true })),
+        { path: ['blueprint'], hidden: true },
+        { path: ['tint'], title: 'Tint', hidden: !asset },
+        { path: ['brightness'], hidden: true },
     ];
-    const menu = connectorVariantMenu(key, asset);
+    const menu = connectorVariantMenu(asset);
     const blueprint = supportsInspectorMenuActions && menu ? blueprintInspectorAction('spline-connector', spline) : undefined;
     const hasAsset = request.subject.components.some(component => component.ownerId === OWNER && component.componentId === 'asset');
     return { contractVersion: 1,
@@ -199,6 +206,7 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
         return { contractVersion: 1, components: [...result].map(([componentId, fields]) => ({ componentId, fields })) };
     }
     const appearance = data('appearance') ?? {};
+    const spline = data('spline-connector');
     const selected = data('modification')?.selections;
     const selections = Array.isArray(selected)
         ? selected.filter((entry): entry is NixieComponentJsonObjectV1 =>
@@ -210,12 +218,13 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
         ...(asset.destroyed
             ? [{ label: 'Demolished', icon: 'ph:bomb', value: { ...defaultState, destroyed: true } }]
             : []),
-        ...(!supportsInspectorMenuActions && asset.canBlueprint && !asset.isDestroyed
+        ...(!supportsInspectorMenuActions
             ? [{ label: 'Blueprint', icon: 'ph:blueprint', value: { ...defaultState, blueprint: true } }] : []),
         ...(asset.packaged ? [{ label: 'Packaged', icon: 'ph:package', value: { ...defaultState, packaged: true } }] : [])];
     result.set('appearance', [{ path: [], title: 'State', choices: { valuePropertyIds: ['destroyed', 'packaged', 'blueprint'],
         matchDefaults: defaultState, options: modes } },
     ...['destroyed', 'packaged', 'blueprint', 'anchorX', 'anchorY'].map(property => ({ path: [property], hidden: true })),
+    ...(asset.isItem ? [{ path: ['tint'], hidden: true }] : []),
     { path: ['colorHex'], title: 'Color Variant', hidden: !Object.keys(asset.colorVariants).length && appearance.colorHex === undefined,
         choices: { options: Object.keys(asset.colorVariants).map(hex => ({ label: foxholeColorLabel(hex), value: hex, swatch: `#${hex}` })) } },
     { path: ['faction'], hidden: !Object.keys(asset.factionVariants).length && appearance.faction === undefined,
@@ -427,7 +436,7 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
         );
     }
     result.set('socket-attachments', [{ path: ['attachments'], hidden: true }]);
-    const connector = data('spline-connector') ? inspectFoxholeSceneV2SplineConnector(request).components[0] : undefined;
+    const connector = spline ? inspectFoxholeSceneV2SplineConnector(request).components[0] : undefined;
     if (connector) {
         // The connector provider supplies fields; this layout reserves their placement.
         result.set('spline-connector', []);
@@ -464,12 +473,12 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
             simulationControls: { unitsPerMetre: FOXHOLE_BOARD_UNITS_PER_METRE, guidedVehicle: true } });
     }
     const hitboxKey = String(assetId).toLowerCase();
-    const splineKey = data('spline-connector')?.foxholeKey;
-    const splineMenu = typeof splineKey === 'string' ? connectorVariantMenu(splineKey, assets[splineKey]) : undefined;
+    const splineKey = spline?.foxholeKey;
+    const splineMenu = typeof splineKey === 'string' ? connectorVariantMenu(assets[splineKey]) : undefined;
     const blueprint = supportsInspectorMenuActions
         ? splineMenu
-            ? blueprintInspectorAction('spline-connector', data('spline-connector')!)
-            : !connector && asset.canBlueprint && !asset.isDestroyed ? blueprintInspectorAction('appearance', appearance) : undefined
+            ? blueprintInspectorAction('spline-connector', spline!, appearance)
+            : !connector ? blueprintInspectorAction('appearance', appearance) : undefined
         : undefined;
     const response: NixieInspectorResultV1 = { contractVersion: 1, layout: {
         title: 'Foxhole',
@@ -502,14 +511,17 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
         }] } : {}),
         actions: [...(blueprint ? [blueprint] : []), ...relationshipActions, ...productionActions.values()],
         summary: inspectorSummary(String(assetId), asset),
-        ...(data('appearance') ? { menu: { label: 'Variants', componentId: 'appearance',
+        ...(data('appearance') || (!connector && !supportsInspectorMenuActions) ? { menu: { label: 'Variants', componentId: 'appearance',
             ...((asset.supportsProduction || asset.production?.powerDelta) && data('production-order') ? { toggles: [{ componentId: 'production-order', propertyId: 'disabled',
                 label: 'Production Stats', inverted: true, icon: 'ph:chart-bar-horizontal' }] } : {}) } }
             : blueprint ? { menu: { label: 'Variants' } } : !supportsInspectorMenuActions && splineMenu ? { menu: splineMenu } : {}),
         tabs,
     }, components: [...result].flatMap(([componentId, fields]) => {
         if (data(componentId) !== undefined) return [{ componentId, fields }];
-        if (componentId === 'appearance') return [{ componentId, fields, initialData: {} }];
+        if (componentId === 'appearance') return [{ componentId, fields, initialData: {
+            ...(typeof spline?.tint === 'number' ? { tint: spline.tint } : {}),
+            ...(typeof spline?.brightness === 'number' ? { brightness: spline.brightness } : {}),
+        } }];
         return componentId === 'maintenance-supply' && supplyDefaults ? [{ componentId, fields, initialData: supplyDefaults }] : [];
     }) };
     if (recipes.length && new TextEncoder().encode(JSON.stringify(response)).byteLength > NIXIE_INSPECTOR_MAX_BYTES) {

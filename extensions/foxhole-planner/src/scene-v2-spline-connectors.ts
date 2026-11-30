@@ -20,6 +20,7 @@ import { foxholeSceneV2ConnectorConstraints, foxholeSceneV2ConnectorEndpoints, f
 import { destroyedTrenchConnectorPieces } from './destroyed-trench-connector.ts';
 import { trenchConnectorTier } from './trench-connector.ts';
 import { railPathSocket, railSwitchStations } from './rail-path-sockets.ts';
+import { foxholePlanarBrightness } from './scene-v2-brightness.ts';
 
 export interface FoxholeSceneV2SplineConnectorData {
     foxholeKey: string;
@@ -60,10 +61,6 @@ interface Point {
     y: number;
 }
 
-function clamp(value: number, min: number, max: number): number {
-    return Math.max(min, Math.min(max, value));
-}
-
 function resolveControlPoints(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata): [Point, Point, Point, Point] {
     const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
     const points = resolveSplineControlPoints(start, end, foxholeSceneV2ConnectorConstraints(data, asset));
@@ -91,7 +88,6 @@ function curveCommands(
 ): NixieExtensionGraphicsCommandV1[] {
     const [start, control1, control2, end] = points;
     const color = resolveStrokeColor(data);
-    const brightness = clamp(data.brightness ?? 1, 0, 4);
     const outline: NixieExtensionGraphicsCommandV1[] = [
         { op: 'move-to', x: start.x, y: start.y },
         {
@@ -131,7 +127,7 @@ function curveCommands(
             op: 'stroke',
             color,
             width: data.blueprint ? 4 : 6,
-            alpha: clamp((data.blueprint ? 0.65 : 1) * brightness, 0, 1),
+            alpha: data.blueprint ? 0.65 : 1,
             cap: 'round',
             join: 'round',
         },
@@ -192,7 +188,7 @@ function buildSplineRibbon(
         positions: [...geometry.positions], uvs: [...geometry.uvs], indices: [...geometry.indices],
         textureAddressMode: resolveConnectorSplineTextureSlicing(data.foxholeKey, rawLayer, primaryConfig?.materialScale) ? 'clamp-to-edge' : 'repeat', textureScaleMode: 'linear',
         ...(data.tint === undefined && !data.blueprint ? {} : { tint: data.tint ?? 0x335CFF }),
-        ...(data.blueprint ? { brightness: 2.15 } : data.brightness === undefined || data.brightness === 1 ? {} : { brightness: clamp(data.brightness, 0, 4) }) };
+        ...foxholePlanarBrightness(data.brightness, data.blueprint) };
 }
 
 function rawMeshConfig(config: import('./scene-v2-asset-metadata.ts').FoxholeSceneV2ConnectorMeshMetadata | undefined) {
@@ -221,7 +217,7 @@ function buildIntervalMarkers(data: FoxholeSceneV2SplineConnectorData, asset: Fo
             x: sample.x, y: sample.y, rotation: sample.rotation, anchorX: 0.5, anchorY: 0.5,
             scaleX: 0.5, scaleY: 0.5, alpha: 1,
             ...(data.tint === undefined && !data.blueprint ? {} : { tint: data.tint ?? 0x335CFF }),
-            ...(data.blueprint ? { brightness: 2.15 } : data.brightness === undefined || data.brightness === 1 ? {} : { brightness: clamp(data.brightness, 0, 4) }) });
+            ...foxholePlanarBrightness(data.brightness, data.blueprint) });
     };
     if (connector.pathStyle === 'interval' && behavior.mineSpline) {
         for (let index = layers.length - 1; index >= 0; index--) {
@@ -277,7 +273,7 @@ function resolveVisualData(data: FoxholeSceneV2SplineConnectorData, asset?: Foxh
         && isSplinePathViable(start, end, constraints, sampleFoxholeSceneV2Connector(data, asset),
             { enforceLengthLimits: false, enforceMinRadius: asset?.connector?.enforceSplineModeCornerRadius === true,
                 socketFacingEndRotation }));
-    const blueprint = data.blueprint && asset?.canBlueprint === true;
+    const blueprint = data.blueprint && asset !== undefined;
     return { ...data, blueprint, ...(!referenceRoad && !viable ? { tint: SPLINE_PATH_INVALID_TINT } : blueprint ? { tint: 0x335CFF } : {}) };
 }
 
@@ -314,11 +310,7 @@ function buildSplineTrim(
         ...(data.tint === undefined && !data.blueprint
             ? {}
             : { tint: data.tint ?? 0x335CFF }),
-        ...(data.blueprint
-            ? { brightness: 2.15 }
-            : data.brightness === undefined || data.brightness === 1
-                ? {}
-                : { brightness: clamp(data.brightness, 0, 4) }),
+        ...foxholePlanarBrightness(data.brightness, data.blueprint),
     };
 }
 
@@ -343,11 +335,7 @@ export function renderFoxholeSceneV2SplineConnector(
                 indices: Array.from({ length: piece.positions.length / 2 - 2 }, (_, i) => [0, i + 1, i + 2]).flat(),
                 alpha: 1,
                 ...(data.tint === undefined && !data.blueprint ? {} : { tint: data.tint ?? 0x335CFF }),
-                ...(data.blueprint
-                    ? { brightness: 2.15 }
-                    : data.brightness === undefined || data.brightness === 1
-                        ? {}
-                        : { brightness: clamp(data.brightness, 0, 4) }),
+                ...foxholePlanarBrightness(data.brightness, data.blueprint),
             }));
     }
     const behavior = resolveConnectorBehavior(data.foxholeKey, asset?.connector);
@@ -359,8 +347,10 @@ export function renderFoxholeSceneV2SplineConnector(
         );
         return [{ id: 'spline-connector-path', kind: 'graphics',
             ...foxholeRenderLane(resolveFoxholeConnectorRenderLane(data.foxholeKey, FOXHOLE_SPLINE_CONNECTOR_RENDER_LANE)),
+            ...foxholePlanarBrightness(data.brightness),
             commands: [{ op: 'move-to', x: data.startX, y: data.startY }, { op: 'line-to', x: data.endX, y: data.endY },
-                { op: 'stroke', ...resolveFoxholePowerlineStroke(1, invalid) }] }];
+                { op: 'stroke', ...resolveFoxholePowerlineStroke(1, invalid),
+                    ...(!invalid && data.blueprint ? { color: 0x335cff } : !invalid && data.tint !== undefined ? { color: data.tint } : {}) }] }];
     }
     data = resolveVisualData(data, asset);
     const controlPoints = resolveControlPoints(data, asset);
@@ -393,6 +383,7 @@ export function renderFoxholeSceneV2SplineConnector(
         id: 'spline-connector-path',
         kind: 'graphics',
         ...foxholeRenderLane(FOXHOLE_SPLINE_CONNECTOR_RENDER_LANE),
+        ...foxholePlanarBrightness(data.brightness),
         commands: curveCommands(data, controlPoints, ribbon !== null),
     };
     const ramps = [
@@ -411,6 +402,7 @@ export function renderFoxholeSceneV2SplineConnector(
                 x: socket.x, y: socket.y, rotation: socket.rotation, anchorX: 0.5, anchorY: 0,
                 scaleX: 0.5, scaleY: 0.5, alpha: 1,
                 ...(data.tint !== undefined || data.blueprint ? { tint: data.tint ?? 0x335CFF } : {}),
+                ...foxholePlanarBrightness(data.brightness),
             });
         }
     }

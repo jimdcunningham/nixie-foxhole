@@ -6,6 +6,7 @@ import { parseNixieExtensionManifestV1 } from '@nixiejs/extension-sdk';
 import { projectNixieInspectorSubjectV1, validateNixieInspectorResultV1 } from '@nixiejs/extension-sdk/scene-v2';
 import { inspectFoxholeSceneV2Structure, inspectFoxholeSceneV2SplineConnector, supportsInspectorMutedRecordIds } from '../src/scene-v2-inspector.ts';
 import { listFoxholeSceneV2Products } from '../src/scene-v2-products.ts';
+import { createFoxholeSceneV2SplineProductData } from '../src/scene-v2-connector-products.ts';
 import assets, { productionOutputsByRecipeId } from '#foxhole-scene-v2-assets';
 
 const manifest = parseNixieExtensionManifestV1(JSON.parse(await readFile(new URL('../nixie.extension.json', import.meta.url), 'utf8')));
@@ -27,14 +28,14 @@ function inspect(assetId: string, overrides: Record<string, Record<string, unkno
 test('all published assets return bounded Inspector choices validated against their real schemas', () => {
     for (const assetId of Object.keys(assets)) {
         assert.doesNotThrow(() => inspect(assetId), assetId);
-        const states = inspect(assetId).components.find(component => component.componentId === 'appearance')
+        const result = inspect(assetId);
+        const states = result.components.find(component => component.componentId === 'appearance')
             ?.fields.find(field => field.path.length === 0)?.choices?.options ?? [];
+        assert.ok(result.layout?.actions?.some(action => action.id === 'toggle-blueprint')
+            || states.some(option => option.label === 'Blueprint'), assetId);
         for (const option of states) {
             const value = option.value as Record<string, unknown>;
             assert.ok([value.destroyed, value.packaged, value.blueprint].filter(flag => flag === true).length <= 1, `${assetId}: ${option.label}`);
-            if (assets[assetId]!.isDestroyed) {
-                assert.notEqual(value.blueprint, true, assetId);
-            }
         }
     }
 });
@@ -56,6 +57,27 @@ test('Blueprint stays available in Variants and replaces Packaged when selected'
     const active = inspect(assetId, { appearance: { blueprint: true } }).layout?.actions?.find(action => action.id === 'toggle-blueprint');
     assert.deepEqual(active?.menu, { checked: true });
     assert.deepEqual(active?.patches?.[0]?.set, { destroyed: false, packaged: false, blueprint: false });
+});
+
+test('catalog pipeline appearance starts with its saved legacy spline tint and brightness', () => {
+    const assetId = 'facilitypipe';
+    const product = createFoxholeSceneV2SplineProductData(assetId, assets[assetId]!.connector!);
+    const result = inspect(assetId, { appearance: undefined, 'spline-connector': { ...product, tint: 0, brightness: 1.5 } });
+    assert.deepEqual(result.components.find(component => component.componentId === 'appearance')?.initialData,
+        { tint: 0, brightness: 1.5 });
+});
+
+test('the pipeline Blueprint action clears the old appearance flag when turning it off', () => {
+    const assetId = 'facilitypipe';
+    const spline = createFoxholeSceneV2SplineProductData(assetId, assets[assetId]!.connector!);
+    const result = inspect(assetId, { appearance: { blueprint: true, tint: 0 }, 'spline-connector': spline });
+    const action = result.layout?.actions?.find(entry => entry.id === 'toggle-blueprint');
+    if (!action) return; // Older SDKs expose the menu as a field toggle.
+    assert.equal(action.menu?.checked, true);
+    assert.deepEqual(action.patches, [
+        { componentId: 'spline-connector', set: { blueprint: false } },
+        { componentId: 'appearance', set: { destroyed: false, packaged: false, blueprint: false } },
+    ]);
 });
 
 test('an older small locomotive without cargo can still expose drive controls', () => {
@@ -349,9 +371,10 @@ test('catalog and standalone spline stencils expose only applicable authoring co
         }
         assert.equal(layout?.tabs.some(tab => tab.componentIds.includes('spline-connector')), visible.length > 0, product.id);
         assert.ok(!visible.includes('minLength') && !visible.includes('startAttachmentNodeId'));
-        assert.ok(!visible.includes('blueprint') && !visible.includes('tint') && !visible.includes('brightness'));
+        assert.ok(!visible.includes('blueprint') && !visible.includes('brightness'));
+        assert.ok(visible.includes('tint'), product.id);
         if (spline.data.foxholeKey === 'facilitypipe') {
-            assert.deepEqual(visible, ['curveT']);
+            assert.deepEqual(visible, ['curveT', 'tint']);
             const action = layout?.actions?.find(entry => entry.id === 'toggle-blueprint');
             if (action) {
                 assert.deepEqual(action.patches, [{ componentId: 'spline-connector', set: { blueprint: true } }], product.id);
@@ -360,7 +383,7 @@ test('catalog and standalone spline stencils expose only applicable authoring co
             }
             assert.equal(result.components[0]!.fields.find(field => field.path[0] === 'curveT')?.description, undefined);
         } else if (spline.data.foxholeKey === 'powerline') {
-            assert.deepEqual(visible, []);
+            assert.deepEqual(visible, ['tint']);
         }
     }
     assert.ok(count > 20);

@@ -1,6 +1,7 @@
 import { foxholeLegacyEditingCapabilities } from './legacy-scene-editing.ts';
 import { foxholeRailPresentation } from './spatial-foxhole-rail-bed.ts';
 import { readFoxholeModelLightHints } from '../../../../../extensions/foxhole-planner/src/model-light-hints.ts';
+import { foxholePlanarBrightness } from '../../../../../extensions/foxhole-planner/src/scene-v2-brightness.ts';
 import { registerNixieInternalSceneV2Adapter } from '#nixie-internal/desktop-extensions/internal-scene-v2-adapters.ts';
 import type { NixieInternalSceneV2Adapter } from '#nixie-internal/desktop-extensions/internal-scene-v2-adapters.ts';
 import { regionIdForKey } from '../../../../foxhole-world/runtime/region-id.mjs';
@@ -25,6 +26,18 @@ export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
         const assetId = asset?.data.assetId;
         if (typeof assetId !== 'string' || !assetId) return;
         return { catalogSourceId: `sdk.${OWNER_ID}__assets`, catalogAssetId: `asset.${assetId}` };
+    },
+    catalogIconAppearance(entity) {
+        const asset = entity.components.find(component => component.ownerId === OWNER_ID && component.componentId === 'asset'
+            && component.definitionAvailable && component.data.catalogId === 'foxhole.icons');
+        if (!asset) return;
+        const appearance = entity.components.find(component => component.ownerId === OWNER_ID
+            && component.componentId === 'appearance' && component.definitionAvailable)?.data;
+        const blueprint = appearance?.blueprint === true && appearance.destroyed !== true && appearance.packaged !== true;
+        const brightness = foxholePlanarBrightness(appearance?.brightness, blueprint);
+        if (blueprint || brightness.brightness !== undefined) {
+            return { ...(blueprint ? { tint: 0x335cff } : {}), ...brightness };
+        }
     },
     spatialPresentation(readSetting) {
         const faction = normalizeFoxholeSceneFaction(readSetting(FOXHOLE_SCENE_FACTION_SETTING_ID));

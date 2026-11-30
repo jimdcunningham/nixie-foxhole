@@ -1,9 +1,29 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseNixieExtensionRenderPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
+import { parseNixieExtensionRenderPlanV1, parseNixieSpatialPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { NixieComponentEntitySnapshotV1 } from '@nixiejs/extension-sdk/scene-v2';
 import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
+import { createFoxholeSceneV2SplineProductData } from '../src/scene-v2-connector-products.ts';
 import metadata from '../src/scene-v2-assets-node.ts';
+
+const supportsModelTint = (() => {
+    try {
+        return 'modelTint' in parseNixieSpatialPlanV1({ contractVersion: 1, nodes: [], modelTint: 0 });
+    } catch {
+        return false;
+    }
+})();
+const readTint = ({ spatial }: ReturnType<typeof parseNixieExtensionRenderPlanV1>) =>
+    spatial && 'modelTint' in spatial ? spatial.modelTint : undefined;
+const supportsModelBrightness = (() => {
+    try {
+        return 'modelBrightness' in parseNixieSpatialPlanV1({ contractVersion: 1, nodes: [], modelBrightness: 0 });
+    } catch {
+        return false;
+    }
+})();
+const readBrightness = ({ spatial }: ReturnType<typeof parseNixieExtensionRenderPlanV1>) =>
+    spatial && 'modelBrightness' in spatial ? spatial.modelBrightness : undefined;
 
 test('model blueprints request solid lit materials while flat artwork keeps its established blue tint', () => {
     const entity = (blueprint: boolean): NixieComponentEntitySnapshotV1 => ({ entityId: 'blue-refinery', revision: 1,
@@ -17,29 +37,106 @@ test('model blueprints request solid lit materials while flat artwork keeps its 
     assert.equal(blue.spatial?.supplementModel, true);
     const texture = blue.root.children.find(node => node.id === 'building-texture');
     assert.equal(texture?.kind === 'sprite' && texture.tint, 0x335CFF);
-    assert.equal(texture?.brightness, 2.15);
+    assert.equal(texture?.brightness, 2.15 * 1.2);
     assert.deepEqual(subject, before);
     const normal = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(entity(false)));
     assert.equal(normal.spatial?.modelMaterial, undefined);
     const normalTexture = normal.root.children.find(node => node.id === 'building-texture');
     assert.equal(normalTexture?.kind === 'sprite' && normalTexture.tint, 0x123456);
-    const unsupported = Object.entries(metadata).find(([, asset]) => !asset.canBlueprint)!;
-    assert.ok(unsupported);
-    subject.components[0]!.data.assetId = unsupported[0];
-    assert.equal(renderFoxholeSceneV2Entity(subject).spatial?.modelMaterial, undefined);
 });
 
-test('pipeline blueprint materials preserve the model-path geometry recipe', () => {
-    const entity = (blueprint: boolean): NixieComponentEntitySnapshotV1 => ({ entityId: 'blue-pipe', revision: 1,
-        components: [{ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1, definitionAvailable: true,
-            data: { foxholeKey: 'facilitypipeoverhead', startX: 0, startY: 0, startRotation: 0,
-                endX: 240, endY: 0, endRotation: 0, minLength: 32, maxLength: 800, minRadius: 16,
-                maxRadius: 800, maxBuffer: 3.2, curveT: 0, blueprint } }] });
-    const blue = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(entity(true)));
-    const normal = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(entity(false)));
+test('a planar-only asset keeps its blue artwork as its spatial fallback', t => {
+    const assetId = 'crate';
+    const asset = metadata[assetId]!;
+    metadata[assetId] = { ...asset, model: undefined };
+    t.after(() => { metadata[assetId] = asset; });
+    const entity: NixieComponentEntitySnapshotV1 = { entityId: assetId, revision: 1,
+        components: [{ ownerId: 'nixie.foxhole-planner', componentId: 'asset', version: 1, definitionAvailable: true,
+            data: { catalogId: 'foxhole.structures', assetId } },
+        { ownerId: 'nixie.foxhole-planner', componentId: 'appearance', version: 1, definitionAvailable: true,
+            data: { blueprint: true } }] };
+    const plan = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(entity));
+    assert.equal(plan.spatial, undefined);
+    assert.ok(plan.root.children.some(node => node.kind === 'sprite' && node.tint === 0x335cff));
+});
+
+test('foundation layers follow blueprint and tint without changing their geometry', () => {
+    const assetId = 'foundation01t1', tint = 0xcc9933;
+    const entity: NixieComponentEntitySnapshotV1 = { entityId: 'foundation', revision: 1,
+        components: [{ ownerId: 'nixie.foxhole-planner', componentId: 'asset', version: 1, definitionAvailable: true,
+        data: { catalogId: 'foxhole.structures', assetId } },
+        { ownerId: 'nixie.foxhole-planner', componentId: 'appearance', version: 1, definitionAvailable: true, data: { tint, brightness: 0.5 } }] };
+    const render = () => parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(entity, {
+        contractVersion: 1, entities: [entity], settings: { 'nixie.scene.modelTint': true, 'nixie.scene.modelBrightness': true },
+    }));
+    const normal = render();
+    entity.components[1]!.data.blueprint = true;
+    const blue = render();
+    const layers = normal.root.children.filter(node => node.id.startsWith('structure-layer-') && !node.id.endsWith('-contact-shadow'));
+    const blueLayers = blue.root.children.filter(node => node.id.startsWith('structure-layer-') && !node.id.endsWith('-contact-shadow'));
+    assert.ok(layers.length > 1);
+    assert.ok(layers.every(node => (node.kind === 'mesh' || node.kind === 'sprite') && node.tint === tint));
+    assert.ok(layers.every(node => node.brightness === 0.5));
+    assert.deepEqual(blueLayers, layers.map(node => ({ ...node, tint: 0x335cff, brightness: 2.15 * 0.5 })));
+    assert.equal(readBrightness(normal), supportsModelBrightness ? 0.5 : undefined);
+    assert.equal(readBrightness(blue), supportsModelBrightness ? 0.5 : undefined);
+    assert.equal(readTint(normal), supportsModelTint ? tint : undefined);
+    assert.equal(readTint(blue), undefined);
     assert.equal(blue.spatial?.modelMaterial?.color, 0x4f79c6);
-    assert.deepEqual(blue.spatial?.nodes, normal.spatial?.nodes);
-    assert.ok(blue.spatial?.nodes.some(node => node.kind === 'model-path'));
+});
+
+for (const foxholeKey of ['facilitypipe', 'facilitypipeoverhead', 'facilitypipeunderground']) {
+    test(`${foxholeKey} applies tint and blueprint color to its 2D artwork and spatial model paths`, () => {
+        const tint = 0x0;
+        const entity: NixieComponentEntitySnapshotV1 = { entityId: foxholeKey, revision: 1,
+            components: [{ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1, definitionAvailable: true,
+                data: { ...createFoxholeSceneV2SplineProductData(foxholeKey, metadata[foxholeKey]!.connector!), tint, brightness: 0 } }] };
+        const render = () => parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(entity, {
+            contractVersion: 1, entities: [entity], settings: { 'nixie.scene.modelTint': true, 'nixie.scene.modelBrightness': true },
+        }));
+        const legacy = render();
+        const customTint = 0x38ff66;
+        entity.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'appearance',
+            version: 1, definitionAvailable: true, data: { tint: customTint, brightness: 2 } });
+        const normal = render();
+        entity.components[1]!.data.blueprint = true;
+        const legacyBlueprint = render();
+        entity.components[1]!.data.blueprint = false;
+        entity.components[0]!.data.blueprint = true;
+        const blue = render();
+        assert.deepEqual(legacyBlueprint, blue);
+        for (const [plan, color] of [[legacy, tint], [normal, customTint], [blue, 0x335cff]] as const) {
+            const artwork = plan.root.children.filter(node => node.kind === 'mesh' || node.kind === 'sprite');
+            assert.ok(artwork.length >= 2);
+            assert.ok(artwork.every(node => node.tint === color));
+        }
+        assert.equal(readTint(legacy), supportsModelTint ? tint : undefined);
+        assert.equal(readTint(normal), supportsModelTint ? customTint : undefined);
+        assert.equal(readBrightness(legacy), supportsModelBrightness ? 0 : undefined);
+        assert.equal(readBrightness(normal), supportsModelBrightness ? 2 : undefined);
+        assert.equal(readBrightness(blue), supportsModelBrightness ? 2 : undefined);
+        assert.ok(normal.root.children.some(node => node.kind === 'sprite' && node.brightness === 2));
+        assert.equal(readTint(blue), undefined);
+        assert.equal(blue.spatial?.modelMaterial?.color, 0x4f79c6);
+        assert.deepEqual(blue.spatial?.nodes, normal.spatial?.nodes);
+        assert.ok(blue.spatial?.nodes.some(node => node.kind === 'model-path'));
+    });
+}
+
+test('powerline brightness reaches its 2D stroke and its spatial tube without changing opacity', () => {
+    const foxholeKey = 'powerline';
+    const entity: NixieComponentEntitySnapshotV1 = { entityId: foxholeKey, revision: 1,
+        components: [{ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1, definitionAvailable: true,
+            data: { ...createFoxholeSceneV2SplineProductData(foxholeKey, metadata[foxholeKey]!.connector!), tint: 0x5577bb, brightness: 0.25 } }] };
+    const plan = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(entity, {
+        contractVersion: 1, entities: [entity], settings: { 'nixie.scene.modelBrightness': true },
+    }));
+    const path = plan.root.children.find(node => node.id === 'spline-connector-path');
+    assert.equal(path?.brightness, 0.25);
+    const stroke = path?.kind === 'graphics' && path.commands.find(command => command.op === 'stroke');
+    assert.equal(stroke && stroke.alpha, 1);
+    assert.equal(plan.spatial?.nodes[0]?.kind, 'tube');
+    assert.equal(readBrightness(plan), supportsModelBrightness ? 0.25 : undefined);
 });
 
 test('previously saved demolished blueprints render only their demolished appearance', () => {
@@ -57,7 +154,7 @@ test('previously saved demolished blueprints render only their demolished appear
 
 });
 
-test('standalone wreck identities cannot render blueprint materials or tint', () => {
+test('standalone wreck identities accept blueprint styling', () => {
     const wreck = Object.entries(metadata).find(([, asset]) => asset.isDestroyed && asset.canBlueprint);
     assert.ok(wreck);
     const entity: NixieComponentEntitySnapshotV1 = { entityId: 'standalone-wreck', revision: 1,
@@ -66,7 +163,8 @@ test('standalone wreck identities cannot render blueprint materials or tint', ()
         { ownerId: 'nixie.foxhole-planner', componentId: 'appearance', version: 1, definitionAvailable: true,
             data: { blueprint: true } }] };
     const plan = renderFoxholeSceneV2Entity(entity);
-    assert.equal(plan.spatial?.modelMaterial, undefined);
+    assert.equal(plan.spatial?.modelMaterial?.color, 0x4f79c6);
+    assert.ok(plan.root.children.some(node => (node.kind === 'sprite' || node.kind === 'mesh') && node.tint === 0x335cff));
     entity.components[1]!.data.blueprint = false;
-    assert.deepEqual(plan, renderFoxholeSceneV2Entity(entity));
+    assert.equal(renderFoxholeSceneV2Entity(entity).spatial?.modelMaterial, undefined);
 });

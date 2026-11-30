@@ -1,5 +1,4 @@
 import { getFoxholeLegacyStructureCatalog } from '#foxhole/plugins/foxhole/nixie/legacy-asset-catalog.ts';
-import { isPowerlineConnector } from '#foxhole/plugins/foxhole/nixie/spline-connector.ts';
 import { FOXHOLE_TOGGLE_BLUEPRINT_COMMAND_ID } from '#foxhole/plugins/foxhole/nixie/contribution-source-ids.ts';
 import { defineContribution } from '#nixie/plugins/nixie/registry/index.ts';
 import type { NixieCommandDefinition } from '#nixie/plugins/nixie/registry/types.ts';
@@ -20,11 +19,12 @@ function blueprintTargets(controller: NixieSceneV2EditorRuntimeController) {
         if (!entity || isNixieSceneV2EntityEffectivelyLocked(entities, entityId, byId)) return [];
         const components = entity.components.filter(component => component.ownerId === blueprintOwnerId && component.definitionAvailable);
         const spline = components.find(component => component.componentId === 'spline-connector');
-        const assetRef = components.find(component => component.componentId === 'asset' && component.data.catalogId === 'foxhole.structures');
+        const assetRef = components.find(component => component.componentId === 'asset'
+            && (component.data.catalogId === 'foxhole.structures' || component.data.catalogId === 'foxhole.icons'));
         const key = spline?.data.foxholeKey ?? assetRef?.data.assetId;
         if (typeof key !== 'string') return [];
         const asset = catalog.assetByKey[key];
-        if (!asset?.canBlueprint || asset.isDestroyed || (spline && isPowerlineConnector(key, catalog.structureByKey[key]?.connector))) return [];
+        if (!asset && assetRef?.data.catalogId !== 'foxhole.icons') return [];
         const appearance = components.find(component => component.componentId === 'appearance');
         if (appearance?.data.destroyed === true || appearance?.data.packaged === true) return [];
         return [{ entityId, componentId: spline ? 'spline-connector' : 'appearance',

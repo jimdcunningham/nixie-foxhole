@@ -9,6 +9,7 @@ import { renderFoxholeSceneV2Range } from '../src/scene-v2-ranges.ts';
 import { renderFoxholeSceneV2BinocularLine } from '../src/scene-v2-binocular-lines.ts';
 import { renderFoxholeSceneV2Triangulation } from '../src/scene-v2-triangulations.ts';
 import { createFoxholeSceneV2AssetMetadata } from '../src/scene-v2-asset-metadata.ts';
+import assets from '../src/scene-v2-assets-node.ts';
 
 // Existing surface assertions exclude the separate contact-shadow pass.
 const surfaceNodes = (plan: ReturnType<typeof renderFoxholeSceneV2Entity>) => plan.root.children
@@ -148,7 +149,7 @@ test('Scene V2 keeps cranes above facilities and power lines below the Sky Haule
     assert.ok(skyHauler.laneOrder! > powerline.laneOrder!);
 });
 
-test('power spline rendering uses the Native straight black stroke despite socket rotations and appearance state', () => {
+test('power spline blueprint rendering keeps the straight stroke despite socket rotations', () => {
     const plan = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity({ entityId: 'power-line', revision: 1,
         components: [{ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1, definitionAvailable: true,
             data: { foxholeKey: 'powerline', startX: 0, startY: 0, startRotation: Math.PI,
@@ -158,8 +159,10 @@ test('power spline rendering uses the Native straight black stroke despite socke
     assert.ok(stroke?.kind === 'graphics');
     assert.deepEqual(stroke.commands, [
         { op: 'move-to', x: 0, y: 0 }, { op: 'line-to', x: -108.39712, y: 136.15168 },
-        { op: 'stroke', color: 0, width: 3, alpha: 1, cap: 'round', join: 'round' },
+        { op: 'stroke', color: 0x335cff, width: 3, alpha: 1, cap: 'round', join: 'round' },
     ]);
+    const cable = plan.spatial?.nodes[0];
+    assert.equal(cable?.kind === 'tube' && cable.color, 0x335cff);
 });
 
 test('render layers use their own default offsets instead of inheriting the composite sprite origin', () => {
@@ -350,6 +353,23 @@ test('derives an Ammo Factory icon texture from extension data and Nixie-owned p
     assert.equal(texture?.kind === 'sprite' && texture.width, 90);
     assert.equal(texture?.kind === 'sprite' && texture.height, 70);
     assert.equal(texture?.kind === 'sprite' && texture.tint, 0xDDEEFF);
+});
+
+test('a catalog Pipe icon uses its planar artwork in spatial views even when the catalog includes a model', () => {
+    assert.ok(assets.pipematerials?.model);
+    const entity: NixieComponentEntitySnapshotV1 = { entityId: 'pipe-icon', revision: 1, components: [{
+        ownerId: 'nixie.foxhole-planner', componentId: 'asset', version: 1, definitionAvailable: true,
+        data: { catalogId: 'foxhole.icons', assetId: 'pipematerials' },
+    }, {
+        ownerId: 'nixie.core', componentId: 'icon', version: 1, definitionAvailable: true,
+        data: { catalogSourceId: 'sdk.nixie.foxhole-planner__assets', catalogAssetId: 'asset.pipematerials' },
+    }, {
+        ownerId: 'nixie.foxhole-planner', componentId: 'appearance', version: 1, definitionAvailable: true,
+        data: { blueprint: true },
+    }] };
+    const plan = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(entity));
+    assert.equal(plan.spatial, undefined);
+    assert.deepEqual(plan.root.children, []);
 });
 
 test('renders default Shipping Container artwork at its authored size', () => {

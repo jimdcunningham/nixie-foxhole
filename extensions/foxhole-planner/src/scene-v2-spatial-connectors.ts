@@ -43,7 +43,7 @@ export function renderFoxholeSpatialConnector(entity: NixieComponentEntitySnapsh
         }).flat();
         if (distance < 1e-8) return undefined;
         return { contractVersion: 1, nodes: [{ id: 'power-cable', kind: 'tube', points, radius: 0.8,
-            color: invalid ? resolveFoxholePowerlineStroke(1, true).color : 0x191919, radialSegments: 12,
+            color: invalid ? resolveFoxholePowerlineStroke(1, true).color : data.blueprint ? 0x335cff : data.tint ?? 0x191919, radialSegments: 12,
             motion: { kind: 'spring-sway', amplitude: Math.max(2, Math.min(12, distance * 0.025)), frequency: 0.42, phase },
             ...(data.endpointBindings && Object.keys(data.endpointBindings).length ? { endpointBindings: data.endpointBindings } : {}) }] };
     }
