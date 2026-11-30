@@ -6,9 +6,8 @@ import { FOXHOLE_LIGHTNING_POLYGON } from './scene-v2-socket-overlays.ts';
 import { foxholeProductionRecords, resolveFoxholeSdkProductionOrderLimit } from './production-statistics.ts';
 
 const CARGO_MAX_ITEMS = 256;
-const CARGO_FRAME_BACKGROUND = 0x18181B;
-const CARGO_FRAME_BORDER = 0x52525B;
-const PRODUCTION_FRAME_BORDER = 0x22C55E;
+const CARGO_FRAME_COLORS = { background: 0x191C21, border: 0x538EB4 };
+const PRODUCTION_FRAME_COLORS = { background: 0x191C1A, border: 0x22C55E };
 const OVERLAY_COLUMN_GAP = 12;
 // The vector fills its view box, while catalog textures include transparent margins.
 const POWER_ICON_SIZE_RATIO = 0.85;
@@ -122,7 +121,7 @@ function renderOverlayCells(options: {
     prefix: 'cargo' | 'production';
     itemIds: OverlayItem[];
     sizing: CargoSizing;
-    border: number;
+    colors: { background: number; border: number; };
 }): NixieExtensionRenderNodeV1[] {
     const positions = cargoPositions(options.itemIds.length, options.sizing);
     const powerIconSize = options.sizing.inner * POWER_ICON_SIZE_RATIO;
@@ -143,12 +142,12 @@ function renderOverlayCells(options: {
                 radius: options.sizing.radius,
             }, {
                 op: 'fill' as const,
-                color: CARGO_FRAME_BACKGROUND,
+                color: options.colors.background,
                 alpha: 0.94,
             }, {
                 op: 'stroke' as const,
-                color: options.border,
-                width: 1,
+                color: options.colors.border,
+                width: 3,
                 alpha: 0.9,
             }],
         }, itemId === POWER_OUTPUT ? {
@@ -230,13 +229,13 @@ export function renderFoxholeSceneV2Cargo(options: {
         prefix: 'cargo',
         itemIds: cargoItemIds,
         sizing: cargoSizing,
-        border: CARGO_FRAME_BORDER,
+        colors: CARGO_FRAME_COLORS,
     });
     const productionCells = renderOverlayCells({
         prefix: 'production',
         itemIds: productionItemIds,
         sizing: productionSizing,
-        border: PRODUCTION_FRAME_BORDER,
+        colors: PRODUCTION_FRAME_COLORS,
     });
     const children = hasBoth
         ? [{
