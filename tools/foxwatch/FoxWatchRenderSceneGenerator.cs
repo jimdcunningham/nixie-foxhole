@@ -1284,7 +1284,7 @@ public sealed class FoxWatchRenderSceneGenerator
         var referencedMeshIds = CollectReferencedMeshIds(orientedRoots);
         var prunedMeshAssets = CloneMeshAssets((blueprintScene?.Meshes ?? [])
             .Where(mesh => referencedMeshIds.Contains(mesh.Id)));
-        ApplyNativeIvyMaterialBindings(prunedMeshAssets);
+        ApplyMeshMaterialBindings(prunedMeshAssets);
 
         return new FoxWatchRenderSceneDocument
         {
@@ -3281,7 +3281,7 @@ public sealed class FoxWatchRenderSceneGenerator
             || string.Equals(structure.Id, "smallrailtracksplinebiarc", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static void ApplyNativeIvyMaterialBindings(IEnumerable<FoxWatchRenderSceneMeshAsset> meshes)
+    private static void ApplyMeshMaterialBindings(IEnumerable<FoxWatchRenderSceneMeshAsset> meshes)
     {
         foreach (var mesh in meshes)
         {
@@ -3291,6 +3291,10 @@ public sealed class FoxWatchRenderSceneGenerator
             var source = (mesh.SourcePath ?? string.Empty).Replace('\\', '/').ToLowerInvariant();
             Dictionary<int, string>? paths = source switch
             {
+                // The FacilityRefinery2Base slot uses WorldGridMaterial in the native engineering mesh.
+                // StaticMaterials[7] is exported as glTF material slot 6.
+                "war/content/meshes/structures/facilityrefinery2engineering.glb" => new()
+                    { [6] = "War/Content/Materials/Environment/FacilityRefinery2Base.uasset" },
                 "war/content/meshes/environment/foliage/ivy01.glb"
                     or "war/content/meshes/environment/foliage/ivy03.glb"
                     or "war/content/meshes/environment/foliage/ivy04.glb" => new()
