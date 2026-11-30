@@ -50,6 +50,17 @@ import {packedWeatherSurfaceBit as weatherSurfaceBit,packWeatherSurfaceTextures}
 import {buildRegionShell,shellDepthBit,REGION_SHELL_COLOR} from '../authoring/region-shell.mjs';
 import {framedMaterialBits,createRegionFramePreparation} from './spatial-frame.mjs';
 
+// Native height samplers each own an immutable asset snapshot. Their identities
+// change on preview refinement, water loading, and region replacement.
+const groundSampleIds=new WeakMap();
+let nextGroundSampleId=0;
+function groundSampleId(sample){
+ if(!sample)return 0;
+ let id=groundSampleIds.get(sample);
+ if(id===undefined){id=++nextGroundSampleId;groundSampleIds.set(sample,id);}
+ return id;
+}
+
 function properties(value){const keys=new Set();for(let p=value;p&&p!==Object.prototype;p=Object.getPrototypeOf(p))for(const key of Object.getOwnPropertyNames(p))if(!key.startsWith('_')&&key!=='constructor')keys.add(key);return keys;}
 export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,frame,renderer,onProgress=()=>{},prepareTerrain=()=>{},progressive=true,adaptiveStreaming=false,modelLod=false,terrainLod=false,adaptiveTextures=false,frustumCulling=true,ambientOcclusion=true,waterReflections=true,vegetationShadows=true,vegetationWind=true,vegetationDensity='full',onSceneReady=()=>{},priorityPosition,layers={},solidMap=false,terrainSurface='native',terrainMapTexture,onSceneCreated=()=>{},scheduleModelTask,retainCompactAssets=true,deferTerrainDetail=false,scheduleLayerTask=task=>task()}){
  prepareAtlasRetirement(renderer);
@@ -153,6 +164,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
    waterMask.set(volumes,0);
   },
   sampleWater(x,y){if(disposed||!sampleWater||layerFlags.water===false)return null;const nx=frame?(x-frame.x)/frame.scale:x,nz=frame?-(y-frame.y)/frame.scale:y;if(Math.abs(nz)>945||Math.abs(nx)+Math.abs(nz)*.577777778>1092)return null;const height=sampleWater(nx,nz);return height===null?null:height*(frame?.scale||1);},
+  get groundRevision(){if(disposed)return '0:0';return groundSampleId(terrainLoaded?sample:null)+':'+groundSampleId(layerFlags.water!==false?sampleWater:null);},
   mapAssetsAt(x,y){if(disposed)return [];const nx=frame?(x-frame.x)/frame.scale:x,nz=frame?-(y-frame.y)/frame.scale:y;return [...new Set([...modelGroups.values()].flatMap(group=>group.world?catalogMapAssetsAt(group.world.catalogPlacements||[],warState,nx,nz,group.world.actorVisible):[]))];},
   sampleGround(x,y){if(disposed||!terrainLoaded)return null;const nx=frame?(x-frame.x)/frame.scale:x,nz=frame?-(y-frame.y)/frame.scale:y;if(Math.abs(nz)>945||Math.abs(nx)+Math.abs(nz)*.577777778>1092)return null;const height=sample(nx,nz);return height===null?null:height*(frame?.scale||1);},
   prepareFirstFrame(renderer,node=root){releasePreparation=prepareFirstFrameMaterials(renderer,renderedModelGeometries(node),root);},

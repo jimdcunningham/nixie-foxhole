@@ -47,6 +47,27 @@ test('only enabled, loaded terrain supplies ground and excavation follows the cu
  controller.setGroundCutouts([]);assert.equal(cuts.length,1);controller.destroy();
 });
 
+test('ground revision follows attached region samplers and support layer settings',()=>{
+ const controller=new FoxholeRegionSceneController({baseUrl:'https://world.test/',loadRegion:async()=>null});
+ const noRegions=controller.groundRevision;
+ const region={scene:{groundRevision:'1:2'}};
+ controller.records.set('region',region);
+ const initial=controller.groundRevision;
+ assert.notEqual(initial,noRegions);
+ assert.equal(controller.groundRevision,initial);
+ controller.layers={water:false};
+ assert.notEqual(controller.groundRevision,initial);
+ controller.layers={};
+ assert.equal(controller.groundRevision,initial);
+ region.scene.groundRevision='3:2';
+ assert.notEqual(controller.groundRevision,initial);
+ region.scene={};
+ assert.equal(controller.groundRevision,undefined,'unknown sampler changes disable host patch reuse');
+ controller.records.clear();
+ assert.equal(controller.groundRevision,noRegions);
+ controller.destroy();
+});
+
 test('preferences changed during import apply before attachment and survive region switches without reloading on toggle',async()=>{
  const pending=[],applied=[],attached=[],view={passes:[],height:600,width:800,camera:{position:{x:0,y:0,z:100},mode:'perspective',fov:45},root:{addChild:root=>attached.push(root.id)}};
  const controller=new FoxholeRegionSceneController({baseUrl:'https://world.test/',fetcher:async()=>new Response(JSON.stringify({version:1,regions:{deadlands:{id:'deadlands'},farranaccoast:{id:'farranaccoast'}}})),loadRegion:options=>new Promise(resolve=>pending.push({id:options.entry.id,resolve}))});

@@ -327,10 +327,12 @@ test('terrain-only map readiness keeps source geometry deferred until refinement
  assert.equal(f.terrainPass.planning.info[0],1);
  assert.ok(!f.requests.includes('fixture/terrain.bin'));
  const preview=f.terrainPass.current.geometry;
+ const previewRevision=scene.groundRevision;
  await scene.refineTerrain();
  assert.ok(f.requests.includes('fixture/terrain.bin'));
  assert.equal(preview.destroyed,true);
  assert.equal(scene.sampleGround(0,0),8*32);
+ assert.notEqual(scene.groundRevision,previewRevision,'refinement publishes a new height sampler');
  assert.equal(f.terrainPass.planning.info[0],1);
  scene.destroy();
  await scene.whenDisposed();
@@ -351,12 +353,15 @@ test('deferred terrain retains its geometry while Water and Rocks load or hide',
  f.surface.resolve();f.models.resolve();
  const scene=await f.pending;
  const terrain=f.terrainPass.current.geometry;
+ const terrainRevision=scene.groundRevision;
  scene.setLayers({...layers,water:true});
  await scene.whenLayersReady();
  const water=scene.root.children.find(child=>child.label==='Water')?.children.find(child=>child.label==='Native Water');
  assert.equal(water?.visible,true);
+ assert.notEqual(scene.groundRevision,terrainRevision,'loaded water changes ground support');
  scene.setLayers(layers);
  assert.equal(water.visible,false);
+ assert.equal(scene.groundRevision,terrainRevision,'hiding water restores the same terrain samples');
  scene.setLayers({...layers,rocks:true});
  await scene.whenLayersReady();
  assert.ok(f.modelRequests.some(categories=>categories.includes('rocks')));

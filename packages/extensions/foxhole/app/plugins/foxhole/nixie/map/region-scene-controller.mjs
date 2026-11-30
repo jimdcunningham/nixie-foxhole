@@ -268,6 +268,16 @@ export class FoxholeRegionSceneController {
  sampleWater(x,y){if(this.layers?.water===false)return null;let highest=null;for(const r of this.records.values()){const value=r.scene?.sampleWater?.(x,y);if(value!=null&&Number.isFinite(value))highest=highest===null?value:Math.max(highest,value);}return highest;}
  sampleTerrain(x,y){let highest=null;if(this.layers?.terrain!==false)for(const r of this.records.values()){const value=r.scene?.sampleGround?.(x,y);if(value!=null&&Number.isFinite(value))highest=highest===null?value:Math.max(highest,value);}return highest;}
  sampleGround(x,y){const terrain=this.sampleTerrain(x,y),water=this.sampleWater(x,y);return terrain===null?water:water===null?terrain:Math.max(terrain,water);}
+ get groundRevision(){
+  const revisions=[this.layers?.terrain!==false,this.layers?.water!==false];
+  for(const [id,{scene}] of this.records){
+   if(!scene)continue;
+   const revision=scene.groundRevision;
+   if(revision===undefined)return undefined;
+   revisions.push([id,revision]);
+  }
+  return JSON.stringify(revisions);
+ }
  setWaterStencils(triangles){this.waterStencils=triangles;for(const r of this.records.values())r.scene?.setWaterStencils?.(triangles);}
  setGroundCutouts(volumes){this.cutouts=volumes;for(const r of this.records.values())r.scene?.setGroundCutouts?.(volumes);}
  get active(){return [...this.records.values()].some(r=>r.scene);}
