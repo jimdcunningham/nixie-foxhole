@@ -84,7 +84,8 @@ test('Planner overlay menus link to its own Scene V2 renderer settings', async (
     const volumes = menus.find(row => row.type === 'submenu' && row.menu === experimental?.id && row.label === 'Structure Volumes');
     assert.ok(ranges && volumes);
     for (const [menu, setting] of [[foxhole.id, 'foxhole.structure.hideRoofs'], [foxhole.id, 'foxhole.map.enabled'],
-        [ranges.id, 'foxhole.ranges.artillery'], [volumes.id, 'foxhole.debug.structure.volume.seatTrigger']]) {
+        [ranges.id, 'foxhole.ranges.artillery'], [volumes.id, 'foxhole.debug.structure.volume.seatTrigger'],
+        [experimental!.id, 'nixie.foxhole-planner.debug.terrainClipping']]) {
         assert.ok(menus.some(row => row.menu === menu && row.type === 'toggle-setting' && row.settingId === setting), setting);
     }
     const renderers = [...manifest.contributes.renderers ?? [], ...manifest.contributes.documentRenderers ?? []];

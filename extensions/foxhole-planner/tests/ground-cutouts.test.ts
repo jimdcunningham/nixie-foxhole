@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseNixieSpatialPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
+import type { NixieComponentInstanceV1 } from '@nixiejs/extension-sdk/scene-v2';
 import assets from '../src/scene-v2-assets-node.ts';
 import { structuralGroundCutouts } from '../src/scene-v2-ground-cutouts.ts';
 import { renderSpatialTrench } from '../src/scene-v2-spatial-trench.ts';
@@ -52,6 +53,26 @@ test('ground cutouts cross the actual structural renderer alongside visibility a
         parseNixieSpatialPlanV1(rendered.spatial);
     }
 });
+
+test('the terrain clipping overlay removes openings from both structures and trench connectors', () => {
+    const components: Pick<NixieComponentInstanceV1, 'componentId' | 'data'>[] = [{ componentId: 'asset',
+        data: { catalogId: 'foxhole.structures', assetId: 'fortt3' } }, {
+        componentId: 'spline-connector', data: { foxholeKey: 'trenchconnectort1', startX: -100, startY: 0, startRotation: 0,
+            endX: 100, endY: 0, endRotation: 0, minLength: 80, maxLength: 256, minRadius: 0, maxRadius: 0, minBuffer: 0, maxBuffer: 0, curveT: 1 },
+    }];
+    for (const component of components) {
+        const entity = { entityId: 'preview', revision: 1, components: [{ ownerId: 'nixie.foxhole-planner',
+            version: 1, definitionAvailable: true, ...component }] };
+        const context = { contractVersion: 1 as const, entities: [entity] };
+        const enabled = renderFoxholeSceneV2Entity(entity, context).spatial!;
+        const disabled = renderFoxholeSceneV2Entity(entity, { ...context,
+            settings: { 'nixie.foxhole-planner.debug.terrainClipping': false } }).spatial!;
+        assert.ok(enabled.groundCutouts?.length, component.componentId);
+        const { groundCutouts: _, ...expected } = enabled;
+        assert.deepEqual(disabled, expected, component.componentId);
+    }
+});
+
 test('connector excavations match the independently rotated native floor and remain when floors are hidden', () => {
     for(const id of ['trenchconnectort1','trenchconnectort2','trenchconnectort3'])for(const mask of [0,1,2,3]) {
         const entity={entityId:'preview',revision:1,components:[]};

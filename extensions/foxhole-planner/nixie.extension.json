@@ -785,6 +785,16 @@
         "defaultValue": false
       },
       {
+        "id": "nixie.foxhole-planner.debug.terrainClipping",
+        "name": "Foxhole Terrain Clipping",
+        "description": "Cut openings in the terrain for placed structures and trenches.",
+        "group": "foxhole.debug",
+        "accessibleInDev": true,
+        "scope": "user",
+        "type": "boolean",
+        "defaultValue": true
+      },
+      {
         "id": "foxhole.structure.hideFloors",
         "name": "Foxhole Structure Hide Floors",
         "group": "foxhole.debug",
@@ -1626,6 +1636,18 @@
         "accessibleInDev": true
       },
       {
+        "id": "nixie.foxhole-planner.menu.structure.terrainClipping",
+        "type": "toggle-setting",
+        "menu": "nixie.foxhole-planner.overlays.experimental",
+        "when": "project",
+        "order": 95,
+        "label": "Terrain Clipping",
+        "icon": "ph:mountains",
+        "settingId": "nixie.foxhole-planner.debug.terrainClipping",
+        "closeOnClick": false,
+        "accessibleInDev": true
+      },
+      {
         "id": "nixie.foxhole-planner.menu.structure.hideFloors",
         "type": "toggle-setting",
         "menu": "nixie.foxhole-planner.overlays.experimental",
@@ -2113,7 +2135,7 @@
         "contractVersion": 1,
         "id": "foxhole-assets",
         "priority": 100,
-        "settingIds": ["foxhole.structure.hideRoofs","foxhole.structure.hideFloors","foxhole.structure.hideWalls","foxhole.structure.hideDirt","foxhole.structure.hideCorners","foxhole.structure.useStaticRender","foxhole.structure.breachIndicators","foxhole.structure.markedCargo","foxhole.debug.structure.powerSockets","foxhole.debug.structure.pipeSockets","foxhole.debug.structure.socketLabels","foxhole.ranges.selectionOnly","foxhole.ranges.nighttime","foxhole.ranges.poweredSpotlights","foxhole.ranges.supply","foxhole.ranges.garrison","foxhole.ranges.harvest","foxhole.ranges.crane","foxhole.ranges.rifle","foxhole.ranges.machineGun","foxhole.ranges.antiTank","foxhole.ranges.artillery","foxhole.ranges.rpg","foxhole.ranges.antiAir","foxhole.ranges.intel","foxhole.ranges.overlap","foxhole.ranges.logistics.utility","foxhole.ranges.coverage.support","foxhole.ranges.defense.smallArms","foxhole.ranges.defense.antiTank","foxhole.ranges.defense.artillery","foxhole.debug.ranges.vehicleWeapons","foxhole.structure.lineOfSight","nixie.foxhole-planner.debug.placementWarnings","foxhole.structure.hideRoofsOnHover","foxhole.debug.structure.allSockets","foxhole.debug.structure.modificationSlots","foxhole.debug.structure.spotlights","foxhole.debug.structure.volume.footprint","foxhole.debug.structure.volume.useArea","foxhole.debug.structure.volume.seatTrigger","foxhole.debug.structure.volume.killVolume","foxhole.debug.structure.volume.garageFootprint","foxhole.debug.structure.volume.parkingSpot","foxhole.debug.structure.volume.loadingArea","foxhole.debug.structure.volume.interiorArea","foxhole.debug.structure.volume.noBuild","foxhole.debug.structure.volume.docking","foxhole.debug.structure.volume.temperature","foxhole.debug.structure.volume.passenger","foxhole.debug.structure.volume.iceBlocker","foxhole.debug.structure.volume.other","foxhole.debug.structure.vehicleSeats","foxhole.debug.structure.hitboxes","foxhole.structure.modelLights","nixie.scene.foxholeFaction","foxhole.viewport.socketSnapping"],
+        "settingIds": ["nixie.foxhole-planner.debug.terrainClipping","foxhole.structure.hideRoofs","foxhole.structure.hideFloors","foxhole.structure.hideWalls","foxhole.structure.hideDirt","foxhole.structure.hideCorners","foxhole.structure.useStaticRender","foxhole.structure.breachIndicators","foxhole.structure.markedCargo","foxhole.debug.structure.powerSockets","foxhole.debug.structure.pipeSockets","foxhole.debug.structure.socketLabels","foxhole.ranges.selectionOnly","foxhole.ranges.nighttime","foxhole.ranges.poweredSpotlights","foxhole.ranges.supply","foxhole.ranges.garrison","foxhole.ranges.harvest","foxhole.ranges.crane","foxhole.ranges.rifle","foxhole.ranges.machineGun","foxhole.ranges.antiTank","foxhole.ranges.artillery","foxhole.ranges.rpg","foxhole.ranges.antiAir","foxhole.ranges.intel","foxhole.ranges.overlap","foxhole.ranges.logistics.utility","foxhole.ranges.coverage.support","foxhole.ranges.defense.smallArms","foxhole.ranges.defense.antiTank","foxhole.ranges.defense.artillery","foxhole.debug.ranges.vehicleWeapons","foxhole.structure.lineOfSight","nixie.foxhole-planner.debug.placementWarnings","foxhole.structure.hideRoofsOnHover","foxhole.debug.structure.allSockets","foxhole.debug.structure.modificationSlots","foxhole.debug.structure.spotlights","foxhole.debug.structure.volume.footprint","foxhole.debug.structure.volume.useArea","foxhole.debug.structure.volume.seatTrigger","foxhole.debug.structure.volume.killVolume","foxhole.debug.structure.volume.garageFootprint","foxhole.debug.structure.volume.parkingSpot","foxhole.debug.structure.volume.loadingArea","foxhole.debug.structure.volume.interiorArea","foxhole.debug.structure.volume.noBuild","foxhole.debug.structure.volume.docking","foxhole.debug.structure.volume.temperature","foxhole.debug.structure.volume.passenger","foxhole.debug.structure.volume.iceBlocker","foxhole.debug.structure.volume.other","foxhole.debug.structure.vehicleSeats","foxhole.debug.structure.hitboxes","foxhole.structure.modelLights","nixie.scene.foxholeFaction","foxhole.viewport.socketSnapping"],
         "match": {"ownerId":"nixie.foxhole-planner","componentId":"asset","data":{"catalogId":"foxhole.structures"}},
         "systemId": "render.entity"
       },
@@ -2143,7 +2165,7 @@
         "contractVersion": 1,
         "id": "spline-connector",
         "priority": 100,
-        "settingIds": ["foxhole.debug.structure.powerSockets","foxhole.debug.structure.pipeSockets","foxhole.debug.structure.socketLabels","foxhole.debug.structure.allSockets","foxhole.structure.modelLights","foxhole.viewport.socketSnapping"],
+        "settingIds": ["nixie.foxhole-planner.debug.terrainClipping","foxhole.debug.structure.powerSockets","foxhole.debug.structure.pipeSockets","foxhole.debug.structure.socketLabels","foxhole.debug.structure.allSockets","foxhole.structure.modelLights","foxhole.viewport.socketSnapping"],
         "match": {"ownerId":"nixie.foxhole-planner","componentId":"spline-connector"},
         "systemId": "render.entity"
       },

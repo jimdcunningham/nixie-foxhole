@@ -680,6 +680,9 @@ export function renderFoxholeSceneV2Entity(
             modelTextureTransforms: buildFoxholeModelTextureTransforms(plan.spatial?.model === null ? undefined : plan.spatial?.model?.resourceId ?? metadata.model.resourceId,
                 flagAtlasesByResourceId, context.settings?.[FOXHOLE_SCENE_FACTION_SETTING_ID]) };
     }
+    if (plan.spatial && context.settings?.['nixie.foxhole-planner.debug.terrainClipping'] === false) {
+        delete plan.spatial.groundCutouts;
+    }
     return plan;
 }
 
