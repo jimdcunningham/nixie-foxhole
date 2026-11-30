@@ -306,6 +306,9 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
                 }) } } } : {}) }]);
     const hasUpgrade = selections.some(selection => typeof selection.slotId === 'string' && typeof selection.variantId === 'string'
         && asset.modifications[selection.slotId]?.variants[selection.variantId]?.isUpgrade);
+    const savedOrders = foxholeProductionRecords(data('production-order')?.orders);
+    const ownRecipeIds = new Set(savedOrders.filter(order => order.parent !== true).map(order => order.recipeId));
+    const parentRecipeIds = new Set(savedOrders.filter(order => order.parent === true).map(order => order.recipeId));
     const productionActions = new Map<string, NixieInspectorActionV1>();
     const useEnglishOutputNames = foxholeLocalization.resolveLocale(request.locale) === 'en';
     const recipeFaction = request.settings?.['foxhole.assets.filter.faction'];
@@ -368,7 +371,8 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
             (compactOutputs ? PRODUCTION_OUTPUT_SHORTHAND.get(code.toLowerCase()) : undefined) ?? resourceLabel(code));
         if (generatesPower) outputLabels.push('Power');
         const name = outputLabels.join(', ') || 'Production';
-        return [{ label: name.slice(0, 128), value: { recipeId, parent: source === 'structure' && hasUpgrade },
+        const parent = source === 'structure' && hasUpgrade;
+        const choice = { label: name.slice(0, 128), value: { recipeId, parent },
             ...(actionId ? { actionId } : {}),
             details: { group: label(variant ? `${asset.label} (${variant.label ?? variantId})` : asset.label),
                 ...(actionId ? { showWhen: 'upgrades' } : {}),
@@ -376,11 +380,15 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
                 metrics, sections: [
                     { title: 'Inputs', preview: assembly ? 'assembly' : true as const, rows: inputs },
                     { title: 'Outputs', preview: true as const, rows: products },
-                ] } }];
+                ] } };
+        // Orders saved before an upgrade or imported from V1 may still have the other parent value.
+        return (parent ? ownRecipeIds : parentRecipeIds).has(recipeId)
+            ? [choice, { ...choice, value: { recipeId, parent: !parent }, details: { ...choice.details, omitFromPicker: true as const } }]
+            : [choice];
     });
     const maxOrders = resolveFoxholeSdkProductionOrderLimit(String(assetId), asset.production?.maxOrders);
     // Match the facility-wide slot count used by production statistics.
-    const mutedRecordIds = Array.from(new Set(foxholeProductionRecords(data('production-order')?.orders)
+    const mutedRecordIds = Array.from(new Set(savedOrders
         .slice(maxOrders).flatMap(order => typeof order.id === 'string' && order.id ? [order.id] : [])));
     const orderLimitHint = assetId === 'massproduction'
         ? `Each category can queue up to ${maxOrders} orders, one per player, and runs one at a time.`

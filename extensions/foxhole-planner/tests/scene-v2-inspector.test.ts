@@ -258,6 +258,27 @@ test('production lists base recipes first and inherits operating power for Forge
     assert.equal(options.find(option => option.details?.group === 'Materials Factory (Forge)')?.details?.metrics?.find(metric => metric.label === 'Power')?.value, -2);
 });
 
+test('imported Metalworks base orders show their resources after an upgrade', () => {
+    const recipeIds = ['structure:facilityrefinery2:recipe:0', 'structure:facilityrefinery2:recipe:1'];
+    const labels = ['Processed Construction Materials', 'Pipe'];
+    const orders = recipeIds.map((recipeId, index) => ({ id: `imported.order.${index}`, recipeId }));
+    const choices = inspect('facilityrefinery2', {
+        'modification': { selections: [{ slotId: 'UpgradeSlotComponent', variantId: 'blastfurnace' }] },
+        'production-order': { orders },
+    }).components.find(component => component.componentId === 'production-order')!.fields[0]!.choices!;
+    assert.equal(choices.matchDefaults?.parent, false);
+    for (const [index, recipeId] of recipeIds.entries()) {
+        const matching = choices.options.filter(option => option.value && typeof option.value === 'object' && option.value.recipeId === recipeId);
+        assert.deepEqual(matching.map(option => [option.value, option.label, option.details?.omitFromPicker]), [
+            [{ recipeId, parent: true }, labels[index], undefined],
+            [{ recipeId, parent: false }, labels[index], true],
+        ]);
+        assert.deepEqual(matching[1]?.details?.sections, matching[0]?.details?.sections);
+        assert.ok(matching[1]?.details?.sections?.find(section => section.title === 'Inputs')?.rows.length);
+        assert.equal(matching[1]?.details?.sections?.find(section => section.title === 'Outputs')?.rows[0]?.label, labels[index]);
+    }
+});
+
 test('multi-output recipes distinguish CMats from ConMats while details retain full names', () => {
     const optionsFor = (assetId: string, locale = 'en') => inspect(assetId, {}, undefined, locale).components
         .find(component => component.componentId === 'production-order')!.fields[0]!.choices!.options;
