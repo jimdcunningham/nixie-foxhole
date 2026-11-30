@@ -15,6 +15,17 @@ test('overlapping water selects the upper surface, including reversed winding an
  for(const indices of [[0,1,2,5,4,3],[5,4,3,0,1,2]])assert.equal(waterSurfaceSampler(p,new Uint32Array(indices))(-68,-68),-5);
 });
 
+test('water keeps shared edges and highest hits across signed bin boundaries',()=>{
+ const p=new Float32Array([63,2,-65,65,2,-65,63,2,-63,65,2,-63,63,7,-65,65,7,-65,63,7,-63]);
+ const sample=waterSurfaceSampler(p,new Uint32Array([0,1,2,1,3,2,6,5,4]));
+ assert.equal(sample(64,-64),7,'the top triangle covers the same edge as both lower faces');
+ assert.equal(sample(64.5,-63.5),2,'an inland point outside the upper face still takes the lower surface');
+ assert.ok(Math.abs(sample(64+1e-8,-64)-7)<1e-6,'the edge tolerance is preserved');
+ assert.equal(sample(65.5,-64),null,'a dry point in an occupied bin stays dry');
+ assert.equal(sample(160,-64),null,'an empty bin in an occupied row stays dry');
+ assert.equal(sample(64,160),null,'an empty row stays dry');
+});
+
 
 test('regional water samples follow the board frame, layer visibility and disposal',()=>{
  const source=readFileSync(new URL('../runtime/load-compact-region.mjs',import.meta.url),'utf8');

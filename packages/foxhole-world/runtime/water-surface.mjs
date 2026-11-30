@@ -6,17 +6,26 @@ export function waterSurfaceSampler(positions, indices) {
   const ax=positions[a],az=positions[a+2],ux=positions[b]-ax,uz=positions[b+2]-az,vx=positions[c]-ax,vz=positions[c+2]-az;
   const determinant=ux*vz-uz*vx;if(!Number.isFinite(determinant)||Math.abs(determinant)<1e-12)continue;
   const triangle={a,b,c,ax,az,ux,uz,vx,vz,determinant};
-  for(let z=Math.floor(Math.min(az,positions[b+2],positions[c+2])/cellSize);z<=Math.floor(Math.max(az,positions[b+2],positions[c+2])/cellSize);z++)
-   for(let x=Math.floor(Math.min(ax,positions[b],positions[c])/cellSize);x<=Math.floor(Math.max(ax,positions[b],positions[c])/cellSize);x++){
-    const key=x+','+z,bucket=bins.get(key);if(bucket)bucket.push(triangle);else bins.set(key,[triangle]);
+  const minX=Math.floor(Math.min(ax,positions[b],positions[c])/cellSize),maxX=Math.floor(Math.max(ax,positions[b],positions[c])/cellSize);
+  const minZ=Math.floor(Math.min(az,positions[b+2],positions[c+2])/cellSize),maxZ=Math.floor(Math.max(az,positions[b+2],positions[c+2])/cellSize);
+  for(let z=minZ;z<=maxZ;z++){
+   let row=bins.get(z);if(!row)bins.set(z,row=new Map());
+   for(let x=minX;x<=maxX;x++){
+    const bucket=row.get(x);if(bucket)bucket.push(triangle);else row.set(x,[triangle]);
    }
+  }
  }
  return(x,z)=>{
   if(!Number.isFinite(x)||!Number.isFinite(z))return null;
+  const bucket=bins.get(Math.floor(z/cellSize))?.get(Math.floor(x/cellSize));
+  if(!bucket)return null;
   let highest=-Infinity;
-  for(const t of bins.get(Math.floor(x/cellSize)+','+Math.floor(z/cellSize))||[]){
-   const dx=x-t.ax,dz=z-t.az,u=(dx*t.vz-dz*t.vx)/t.determinant,v=(dz*t.ux-dx*t.uz)/t.determinant;
-   if(u>=-1e-7&&v>=-1e-7&&u+v<=1+1e-7)highest=Math.max(highest,positions[t.a+1]*(1-u-v)+positions[t.b+1]*u+positions[t.c+1]*v);
+  for(const t of bucket){
+   const dx=x-t.ax,dz=z-t.az,u=(dx*t.vz-dz*t.vx)/t.determinant;
+   // Skip the second division if even the smallest permitted v puts u+v outside.
+   if(!(u>=-1e-7)||u-1e-7>1+1e-7)continue;
+   const v=(dz*t.ux-dx*t.uz)/t.determinant;
+   if(v>=-1e-7&&u+v<=1+1e-7)highest=Math.max(highest,positions[t.a+1]*(1-u-v)+positions[t.b+1]*u+positions[t.c+1]*v);
   }
   return Number.isFinite(highest)?highest:null;
  };
