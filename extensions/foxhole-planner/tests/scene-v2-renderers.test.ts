@@ -637,7 +637,7 @@ test('applies blueprint and custom appearance through bounded static render tran
     assert.equal(blueprintBase?.brightness, 2.15);
     assert.equal(blueprintBase?.kind === 'sprite' && blueprintBase.tint, 0x335CFF);
     assert.equal(customBase?.brightness, 1.5);
-    assert.equal(customBase?.kind === 'sprite' && customBase.tint, 0xDDEEFF);
+    assert.equal(customBase?.kind === 'sprite' && customBase.tint, 0xE2F1FF);
     assert.equal(customBase?.kind === 'sprite' && customBase.anchorX, 0.25);
     assert.equal(customBase?.kind === 'sprite' && customBase.anchorY, 0.75);
     for (const plan of [blueprintPlan, customPlan]) {

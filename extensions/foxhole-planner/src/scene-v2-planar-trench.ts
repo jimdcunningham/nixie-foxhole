@@ -7,6 +7,7 @@ import { centeredPolygonUvs, polygonCentroid, trenchFloorPolygon } from './trenc
 import { sceneV2TrenchLayers, sceneV2TrenchPieces, trenchConnectedEnds } from './scene-v2-trench-pieces.ts';
 import { FOXHOLE_HEIGHT_RENDER_LANES, FOXHOLE_STRUCTURE_RENDER_LANES, foxholeRenderLane } from './render-lanes.ts';
 import { foxholePlanarBrightness } from './scene-v2-brightness.ts';
+import { foxholeBakedTint } from './scene-v2-tint.ts';
 
 export function renderPlanarTrench(
     entity: NixieComponentEntitySnapshotV1,
@@ -17,7 +18,7 @@ export function renderPlanarTrench(
 ): NixieExtensionRenderMeshV1[] {
     const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
     const invalid = !isTrenchConnectorViable(start, end);
-    const tint = invalid ? 0xff4444 : data.blueprint ? 0x335cff : data.tint;
+    const tint = invalid ? 0xff4444 : data.blueprint ? 0x335cff : foxholeBakedTint(data.tint);
     const brightness = foxholePlanarBrightness(data.brightness, data.blueprint);
 
     if (isTrenchConnectorBuildSite(data.foxholeKey)) {

@@ -42,7 +42,7 @@ test('model blueprints request solid lit materials while flat artwork keeps its 
     const normal = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(entity(false)));
     assert.equal(normal.spatial?.modelMaterial, undefined);
     const normalTexture = normal.root.children.find(node => node.id === 'building-texture');
-    assert.equal(normalTexture?.kind === 'sprite' && normalTexture.tint, 0x123456);
+    assert.equal(normalTexture?.kind === 'sprite' && normalTexture.tint, 0x1c3956);
 });
 
 test('a planar-only asset keeps its blue artwork as its spatial fallback', t => {
@@ -67,7 +67,7 @@ test('foundation layers follow blueprint and tint without changing their geometr
         data: { catalogId: 'foxhole.structures', assetId } },
         { ownerId: 'nixie.foxhole-planner', componentId: 'appearance', version: 1, definitionAvailable: true, data: { tint, brightness: 0.5 } }] };
     const render = () => parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(entity, {
-        contractVersion: 1, entities: [entity], settings: { 'nixie.scene.modelTint': true, 'nixie.scene.modelBrightness': true },
+        contractVersion: 1, entities: [entity], settings: { 'nixie.scene.modelTint': true, 'nixie.scene.modelTintMode': true, 'nixie.scene.modelBrightness': true },
     }));
     const normal = render();
     entity.components[1]!.data.blueprint = true;
@@ -75,12 +75,21 @@ test('foundation layers follow blueprint and tint without changing their geometr
     const layers = normal.root.children.filter(node => node.id.startsWith('structure-layer-') && !node.id.endsWith('-contact-shadow'));
     const blueLayers = blue.root.children.filter(node => node.id.startsWith('structure-layer-') && !node.id.endsWith('-contact-shadow'));
     assert.ok(layers.length > 1);
-    assert.ok(layers.every(node => (node.kind === 'mesh' || node.kind === 'sprite') && node.tint === tint));
+    assert.ok(layers.every(node => (node.kind === 'mesh' || node.kind === 'sprite') && node.tint === 0xcca14a));
     assert.ok(layers.every(node => node.brightness === 0.5));
     assert.deepEqual(blueLayers, layers.map(node => ({ ...node, tint: 0x335cff, brightness: 2.15 * 0.5 })));
     assert.equal(readBrightness(normal), supportsModelBrightness ? 0.5 : undefined);
     assert.equal(readBrightness(blue), supportsModelBrightness ? 0.5 : undefined);
     assert.equal(readTint(normal), supportsModelTint ? tint : undefined);
+    const supportsTintMode = (() => {
+        try {
+            return 'modelTintMode' in parseNixieSpatialPlanV1({ contractVersion: 1, nodes: [], modelTint: tint, modelTintMode: 'surface-color' });
+        } catch {
+            return false;
+        }
+    })();
+    const tintMode = normal.spatial && 'modelTintMode' in normal.spatial ? normal.spatial.modelTintMode : undefined;
+    assert.equal(tintMode, supportsTintMode ? 'surface-color' : undefined);
     assert.equal(readTint(blue), undefined);
     assert.equal(blue.spatial?.modelMaterial?.color, 0x4f79c6);
 });
@@ -92,7 +101,7 @@ for (const foxholeKey of ['facilitypipe', 'facilitypipeoverhead', 'facilitypipeu
             components: [{ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1, definitionAvailable: true,
                 data: { ...createFoxholeSceneV2SplineProductData(foxholeKey, metadata[foxholeKey]!.connector!), tint, brightness: 0 } }] };
         const render = () => parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(entity, {
-            contractVersion: 1, entities: [entity], settings: { 'nixie.scene.modelTint': true, 'nixie.scene.modelBrightness': true },
+            contractVersion: 1, entities: [entity], settings: { 'nixie.scene.modelTint': true, 'nixie.scene.modelTintMode': true, 'nixie.scene.modelBrightness': true },
         }));
         const legacy = render();
         const customTint = 0x38ff66;
@@ -105,7 +114,7 @@ for (const foxholeKey of ['facilitypipe', 'facilitypipeoverhead', 'facilitypipeu
         entity.components[0]!.data.blueprint = true;
         const blue = render();
         assert.deepEqual(legacyBlueprint, blue);
-        for (const [plan, color] of [[legacy, tint], [normal, customTint], [blue, 0x335cff]] as const) {
+        for (const [plan, color] of [[legacy, tint], [normal, 0x56ff7d], [blue, 0x335cff]] as const) {
             const artwork = plan.root.children.filter(node => node.kind === 'mesh' || node.kind === 'sprite');
             assert.ok(artwork.length >= 2);
             assert.ok(artwork.every(node => node.tint === color));

@@ -44,6 +44,7 @@ import { renderFoxholeConnectorSocketOverlays, renderFoxholeConnectorSpatialMark
 import { renderFoxholeStructureSocketOverlays, renderFoxholeSpatialSocketMarkers, resolveFoxholeSocketDisplayKind, resolveOccupiedSockets } from './scene-v2-socket-overlays.ts';
 import { parseNixieSpatialPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
 import { foxholePlanarBrightness, readFoxholeBrightness } from './scene-v2-brightness.ts';
+import { foxholeBakedTint } from './scene-v2-tint.ts';
 import type {
     NixieComponentEntitySnapshotV1,
     NixieComponentJsonObjectV1,
@@ -111,6 +112,17 @@ const supportsModelTint = (() => {
             contractVersion: 1, supplementModel: true, nodes: [], modelTint: 0,
         });
         return 'modelTint' in plan && plan.modelTint === 0;
+    } catch {
+        return false;
+    }
+})();
+
+const supportsModelTintMode = (() => {
+    try {
+        const plan = parseNixieSpatialPlanV1({
+            contractVersion: 1, nodes: [], modelTint: 0, modelTintMode: 'surface-color',
+        });
+        return 'modelTintMode' in plan && plan.modelTintMode === 'surface-color';
     } catch {
         return false;
     }
@@ -236,7 +248,7 @@ function applyFoxholeSceneV2Appearance(
     nodes: NixieExtensionRenderNodeV1[],
     appearance: FoxholeSceneV2Appearance,
 ): NixieExtensionRenderNodeV1[] {
-    const tint = appearance.blueprint ? 0x335CFF : appearance.tint;
+    const tint = appearance.blueprint ? 0x335CFF : foxholeBakedTint(appearance.tint);
     const brightness = foxholePlanarBrightness(appearance.brightness, appearance.blueprint);
     if (tint === undefined && brightness.brightness === undefined) return nodes;
     const style = (node: NixieExtensionRenderNodeV1): NixieExtensionRenderNodeV1 => {
@@ -684,6 +696,8 @@ export function renderFoxholeSceneV2Entity(
             plan.spatial = {
                 ...(plan.spatial ?? { contractVersion: 1, supplementModel: true, nodes: [] }),
                 modelTint: tint,
+                ...(supportsModelTintMode && context.settings?.['nixie.scene.modelTintMode'] === true
+                    ? { modelTintMode: 'surface-color' as const } : {}),
             };
         }
     }

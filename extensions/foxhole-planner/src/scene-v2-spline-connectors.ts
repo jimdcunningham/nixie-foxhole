@@ -21,6 +21,7 @@ import { destroyedTrenchConnectorPieces } from './destroyed-trench-connector.ts'
 import { trenchConnectorTier } from './trench-connector.ts';
 import { railPathSocket, railSwitchStations } from './rail-path-sockets.ts';
 import { foxholePlanarBrightness } from './scene-v2-brightness.ts';
+import { foxholeBakedTint } from './scene-v2-tint.ts';
 
 export interface FoxholeSceneV2SplineConnectorData {
     foxholeKey: string;
@@ -275,7 +276,8 @@ function resolveVisualData(data: FoxholeSceneV2SplineConnectorData, asset?: Foxh
             { enforceLengthLimits: false, enforceMinRadius: asset?.connector?.enforceSplineModeCornerRadius === true,
                 socketFacingEndRotation }));
     const blueprint = data.blueprint && asset !== undefined;
-    return { ...data, blueprint, ...(!referenceRoad && !viable ? { tint: SPLINE_PATH_INVALID_TINT } : blueprint ? { tint: 0x335CFF } : {}) };
+    const tint = !referenceRoad && !viable ? SPLINE_PATH_INVALID_TINT : blueprint ? 0x335CFF : foxholeBakedTint(data.tint);
+    return { ...data, blueprint, tint };
 }
 
 function buildSplineTrim(
