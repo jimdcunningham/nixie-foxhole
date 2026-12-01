@@ -8,6 +8,7 @@ import { resolveFoxholeEntityAttachmentSockets } from './scene-v2-attachment-soc
 import { createFoxholeSpatialProjection } from './scene-v2-spatial-transforms.ts';
 import { railPathSocketPolicy, readRailPathSocket } from './rail-path-sockets.ts';
 import { readFixedRailEndpoint } from './fixed-region-rails.ts';
+import { resolveConnectorBehavior } from './connector-behavior.ts';
 
 const data = (entity: Entity, id: string, owner = 'nixie.core') => entity.components.find(component => component.ownerId === owner
     && component.componentId === id && component.definitionAvailable)?.data;
@@ -20,6 +21,7 @@ export function resolveFoxholeSpatialSplineAttachments(entity: Entity, spline: F
     const resolving = new Set(visited).add(entity.entityId);
     const endpointBindings: NixieSpatialEndpointBindingsV1 = {};
     const result = { ...spline, startZ: 0, endZ: 0, endpointBindings };
+    const underground = resolveConnectorBehavior(spline.foxholeKey, metadata[spline.foxholeKey]?.connector).undergroundPipe;
     for (const prefix of ['start', 'end'] as const) {
         const fixed = readFixedRailEndpoint(spline[`${prefix}FixedRailEnd`]);
         if (fixed) {
@@ -46,7 +48,7 @@ export function resolveFoxholeSpatialSplineAttachments(entity: Entity, spline: F
         const point = projection.toLocal(entity, projection.toWorld(subject, [socket.x, socket.y, socket.z ?? 0]));
         const direction = projection.toLocal(entity, projection.toWorld(subject, [socket.x + Math.cos(socket.rotation), socket.y + Math.sin(socket.rotation), socket.z ?? 0]));
         if (![...point, ...direction].every(Number.isFinite)) continue;
-        const facing = prefix === 'end' && (pathSocket || railPathSocketPolicy(spline.foxholeKey) || isTrenchConnector(spline.foxholeKey)) ? -1 : 1;
+        const facing = prefix === 'end' && (underground || pathSocket || railPathSocketPolicy(spline.foxholeKey) || isTrenchConnector(spline.foxholeKey)) ? -1 : 1;
         Object.assign(result, { [`${prefix}X`]: point[0], [`${prefix}Y`]: point[1], [`${prefix}Z`]: point[2],
             [`${prefix}Rotation`]: trenchEndRotationTarget(entity, prefix, context.entities)?.connector
                 ? spline[`${prefix}Rotation`] : Math.atan2(facing * (direction[1] - point[1]), facing * (direction[0] - point[0])) });

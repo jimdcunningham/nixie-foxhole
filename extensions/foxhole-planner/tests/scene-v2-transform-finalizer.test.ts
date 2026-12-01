@@ -971,6 +971,40 @@ test('placing the first pipe endpoint points the draft straight out of the snapp
     assert.ok(Math.abs(Number(geometry.endY) - Number(geometry.startY) - 48) < 1e-8);
 });
 
+test('an underground pipe keeps the snapped second endpoint facing in both render modes', () => {
+    const underground = pipe('underground', 0);
+    const target = structure('target', 400);
+    target.components[1]!.data.assetId = 'facilitypipe';
+    const socket = assets.facilitypipe!.buildSockets.find(socket => socket.name === 'BackSocket')!;
+    const transform = { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 };
+    for (const rotation of [Math.PI / 2, -Math.PI / 2]) {
+        target.components[0]!.data.rotation = rotation;
+        const [x, y] = createFoxholeSpatialProjection([target]).toWorld(target, [socket.x, socket.y, socket.z ?? 0]);
+        const facing = rotation + socket.rotation;
+        const heading = facing + Math.PI;
+        const component = underground.components[1]!;
+        Object.assign(component.data, { foxholeKey: 'facilitypipeunderground', startX: x + 300 * Math.cos(facing),
+            startY: y + 300 * Math.sin(facing), startRotation: heading, endX: x, endY: y, endRotation: 0 });
+        for (const phase of ['preview', 'commit'] as const) {
+            const result = finalizeFoxholeSceneV2Transform({ contractVersion: 1, entityId: underground.entityId,
+                interaction: 'placement', transform, context: { contractVersion: 1, entities: [underground, target] },
+                geometryGesture: { phase, handleId: 'end', snappingEnabled: true, worldPoint: { x, y }, hoveredEntityIds: [target.entityId],
+                    connectionTarget: { entityId: target.entityId, portId: 'backsocket' } } });
+            const patch = result.transaction?.operations.find(op => op.op === 'patch' && op.entityId === underground.entityId);
+            assert.ok(patch?.op === 'patch');
+            const data = { ...component.data, ...patch.set } as unknown as FoxholeSceneV2SplineConnectorData;
+            assert.equal(data.endAttachmentNodeId, target.entityId);
+            assert.ok(Math.cos(data.endRotation - heading) > 0.999999, `${phase} snap heading`);
+            const placed = { ...underground, components: [underground.components[0]!, { ...component, data: { ...component.data, ...patch.set } }] };
+            const context = { contractVersion: 1 as const, entities: [placed, target] };
+            const flat = resolveFoxholeSceneV2SplineAttachments(placed, data, context, assets);
+            const spatial = resolveFoxholeSpatialSplineAttachments(placed, data, context, assets);
+            assert.ok(Math.cos(flat.endRotation - heading) > 0.999999, `${phase} flat heading`);
+            assert.ok(Math.cos(spatial.endRotation - heading) > 0.999999, `${phase} spatial heading`);
+        }
+    }
+});
+
 test('first power-line snap points the 3-metre preview out of the selected socket', () => {
     const line = pipe('line', 0), building = structure('building', 500);
     Object.assign(line.components[1]!.data, { foxholeKey: 'powerline', minLength: 3.2, endX: 32, endY: 0 });
