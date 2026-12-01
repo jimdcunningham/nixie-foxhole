@@ -3,6 +3,7 @@ import test from 'node:test';
 import assets from '#foxhole-scene-v2-assets';
 import { SPLINE_PATH_INVALID_TINT } from '@nixiejs/extension-sdk/scene-v2';
 import { createFoxholeSceneV2SplineProductData } from '../src/scene-v2-connector-products.ts';
+import { sampleFoxholeSceneV2Connector } from '../src/scene-v2-connector-path.ts';
 import { renderFoxholeSceneV2SplineConnector } from '../src/scene-v2-spline-connectors.ts';
 import type { FoxholeSceneV2SplineConnectorData } from '../src/scene-v2-spline-connectors.ts';
 
@@ -129,6 +130,28 @@ test('invalid pipe angles override custom and blueprint tints as in V1', () => {
     const textured = nodes.filter(node => node.kind === 'sprite' || node.kind === 'mesh');
     assert.ok(textured.length > 0);
     assert.ok(textured.every(node => 'tint' in node && node.tint === SPLINE_PATH_INVALID_TINT));
+});
+
+test('ground pipe curvature rounds the ends while keeping a straight run between bends', () => {
+    const asset = assets.facilitypipe!;
+    const template = createFoxholeSceneV2SplineProductData('facilitypipe', asset.connector!) as unknown as FoxholeSceneV2SplineConnectorData;
+    for (const direction of [-1, 1]) {
+        const data = { ...template, endX: 0, endY: direction * 600, endRotation: 0 };
+        const widths = [0, 0.5, 1].map(curveT => {
+            const { points } = sampleFoxholeSceneV2Connector({ ...data, curveT }, asset);
+            assert.deepEqual(points[0], { x: 0, y: 0 });
+            assert.deepEqual(points.at(-1), { x: 0, y: data.endY });
+            assert.ok(points[1]!.x > 0 && Math.abs(points[1]!.y) < 1e-6, 'starts along the first socket');
+            assert.ok(points.at(-2)!.x > 0 && Math.abs(points.at(-2)!.y - data.endY) < 1e-6, 'ends along the second socket');
+            const middle = points.filter(point => direction * point.y >= 150 && direction * point.y <= 450);
+            assert.ok(middle.length > 10);
+            assert.ok(middle.every(point => Math.abs(point.x - middle[0]!.x) < 1e-6), `straight middle at curvature ${curveT}`);
+            return middle[0]!.x;
+        });
+        assert.ok(widths[0]! < widths[1]! && widths[1]! < widths[2]!, 'curvature still changes the pipe reach');
+    }
+    const short = sampleFoxholeSceneV2Connector({ ...template, endX: 120, curveT: 1 }, asset);
+    assert.ok(short.points.every((point, index) => !index || point.x >= short.points[index - 1]!.x), 'a short span never doubles back');
 });
 
 test('nonzero pipe spans preserve native radius validation and underground exemptions', () => {

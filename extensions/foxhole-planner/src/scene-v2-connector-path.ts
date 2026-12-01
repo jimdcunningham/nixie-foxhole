@@ -42,6 +42,9 @@ export function sampleFoxholeSceneV2Connector(data: FoxholeSceneV2SplineConnecto
     }
     const constraints = foxholeSceneV2ConnectorConstraints(data, asset);
     if (style === 'spline' && behavior.pipeExtension) {
+        if (data.foxholeKey.toLowerCase() === 'facilitypipe') {
+            return sampleExtensionPipePath(start, end, constraints, true);
+        }
         const routingEnd = behavior.undergroundPipe ? { ...end, rotation: end.rotation + Math.PI } : end;
         const rigid = sampleExtensionPipePath(start, routingEnd, constraints);
         if (constraints.curveT === 0) return rigid;
