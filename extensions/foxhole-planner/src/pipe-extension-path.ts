@@ -469,13 +469,13 @@ export function sampleExtensionPipePath(
     start: SplinePathEndpoint,
     end: SplinePathEndpoint,
     constraints: SplinePathConstraints,
-    roundBends = false,
+    minBuffer?: number,
 ): ConnectorSplinePathSample {
+    const roundBends = minBuffer !== undefined;
     const curvature = roundBends ? normalizePipeCurveT(constraints.curveT) : 0;
     const minRadius = roundBends ? (constraints.minRadius ?? 0) : 0;
     const maxReach = constraints.maxBuffer ?? 0;
-    // A tight right angle needs room for the bend and a short approach at the socket.
-    const tightReach = Math.min(maxReach, minRadius > 0 ? 2 * minRadius : resolveConnectorExtensionLength(constraints));
+    const tightReach = Math.min(maxReach, Math.max(0, minBuffer ?? 0));
     const { start: startPoint, depart, arrive, end: endPoint } = resolveExtensionEndpoints(start, end, constraints,
         roundBends ? tightReach + (maxReach - tightReach) * curvature : undefined);
     const path = sampleExtensionPathWithJunctionFillets(

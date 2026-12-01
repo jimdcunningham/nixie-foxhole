@@ -116,6 +116,7 @@ export interface FoxholeSceneV2ConnectorMetadata {
     maxLengthCm?: number;
     minRadiusCm?: number;
     maxRadiusCm?: number;
+    minBufferCm?: number;
     maxBufferCm?: number;
     maxTargetAngleDeg?: number;
     maxArcAngleDeg?: number;
@@ -316,6 +317,8 @@ interface PublishedFoxholeConnector {
     minR?: number;
     maxRadiusCm?: number;
     maxR?: number;
+    minBufferCm?: number;
+    minBuffer?: number;
     maxBufferCm?: number;
     buffer?: number;
     maxTargetAngleDeg?: number;
@@ -925,6 +928,7 @@ export function createFoxholeSceneV2AssetMetadata(
                 maxLengthCm: asset.connector.maxLengthCm,
                 minRadiusCm: asset.connector.minRadiusCm ?? asset.connector.minR,
                 maxRadiusCm: asset.connector.maxRadiusCm ?? asset.connector.maxR,
+                minBufferCm: asset.connector.minBufferCm ?? asset.connector.minBuffer,
                 maxBufferCm: asset.connector.maxBufferCm ?? asset.connector.buffer,
                 maxTargetAngleDeg: asset.connector.maxTargetAngleDeg ?? asset.connector.maxTargetAngle,
                 maxArcAngleDeg: asset.connector.maxArcAngleDeg ?? asset.connector.maxArc,

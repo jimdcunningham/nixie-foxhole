@@ -178,16 +178,20 @@ test('ground pipe curvature rounds the ends while keeping a straight run between
     assert.ok(short.points.every((point, index) => !index || point.x >= short.points[index - 1]!.x), 'a short span never doubles back');
 });
 
-test('tight ground pipe elbows fit a one-meter setback', () => {
+test('ground pipe elbow reach uses the native buffer independently of the radius', () => {
     const asset = assets.facilitypipe!;
     const template = createFoxholeSceneV2SplineProductData('facilitypipe', asset.connector!) as unknown as FoxholeSceneV2SplineConnectorData;
     const singleElbow = { ...template, endX: 32, endY: 320, endRotation: -Math.PI / 2 };
     const pairedElbows = { ...template, startRotation: -Math.PI / 2, endRotation: -Math.PI / 2, endX: 320 };
-    const farthest = (data: FoxholeSceneV2SplineConnectorData, axis: 'x' | 'y') => Math.max(
-        ...sampleFoxholeSceneV2Connector(data, asset).points.map(point => Math.abs(point[axis])),
+    const farthest = (data: FoxholeSceneV2SplineConnectorData, axis: 'x' | 'y', metadata = asset) => Math.max(
+        ...sampleFoxholeSceneV2Connector(data, metadata).points.map(point => Math.abs(point[axis])),
     );
     assert.ok(Math.abs(farthest(singleElbow, 'x') - 32) < 1e-6, 'single elbow stays within the target run');
     assert.ok(Math.abs(farthest(pairedElbows, 'y') - 32) < 1e-6, 'paired elbows fit against the adjacent structures');
+    assert.ok(Math.abs(farthest({ ...pairedElbows, minRadius: 20 }, 'y') - 32) < 1e-6, 'a different radius keeps the inherited one-meter reach');
+    const authored = { ...asset, connector: { ...asset.connector!, minBufferCm: 125 } };
+    assert.ok(Math.abs(farthest(pairedElbows, 'y', authored) - 40) < 1e-6, 'an authored minimum buffer takes precedence');
+    assert.ok(Math.abs(farthest({ ...pairedElbows, curveT: 0.06 }, 'y') - 35.84) < 1e-6, 'the comparison setting reaches 112 cm');
     assert.ok(Math.abs(farthest({ ...pairedElbows, curveT: 1 }, 'y') - 96) < 1e-6, 'the widest setting still reaches three meters');
 });
 
