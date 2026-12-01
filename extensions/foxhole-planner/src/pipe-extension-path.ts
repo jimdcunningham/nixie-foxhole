@@ -155,17 +155,17 @@ export function resolveExtensionEndpoints(
     start: SplinePathEndpoint,
     end: SplinePathEndpoint,
     constraints: SplinePathConstraints = {},
-    extensionScale?: number,
+    requestedReach?: number,
 ): PipeExtensionEndpoints {
     const startPoint = endpointToPoint(start);
     const endPoint = endpointToPoint(end);
     const startDir = direction(start.rotation);
     const endDir = direction(end.rotation);
-    const requestedExtension = resolveConnectorExtensionLength(constraints) * (extensionScale ?? 1);
+    const requestedExtension = requestedReach ?? resolveConnectorExtensionLength(constraints);
     const minMiddle = Math.max(1, constraints.minLength ? constraints.minLength * 0.1 : MIN_MIDDLE_SEGMENT);
 
     let extension = requestedExtension;
-    if (extensionScale !== undefined) {
+    if (requestedReach !== undefined) {
         const chord = sub(endPoint, startPoint);
         const approach = dot(sub(startDir, endDir), normalize(chord));
         if (approach > EPSILON) {
@@ -200,12 +200,17 @@ function resolveSignedTurn(inDir: Vec2, outDir: Vec2): number {
     return Math.atan2(cross(inDir, outDir), dot(inDir, outDir));
 }
 
+interface PipeBendShape {
+    curvature: number;
+    minRadius: number;
+    maxRadius: number;
+}
+
 function resolveJunctionFilletRadius(
     turnMagnitude: number,
     incomingLength: number,
     outgoingLength: number,
-    curvature: number,
-    maxRadius: number,
+    shape: PipeBendShape,
 ): number {
     const legBudget = Math.min(incomingLength, outgoingLength) * JUNCTION_LEG_BUDGET;
     if (legBudget <= EPSILON) {
@@ -218,9 +223,9 @@ function resolveJunctionFilletRadius(
         return 0;
     }
 
-    const tightRadius = Math.min(geometricMax, legBudget * JUNCTION_RADIUS_CAP);
-    const roundRadius = Math.min(maxRadius, Math.min(incomingLength, outgoingLength) * 0.98 / tangentRatio);
-    return tightRadius + (roundRadius - tightRadius) * curvature;
+    const tightRadius = Math.min(geometricMax, Math.max(shape.minRadius, legBudget * JUNCTION_RADIUS_CAP));
+    const roundRadius = Math.min(shape.maxRadius, Math.min(incomingLength, outgoingLength) * 0.98 / tangentRatio);
+    return tightRadius + (roundRadius - tightRadius) * shape.curvature;
 }
 
 function sampleArc(
@@ -258,8 +263,7 @@ function buildJunctionFillet(
     corner: Vec2,
     incoming: Vec2,
     outgoing: Vec2,
-    curvature: number,
-    maxRadius: number,
+    shape: PipeBendShape,
 ): JunctionFillet | null {
     const incomingLength = length(incoming);
     const outgoingLength = length(outgoing);
@@ -279,8 +283,7 @@ function buildJunctionFillet(
         turnMagnitude,
         incomingLength,
         outgoingLength,
-        curvature,
-        maxRadius,
+        shape,
     );
     if (radius <= EPSILON) {
         return null;
@@ -328,15 +331,13 @@ function sampleExtensionPathWithJunctionFillets(
     depart: Vec2,
     arrive: Vec2,
     end: Vec2,
-    curvature: number,
-    maxRadius: number,
+    shape: PipeBendShape,
 ): Vec2[] {
     const departFillet = buildJunctionFillet(
         depart,
         sub(depart, start),
         sub(arrive, depart),
-        curvature,
-        maxRadius,
+        shape,
     );
     const arriveIncoming = departFillet
         ? sub(arrive, departFillet.arcEnd)
@@ -345,8 +346,7 @@ function sampleExtensionPathWithJunctionFillets(
         arrive,
         arriveIncoming,
         sub(end, arrive),
-        curvature,
-        maxRadius,
+        shape,
     );
 
     const points: Vec2[] = [start];
@@ -472,15 +472,18 @@ export function sampleExtensionPipePath(
     roundBends = false,
 ): ConnectorSplinePathSample {
     const curvature = roundBends ? normalizePipeCurveT(constraints.curveT) : 0;
+    const minRadius = roundBends ? (constraints.minRadius ?? 0) : 0;
+    const maxReach = constraints.maxBuffer ?? 0;
+    // A tight right angle needs room for the bend and a short approach at the socket.
+    const tightReach = Math.min(maxReach, minRadius > 0 ? 2 * minRadius : resolveConnectorExtensionLength(constraints));
     const { start: startPoint, depart, arrive, end: endPoint } = resolveExtensionEndpoints(start, end, constraints,
-        roundBends ? 1 + curvature : undefined);
+        roundBends ? tightReach + (maxReach - tightReach) * curvature : undefined);
     const path = sampleExtensionPathWithJunctionFillets(
         startPoint,
         depart,
         arrive,
         endPoint,
-        curvature,
-        constraints.maxRadius ?? Infinity,
+        { curvature, minRadius, maxRadius: constraints.maxRadius ?? Infinity },
     );
 
     return toPathSample(densifyPath(path));

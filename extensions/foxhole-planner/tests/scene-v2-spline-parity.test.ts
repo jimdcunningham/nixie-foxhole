@@ -154,6 +154,19 @@ test('ground pipe curvature rounds the ends while keeping a straight run between
     assert.ok(short.points.every((point, index) => !index || point.x >= short.points[index - 1]!.x), 'a short span never doubles back');
 });
 
+test('tight ground pipe elbows fit a one-meter setback', () => {
+    const asset = assets.facilitypipe!;
+    const template = createFoxholeSceneV2SplineProductData('facilitypipe', asset.connector!) as unknown as FoxholeSceneV2SplineConnectorData;
+    const singleElbow = { ...template, endX: 32, endY: 320, endRotation: -Math.PI / 2 };
+    const pairedElbows = { ...template, startRotation: -Math.PI / 2, endRotation: -Math.PI / 2, endX: 320 };
+    const farthest = (data: FoxholeSceneV2SplineConnectorData, axis: 'x' | 'y') => Math.max(
+        ...sampleFoxholeSceneV2Connector(data, asset).points.map(point => Math.abs(point[axis])),
+    );
+    assert.ok(Math.abs(farthest(singleElbow, 'x') - 32) < 1e-6, 'single elbow stays within the target run');
+    assert.ok(Math.abs(farthest(pairedElbows, 'y') - 32) < 1e-6, 'paired elbows fit against the adjacent structures');
+    assert.ok(Math.abs(farthest({ ...pairedElbows, curveT: 1 }, 'y') - 96) < 1e-6, 'the widest setting still reaches three meters');
+});
+
 test('nonzero pipe spans preserve native radius validation and underground exemptions', () => {
     const span = { startX: -120, startY: -20, startRotation: 0, endX: 120, endY: 20, endRotation: 0.25 };
     assert.equal(assets.facilitypipe?.connector?.enforceSplineModeCornerRadius, true);
