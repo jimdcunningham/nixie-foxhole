@@ -1,15 +1,39 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import assets from '#foxhole-scene-v2-assets';
-import { SPLINE_PATH_INVALID_TINT } from '@nixiejs/extension-sdk/scene-v2';
+import { parseNixieExtensionRenderPlanV1, SPLINE_PATH_INVALID_TINT } from '@nixiejs/extension-sdk/scene-v2';
 import { createFoxholeSceneV2SplineProductData } from '../src/scene-v2-connector-products.ts';
 import { sampleFoxholeSceneV2Connector } from '../src/scene-v2-connector-path.ts';
 import { renderFoxholeSceneV2SplineConnector } from '../src/scene-v2-spline-connectors.ts';
+import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
 import type { FoxholeSceneV2SplineConnectorData } from '../src/scene-v2-spline-connectors.ts';
 
 const connector = (foxholeKey: string, patch: Partial<FoxholeSceneV2SplineConnectorData> = {}): FoxholeSceneV2SplineConnectorData => ({
     foxholeKey, startX: 0, startY: 0, startRotation: 0, endX: 500, endY: 0, endRotation: 0,
     minLength: 48, maxLength: 100000, minRadius: 24, maxRadius: 24, maxBuffer: 0, curveT: 1, blueprint: false, ...patch,
+});
+
+test('rail curves tighter than the catalog radius are red in the planar and spatial render plans', () => {
+    for (const key of ['railtrackspline', 'railtracksplinefoundation', 'smallrailtrackspline', 'smallrailtracksplinefoundation']) {
+        const asset = assets[key]!;
+        const template = createFoxholeSceneV2SplineProductData(key, asset.connector!);
+        const limit = Number(template.minRadius);
+        for (const invalid of [true, false]) {
+            const radius = limit * (invalid ? 0.65 : 1.75);
+            const handle = radius * 4 * (Math.SQRT2 - 1) / 3;
+            const data = { ...template, endX: radius, endY: radius, endRotation: Math.PI / 2,
+                startHandleLength: handle, endHandleLength: handle, blueprint: invalid && key.endsWith('foundation') };
+            const entity = { entityId: key, revision: 1, components: [{ ownerId: 'nixie.foxhole-planner',
+                componentId: 'spline-connector', version: 1, definitionAvailable: true, data }] };
+            const plan = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(entity));
+            assert.ok(plan.root.kind === 'group');
+            const span = plan.root.children.find(node => node.id === 'spline-connector-span');
+            assert.ok(span?.kind === 'mesh', key);
+            assert.equal(span.tint, invalid ? SPLINE_PATH_INVALID_TINT : undefined, `${key} planar radius ${radius}`);
+            assert.ok(plan.spatial?.nodes.some(node => node.id === 'rail-span'), key);
+            assert.equal(plan.spatial?.modelMaterial?.color, invalid ? SPLINE_PATH_INVALID_TINT : undefined, `${key} spatial radius ${radius}`);
+        }
+    }
 });
 
 test('rail beds draw below switches from other tracks and foundation rails remain bedless', () => {

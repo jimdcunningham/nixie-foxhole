@@ -671,13 +671,14 @@ export function renderFoxholeSceneV2Entity(
     const boundModel = plan.spatial?.model === undefined
         ? metadata?.model && (!plan.spatial || plan.spatial.supplementModel === true)
         : plan.spatial.model !== null;
-    if ((modelPath || boundModel) && !appearance.destroyed && !appearance.packaged
+    const applyModelAppearance = !plan.spatial?.modelMaterial && (modelPath || boundModel);
+    if (applyModelAppearance && !appearance.destroyed && !appearance.packaged
         && (appearance.blueprint || spline?.data.blueprint === true)) {
         plan.spatial = {
             ...(plan.spatial ?? { contractVersion: 1, supplementModel: true, nodes: [] }),
             modelMaterial: { color: 0x4f79c6, roughness: 0.6, metallic: 0 },
         };
-    } else if ((modelPath || boundModel) && supportsModelTint && context.settings?.['nixie.scene.modelTint'] === true) {
+    } else if (applyModelAppearance && supportsModelTint && context.settings?.['nixie.scene.modelTint'] === true) {
         const tint = appearance.tint ?? spline?.data.tint;
         if (typeof tint === 'number' && tint !== 0xffffff) {
             plan.spatial = {

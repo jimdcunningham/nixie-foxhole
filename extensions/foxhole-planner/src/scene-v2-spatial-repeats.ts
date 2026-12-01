@@ -1,6 +1,7 @@
 import type { NixieSpatialNodeV1, NixieSpatialPlanV1,
     NixieSpatialEndpointBindingsV1 } from '@nixiejs/extension-sdk/scene-v2';
-import { sampleFoxholeSceneV2Connector } from './scene-v2-connector-path.ts';
+import { SPLINE_PATH_INVALID_TINT } from '@nixiejs/extension-sdk/scene-v2';
+import { isFoxholeRailCurveInvalid, sampleFoxholeSceneV2Connector } from './scene-v2-connector-path.ts';
 import { resolveIntervalMarkerDistances, resolveMeshConfigIntervalMarkerDistances } from './interval-marker-distances.ts';
 import { resolveMineSplineMarkerSample } from './interval-connector-path.ts';
 import { resolveIntervalMarkerVariantIds } from './interval-marker-variants.ts';
@@ -155,5 +156,7 @@ export function renderFoxholeSpatialRepeats(data: FoxholeSceneV2SplineConnectorD
         rigid('fence-bend-posts', 'post', [{ distance: 0 }, ...posts.filter(post => post.bend).map(locate), { distance: length }]);
         rigid('fence-middle-posts', 'middle', posts.filter(post => !post.bend).map(locate));
     }
-    return nodes.length ? { contractVersion: 1, nodes } : undefined;
+    const invalidRail = behavior.railTrack && isFoxholeRailCurveInvalid(data, asset, path);
+    return nodes.length ? { contractVersion: 1, nodes,
+        ...(invalidRail ? { modelMaterial: { color: SPLINE_PATH_INVALID_TINT, roughness: 0.6, metallic: 0 } } : {}) } : undefined;
 }

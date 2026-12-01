@@ -16,7 +16,7 @@ import { isBarbedWireFence, resolveBarbedWireFencePosts } from './barbed-wire-fe
 import { isWaterWallSpline, resolveWaterWallBuoys, resolveWaterWallNetInsets } from './water-wall-spline.ts';
 import { isFoxholePowerlineOverLength, resolveFoxholePowerlineStroke } from './powerline-stroke.ts';
 import { buildSplineRibbonMeshData, resolveConnectorSplineTextureSlicing, resolveSpanTrimSocketInset, resolveTrimSocketAnchor } from './spline-ribbon-mesh.ts';
-import { foxholeSceneV2ConnectorConstraints, foxholeSceneV2ConnectorEndpoints, foxholeSceneV2GeometryLayer, sampleFoxholeSceneV2Connector } from './scene-v2-connector-path.ts';
+import { foxholeSceneV2ConnectorConstraints, foxholeSceneV2ConnectorEndpoints, foxholeSceneV2GeometryLayer, isFoxholeRailCurveInvalid, sampleFoxholeSceneV2Connector } from './scene-v2-connector-path.ts';
 import { destroyedTrenchConnectorPieces } from './destroyed-trench-connector.ts';
 import { trenchConnectorTier } from './trench-connector.ts';
 import { railPathSocket, railSwitchStations } from './rail-path-sockets.ts';
@@ -269,7 +269,8 @@ function resolveVisualData(data: FoxholeSceneV2SplineConnectorData, asset?: Foxh
             end.rotation = heading + (socketFacingEndRotation ? Math.PI : 0);
         }
     }
-    const viable = behavior.undergroundPipe || ((!(style === 'spline' && behavior.pipeExtension) || isExtensionPipeGeometryViable(start, end, constraints))
+    const viable = behavior.railTrack ? !isFoxholeRailCurveInvalid(data, asset, sampleFoxholeSceneV2Connector(data, asset))
+        : behavior.undergroundPipe || ((!(style === 'spline' && behavior.pipeExtension) || isExtensionPipeGeometryViable(start, end, constraints))
         && isSplinePathViable(start, end, constraints, sampleFoxholeSceneV2Connector(data, asset),
             { enforceLengthLimits: false, enforceMinRadius: asset?.connector?.enforceSplineModeCornerRadius === true,
                 socketFacingEndRotation }));

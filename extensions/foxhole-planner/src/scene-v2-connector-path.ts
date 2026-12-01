@@ -1,4 +1,4 @@
-import { buildArcLengthTable } from '@nixiejs/extension-sdk/scene-v2';
+import { buildArcLengthTable, isSplinePathViable } from '@nixiejs/extension-sdk/scene-v2';
 import type { SplinePathConstraints, SplinePathEndpoint } from '@nixiejs/extension-sdk/scene-v2';
 import { isTrenchConnector } from './trench-connector.ts';
 import { resolveConnectorBehavior } from './connector-behavior.ts';
@@ -26,6 +26,31 @@ export function foxholeSceneV2ConnectorConstraints(data: FoxholeSceneV2SplineCon
 export function foxholeSceneV2ConnectorEndpoints(data: FoxholeSceneV2SplineConnectorData): { start: SplinePathEndpoint; end: SplinePathEndpoint; } {
     return { start: { x: data.startX, y: data.startY, rotation: data.startRotation, handleLength: data.startHandleLength },
         end: { x: data.endX, y: data.endY, rotation: data.endRotation, handleLength: data.endHandleLength } };
+}
+
+export function isFoxholeRailCurveInvalid(data: FoxholeSceneV2SplineConnectorData, asset: FoxholeSceneV2AssetMetadata | undefined,
+    path: ConnectorSplinePathSample): boolean {
+    const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
+    const constraints = foxholeSceneV2ConnectorConstraints(data, asset);
+    if (!isSplinePathViable(start, end, constraints, path, { enforceLengthLimits: false, socketFacingEndRotation: false })) return true;
+
+    const minRadius = asset?.connector?.minRadiusCm === undefined ? constraints.minRadius ?? 0 : asset.connector.minRadiusCm * 0.32;
+    if (minRadius <= 0) return false;
+    for (let index = 1; index < path.points.length - 1; index++) {
+        const a = path.points[index - 1]!, b = path.points[index]!, c = path.points[index + 1]!;
+        const dx = b.x - a.x, dy = b.y - a.y, ex = c.x - b.x, ey = c.y - b.y;
+        const incoming = Math.hypot(dx, dy), outgoing = Math.hypot(ex, ey);
+        if (incoming < 1e-6 || outgoing < 1e-6) continue;
+        const cross = Math.abs(dx * ey - dy * ex);
+        if (cross < 1e-6) {
+            if (dx * ex + dy * ey < 0) return true;
+            continue;
+        }
+        // Circumradius of the three sampled points, using four times the triangle area.
+        const radius = incoming * outgoing * Math.hypot(c.x - a.x, c.y - a.y) / (2 * cross);
+        if (radius + 1e-4 < minRadius) return true;
+    }
+    return false;
 }
 
 export function sampleFoxholeSceneV2Connector(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata): ConnectorSplinePathSample {
