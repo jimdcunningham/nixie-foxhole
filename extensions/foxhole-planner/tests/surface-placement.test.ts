@@ -6,6 +6,11 @@ import assets from '../src/scene-v2-assets-node.ts';
 import { bindFoxholeModelLayerNodes } from '../src/model-layer-nodes.ts';
 import type { FoxholeModelLayerMetadata } from '../src/model-layer-nodes.ts';
 import { finalizeFoxholeSurfacePlacement, proposeFoxholeFoundationAlignment } from '../src/surface-placement.ts';
+import { createFoxholeSceneV2SplineProductData } from '../src/scene-v2-connector-products.ts';
+import { resolveFoxholeSpatialSplineAttachments } from '../src/scene-v2-spatial-attachments.ts';
+import { createFoxholeSpatialProjection } from '../src/scene-v2-spatial-transforms.ts';
+import { withFoxholeSceneV2TransformProposal } from '../src/scene-v2-core-transforms.ts';
+import type { FoxholeSceneV2SplineConnectorData } from '../src/scene-v2-spline-connectors.ts';
 
 const floor = assets.foundation012x2t1 as FoxholeModelLayerMetadata;
 bindFoxholeModelLayerNodes(floor, readFoxholeGeneratedModel('foundation012x2t1'));
@@ -44,12 +49,59 @@ test('surface queries respect rotated, translated parents and convert back to lo
     const foundation = entity('floor', 'foundation012x2t1', 500, 128);
     assert.ok(Math.abs(run([nested, parent, foundation]).elevation! - (28 + floor.foundationSurfaceZ!)) < 1e-8);
 });
-test('explicit height edits, foundations, vehicles and connectors never auto-ground', () => {
+test('explicit height edits, foundations and connector moves do not auto-ground', () => {
     const foundation = entity('floor', 'foundation012x2t1');
     assert.equal(run([building, foundation], 0, 'transform').elevation, undefined);
     assert.equal(run([foundation], 0, 'placement', 'floor').elevation, undefined);
     const pipe = entity('building', 'facilitypipe');
     assert.equal(run([pipe, foundation]).elevation, undefined);
+});
+
+test('placement lifts a free rail supported by one level deck and preserves unsupported or bound spans', () => {
+    const rail = entity('rail', 'smallrailtracksplinefoundation');
+    const spline = createFoxholeSceneV2SplineProductData('smallrailtracksplinefoundation', assets.smallrailtracksplinefoundation!.connector!);
+    Object.assign(spline, { endX: 48, endY: 0 });
+    rail.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1, definitionAvailable: true, data: spline });
+    const deck = entity('floor', 'foundation012x2t1', 0, 16);
+    const request = { contractVersion: 1 as const, entityId: 'rail', interaction: 'placement' as const,
+        transform: { x: -24, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, context: { contractVersion: 1 as const, entities: [rail, deck] } };
+    assert.equal(finalizeFoxholeSurfacePlacement(request).transform.elevation, 16 + floor.foundationSurfaceZ!);
+    assert.equal(finalizeFoxholeSurfacePlacement({ ...request, transform: { ...request.transform, x: 150 } }).transform.elevation, undefined);
+    assert.equal(finalizeFoxholeSurfacePlacement({ ...request, context: { ...request.context,
+        settings: { 'nixie.scene.placeOnBuildings': false } } }).transform.elevation, undefined);
+    spline.startAttachmentNodeId = 'another-rail';
+    spline.endAttachmentNodeId = 'third-rail';
+    assert.equal(finalizeFoxholeSurfacePlacement(request).transform.elevation, undefined);
+});
+
+test('mixed rail placement uses deck elevation only for the free end', () => {
+    const key = 'smallrailtracksplinefoundation';
+    const railway = (id: string, x: number, elevation: number) => {
+        const rail = entity(id, key, x, elevation);
+        const spline = createFoxholeSceneV2SplineProductData(key, assets[key]!.connector!);
+        Object.assign(spline, { startX: 0, startY: 0, endX: 140, endY: 0 });
+        rail.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1, definitionAvailable: true, data: spline });
+        return { rail, spline };
+    };
+    const deck = entity('deck', 'foundation012x2t1');
+    const anchor = railway('anchor', -340, 32).rail;
+    const { rail, spline } = railway('rail', -200, 32);
+    Object.assign(spline, { startAttachmentNodeId: anchor.entityId, startAttachmentSocketName: 'FrontSocket' });
+    const transform = { x: -200, y: 0, rotation: 0, scaleX: 1, scaleY: 1 };
+    const context = { contractVersion: 1 as const, entities: [rail, anchor, deck] };
+    const request = { contractVersion: 1 as const, entityId: rail.entityId, interaction: 'placement' as const, transform, context };
+    const result = finalizeFoxholeSurfacePlacement(request);
+    assert.equal(result.transform.elevation, floor.foundationSurfaceZ);
+    const placed = withFoxholeSceneV2TransformProposal(rail, { ...transform, ...result.transform }, result.transform.elevation);
+    const entities = [placed, anchor, deck];
+    const projection = createFoxholeSpatialProjection(entities);
+    const geometry = resolveFoxholeSpatialSplineAttachments(placed, spline as unknown as FoxholeSceneV2SplineConnectorData,
+        { ...context, entities }, assets, projection);
+    assert.equal(geometry.endpointBindings.start?.entityId, anchor.entityId);
+    assert.equal(projection.toWorld(placed, [geometry.startX, geometry.startY, geometry.startZ])[2],
+        projection.toWorld(anchor, geometry.endpointBindings.start!.point)[2]);
+    assert.equal(projection.toWorld(placed, [geometry.endX, geometry.endY, geometry.endZ])[2], floor.foundationSurfaceZ);
+    assert.equal(finalizeFoxholeSurfacePlacement({ ...request, transform: { ...transform, x: -500 } }).transform.elevation, undefined);
 });
 
 test('visible terrain replaces zero ground, retains negative elevation, and higher foundations win',()=>{
