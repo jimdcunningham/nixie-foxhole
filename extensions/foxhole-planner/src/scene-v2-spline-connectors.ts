@@ -14,9 +14,9 @@ import { isFoxholeReferenceRoad, requiresStraightConnectorSocketAlignment, resol
 import { resolveIntervalMarkerVariantIds } from './interval-marker-variants.ts';
 import { isBarbedWireFence, resolveBarbedWireFencePosts } from './barbed-wire-fence.ts';
 import { isWaterWallSpline, resolveWaterWallBuoys, resolveWaterWallNetInsets } from './water-wall-spline.ts';
-import { isFoxholePowerlineOverLength, resolveFoxholePowerlineStroke } from './powerline-stroke.ts';
+import { resolveFoxholePowerlineStroke } from './powerline-stroke.ts';
 import { buildSplineRibbonMeshData, resolveConnectorSplineTextureSlicing, resolveSpanTrimSocketInset, resolveTrimSocketAnchor } from './spline-ribbon-mesh.ts';
-import { foxholeSceneV2ConnectorConstraints, foxholeSceneV2ConnectorEndpoints, foxholeSceneV2GeometryLayer, isFoxholeRailCurveInvalid, sampleFoxholeSceneV2Connector } from './scene-v2-connector-path.ts';
+import { foxholeSceneV2ConnectorConstraints, foxholeSceneV2ConnectorEndpoints, foxholeSceneV2GeometryLayer, isFoxholeConnectorLengthInvalid, isFoxholeRailCurveInvalid, sampleFoxholeSceneV2Connector, useFoxholeConnectorOverstretchPreview } from './scene-v2-connector-path.ts';
 import { destroyedTrenchConnectorPieces } from './destroyed-trench-connector.ts';
 import { trenchConnectorTier } from './trench-connector.ts';
 import { railPathSocket, railSwitchStations } from './rail-path-sockets.ts';
@@ -252,9 +252,10 @@ function buildIntervalMarkers(data: FoxholeSceneV2SplineConnectorData, asset: Fo
     return nodes;
 }
 
-function resolveVisualData(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata): FoxholeSceneV2SplineConnectorData {
+export function isFoxholeSplineConnectorInvalid(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata): boolean {
     const key = data.foxholeKey.toLowerCase();
-    const referenceRoad = isFoxholeReferenceRoad(key);
+    if (isFoxholeReferenceRoad(key)) return false;
+    if (isFoxholeConnectorLengthInvalid(data, asset)) return true;
     const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
     const constraints = foxholeSceneV2ConnectorConstraints(data, asset);
     const behavior = resolveConnectorBehavior(data.foxholeKey, asset?.connector);
@@ -270,14 +271,17 @@ function resolveVisualData(data: FoxholeSceneV2SplineConnectorData, asset?: Foxh
             end.rotation = heading + (socketFacingEndRotation ? Math.PI : 0);
         }
     }
-    const viable = behavior.railTrack ? !isFoxholeRailCurveInvalid(data, asset, sampleFoxholeSceneV2Connector(data, asset))
+    return !(behavior.railTrack ? !isFoxholeRailCurveInvalid(data, asset, sampleFoxholeSceneV2Connector(data, asset))
         : behavior.undergroundPipe || ((!(style === 'spline' && behavior.pipeExtension) || isExtensionPipeGeometryViable(start, end, constraints))
         && isSplinePathViable(start, end, constraints, sampleFoxholeSceneV2Connector(data, asset),
             { enforceLengthLimits: false, enforceMinRadius: asset?.connector?.enforceSplineModeCornerRadius === true,
-                socketFacingEndRotation }));
-    const blueprint = data.blueprint && asset !== undefined;
-    const tint = !referenceRoad && !viable ? SPLINE_PATH_INVALID_TINT : blueprint ? 0x335CFF : foxholeBakedTint(data.tint);
-    return { ...data, blueprint, tint };
+                socketFacingEndRotation })));
+}
+
+export function renderFoxholeConnectorOverstretch(data: FoxholeSceneV2SplineConnectorData): NixieExtensionRenderGraphicsV1 {
+    return { id: 'spline-connector-path', kind: 'graphics', ...foxholeRenderLane(FOXHOLE_SPLINE_CONNECTOR_RENDER_LANE),
+        commands: [{ op: 'move-to', x: data.startX, y: data.startY }, { op: 'line-to', x: data.endX, y: data.endY },
+            { op: 'stroke', color: SPLINE_PATH_INVALID_TINT, width: 6, alpha: 1, cap: 'round' }] };
 }
 
 function buildSplineTrim(
@@ -321,6 +325,7 @@ export function renderFoxholeSceneV2SplineConnector(
     data: FoxholeSceneV2SplineConnectorData,
     asset?: FoxholeSceneV2AssetMetadata,
     destroyedAsset?: FoxholeSceneV2AssetMetadata,
+    invalid?: boolean,
 ): NixieExtensionRenderNodeV1[] {
     const destroyedTier = trenchConnectorTier(data.foxholeKey);
     if (destroyedTier && destroyedAsset) {
@@ -343,11 +348,7 @@ export function renderFoxholeSceneV2SplineConnector(
     }
     const behavior = resolveConnectorBehavior(data.foxholeKey, asset?.connector);
     if (behavior.powerline) {
-        const invalid = data.powerlineObstructed === true || isFoxholePowerlineOverLength(
-            { x: data.startX, y: data.startY },
-            { x: data.endX, y: data.endY },
-            data.maxLength,
-        );
+        const invalid = data.powerlineObstructed === true || isFoxholeConnectorLengthInvalid(data, asset);
         return [{ id: 'spline-connector-path', kind: 'graphics',
             ...foxholeRenderLane(resolveFoxholeConnectorRenderLane(data.foxholeKey, FOXHOLE_SPLINE_CONNECTOR_RENDER_LANE)),
             ...foxholePlanarBrightness(data.brightness),
@@ -355,7 +356,10 @@ export function renderFoxholeSceneV2SplineConnector(
                 { op: 'stroke', ...resolveFoxholePowerlineStroke(1, invalid),
                     ...(!invalid && data.blueprint ? { color: 0x335cff } : !invalid && data.tint !== undefined ? { color: data.tint } : {}) }] }];
     }
-    data = resolveVisualData(data, asset);
+    if (useFoxholeConnectorOverstretchPreview(data)) return [renderFoxholeConnectorOverstretch(data)];
+    invalid ??= isFoxholeSplineConnectorInvalid(data, asset);
+    const blueprint = data.blueprint && asset !== undefined;
+    data = { ...data, blueprint, tint: invalid ? SPLINE_PATH_INVALID_TINT : blueprint ? 0x335CFF : foxholeBakedTint(data.tint) };
     const controlPoints = resolveControlPoints(data, asset);
     const ribbon = buildSplineRibbon(data, asset);
     const underlay = asset?.renderLayers.underlay ? buildSplineRibbon(data, asset, asset.renderLayers.underlay, 'spline-connector-underlay') : null;
@@ -410,7 +414,7 @@ export function renderFoxholeSceneV2SplineConnector(
         }
     }
     return [
-        ...(!ribbon && !backTrim && !frontTrim && !intervalMarkers.length ? [path] : []),
+        ...(!ribbon && (invalid || (!backTrim && !frontTrim && !intervalMarkers.length)) ? [path] : []),
         ...[underlay, netOverBuoys ? null : ribbon].filter(node => node !== null),
         ...intervalMarkers,
         ...(barbedWire ? [barbedWire] : []),

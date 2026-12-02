@@ -1,7 +1,7 @@
 import type { NixieExtensionGraphicsCommandV1, NixieExtensionRenderNodeV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
-import { sampleFoxholeSceneV2Connector } from './scene-v2-connector-path.ts';
+import { sampleFoxholeSceneV2Connector, useFoxholeConnectorOverstretchPreview } from './scene-v2-connector-path.ts';
 import { isTrenchConnector } from './trench-connector.ts';
 import { resolveConnectorBehavior } from './connector-behavior.ts';
 import { FOXHOLE_SPLINE_CONNECTOR_RENDER_LANE, foxholeRenderLane } from './render-lanes.ts';
@@ -28,12 +28,14 @@ export function sampleFoxholeConnectorGuide(data: FoxholeSceneV2SplineConnectorD
 export function renderFoxholeConnectorGuides(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata,
     visibleHandles?: readonly { id: string }[]): NixieExtensionRenderNodeV1[] {
     const behavior = resolveConnectorBehavior(data.foxholeKey, asset?.connector);
-    const path = sampleFoxholeConnectorGuide(data, asset);
-    const stem: NixieExtensionGraphicsCommandV1[] = behavior.powerline || path.points.length < 2
+    const points = useFoxholeConnectorOverstretchPreview(data)
+        ? [{ x: data.startX, y: data.startY }, { x: data.endX, y: data.endY }]
+        : sampleFoxholeConnectorGuide(data, asset).points;
+    const stem: NixieExtensionGraphicsCommandV1[] = behavior.powerline || points.length < 2
         ? []
         : [
-            { op: 'move-to', x: path.points[0]!.x, y: path.points[0]!.y },
-            ...path.points.slice(1).map(point => ({ op: 'line-to' as const, x: point.x, y: point.y })),
+            { op: 'move-to', x: points[0]!.x, y: points[0]!.y },
+            ...points.slice(1).map(point => ({ op: 'line-to' as const, x: point.x, y: point.y })),
             { op: 'stroke', color: 0x8BE9FF, width: 2, alpha: 0.9, cap: 'round', join: 'round' },
         ];
     const handles: NixieExtensionGraphicsCommandV1[] = [];

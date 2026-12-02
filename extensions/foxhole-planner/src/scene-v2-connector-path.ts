@@ -1,7 +1,8 @@
 import { buildArcLengthTable, isSplinePathViable } from '@nixiejs/extension-sdk/scene-v2';
 import type { SplinePathConstraints, SplinePathEndpoint } from '@nixiejs/extension-sdk/scene-v2';
 import { isTrenchConnector } from './trench-connector.ts';
-import { resolveConnectorBehavior } from './connector-behavior.ts';
+import { isFoxholeReferenceRoad, resolveConnectorBehavior } from './connector-behavior.ts';
+import { isWaterWallSpline } from './water-wall-spline.ts';
 import { isBarbedWireFence, sampleBarbedWireFencePath } from './barbed-wire-fence.ts';
 import { blendConnectorPathSamples, sampleExtensionPipePath } from './pipe-extension-path.ts';
 import { sampleConnectorSplinePath } from './spline-ribbon-mesh.ts';
@@ -26,6 +27,27 @@ export function foxholeSceneV2ConnectorConstraints(data: FoxholeSceneV2SplineCon
 export function foxholeSceneV2ConnectorEndpoints(data: FoxholeSceneV2SplineConnectorData): { start: SplinePathEndpoint; end: SplinePathEndpoint; } {
     return { start: { x: data.startX, y: data.startY, rotation: data.startRotation, handleLength: data.startHandleLength },
         end: { x: data.endX, y: data.endY, rotation: data.endRotation, handleLength: data.endHandleLength } };
+}
+
+const LENGTH_EPSILON = 1e-4;
+
+export function isFoxholeConnectorLengthInvalid(data: FoxholeSceneV2SplineConnectorData,
+    asset?: FoxholeSceneV2AssetMetadata): boolean {
+    if (isFoxholeReferenceRoad(data.foxholeKey.toLowerCase())) return false;
+    const chord = Math.hypot(data.endX - data.startX, data.endY - data.startY);
+    if (chord > data.maxLength + LENGTH_EPSILON) return true;
+    const behavior = resolveConnectorBehavior(data.foxholeKey, asset?.connector);
+    const length = behavior.undergroundPipe || behavior.powerline ? chord : sampleFoxholeSceneV2Connector(data, asset).totalLength;
+    return length < data.minLength - LENGTH_EPSILON || length > data.maxLength + LENGTH_EPSILON;
+}
+
+/** A distant invalid endpoint must stay visible without generating unbounded textures or repeats. */
+export function useFoxholeConnectorOverstretchPreview(data: FoxholeSceneV2SplineConnectorData): boolean {
+    if (isFoxholeReferenceRoad(data.foxholeKey.toLowerCase()) || resolveConnectorBehavior(data.foxholeKey).powerline) return false;
+    const chord = Math.hypot(data.endX - data.startX, data.endY - data.startY);
+    // Water walls cap their buoy count and retain useful textured geometry on long spans.
+    const detailLimit = isWaterWallSpline(data.foxholeKey) ? 4096 : 1024;
+    return chord > Math.max(detailLimit, data.maxLength + LENGTH_EPSILON);
 }
 
 export function isFoxholeRailCurveInvalid(data: FoxholeSceneV2SplineConnectorData, asset: FoxholeSceneV2AssetMetadata | undefined,

@@ -18,9 +18,10 @@ import { canFoxholeSocketConnectionOpenWalls } from './socket-wall-visibility.ts
 import type { FoxholeModelLayerMetadata } from './model-layer-nodes.ts';
 import { structuralModelClips, occupiedTrenchDirtNodes } from './scene-v2-structural-clips.ts';
 import { structuralGroundCutouts } from './scene-v2-ground-cutouts.ts';
+import { foxholeSceneV2ConnectorEndpoints, useFoxholeConnectorOverstretchPreview } from './scene-v2-connector-path.ts';
 import { renderFoxholeSpatialConnector } from './scene-v2-spatial-connectors.ts';
 import { renderPlanarTrench } from './scene-v2-planar-trench.ts';
-import { isTrenchConnector } from './trench-connector.ts';
+import { isTrenchConnector, isTrenchConnectorViable } from './trench-connector.ts';
 import { trenchEndRotationTarget } from './trench-end-rotation.ts';
 import { readRailPathSocket } from './rail-path-sockets.ts';
 import { resolveFoxholeSpatialSplineAttachments } from './scene-v2-spatial-attachments.ts';
@@ -42,7 +43,7 @@ import { createFoxholeSpotlightBeamGraphics } from './spotlight-beam.ts';
 import { renderFoxholeConnectorGuides } from './scene-v2-connector-guides.ts';
 import { renderFoxholeConnectorSocketOverlays, renderFoxholeConnectorSpatialMarkers } from './scene-v2-connector-socket-overlays.ts';
 import { renderFoxholeStructureSocketOverlays, renderFoxholeSpatialSocketMarkers, resolveFoxholeSocketDisplayKind, resolveOccupiedSockets } from './scene-v2-socket-overlays.ts';
-import { parseNixieSpatialPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
+import { parseNixieSpatialPlanV1, SPLINE_PATH_INVALID_TINT } from '@nixiejs/extension-sdk/scene-v2';
 import { foxholePlanarBrightness, readFoxholeBrightness } from './scene-v2-brightness.ts';
 import { foxholeBakedTint } from './scene-v2-tint.ts';
 import type {
@@ -88,6 +89,8 @@ import {
     renderFoxholeSceneV2Triangulation, resolveFoxholeTriangulationSelectionGeometry,
 } from './scene-v2-triangulations.ts';
 import {
+    isFoxholeSplineConnectorInvalid,
+    renderFoxholeConnectorOverstretch,
     renderFoxholeSceneV2SplineConnector,
 } from './scene-v2-spline-connectors.ts';
 import { FOXHOLE_POWER_POLE_LAMP, POWER_POLE_LAMP_STOPS, powerPoleLampFootprint, showFoxholePowerPoleLamp } from './power-pole-lamps.ts';
@@ -814,9 +817,18 @@ function renderFoxholeSceneV2EntityPlan(
             tint: appearance.tint ?? resolved.tint,
             brightness: appearance.brightness ?? resolved.brightness,
             ...(powerlineObstructions.length ? { powerlineObstructed: true } : {}) };
+        const overstretched = useFoxholeConnectorOverstretchPreview(resolved);
+        const trench = Boolean(splineAsset && isTrenchConnector(resolved.foxholeKey));
+        const { start, end } = foxholeSceneV2ConnectorEndpoints(resolved);
+        // Check the resolved placement once so flat and spatial views agree.
+        const invalid = overstretched || (trench ? !isTrenchConnectorViable(start, end)
+            : resolved.foxholeKey !== 'powerline' && isFoxholeSplineConnectorInvalid(resolved, splineAsset));
         const spatialResolved = resolveFoxholeSpatialSplineAttachments(entity, rendered, context, assetMetadataById);
-        const spatial = !appearance.destroyed ? renderFoxholeSpatialConnector(entity, spatialResolved, splineAsset, settings ?? {}, context.entities) : undefined;
+        const spatial = !appearance.destroyed ? renderFoxholeSpatialConnector(entity, spatialResolved, splineAsset, settings ?? {}, context.entities, overstretched) : undefined;
         if (spatial) {
+            if (invalid && spatial.nodes.some(node => node.kind === 'model-path')) {
+                spatial.modelMaterial = { color: trench ? 0xff4444 : SPLINE_PATH_INVALID_TINT, roughness: 0.6, metallic: 0 };
+            }
             spatial.markers = renderFoxholeConnectorSpatialMarkers(spatialResolved, splineAsset, attachments, settings ?? {});
         }
         const geometryHandles = foxholeConnectorGeometryHandles(resolved, splineAsset).filter(handle => {
@@ -827,11 +839,11 @@ function renderFoxholeSceneV2EntityPlan(
             return !attachment || Boolean(attachment.connector);
         });
         const wheel = foxholeConnectorGeometryWheel(resolved, splineAsset);
-        const content = splineAsset && isTrenchConnector(rendered.foxholeKey) && !destroyedAsset
+        const content = overstretched ? [renderFoxholeConnectorOverstretch(resolved)] : splineAsset && isTrenchConnector(rendered.foxholeKey) && !destroyedAsset
             ? renderPlanarTrench(entity, rendered, splineAsset,
                 assetMetadataById[rendered.foxholeKey === 'trenchconnectort3' ? 'trencht3' : 'trencht1']?.renderLayers.floor, settings)
-            : renderFoxholeSceneV2SplineConnector(destroyedAsset ? { ...rendered, ...appearance } : rendered, splineAsset, destroyedAsset);
-        const localOutline = settings?.['nixie.scene.selectionOutline'] === true
+            : renderFoxholeSceneV2SplineConnector(destroyedAsset ? { ...rendered, ...appearance } : rendered, splineAsset, destroyedAsset, invalid);
+        const localOutline = !overstretched && settings?.['nixie.scene.selectionOutline'] === true
             ? foxholeRailSelectionOutline(resolved, splineAsset, spatialResolved.startZ, spatialResolved.endZ) : undefined;
         return {
             schemaVersion: 1,

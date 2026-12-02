@@ -3,7 +3,7 @@ import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
 import { resolveConnectorBehavior, requiresStraightConnectorSocketAlignment } from './connector-behavior.ts';
 import { resolveFacilityPipeSideSocketsFromPath } from './connector-side-sockets.ts';
-import { sampleFoxholeSceneV2Connector } from './scene-v2-connector-path.ts';
+import { sampleFoxholeSceneV2Connector, useFoxholeConnectorOverstretchPreview } from './scene-v2-connector-path.ts';
 import { renderFoxholeSocketIndicatorGroups, resolveFoxholeSocketDisplayKind, resolveFoxholeSocketDisplayFlow, FOXHOLE_SOCKET_DISPLAY_SETTING_IDS,
     FOXHOLE_POWER_SOCKET_COLOR, FOXHOLE_PIPE_SOCKET_COLORS, FOXHOLE_ALL_SOCKETS_SETTING_ID, renderFoxholeSocketStatusGroups,
     foxholeUtilitySocketLabel } from './scene-v2-socket-overlays.ts';
@@ -51,7 +51,7 @@ export function resolveFoxholeConnectorDisplaySockets(data: FoxholeSceneV2Spline
             x: role === 'start' ? data.startX : data.endX, y: role === 'start' ? data.startY : data.endY, rotation }];
     });
     const template = source('start') ?? source('end');
-    if (data.foxholeKey.toLowerCase() === 'facilitypipe' && template?.socketTags) {
+    if (data.foxholeKey.toLowerCase() === 'facilitypipe' && template?.socketTags && !useFoxholeConnectorOverstretchPreview(data)) {
         const span = asset.renderLayers.span ?? asset.renderLayers.underlay;
         const offset = Math.max(2, (span?.height ?? 8) * 0.5);
         resolved.push(...resolveFacilityPipeSideSocketsFromPath(sampleFoxholeSceneV2Connector(data, asset), offset).map(point => ({
@@ -64,7 +64,7 @@ export function resolveFoxholeConnectorDisplaySockets(data: FoxholeSceneV2Spline
 
 function visibleConnectorSockets(data: FoxholeSceneV2SplineConnectorData, asset: FoxholeSceneV2AssetMetadata | undefined,
     attachments: unknown, settings: Readonly<Record<string, boolean>>) {
-    if (!asset) {
+    if (!asset || (!settings[FOXHOLE_SOCKET_DISPLAY_SETTING_IDS[0]] && !settings[FOXHOLE_SOCKET_DISPLAY_SETTING_IDS[1]])) {
         return [];
     }
     const occupied = new Set(Array.isArray(attachments)
@@ -103,7 +103,7 @@ export function renderFoxholeConnectorSocketOverlays(data: FoxholeSceneV2SplineC
     const sockets = visibleConnectorSockets(data, asset, attachments, settings);
     const occupied = new Set<string>(Array.isArray(attachments) ? attachments.flatMap(value => value && typeof value === 'object'
         && !Array.isArray(value) && typeof value.localSocketName === 'string' ? [value.localSocketName] : []) : []);
-    const allSockets = asset ? resolveFoxholeConnectorDisplaySockets(data, asset) : [];
+    const allSockets = asset && settings[FOXHOLE_ALL_SOCKETS_SETTING_ID] === true ? resolveFoxholeConnectorDisplaySockets(data, asset) : [];
     for (const entry of allSockets) if (entry.endpoint !== 'side' && typeof data[`${entry.endpoint}AttachmentNodeId`] === 'string'
         && typeof data[`${entry.endpoint}AttachmentSocketName`] === 'string') occupied.add(entry.socket.name);
     const showLabels = settings[FOXHOLE_SOCKET_DISPLAY_SETTING_IDS[2]] === true;
