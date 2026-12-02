@@ -132,6 +132,14 @@ test('maintenance and production appear in order with resource icons and interva
     const rows = preview.sections.slice(2).map(section => section.rows[0]!);
     assert.deepEqual(rows.map(({ value, tone }) => [value, tone]), [['x0.5', 'cost'], ['x300', 'cost'], ['x40', 'gain']]);
     assert.ok(rows.every(row => row.image));
+
+    const railcar = encodeNixieSceneV2SnapshotNodeV1({ entityId: 'railcar', revision: 1, components: [
+        { ownerId, componentId: 'rail-attachment', version: 1, definitionAvailable: false, data: { rail: 'track', station: 10 } },
+    ] });
+    const withUnresolvedRail = parseNixiePanelReportV1(buildFoxholeStatisticsReport({
+        contractVersion: 1, panelId: 'statistics', scene: { ...scene, nodes: [...scene.nodes, railcar], totalCount: 2 }, selection,
+    }));
+    assert.deepEqual(withUnresolvedRail.preview, preview);
 });
 
 test('statistics catalog resource names follow the shared locale in previews and exports', () => {

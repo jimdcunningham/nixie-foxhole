@@ -80,7 +80,10 @@ export function readSceneStatistics(scene: SceneSnapshotV1, selection: Selection
     const roots = scope === 'selection' ? selected : new Set(scene.activeLayerId ? [scene.activeLayerId] : []);
     const scoped = scope === 'scene' ? entities : entities.filter(entity => belongsTo(entity.entityId, roots));
     const owned = scoped.filter(entity => entity.components.some(component => component.ownerId === ownerId && component.definitionAvailable));
-    if (scoped.some(entity => entity.components.some(component => component.ownerId === ownerId && !component.definitionAvailable))) {
+    // Rolling stock can retain rail attachment data from a newer schema.
+    // Statistics uses the vehicle's asset, and does not depend on its rail attachment.
+    if (scoped.some(entity => entity.components.some(component =>
+        component.ownerId === ownerId && !component.definitionAvailable && component.componentId !== 'rail-attachment'))) {
         throw new Error('Statistics are unavailable for unresolved components.');
     }
     const metrics = { 'Entities': owned.length, 'Assets': owned.filter(entity => !!data(entity, 'asset')).length,
