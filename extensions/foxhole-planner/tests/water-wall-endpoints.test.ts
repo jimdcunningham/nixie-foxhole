@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { NixieExtensionRenderSpriteV1 } from '@nixiejs/extension-sdk/scene-v2';
+import { parseNixieSpatialPlanV1, type NixieExtensionRenderSpriteV1 } from '@nixiejs/extension-sdk/scene-v2';
 import assets from '../src/scene-v2-assets-node.ts';
 import { sampleFoxholeSceneV2Connector } from '../src/scene-v2-connector-path.ts';
 import { allowsFoxholeConnectorGuideRotation, renderFoxholeConnectorGuides } from '../src/scene-v2-connector-guides.ts';
 import { renderFoxholeSceneV2SplineConnector } from '../src/scene-v2-spline-connectors.ts';
+import { renderFoxholeStraightSpatialSpan } from '../src/scene-v2-straight-spans.ts';
 import { resolveWaterWallBuoys } from '../src/water-wall-spline.ts';
 
 test('water walls stay straight with two endpoint handles even with saved curve tangents', () => {
@@ -56,6 +57,43 @@ test('water wall buoys follow fixed intervals along a diagonal chord', () => {
         { x: 30, y: 40 }, { x: 126, y: 168 }, { x: 222, y: 296 }, { x: 318, y: 424 }, { x: 414, y: 552 },
     ]);
     assert.deepEqual(resolveWaterWallBuoys({ x: 0, y: 0 }, { x: 0, y: 0 }), []);
+});
+
+test('spatial water wall uses the FoxWatch interval stations and the baked origins for net and buoys', () => {
+    const asset = assets.waterwallsplinet1!;
+    const data = {
+        foxholeKey: 'waterwallsplinet1', startX: 0, startY: 0, startRotation: 0,
+        endX: 640, endY: 0, endRotation: 0,
+        minLength: 160, maxLength: 640, minRadius: 0, maxRadius: 0, maxBuffer: 0,
+        curveT: 0, blueprint: false,
+    };
+    const adjusted = structuredClone(asset);
+    Object.assign(adjusted.connector!.meshConfigs[0]!, { interval: 128, startOffset: 64, endOffset: 80 });
+    Object.assign(adjusted.connector!.meshConfigs[1]!, { interval: 128, startOffset: 128 });
+    for (const [catalogAsset, length, expectedNet, expectedBuoys] of [
+        [asset, 159, [], []],
+        [asset, 160, [80], [160]],
+        [asset, 319, [80], [160]],
+        [asset, 320, [80, 240], [160, 320]],
+        [asset, 639, [80, 240, 400], [160, 320, 480]],
+        [asset, 640, [80, 240, 400, 560], [160, 320, 480, 640]],
+        [asset, 2000, [80, 240, 400, 560], [160, 320, 480, 640]],
+        [adjusted, 640, [64, 192, 320, 448], [128, 256, 384, 512]],
+    ] as const) {
+        const plan = parseNixieSpatialPlanV1(renderFoxholeStraightSpatialSpan({ ...data, endX: length }, catalogAsset));
+        const net = plan.nodes.find(node => node.id === 'net');
+        const buoys = plan.nodes.find(node => node.id === 'buoys');
+        const start = plan.nodes.find(node => node.id === 'start-buoy');
+        assert.deepEqual(start?.points, [0, 0, 0, length, 0, 0], 'the edited path keeps its full handle span');
+        assert.equal(net?.kind, expectedNet.length ? 'model-path' : undefined);
+        assert.equal(buoys?.kind, expectedBuoys.length ? 'model-path' : undefined);
+        if (net?.kind === 'model-path' && buoys?.kind === 'model-path') {
+            assert.deepEqual(net.sourceOrigin, [expectedNet[0], 0, 0]);
+            assert.deepEqual(net.instances?.map(instance => instance.distance), expectedNet);
+            assert.deepEqual(buoys.sourceOrigin, [expectedBuoys[0], 0, 0]);
+            assert.deepEqual(buoys.instances?.map(instance => instance.distance), expectedBuoys);
+        }
+    }
 });
 
 test('saved subminimum water wall geometry retains physical endpoints without inventing a length clamp', () => {

@@ -2,7 +2,7 @@ import type { NixieSpatialPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
 import type { NixieSpatialEndpointBindingsV1 } from '@nixiejs/extension-sdk/scene-v2';
-import { resolveWaterWallBuoys } from './water-wall-spline.ts';
+import { resolveMeshConfigIntervalMarkerDistances } from './interval-marker-distances.ts';
 
 type ModelPath = Extract<NixieSpatialPlanV1['nodes'][number], { kind: 'model-path'; }>;
 
@@ -74,10 +74,27 @@ export function renderFoxholeStraightSpatialSpan(
         const step = asset.connector?.meshConfigs[2]?.interval || 64;
         rigid('supports', 4, 64, atIntervals(step, step / 2));
     } else if (key === 'waterwallsplinet1') {
-        span('net', 0);
-        const buoys = resolveWaterWallBuoys(start, end, { interval: (asset.connector?.meshConfigs[1]?.interval || 160) / 0.32 });
+        const [net, buoy] = asset.connector?.meshConfigs ?? [];
+        if (net?.mode !== 'interval' || buoy?.mode !== 'interval') return undefined;
+        // FoxWatch bakes the first instance at each config's start offset.
+        const intervalStations = (config: typeof net, spanLength: number) => resolveMeshConfigIntervalMarkerDistances({
+            interval: config.interval / 0.32,
+            startOffset: config.startOffset / 0.32,
+            endOffset: config.endOffset / 0.32,
+        }, spanLength)
+            .map(marker => marker.distance)
+            .filter(distance => distance <= spanLength - config.endOffset + 0.001)
+            .map(distance => Math.min(distance, spanLength));
+        const spanLength = Math.min(length2D, (asset.connector?.maxLengthCm ?? data.maxLength / 0.32) * 0.32);
+        const nets = intervalStations(net, spanLength);
+        const lastNet = nets.at(-1);
+        rigid('net', 0, net.startOffset, nets);
         rigid('start-buoy', 2, 0, [0]);
-        rigid('buoys', 1, 160, buoys.slice(1).map(buoy => Math.min(length2D, Math.hypot(buoy.x - start.x, buoy.y - start.y))));
+        // End each visible bay at its buoy. The handle can extend into the next bay.
+        if (lastNet !== undefined) {
+            const completedLength = Math.min(spanLength, lastNet + net.endOffset);
+            rigid('buoys', 1, buoy.startOffset, intervalStations(buoy, completedLength).filter(distance => distance > 0));
+        }
     } else if (key === 'cranerailtrackspline') {
         span('track', 0);
     }
