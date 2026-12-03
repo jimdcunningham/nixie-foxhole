@@ -64,6 +64,74 @@
     "tools/foxwatch-desktop/vendor/pixi-3d-0.1.0-beta.2.tgz": {
       "provenance": "MIT-licensed @pixi/3d 0.1.0-beta.2 library distribution, copied byte-for-byte from Nixie vendor/pixi-3d; contains third-party renderer code and source maps, no game assets. License included inside the package.",
       "sha256": "f515c1b603da64e2d546ffc74a71d14a0218f9819b09d250310b55b9ff04013a"
+    },
+    "extensions/foxhole-planner/public/audio/coupler-clank.wav": {
+      "sha256": "4a3c58557241d248193d011543cec7806bf17c0c24828e7a1001ce8409858d57",
+      "provenance": "Edited CC0 Freesound recording 512475 by michael_grinnell. Source and edits documented in extensions/foxhole-planner/audio-sources.md."
+    },
+    "extensions/foxhole-planner/audio-flac/coupler-clank.flac": {
+      "sha256": "1268af90765281b3a2660d19636c1c871f654485cb40d2a692a699f38c9d9051",
+      "provenance": "Lossless release encoding of public/audio/coupler-clank.wav. Decoded PCM matches the reviewed WAV."
+    },
+    "extensions/foxhole-planner/public/audio/rail-rolling.wav": {
+      "sha256": "cc92b0a8cdf579e05954886256cea5d8145a6495b6f027f8de602eb642feac42",
+      "provenance": "Original synthesized wheel-contact sound dedicated to the public domain under CC0. Source and edits documented in extensions/foxhole-planner/audio-sources.md."
+    },
+    "extensions/foxhole-planner/audio-flac/rail-rolling.flac": {
+      "sha256": "e6d43f0750e7aff825d8b091d36fbfe9836b9fb737cf41f553a15562622a0a05",
+      "provenance": "Lossless release encoding of public/audio/rail-rolling.wav. Decoded PCM matches the reviewed WAV."
+    },
+    "extensions/foxhole-planner/public/audio/steam-bell-loop.wav": {
+      "sha256": "37a220a0de5f829016048e088e3719d06f59ad139e0bdb98b4e5560904adcf47",
+      "provenance": "Loop excerpt of the edited CC0 BigSoundBank Bell #3 by Joseph Sardin. Source and edits documented in extensions/foxhole-planner/audio-sources.md."
+    },
+    "extensions/foxhole-planner/audio-flac/steam-bell-loop.flac": {
+      "sha256": "f72b3b59518abe99a6998719d63158149336a33a91a68e0c784e5d3d1ffe5d5c",
+      "provenance": "Lossless release encoding of public/audio/steam-bell-loop.wav. Decoded PCM matches the reviewed WAV."
+    },
+    "extensions/foxhole-planner/public/audio/steam-bell.wav": {
+      "sha256": "e11c9b08dcf16686a9c82f1f7089db99f0f5a72b5dbb722febf6379be2d07578",
+      "provenance": "Edited CC0 BigSoundBank Bell #3 by Joseph Sardin. Source and edits documented in extensions/foxhole-planner/audio-sources.md."
+    },
+    "extensions/foxhole-planner/audio-flac/steam-bell.flac": {
+      "sha256": "69f5ea368a83fdaec60dc918db7f4034e1f62440869c41f8a04cc07fd458ac1e",
+      "provenance": "Lossless release encoding of public/audio/steam-bell.wav. Decoded PCM matches the reviewed WAV."
+    },
+    "extensions/foxhole-planner/public/audio/steam-chuff.wav": {
+      "sha256": "1308329c5bdfd29c076ff129ba0f61f5a59de37d119ca8e7dedbcc494d470e74",
+      "provenance": "Edited CC0 Freesound recording 623817 by birdOfTheNorth, sourced from Keith Peter’s CC0 recording 125211. Source and edits documented in extensions/foxhole-planner/audio-sources.md."
+    },
+    "extensions/foxhole-planner/audio-flac/steam-chuff.flac": {
+      "sha256": "a931df412752084fa5e737077565b6d6f20c0ff1327c15e3a0861fadc7541b4f",
+      "provenance": "Lossless release encoding of public/audio/steam-chuff.wav. Decoded PCM matches the reviewed WAV."
+    },
+    "extensions/foxhole-planner/public/audio/steam-idle.wav": {
+      "sha256": "8b3f942f0505ef6ed9b41406f871a58f1a135018e975acdcfea1dd23126867a5",
+      "provenance": "Edited CC0 Freesound recording 686057 by relwin. Source and edits documented in extensions/foxhole-planner/audio-sources.md."
+    },
+    "extensions/foxhole-planner/audio-flac/steam-idle.flac": {
+      "sha256": "33633276a5a65280afef91b865cde05a83e010541921d15b22a53866b3f1ac0f",
+      "provenance": "Lossless release encoding of public/audio/steam-idle.wav. Decoded PCM matches the reviewed WAV."
+    },
+    "extensions/foxhole-planner/public/audio/steam-whistle.wav": {
+      "sha256": "3bc1bccc516c9673181192338671365e608e775366b7616e98e5adacd8441e4f",
+      "provenance": "Edited CC0 Freesound recording 71778 by Bidone. Source and edits documented in extensions/foxhole-planner/audio-sources.md."
+    },
+    "extensions/foxhole-planner/audio-flac/steam-whistle.flac": {
+      "sha256": "f21411bbef70f4af988efb3c25e1b4d5f6ecf5292cb32f613abe71f251becc74",
+      "provenance": "Lossless release encoding of public/audio/steam-whistle.wav. Decoded PCM matches the reviewed WAV."
+    },
+    "extensions/foxhole-planner/public/audio/wheel-grind.wav": {
+      "sha256": "e1ba4602454195ee7e4cfc100a489c32f9fe7d2464d7af199b1b6e52fabd0b79",
+      "provenance": "Edited CC0 Freesound recording 365623 by cinningbao. Source and edits documented in extensions/foxhole-planner/audio-sources.md."
+    },
+    "extensions/foxhole-planner/audio-flac/wheel-grind.flac": {
+      "sha256": "09fc1045ffa197df57c4e0a623bd9b2eef2a57a327d748bc1b55424d5313dd2f",
+      "provenance": "Lossless release encoding of public/audio/wheel-grind.wav. Decoded PCM matches the reviewed WAV."
+    },
+    "extensions/foxhole-planner/public/icons/power-output.png": {
+      "sha256": "6fff0a7518336400362cb9d674cb48825988a76d80c73a30baa0d2165d48cc8a",
+      "provenance": "Rasterized Bootstrap Icons lightning-charge-fill (MIT), matching the existing polygon in src/scene-v2-socket-overlays.ts. Source: https://icons.getbootstrap.com/icons/lightning-charge-fill/"
     }
   }
 }
