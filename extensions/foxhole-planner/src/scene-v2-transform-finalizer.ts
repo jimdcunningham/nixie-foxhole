@@ -15,6 +15,7 @@ import { sampleFoxholeSceneV2Connector, foxholeSceneV2ConnectorConstraints, foxh
     isFoxholeConnectorLengthInvalid, isFoxholeRailEndBehindStart } from './scene-v2-connector-path.ts';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
 import { isFoxholeSplineConnectorInvalid } from './scene-v2-spline-connectors.ts';
+import { clampFoxholeConnectorEndpoint } from './connector-endpoint-clamp.ts';
 import { clampRailEndpointForward, snapRailEndpointStraight } from './rail-connector-path.ts';
 import { resolveFacilityPipeSideSocketsFromPath } from './connector-side-sockets.ts';
 import { nearestRailPathSocket, railPathSocket, railPathSocketHasBranch, railPathSocketPolicy, readRailPathSocket } from './rail-path-sockets.ts';
@@ -826,6 +827,9 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
                             set[endpoint.role + 'Rotation'] = straightRail.rotation;
                             position = straightRail;
                         }
+                    } else if (!pipeline && !isTrenchConnector(spline.foxholeKey)) {
+                        const clipped = clampFoxholeConnectorEndpoint(detached, splineAsset, endpoint.role, position);
+                        position = clipped ?? position;
                     }
                 }
                 Object.assign(set, { [endpoint.role + 'X']: position.x, [endpoint.role + 'Y']: position.y });
