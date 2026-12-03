@@ -625,7 +625,7 @@ test('Tempest playback keeps both bogies on separate rails while crossing the jo
     assert.deepEqual(path.sources, ['approach', 'bend']);
     assert.equal(path.drive?.manual?.passive, true);
     assert.equal(path.frames.find(frame => frame.distance === path.drive?.manual?.startDistance)?.position[0], -520);
-    const frame = path.frames.find(frame => frame.position[0] > 20 && frame.position[0] < 80);
+    const frame = path.frames.find(frame => frame.position[0] > 0 && frame.position[0] < 80);
     assert.ok(frame);
     const centerlines = [
         [{ x: -900, y: 0 }, { x: 0, y: 0 }],

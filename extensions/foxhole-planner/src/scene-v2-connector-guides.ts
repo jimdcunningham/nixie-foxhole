@@ -28,7 +28,7 @@ export function sampleFoxholeConnectorGuide(data: FoxholeSceneV2SplineConnectorD
 export function renderFoxholeConnectorGuides(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata,
     visibleHandles?: readonly { id: string }[]): NixieExtensionRenderNodeV1[] {
     const behavior = resolveConnectorBehavior(data.foxholeKey, asset?.connector);
-    const points = useFoxholeConnectorOverstretchPreview(data)
+    const points = useFoxholeConnectorOverstretchPreview(data, asset)
         ? [{ x: data.startX, y: data.startY }, { x: data.endX, y: data.endY }]
         : sampleFoxholeConnectorGuide(data, asset).points;
     const stem: NixieExtensionGraphicsCommandV1[] = behavior.powerline || points.length < 2

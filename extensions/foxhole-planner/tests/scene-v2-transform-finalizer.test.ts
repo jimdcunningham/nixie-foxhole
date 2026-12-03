@@ -11,6 +11,9 @@ import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
 import { resolveFoxholeSceneV2SplineAttachments } from '../src/scene-v2-attachments.ts';
 import { resolveFoxholeSpatialSplineAttachments } from '../src/scene-v2-spatial-attachments.ts';
 import type { FoxholeSceneV2SplineConnectorData } from '../src/scene-v2-spline-connectors.ts';
+import { createFoxholeSceneV2SplineProductData } from '../src/scene-v2-connector-products.ts';
+import { isFoxholeSplineConnectorInvalid } from '../src/scene-v2-spline-connectors.ts';
+import { sampleFoxholeSceneV2Connector } from '../src/scene-v2-connector-path.ts';
 import { FOXHOLE_HEIGHT_RENDER_LANES, FOXHOLE_RAIL_SWITCH_RENDER_LANE } from '../src/render-lanes.ts';
 
 test('power capacity counts endpoint records rather than distinct connector IDs and allows an endpoint to retain its slot', () => {
@@ -47,7 +50,7 @@ test('joining curved rail ends keeps the snapped headings in either drawing dire
     for (const reverse of [false, true]) {
         const lower = pipe('lower', 250), upper = pipe('upper', 750), join = pipe('join', 0);
         const foxholeKey = 'railtrackspline';
-        Object.assign(lower.components[1]!.data, { foxholeKey, startY: 500, startRotation: -2.5,
+        Object.assign(lower.components[1]!.data, { foxholeKey, startY: 500, startRotation: 2 * Math.atan2(-500, -250) + Math.PI / 2,
             endX: 0, endY: 0, endRotation: -Math.PI / 2 });
         Object.assign(upper.components[1]!.data, { foxholeKey, startY: -600, endX: 1230, endY: -300, endRotation: Math.PI / 4 });
         const points = [{ x: 0, y: 0 }, { x: 750, y: -600 }];
@@ -85,12 +88,237 @@ test('joining curved rail ends keeps the snapped headings in either drawing dire
     }
 });
 
+test('Biarc gestures clamp handle distance and preview radius violations', () => {
+    const branch = pipe('biarc', 0);
+    const sweep = 145 * Math.PI / 180;
+    const point = (radius: number) => ({ x: 64 * radius * Math.sin(sweep), y: 64 * radius * (1 - Math.cos(sweep)) });
+    const valid = point(5);
+    const key = 'smallrailtracksplinebiarc';
+    Object.assign(branch.components[1]!.data, createFoxholeSceneV2SplineProductData(key, assets[key]!.connector!),
+        { endX: valid.x, endY: valid.y, endRotation: 0 });
+    const finalize = (phase: 'preview' | 'commit', worldPoint: { x: number; y: number }, handleId = 'end',
+        interaction: 'placement' | 'planar-translation' = 'placement') => finalizeFoxholeSceneV2Transform({
+        contractVersion: 1, entityId: branch.entityId, interaction,
+        transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+        context: { contractVersion: 1, entities: [branch] },
+        geometryGesture: { phase, handleId, snappingEnabled: false, hoveredEntityIds: [], worldPoint },
+    });
+    for (const interaction of ['placement', 'planar-translation'] as const) {
+        for (const [requested, expected] of [
+            [{ x: 1, y: 0 }, { x: 160, y: 0 }],
+            [{ x: -5000, y: 0 }, { x: 160, y: 0 }],
+            [{ x: -5000, y: 640 }, { x: 0, y: 640 }],
+            [{ x: 0, y: 640 }, { x: 0, y: 640 }],
+        ] as const) {
+            const preview = finalize('preview', requested, 'end', interaction).transaction?.operations;
+            const commit = finalize('commit', requested, 'end', interaction).transaction?.operations;
+            assert.deepEqual(commit, preview);
+            const patch = commit?.find(operation => operation.op === 'patch');
+            const data = { ...branch.components[1]!.data, ...patch?.set } as unknown as FoxholeSceneV2SplineConnectorData;
+            assert.equal(isFoxholeSplineConnectorInvalid(data, assets[data.foxholeKey]), false);
+            assert.deepEqual({ x: data.endX, y: data.endY }, expected);
+        }
+        const requested = point(9);
+        const farPreview = finalize('preview', requested, 'end', interaction).transaction?.operations;
+        assert.deepEqual(finalize('commit', requested, 'end', interaction).transaction?.operations, farPreview);
+        const far = farPreview?.find(operation => operation.op === 'patch')?.set;
+        assert.ok(Math.abs(Math.hypot(Number(far?.endX), Number(far?.endY)) - Number(branch.components[1]!.data.maxLength)) < 1e-6);
+        assert.ok(Math.abs(Math.atan2(Number(far?.endY), Number(far?.endX)) - Math.atan2(requested.y, requested.x)) < 1e-9);
+        for (const [requested, expected] of [[point(4.1), point(4.1)], [{ x: -10, y: 200 }, { x: 0, y: 200 }]] as const) {
+            const preview = finalize('preview', requested, 'end', interaction).transaction?.operations;
+            const patch = preview?.find(operation => operation.op === 'patch');
+            assert.ok(patch);
+            const data = { ...branch.components[1]!.data, ...patch.set };
+            assert.deepEqual({ x: data.endX, y: data.endY }, expected);
+            assert.deepEqual(finalize('commit', requested, 'end', interaction).transaction?.operations, preview);
+            const entity = { ...branch, components: [branch.components[0]!, { ...branch.components[1]!, data }] };
+            const plan = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(entity));
+            assert.ok(plan.root.kind === 'group' && plan.root.children.some(node => node.id === 'spline-connector-invalid-sleepers'));
+            assert.deepEqual(plan.spatial?.nodes.map(node => node.id), ['rail-sleepers']);
+        }
+    }
+    const rotate = (phase: 'preview' | 'commit') =>
+        finalize(phase, { x: -30, y: 0 }, 'start-rotation', 'planar-translation').transaction?.operations;
+    const preview = rotate('preview');
+    assert.deepEqual(rotate('commit'), preview);
+    const angle = Number(preview?.find(operation => operation.op === 'patch')?.set?.startRotation);
+    assert.ok(Math.abs(valid.x * Math.cos(angle) + valid.y * Math.sin(angle)) < 1e-6);
+});
+
+test('rail U bends clamp both handles at the forward boundary and keep their requested side', () => {
+    for (const key of ['smallrailtrackspline', 'smallrailtracksplinebiarc', 'smallrailtracksplinefoundation',
+        'railtrackspline', 'railtracksplinebiarc', 'railtracksplinefoundation', 'railtracksplinetown']) {
+        const rail = pipe(key, 0);
+        const template = createFoxholeSceneV2SplineProductData(key, assets[key]!.connector!);
+        const diameter = 2 * Number(template.minRadius);
+        const heading = Math.PI / 3;
+        const u = { x: Math.cos(heading), y: Math.sin(heading) };
+        const point = (forward: number, side: number) => ({ x: forward * u.x - side * u.y, y: forward * u.y + side * u.x });
+        for (const turn of [Math.PI - 0.01, Math.PI, Math.PI + 0.01]) {
+            for (const side of [-1, 1]) {
+                for (const handleId of ['start', 'end'] as const) {
+                    const sign = handleId === 'end' ? 1 : -1;
+                    const existing = point(40 * sign, (diameter + 40) * side * sign);
+                    const saved = { ...template, startRotation: heading, endRotation: heading + turn, endX: 0,
+                        [handleId + 'X']: existing.x, [handleId + 'Y']: existing.y };
+                    rail.components[1]!.data = saved;
+                    const finalize = (phase: 'preview' | 'commit') => finalizeFoxholeSceneV2Transform({
+                        contractVersion: 1, entityId: rail.entityId, interaction: 'planar-translation',
+                        transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+                        context: { contractVersion: 1, entities: [rail] },
+                        geometryGesture: { phase, handleId, snappingEnabled: false, hoveredEntityIds: [],
+                            worldPoint: point(-12 * sign, (diameter + 40) * side * sign) },
+                    });
+                    const preview = finalize('preview').transaction?.operations;
+                    const patch = preview?.find(operation => operation.op === 'patch');
+                    assert.ok(patch);
+                    const data = { ...saved, ...patch.set } as unknown as FoxholeSceneV2SplineConnectorData;
+                    const dx = data.endX - data.startX, dy = data.endY - data.startY;
+                    assert.ok(Math.abs(dx * u.x + dy * u.y) < 1e-6);
+                    assert.ok(Math.abs((dy * u.x - dx * u.y) * side - (diameter + 40)) < 1e-6);
+                    assert.equal(isFoxholeSplineConnectorInvalid(data, assets[key]), false, key);
+                    assert.deepEqual(finalize('commit').transaction?.operations, preview);
+                }
+            }
+        }
+    }
+});
+
+test('free rail endpoints snap exactly straight only when the cursor and headings are aligned', () => {
+    const heading = Math.PI / 4;
+    const axis = { x: Math.cos(heading), y: Math.sin(heading) };
+    const point = (side: number) => ({ x: 400 * axis.x - side * axis.y, y: 400 * axis.y + side * axis.x });
+    for (const foxholeKey of ['smallrailtrackspline', 'smallrailtracksplinebiarc', 'smallrailtracksplinefoundation',
+        'railtrackspline', 'railtracksplinebiarc', 'railtracksplinefoundation', 'railtracksplinetown']) {
+        const rail = pipe(foxholeKey, 0);
+        const data = rail.components[1]!.data;
+        Object.assign(data, createFoxholeSceneV2SplineProductData(foxholeKey, assets[foxholeKey]!.connector!),
+            { startRotation: heading, endRotation: heading + 0.01 });
+        const finalize = (phase: 'preview' | 'commit', worldPoint: { x: number; y: number }, snappingEnabled = true) => {
+            const result = finalizeFoxholeSceneV2Transform({ contractVersion: 1, entityId: rail.entityId, interaction: 'placement',
+                transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+                context: { contractVersion: 1, entities: [rail] },
+                geometryGesture: { phase, handleId: 'end', worldPoint, snappingEnabled, hoveredEntityIds: [] } });
+            const patch = result.transaction?.operations.find(operation => operation.op === 'patch');
+            return { ...data, ...patch?.set };
+        };
+        const snapped = finalize('preview', point(4));
+        assert.deepEqual(finalize('commit', point(4)), snapped);
+        assert.ok(Math.hypot(Number(snapped.endX) - point(0).x, Number(snapped.endY) - point(0).y) < 1e-9);
+        if (data.railPathMode === 'biarc') assert.equal(snapped.endRotation, heading);
+        for (const [side, snapping] of [[8, true], [4, false]] as const) {
+            const free = finalize('preview', point(side), snapping);
+            assert.ok(Math.hypot(Number(free.endX) - point(side).x, Number(free.endY) - point(side).y) < 1e-9);
+        }
+    }
+});
+
+test('crane rail clamps the distance between its handles using its catalog limits', () => {
+    const key = 'cranerailtrackspline', asset = assets[key]!;
+    const rail = pipe(key, 0);
+    const template = createFoxholeSceneV2SplineProductData(key, asset.connector!);
+    Object.assign(rail.components[1]!.data, template);
+    for (const [distance, expected] of [[1, Number(template.minLength)], [1500, Number(template.maxLength)]] as const) {
+        const worldPoint = { x: 0, y: distance };
+        const finalize = (phase: 'preview' | 'commit') => finalizeFoxholeSceneV2Transform({
+            contractVersion: 1, entityId: rail.entityId, interaction: 'placement',
+            transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+            context: { contractVersion: 1, entities: [rail] },
+            geometryGesture: { phase, handleId: 'end', worldPoint, snappingEnabled: true, hoveredEntityIds: [] },
+        }).transaction?.operations;
+        const commit = finalize('commit');
+        assert.deepEqual(commit, finalize('preview'));
+        const patch = commit?.find(operation => operation.op === 'patch');
+        const data = { ...template, ...patch?.set } as unknown as FoxholeSceneV2SplineConnectorData;
+        assert.deepEqual(sampleFoxholeSceneV2Connector(data, asset).points,
+            [{ x: 0, y: 0 }, { x: 0, y: expected }]);
+    }
+});
+
+test('curved pipes and walls clamp handle distance in preview and commit', () => {
+    for (const key of ['facilitypipe', 'barbedwirewallspline']) {
+        const asset = assets[key]!;
+        const branch = pipe(key, 0);
+        const template = createFoxholeSceneV2SplineProductData(key, asset.connector!);
+        Object.assign(branch.components[1]!.data, template);
+        const limit = Number(template.maxLength);
+        const worldPoint = { x: limit * 0.76, y: limit * 0.64 };
+        const requested = { ...template, endX: worldPoint.x, endY: worldPoint.y } as unknown as FoxholeSceneV2SplineConnectorData;
+        assert.ok(Math.hypot(worldPoint.x, worldPoint.y) < limit);
+        assert.ok(sampleFoxholeSceneV2Connector(requested, asset).totalLength > limit, key);
+        const finalize = (phase: 'preview' | 'commit', pointer: typeof worldPoint) => finalizeFoxholeSceneV2Transform({
+            contractVersion: 1, entityId: branch.entityId, interaction: 'placement',
+            transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+            context: { contractVersion: 1, entities: [branch] },
+            geometryGesture: { phase, handleId: 'end', snappingEnabled: false, hoveredEntityIds: [], worldPoint: pointer },
+        }).transaction?.operations;
+        for (const scale of [1, 1.2]) {
+            const pointer = { x: worldPoint.x * scale, y: worldPoint.y * scale };
+            const committed = finalize('commit', pointer);
+            assert.deepEqual(committed, finalize('preview', pointer));
+            const patch = committed?.find(operation => operation.op === 'patch');
+            const data = { ...template, ...patch?.set } as unknown as FoxholeSceneV2SplineConnectorData;
+            assert.equal(isFoxholeSplineConnectorInvalid(data, asset), false);
+            const chord = Math.hypot(pointer.x, pointer.y);
+            const ratio = Math.min(1, limit / chord);
+            assert.ok(Math.hypot(data.endX - pointer.x * ratio, data.endY - pointer.y * ratio) < 1e-6, key);
+            assert.ok(sampleFoxholeSceneV2Connector(data, asset).totalLength > limit, key);
+        }
+    }
+});
+
+test('pipeline drags clamp the blueprint span and retain invalid bends in place', () => {
+    const key = 'facilitypipe', asset = assets[key]!;
+    const entity = pipe('pipeline', 0);
+    const component = entity.components[1]!;
+    const template = createFoxholeSceneV2SplineProductData(key, asset.connector!);
+    const finalize = (phase: 'preview' | 'commit', handleId: string, worldPoint: { x: number; y: number }) =>
+        finalizeFoxholeSceneV2Transform({
+            contractVersion: 1, entityId: entity.entityId, interaction: 'planar-translation',
+            transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+            context: { contractVersion: 1, entities: [entity] },
+            geometryGesture: { phase, handleId, worldPoint, snappingEnabled: false, hoveredEntityIds: [] },
+        }).transaction?.operations;
+    const drag = (worldPoint: { x: number; y: number }, expected: { x: number; y: number }, invalid = false) => {
+        const preview = finalize('preview', 'end', worldPoint);
+        const next = { ...component.data, ...preview?.find(operation => operation.op === 'patch')?.set };
+        const data = next as unknown as FoxholeSceneV2SplineConnectorData;
+        assert.ok(Math.hypot(data.endX - expected.x, data.endY - expected.y) < 1e-6);
+        assert.equal(isFoxholeSplineConnectorInvalid(data, asset), invalid);
+        assert.deepEqual(finalize('commit', 'end', worldPoint), preview);
+        if (invalid) {
+            const plan = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity({
+                ...entity, components: [entity.components[0]!, { ...component, data: next }],
+            }));
+            assert.equal(plan.spatial?.modelMaterial?.color, 0x641b27);
+        }
+    };
+    component.data = { ...template, minLength: 10, maxLength: 1000, minRadius: 1, endX: 384 };
+    drag({ x: 12, y: 0 }, { x: 96, y: 0 });
+    drag({ x: 800, y: 0 }, { x: 640, y: 0 });
+
+    component.data.endRotation = -Math.PI / 2;
+    drag({ x: 32, y: 320 }, { x: 32, y: 320 });
+    drag({ x: 16, y: 320 }, { x: 16, y: 320 });
+
+    component.data.endRotation = Math.PI;
+    const scenePipeEnd = { x: -205.81275286904977, y: -606.0042167810909 };
+    drag(scenePipeEnd, scenePipeEnd);
+    const tightBend = { x: -200, y: 120 };
+    drag(tightBend, tightBend, true);
+    const doubledBack = { x: -384, y: 2.351321854362918e-14 };
+    drag(doubledBack, doubledBack, true);
+    const reverseTangent = { x: -36, y: 0 };
+    assert.ok(finalize('preview', 'start-rotation', reverseTangent)?.length);
+    assert.deepEqual(finalize('commit', 'start-rotation', reverseTangent), finalize('preview', 'start-rotation', reverseTangent));
+});
+
 test('a small rail endpoint joins the interior of a compatible rail in preview and commit', () => {
     const host = pipe('main-track', 0);
     const branch = pipe('branch', 200);
     const key = 'smallrailtracksplinefoundation';
     Object.assign(host.components[1]!.data, { foxholeKey: key, endX: 400, endRotation: 0 });
-    Object.assign(branch.components[1]!.data, { foxholeKey: key, startY: 8, endX: 360, endY: 130 });
+    Object.assign(branch.components[1]!.data, { foxholeKey: key, startY: 8, endX: 520, endY: 130, endRotation: 0 });
     const request = {
         contractVersion: 1 as const, entityId: branch.entityId, interaction: 'placement' as const,
         transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
@@ -112,6 +340,7 @@ test('a small rail endpoint joins the interior of a compatible rail in preview a
             targetSocketName: 'BackSocket' }]);
         if (phase === 'commit') {
             Object.assign(branch.components[1]!.data, endpoint.set);
+            branch.components = withFoxholeSceneV2TransformProposal(branch, { ...request.transform, ...result.transform }).components;
             host.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'socket-attachments', version: 1,
                 definitionAvailable: true, data: { attachments: occupancy } });
         }
@@ -160,15 +389,16 @@ test('a rail branch tests height at the junction and binds its end facing into t
     const branch = pipe('branch', 350);
     const key = 'railtracksplinefoundation';
     Object.assign(host.components[1]!.data, { foxholeKey: key, endX: 500, endRotation: 0 });
-    Object.assign(branch.components[1]!.data, { foxholeKey: key, startY: 180, endX: 250, endY: 5, endRotation: 0 });
+    Object.assign(branch.components[1]!.data, { foxholeKey: key, startX: 750, startY: 180, startRotation: Math.PI,
+        endX: 250, endY: 5, endRotation: 0 });
     host.components.push({ ownerId: 'nixie.core', componentId: 'spatial-transform', version: 1,
         definitionAvailable: true, data: { elevation: 64 } });
-    const finalize = (z: number) => finalizeFoxholeSceneV2Transform({ contractVersion: 1, entityId: branch.entityId,
+    const finalize = (z: number, phase: 'preview' | 'commit' = 'commit') => finalizeFoxholeSceneV2Transform({ contractVersion: 1, entityId: branch.entityId,
         transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, context: { contractVersion: 1, entities: [host, branch] },
-        geometryGesture: { phase: 'commit', handleId: 'end', snappingEnabled: true, worldPoint: { x: 250, y: 5, z },
+        geometryGesture: { phase, handleId: 'end', snappingEnabled: true, worldPoint: { x: 250, y: 5, z },
             hoveredEntityIds: [host.entityId] },
     }).transaction?.operations;
-    assert.ok(!finalize(46)?.some(operation => operation.entityId === host.entityId));
+    assert.ok(!finalize(46, 'preview')?.some(operation => operation.entityId === host.entityId));
     const operations = finalize(64);
     const endpoint = operations?.find(operation => operation.entityId === branch.entityId);
     const reciprocal = operations?.find(operation => operation.entityId === host.entityId);
@@ -182,7 +412,7 @@ test('a rail branch tests height at the junction and binds its end facing into t
     assert.ok(!plan.selectionGeometry?.geometryHandles?.some(handle => handle.id === 'end-rotation'));
     const span = plan.spatial?.nodes.find(node => node.id === 'rail-span');
     assert.ok(span?.kind === 'model-path');
-    assert.deepEqual(span.points.slice(-3), [250, 0, 64]);
+    assert.deepEqual(span.points.slice(-3).map(value => value + 0), [250, 0, 64]);
     assert.deepEqual(span.endpointBindings?.end, { entityId: host.entityId, point: [250, 0, 0] });
 });
 

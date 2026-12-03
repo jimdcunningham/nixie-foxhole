@@ -5,7 +5,45 @@ import { NIXIE_EXTENSION_RENDER_PLAN_MAX_MESH_VERTICES, NIXIE_EXTENSION_RENDER_P
 import assets from '#foxhole-scene-v2-assets';
 import { renderFoxholeSceneV2SplineConnector } from '../src/scene-v2-spline-connectors.ts';
 import { renderFoxholeSpatialRepeats } from '../src/scene-v2-spatial-repeats.ts';
+import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
+import { createFoxholeSceneV2SplineProductData } from '../src/scene-v2-connector-products.ts';
 import { buildSplineRibbonMeshData } from '../src/spline-ribbon-mesh.ts';
+
+test('nearly closed rail loops fall back to the invalid span and retain their drag handles', () => {
+    for (const foxholeKey of ['smallrailtrackspline', 'smallrailtracksplinefoundation', 'smallrailtracksplinebiarc']) {
+        const template = createFoxholeSceneV2SplineProductData(foxholeKey, assets[foxholeKey]!.connector!);
+        const render = (endX: number, endY: number) => parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity({
+            entityId: 'rail', revision: 1, components: [{ ownerId: 'nixie.foxhole-planner',
+                componentId: 'spline-connector', version: 1, definitionAvailable: true, data: { ...template, endX, endY } }],
+        }, { contractVersion: 1, entities: [], settings: { 'nixie.scene.selectionOutline': true } }));
+        for (const [endX, endY] of [[-640, 40], [-320, 1], [-320, 0.01]] as const) {
+            const plan = render(endX, endY);
+            assert.ok(plan.root.kind === 'group' && plan.root.children.some(node => node.id === 'spline-connector-path' && node.kind === 'graphics'));
+            assert.deepEqual(plan.spatial?.nodes.map(node => node.id), ['invalid-connector-span']);
+            assert.deepEqual(plan.selectionGeometry?.geometryHandles?.find(handle => handle.id === 'end')?.local, { x: endX, y: endY });
+        }
+        const restored = render(384, 64);
+        assert.ok(restored.spatial?.nodes.some(node => node.id === 'rail-span'));
+        assert.ok(restored.selectionGeometry?.localOutline);
+    }
+});
+
+test('perpendicular small-gauge S bends can fill the handle span without falling back to a line', () => {
+    for (const foxholeKey of ['smallrailtracksplinefoundation', 'smallrailtracksplinebiarc']) {
+        const template = createFoxholeSceneV2SplineProductData(foxholeKey, assets[foxholeKey]!.connector!);
+        for (const endY of [640, 960]) {
+            const plan = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity({
+                entityId: foxholeKey, revision: 1, components: [{ ownerId: 'nixie.foxhole-planner',
+                    componentId: 'spline-connector', version: 1, definitionAvailable: true, data: { ...template, endX: 0, endY } }],
+            }));
+            assert.ok(plan.root.kind === 'group');
+            const span = plan.root.children.find(node => node.id === 'spline-connector-span');
+            assert.ok(span?.kind === 'mesh' && span.tint === undefined);
+            assert.ok(plan.spatial?.nodes.some(node => node.id === 'rail-span'));
+            assert.deepEqual(plan.selectionGeometry?.geometryHandles?.find(handle => handle.id === 'end')?.local, { x: 0, y: endY });
+        }
+    }
+});
 
 test('a sloped rail can place a sleeper at its exact endpoint', () => {
     const foxholeKey = 'railtracksplinebiarc';
@@ -29,6 +67,11 @@ for (const foxholeKey of ['railtrackspline', 'railtracksplinefoundation', 'small
             const nodes = renderFoxholeSceneV2SplineConnector(data, assets[foxholeKey]);
             const plan = { schemaVersion: 1, root: { id: 'root', kind: 'group', children: nodes } };
             assert.doesNotThrow(() => parseNixieExtensionRenderPlanV1(plan));
+            if (foxholeKey.endsWith('biarc')) {
+                const spatial = renderFoxholeSpatialRepeats(data, assets[foxholeKey]);
+                assert.ok(spatial);
+                assert.doesNotThrow(() => parseNixieSpatialPlanV1(spatial));
+            }
             if (assets[foxholeKey].renderLayers.underlay) {
                 assert.ok(nodes.some(node => node.id === 'spline-connector-underlay' && node.kind === 'mesh'));
             }

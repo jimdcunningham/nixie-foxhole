@@ -3,7 +3,8 @@ import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
 import { resolveConnectorBehavior, requiresStraightConnectorSocketAlignment } from './connector-behavior.ts';
 import { resolveFacilityPipeSideSocketsFromPath } from './connector-side-sockets.ts';
-import { sampleFoxholeSceneV2Connector, useFoxholeConnectorOverstretchPreview } from './scene-v2-connector-path.ts';
+import { foxholeSceneV2ConnectorEndpoints, sampleFoxholeSceneV2Connector, useFoxholeConnectorOverstretchPreview } from './scene-v2-connector-path.ts';
+import { railArcEndRotation, railUsesBothHeadings } from './rail-connector-path.ts';
 import { renderFoxholeSocketIndicatorGroups, resolveFoxholeSocketDisplayKind, resolveFoxholeSocketDisplayFlow, FOXHOLE_SOCKET_DISPLAY_SETTING_IDS,
     FOXHOLE_POWER_SOCKET_COLOR, FOXHOLE_PIPE_SOCKET_COLORS, FOXHOLE_ALL_SOCKETS_SETTING_ID, renderFoxholeSocketStatusGroups,
     foxholeUtilitySocketLabel } from './scene-v2-socket-overlays.ts';
@@ -37,12 +38,17 @@ export function resolveFoxholeConnectorDisplaySockets(data: FoxholeSceneV2Spline
     const behavior = resolveConnectorBehavior(data.foxholeKey, asset.connector);
     const socketFacing = data.foxholeKey.toLowerCase().includes('pipe') && !behavior.undergroundPipe;
     const chord = Math.atan2(data.endY - data.startY, data.endX - data.startX);
+    let endRotation = data.endRotation;
+    if (behavior.railTrack && !railUsesBothHeadings(data)) {
+        const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
+        endRotation = railArcEndRotation(start, end);
+    }
     const resolved = (['start', 'end'] as const).flatMap(role => {
         const socket = source(role);
         if (!socket?.socketTags) {
             return [];
         }
-        const storedRotation = role === 'start' ? data.startRotation : data.endRotation;
+        const storedRotation = role === 'start' ? data.startRotation : endRotation;
         const visual = behavior.powerline || requiresStraightConnectorSocketAlignment(data.foxholeKey)
             ? chord + (role === 'end' && socketFacing && !behavior.powerline ? Math.PI : 0)
             : storedRotation;

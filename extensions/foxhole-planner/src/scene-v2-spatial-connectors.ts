@@ -14,8 +14,8 @@ import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connec
 export function renderFoxholeSpatialConnector(entity: NixieComponentEntitySnapshotV1,
     data: FoxholeSceneV2SplineConnectorData & { startZ?: number; endZ?: number;
         endpointBindings?: NixieSpatialEndpointBindingsV1; }, asset?: FoxholeSceneV2AssetMetadata, settings: Readonly<Record<string,unknown>> = {},
-    entities: readonly NixieComponentEntitySnapshotV1[] = [entity], overstretched = useFoxholeConnectorOverstretchPreview(data)): NixieSpatialPlanV1 | undefined {
-    if (overstretched) return renderSpatialInvalidSpan(data);
+    entities: readonly NixieComponentEntitySnapshotV1[] = [entity], overstretched = false): NixieSpatialPlanV1 | undefined {
+    if (overstretched || useFoxholeConnectorOverstretchPreview(data, asset)) return renderSpatialInvalidSpan(data);
     if (/^trenchconnectort[123]$/.test(data.foxholeKey) && asset) return renderSpatialTrench(entity,data,asset,settings);
     if (isTrenchConnectorBuildSite(data.foxholeKey)) {
         return renderSpatialTrenchDigSite(data, asset) ?? { contractVersion: 1, model: null, nodes: [] };
@@ -26,7 +26,7 @@ export function renderFoxholeSpatialConnector(entity: NixieComponentEntitySnapsh
         const start = projection.toWorld(entity, [data.startX, data.startY, startZ]);
         const end = projection.toWorld(entity, [data.endX, data.endY, endZ]);
         const distance = Math.hypot(end[0] - start[0], end[1] - start[1]);
-        const invalid = data.powerlineObstructed === true || isFoxholeConnectorLengthInvalid(data, asset);
+        const invalid = data.powerlineObstructed === true || isFoxholeConnectorLengthInvalid(data);
         // Sag follows world gravity and height, independently of the cable's rebased local origin.
         // Only the render plan changes; authored endpoints and attachment records remain exact.
         const sag = Math.max(0, Math.min(distance * 0.04, Math.min(start[2], end[2]) * 0.4));

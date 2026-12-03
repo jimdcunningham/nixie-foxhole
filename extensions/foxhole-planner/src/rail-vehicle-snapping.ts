@@ -11,6 +11,7 @@ import { fixedRailNetwork, fixedRailRegionId, nearbyFixedRailRegions, readFixedR
 import { foxholeRailVehicleBogies } from './rail-vehicle-rigs.ts';
 import { fitFoxholeRailWheelbase, foxholeRailWheelbase } from './rail-wheelbase.ts';
 import { sampleFoxholeSceneV2Connector } from './scene-v2-connector-path.ts';
+import { railRunningSurfaceHeight } from './rail-connector-path.ts';
 import { FOXHOLE_BOARD_UNITS_PER_METRE as UNITS_PER_METRE, foxholePolygonsOverlap } from './scene-v2-footprints.ts';
 import { withFoxholeSceneV2TransformProposal } from './scene-v2-core-transforms.ts';
 import { resolveFoxholeSpatialSplineAttachments } from './scene-v2-spatial-attachments.ts';
@@ -22,11 +23,6 @@ import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 const SNAP_DISTANCE = 20;
 const PLACEMENT_SNAP_DISTANCE = 2 * UNITS_PER_METRE;
 const MAX_ROUTE_SOURCE_RAILS = 64;
-// RailZOffset on the standard and small-gauge RailTrackSpline blueprint CDOs (cm).
-const RAIL_Z_OFFSET_CM = { standard: 36, small: 20 };
-// The crane track blueprint has no RailZOffset. Use the exported railhead
-// height as a fallback when the catalog does not include the spatial model.
-const CRANE_RAILHEAD_HEIGHT_CM = 26.506;
 const vehicleGauge = new Map<string, 'standard' | 'small' | 'crane'>([['largecrane', 'crane']]);
 for (const [id, asset] of Object.entries(assets)) {
     if (asset.isRailVehicle) vehicleGauge.set(id, id.startsWith('smalltrain') ? 'small' : 'standard');
@@ -103,10 +99,7 @@ function sampleRailCenterline(spline: FoxholeSceneV2SplineConnectorData & { star
     const path = sampleFoxholeSceneV2Connector(spline, asset);
     if (!(path.totalLength > 0)) return [];
     const gauge = trackGauge(spline.foxholeKey.toLowerCase());
-    const model = asset?.model;
-    const railHeight = gauge === 'crane'
-        ? (model ? model.offsetZ + model.height / 2 : CRANE_RAILHEAD_HEIGHT_CM * 0.32)
-        : (gauge ? RAIL_Z_OFFSET_CM[gauge] * 0.32 : 0);
+    const railHeight = gauge ? railRunningSurfaceHeight(gauge, asset?.model) : 0;
     return path.points.map(({ x, y }, index) => ({ x, y,
         z: railHeight + spline.startZ + (spline.endZ - spline.startZ) * path.lengths[index]! / path.totalLength }));
 }
@@ -301,7 +294,7 @@ function sampleRunningRails(context: Context, gauge: NonNullable<ReturnType<type
         const region = fixedRailRegionId(reference);
         if (region) ids.add(region);
     }
-    const offset = RAIL_Z_OFFSET_CM.standard * 0.32;
+    const offset = railRunningSurfaceHeight('standard');
     return authored.concat([...ids].flatMap(region => fixedRailNetwork(region)?.rails ?? []).map(({ id, points: base }) => {
         const points = base.map(([x, y, z]): FoxholeSpatialPoint => [x, y, z + offset]);
         return { entityId: id, fixed: true, points, stations: makeStations(points), endpointLinks: ['', ''] };

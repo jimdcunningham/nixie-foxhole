@@ -9,14 +9,18 @@ import { sampleConnectorSplinePath } from './spline-ribbon-mesh.ts';
 import type { ConnectorSplinePathSample } from './spline-ribbon-mesh.ts';
 import type { FoxholeSceneV2AssetMetadata, FoxholeSceneV2VisualMetadata } from './scene-v2-asset-metadata.ts';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
+import { railPathMode, railUsesBothHeadings, sampleRailConnectorPath } from './rail-connector-path.ts';
 
 export function foxholeSceneV2ConnectorConstraints(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata): SplinePathConstraints {
     const behavior = resolveConnectorBehavior(data.foxholeKey, asset?.connector);
     const adjustable = behavior.pipeCurveScale && (asset?.connector?.pathStyle === 'spline' || behavior.undergroundPipe);
     const maxBuffer = adjustable && data.maxBuffer > 0 ? data.maxBuffer : undefined;
     const straight = ['straight-telescoping', 'endpoints-only'].includes(asset?.connector?.pathStyle ?? '');
-    return { minLength: data.minLength, maxLength: data.maxLength, minRadius: straight ? undefined : data.minRadius,
-        maxRadius: !straight && data.maxRadius > data.minRadius ? data.maxRadius : undefined, maxBuffer,
+    const blueprint = data.foxholeKey === 'facilitypipe' ? asset?.connector : undefined;
+    const minRadius = blueprint?.minRadiusCm === undefined ? data.minRadius : blueprint.minRadiusCm * 0.32;
+    const maxRadius = blueprint?.maxRadiusCm === undefined ? data.maxRadius : blueprint.maxRadiusCm * 0.32;
+    return { ...connectorLengthLimits(data, asset), minRadius: straight ? undefined : minRadius,
+        maxRadius: !straight && maxRadius > minRadius ? maxRadius : undefined, maxBuffer,
         defaultHandleLength: adjustable ? Math.max(maxBuffer ?? 0, data.minLength * 0.5, data.minRadius)
             : Math.hypot(data.endX - data.startX, data.endY - data.startY) * 0.4,
         curveT: adjustable ? data.curveT : 1,
@@ -31,33 +35,65 @@ export function foxholeSceneV2ConnectorEndpoints(data: FoxholeSceneV2SplineConne
 
 const LENGTH_EPSILON = 1e-4;
 
-export function isFoxholeConnectorLengthInvalid(data: FoxholeSceneV2SplineConnectorData,
-    asset?: FoxholeSceneV2AssetMetadata): boolean {
-    if (isFoxholeReferenceRoad(data.foxholeKey.toLowerCase())) return false;
-    const chord = Math.hypot(data.endX - data.startX, data.endY - data.startY);
-    if (chord > data.maxLength + LENGTH_EPSILON) return true;
-    const behavior = resolveConnectorBehavior(data.foxholeKey, asset?.connector);
-    const length = behavior.undergroundPipe || behavior.powerline ? chord : sampleFoxholeSceneV2Connector(data, asset).totalLength;
-    return length < data.minLength - LENGTH_EPSILON || length > data.maxLength + LENGTH_EPSILON;
+function connectorLengthLimits(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata) {
+    const blueprint = data.foxholeKey === 'facilitypipe' ? asset?.connector : undefined;
+    return { minLength: blueprint?.minLengthCm === undefined ? data.minLength : blueprint.minLengthCm * 0.32,
+        maxLength: blueprint?.maxLengthCm === undefined ? data.maxLength : blueprint.maxLengthCm * 0.32 };
 }
 
-/** A distant invalid endpoint must stay visible without generating unbounded textures or repeats. */
-export function useFoxholeConnectorOverstretchPreview(data: FoxholeSceneV2SplineConnectorData): boolean {
-    if (isFoxholeReferenceRoad(data.foxholeKey.toLowerCase()) || resolveConnectorBehavior(data.foxholeKey).powerline) return false;
+export function isFoxholeConnectorLengthInvalid(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata): boolean {
+    if (isFoxholeReferenceRoad(data.foxholeKey.toLowerCase())) return false;
+    const chord = Math.hypot(data.endX - data.startX, data.endY - data.startY);
+    const { minLength, maxLength } = connectorLengthLimits(data, asset);
+    return chord < minLength - LENGTH_EPSILON || chord > maxLength + LENGTH_EPSILON;
+}
+
+/** Keep extreme geometry editable without generating unbounded textures or repeats. */
+export function useFoxholeConnectorOverstretchPreview(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata): boolean {
+    const behavior = resolveConnectorBehavior(data.foxholeKey, asset?.connector);
+    if (isFoxholeReferenceRoad(data.foxholeKey.toLowerCase()) || behavior.powerline) return false;
     const chord = Math.hypot(data.endX - data.startX, data.endY - data.startY);
     // Water walls cap their buoy count and retain useful textured geometry on long spans.
     const detailLimit = isWaterWallSpline(data.foxholeKey) ? 4096 : 1024;
-    return chord > Math.max(detailLimit, data.maxLength + LENGTH_EPSILON);
+    const limit = Math.max(detailLimit, connectorLengthLimits(data, asset).maxLength + LENGTH_EPSILON);
+    if (chord > limit) return true;
+    if (!behavior.railTrack) return false;
+    // A legal rail arc can be longer than its chord. Reserve the fallback for
+    // extreme arcs, such as a near loop whose end is behind its start.
+    return sampleFoxholeSceneV2Connector(data, asset).totalLength > 4 * limit;
+}
+
+export function isFoxholeRailEndBehindStart(data: FoxholeSceneV2SplineConnectorData): boolean {
+    const forward = (data.endX - data.startX) * Math.cos(data.startRotation)
+        + (data.endY - data.startY) * Math.sin(data.startRotation);
+    return forward < -LENGTH_EPSILON;
 }
 
 export function isFoxholeRailCurveInvalid(data: FoxholeSceneV2SplineConnectorData, asset: FoxholeSceneV2AssetMetadata | undefined,
     path: ConnectorSplinePathSample): boolean {
+    if (isFoxholeRailEndBehindStart(data)) return true;
     const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
     const constraints = foxholeSceneV2ConnectorConstraints(data, asset);
-    if (!isSplinePathViable(start, end, constraints, path, { enforceLengthLimits: false, socketFacingEndRotation: false })) return true;
+    // MaxArcAngle from the native connector has not been verified as a chord-relative angle.
+    // A semicircle naturally leaves the first socket at 90 degrees to its chord.
+    if (!isSplinePathViable(start, end, { ...constraints, maxArcAngleDeg: undefined }, path,
+        { enforceLengthLimits: false, socketFacingEndRotation: false })) return true;
+    if (path.points.length >= 2) {
+        const next = path.points[1]!;
+        if ((next.x - start.x) * Math.cos(start.rotation) + (next.y - start.y) * Math.sin(start.rotation) < -1e-6) return true;
+    }
 
-    const minRadius = asset?.connector?.minRadiusCm === undefined ? constraints.minRadius ?? 0 : asset.connector.minRadiusCm * 0.32;
-    if (minRadius <= 0) return false;
+    const minimumRadius = minimumFoxholeRailPathRadius(path);
+    return minimumRadius === 0 || minimumRadius + LENGTH_EPSILON < foxholeRailMinimumRadius(data, asset);
+}
+
+function foxholeRailMinimumRadius(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata): number {
+    const radiusCm = asset?.connector?.minRadiusCm;
+    return radiusCm === undefined ? data.minRadius : radiusCm * 0.32;
+}
+
+function minimumFoxholeRailPathRadius(path: ConnectorSplinePathSample): number {
+    let minimum = Infinity;
     for (let index = 1; index < path.points.length - 1; index++) {
         const a = path.points[index - 1]!, b = path.points[index]!, c = path.points[index + 1]!;
         const dx = b.x - a.x, dy = b.y - a.y, ex = c.x - b.x, ey = c.y - b.y;
@@ -65,20 +101,21 @@ export function isFoxholeRailCurveInvalid(data: FoxholeSceneV2SplineConnectorDat
         if (incoming < 1e-6 || outgoing < 1e-6) continue;
         const cross = Math.abs(dx * ey - dy * ex);
         if (cross < 1e-6) {
-            if (dx * ex + dy * ey < 0) return true;
+            if (dx * ex + dy * ey < 0) return 0;
             continue;
         }
         // Circumradius of the three sampled points, using four times the triangle area.
         const radius = incoming * outgoing * Math.hypot(c.x - a.x, c.y - a.y) / (2 * cross);
-        if (radius + 1e-4 < minRadius) return true;
+        minimum = Math.min(minimum, radius);
     }
-    return false;
+    return minimum;
 }
 
 export function sampleFoxholeSceneV2Connector(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata): ConnectorSplinePathSample {
     const behavior = resolveConnectorBehavior(data.foxholeKey, asset?.connector);
     const style = behavior.undergroundPipe ? 'spline' : asset?.connector?.pathStyle;
     const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
+    if (behavior.railTrack) return sampleRailConnectorPath(start, end, railUsesBothHeadings(data));
     if (isBarbedWireFence(data.foxholeKey)) {
         return sampleBarbedWireFencePath(start, end, foxholeSceneV2ConnectorConstraints(data, asset));
     }
@@ -91,7 +128,7 @@ export function sampleFoxholeSceneV2Connector(data: FoxholeSceneV2SplineConnecto
     if (style === 'spline' && behavior.pipeExtension) {
         if (data.foxholeKey.toLowerCase() === 'facilitypipe') {
             // BPFacilityPipe inherits the native SplineConnectorComponent MinBuffer (100 cm).
-            const minBuffer = (asset?.connector?.minBufferCm ?? 100) * 0.32;
+            const minBuffer = foxholePipelineMinBuffer(asset);
             return sampleExtensionPipePath(start, end, constraints, minBuffer);
         }
         const routingEnd = behavior.undergroundPipe ? { ...end, rotation: end.rotation + Math.PI } : end;
@@ -103,6 +140,10 @@ export function sampleFoxholeSceneV2Connector(data: FoxholeSceneV2SplineConnecto
         return constraints.curveT === 1 ? curved : blendConnectorPathSamples(rigid, curved, constraints.curveT ?? 0);
     }
     return sampleConnectorSplinePath(start, end, constraints);
+}
+
+export function foxholePipelineMinBuffer(asset?: FoxholeSceneV2AssetMetadata): number {
+    return (asset?.connector?.minBufferCm ?? 100) * 0.32;
 }
 
 /** Published dimensions already contain the board scale; the shared V1 geometry expects source pixels. */

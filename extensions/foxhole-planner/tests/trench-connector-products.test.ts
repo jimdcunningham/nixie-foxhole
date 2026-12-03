@@ -87,10 +87,10 @@ test('trench end rotation locks to structures and rotates both sides of a connec
     const check = (target: typeof structure | typeof neighbor.entity) => {
         const context = { contractVersion: 1 as const, entities: [entity, target] };
         const handles = renderFoxholeSceneV2Entity(entity, context).selectionGeometry?.geometryHandles?.map(handle => handle.id);
-        const rotate = () => finalizeFoxholeSceneV2Transform({
+        const rotate = (worldPoint = { x: -20, y: -20 }) => finalizeFoxholeSceneV2Transform({
             contractVersion: 1, entityId: entity.entityId,
             transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, context,
-            geometryGesture: { phase: 'commit', handleId: 'end-rotation', worldPoint: { x: -20, y: -20 },
+            geometryGesture: { phase: 'commit', handleId: 'end-rotation', worldPoint,
                 snappingEnabled: true, hoveredEntityIds: [] },
         });
         return { handles, rotate };
@@ -98,14 +98,18 @@ test('trench end rotation locks to structures and rotates both sides of a connec
     Object.assign(connector.data, { endAttachmentNodeId: structure.entityId, endAttachmentSocketName: 'BackSocket' });
     const fixed = check(structure);
     assert.deepEqual(fixed.handles, ['start', 'end', 'start-rotation']);
-    assert.throws(fixed.rotate, /locked to the attached structure/);
+    const lockedRotation = fixed.rotate().transaction?.operations[0];
+    assert.ok(lockedRotation?.op === 'patch' && typeof lockedRotation.set?.endRotation === 'number');
+    assert.ok(Math.abs(lockedRotation.set.endRotation) < 1e-9);
+    assert.deepEqual(fixed.rotate({ x: 20, y: -20 }).transaction?.operations, [lockedRotation]);
 
     const occupancy = entity.components.find(component => component.componentId === 'socket-attachments')!;
     delete connector.data.endAttachmentNodeId;
     delete connector.data.endAttachmentSocketName;
     occupancy.data.attachments = [{ localSocketName: 'FrontSocket', targetEntityId: structure.entityId, targetSocketName: 'BackSocket' }];
     assert.deepEqual(check(structure).handles, fixed.handles);
-    assert.throws(check(structure).rotate, /locked to the attached structure/);
+    const occupancyPatch = check(structure).rotate().transaction?.operations[0];
+    assert.ok(occupancyPatch?.op === 'patch' && Math.abs(Number(occupancyPatch.set?.endRotation)) < 1e-9);
 
     occupancy.data.attachments = [];
     Object.assign(connector.data, { endAttachmentNodeId: neighbor.entity.entityId, endAttachmentSocketName: 'BackSocket' });

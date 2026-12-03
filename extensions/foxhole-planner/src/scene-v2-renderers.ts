@@ -822,7 +822,7 @@ function renderFoxholeSceneV2EntityPlan(
             tint: appearance.tint ?? resolved.tint,
             brightness: appearance.brightness ?? resolved.brightness,
             ...(powerlineObstructions.length ? { powerlineObstructed: true } : {}) };
-        const overstretched = useFoxholeConnectorOverstretchPreview(resolved);
+        const overstretched = useFoxholeConnectorOverstretchPreview(resolved, splineAsset);
         const trench = Boolean(splineAsset && isTrenchConnector(resolved.foxholeKey));
         const { start, end } = foxholeSceneV2ConnectorEndpoints(resolved);
         // Check the resolved placement once so flat and spatial views agree.

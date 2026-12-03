@@ -3,7 +3,7 @@ import test from 'node:test';
 import assets from '#foxhole-scene-v2-assets';
 import { parseNixieExtensionRenderPlanV1, SPLINE_PATH_INVALID_TINT } from '@nixiejs/extension-sdk/scene-v2';
 import { createFoxholeSceneV2SplineProductData } from '../src/scene-v2-connector-products.ts';
-import { sampleFoxholeSceneV2Connector } from '../src/scene-v2-connector-path.ts';
+import { isFoxholeRailCurveInvalid, sampleFoxholeSceneV2Connector } from '../src/scene-v2-connector-path.ts';
 import { renderFoxholeSceneV2SplineConnector } from '../src/scene-v2-spline-connectors.ts';
 import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
 import type { FoxholeSceneV2SplineConnectorData } from '../src/scene-v2-spline-connectors.ts';
@@ -13,8 +13,52 @@ const connector = (foxholeKey: string, patch: Partial<FoxholeSceneV2SplineConnec
     minLength: 48, maxLength: 100000, minRadius: 24, maxRadius: 24, maxBuffer: 0, curveT: 1, blueprint: false, ...patch,
 });
 
-test('rail curves tighter than the catalog radius are red in the planar and spatial render plans', () => {
-    for (const key of ['railtrackspline', 'railtracksplinefoundation', 'smallrailtrackspline', 'smallrailtracksplinefoundation']) {
+test('regular rails draw a circular U from the first heading using the catalog radius', () => {
+    for (const key of ['smallrailtrackspline', 'railtrackspline']) {
+        const asset = assets[key]!;
+        const template = createFoxholeSceneV2SplineProductData(key, asset.connector!);
+        const radius = Number(template.minRadius);
+        const data = connector(key, { ...template, endX: 0, endY: 2 * radius, endRotation: 0 });
+        const path = sampleFoxholeSceneV2Connector(data, asset);
+        assert.deepEqual(path, sampleFoxholeSceneV2Connector({ ...data, railPathMode: undefined }, asset));
+        assert.deepEqual(path, sampleFoxholeSceneV2Connector({ ...data, endRotation: Math.PI }, asset));
+        assert.ok(path.points.every(point => Math.abs(Math.hypot(point.x, point.y - radius) - radius) < 1e-8), key);
+        assert.ok(Math.abs(path.totalLength - Math.PI * radius) < 0.03, key);
+        assert.equal(isFoxholeRailCurveInvalid(data, asset, path), false, key);
+    }
+});
+
+test('new Biarc rails draw the two round lobes of an S and use both headings', () => {
+    const key = 'smallrailtracksplinebiarc', asset = assets[key]!;
+    const template = createFoxholeSceneV2SplineProductData(key, asset.connector!);
+    const radius = 160;
+    const data = connector(key, { ...template, endX: 0, endY: 4 * radius, endRotation: 0 });
+    const path = sampleFoxholeSceneV2Connector(data, asset);
+    assert.deepEqual(path, sampleFoxholeSceneV2Connector({ ...data, railPathMode: undefined }, asset));
+    const half = (path.points.length - 1) / 2;
+    assert.ok(path.points.slice(0, half + 1).every(point => point.x >= -1e-8
+        && Math.abs(Math.hypot(point.x, point.y - radius) - radius) < 1e-8));
+    assert.ok(path.points.slice(half).every(point => point.x <= 1e-8
+        && Math.abs(Math.hypot(point.x, point.y - 3 * radius) - radius) < 1e-8));
+    assert.notDeepEqual(path, sampleFoxholeSceneV2Connector({ ...data, endRotation: Math.PI }, asset));
+    assert.equal(isFoxholeRailCurveInvalid(data, asset, path), false);
+});
+
+test('Foundation and Town tracks use Biarc even when saved with the old arc mode', () => {
+    for (const key of ['railtracksplinefoundation', 'smallrailtracksplinefoundation', 'railtracksplinetown']) {
+        const asset = assets[key]!;
+        const template = createFoxholeSceneV2SplineProductData(key, asset.connector!);
+        assert.equal(template.railPathMode, 'biarc');
+        const data = connector(key, { ...template, endX: 800, endY: 450, endRotation: 0 });
+        const path = sampleFoxholeSceneV2Connector(data, asset);
+        assert.deepEqual(path, sampleFoxholeSceneV2Connector({ ...data, railPathMode: undefined }, asset));
+        assert.deepEqual(path, sampleFoxholeSceneV2Connector({ ...data, railPathMode: 'arc' }, asset));
+        assert.notDeepEqual(path, sampleFoxholeSceneV2Connector({ ...data, endRotation: Math.PI / 2 }, asset));
+    }
+});
+
+test('single-arc rails with an invalid radius draw only red ties', () => {
+    for (const key of ['railtrackspline', 'smallrailtrackspline']) {
         const asset = assets[key]!;
         const template = createFoxholeSceneV2SplineProductData(key, asset.connector!);
         const limit = Number(template.minRadius);
@@ -22,17 +66,57 @@ test('rail curves tighter than the catalog radius are red in the planar and spat
             const radius = limit * (invalid ? 0.65 : 1.75);
             const handle = radius * 4 * (Math.SQRT2 - 1) / 3;
             const data = { ...template, endX: radius, endY: radius, endRotation: Math.PI / 2,
-                startHandleLength: handle, endHandleLength: handle, blueprint: invalid && key.endsWith('foundation') };
+                startHandleLength: handle, endHandleLength: handle };
             const entity = { entityId: key, revision: 1, components: [{ ownerId: 'nixie.foxhole-planner',
                 componentId: 'spline-connector', version: 1, definitionAvailable: true, data }] };
             const plan = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(entity));
             assert.ok(plan.root.kind === 'group');
-            const span = plan.root.children.find(node => node.id === 'spline-connector-span');
-            assert.ok(span?.kind === 'mesh', key);
-            assert.equal(span.tint, invalid ? SPLINE_PATH_INVALID_TINT : undefined, `${key} planar radius ${radius}`);
-            assert.ok(plan.spatial?.nodes.some(node => node.id === 'rail-span'), key);
-            assert.equal(plan.spatial?.modelMaterial?.color, invalid ? 0x641b27 : undefined, `${key} spatial radius ${radius}`);
+            assert.equal(plan.root.children.some(node => node.id === 'spline-connector-span'), !invalid, key);
+            assert.equal(plan.root.children.some(node => node.id === 'spline-connector-invalid-sleepers'), invalid, key);
+            assert.equal(plan.spatial?.nodes.some(node => node.id === 'rail-span'), !invalid, key);
+            assert.equal(plan.spatial?.modelMaterial?.color, invalid ? 0x641b27 : undefined, key);
         }
+    }
+});
+
+test('Biarc, Foundation and Town tracks show only red ties below their extracted radii', () => {
+    for (const key of ['smallrailtracksplinebiarc', 'smallrailtracksplinefoundation',
+        'railtracksplinebiarc', 'railtracksplinefoundation', 'railtracksplinetown']) {
+        const asset = assets[key]!;
+        const template = createFoxholeSceneV2SplineProductData(key, asset.connector!);
+        const sweep = (key.startsWith('small') ? 145 : 90) * Math.PI / 180;
+        for (const ratio of [0.82, 0.98, 1, 1.02]) {
+            const radius = Number(template.minRadius) * ratio;
+            const savedData = { ...template, endX: 2 * radius * Math.sin(sweep),
+                endY: 2 * radius * (1 - Math.cos(sweep)), blueprint: true };
+            const data = connector(key, savedData);
+            const path = sampleFoxholeSceneV2Connector(data, asset);
+            assert.ok(Math.hypot(data.endX, data.endY) < data.maxLength, key);
+            const invalid = ratio < 1;
+            assert.equal(isFoxholeRailCurveInvalid(data, asset, path), invalid, key);
+            const plan = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity({ entityId: key, revision: 1,
+                components: [{ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1, definitionAvailable: true, data: savedData }] }));
+            assert.ok(plan.root.kind === 'group');
+            assert.equal(plan.root.children.some(node => node.id === 'spline-connector-span'), !invalid);
+            const ties = plan.root.children.find(node => node.id === 'spline-connector-invalid-sleepers');
+            assert.equal(ties?.kind, invalid ? 'graphics' : undefined);
+            if (ties?.kind === 'graphics') {
+                assert.ok(ties.commands.some(command => command.op === 'stroke' && command.color === SPLINE_PATH_INVALID_TINT));
+            }
+            if (invalid) assert.deepEqual(plan.spatial?.nodes.map(node => node.id), ['rail-sleepers']);
+            assert.equal(plan.spatial?.modelMaterial?.color === 0x641b27, invalid);
+        }
+    }
+});
+
+test('a Biarc endpoint behind its first heading is invalid in any orientation', () => {
+    const key = 'smallrailtracksplinebiarc', asset = assets[key]!;
+    for (const angle of [0, Math.PI / 2, Math.PI]) {
+        const data = connector(key, { endX: -50 * Math.cos(angle) - 400 * Math.sin(angle),
+            endY: -50 * Math.sin(angle) + 400 * Math.cos(angle), startRotation: angle, endRotation: angle + Math.PI });
+        const path = sampleFoxholeSceneV2Connector(data, asset);
+        const advisoryAsset = { ...asset, connector: { ...asset.connector!, minRadiusCm: 0 } };
+        assert.equal(isFoxholeRailCurveInvalid(data, advisoryAsset, path), true);
     }
 });
 
@@ -149,7 +233,7 @@ test('bridge pillars render above the approach ramps as in V1', () => {
     assert.ok(ramp >= 0 && pillar > ramp);
 });
 
-test('invalid pipe angles override custom and blueprint tints as in V1', () => {
+test('invalid Pipeline angles retain the original 2D color over custom and blueprint tints', () => {
     const nodes = renderFoxholeSceneV2SplineConnector(connector('facilitypipe', { maxTargetAngleDeg: 45, blueprint: true, tint: 0xFFFFFF }), assets.facilitypipe);
     const textured = nodes.filter(node => node.kind === 'sprite' || node.kind === 'mesh');
     assert.ok(textured.length > 0);
@@ -208,14 +292,15 @@ test('nonzero pipe spans preserve native radius validation and underground exemp
 });
 
 test('crane rail renders its continuous textured track from an interval catalog', () => {
-    const asset = assets.cranerailtrackspline!;
+    const key = 'cranerailtrackspline', asset = assets[key]!;
     assert.ok(asset.renderLayers.span);
     assert.ok(asset.connector?.meshConfigs.some(config => config.mode.includes('spline')));
     // Preserve compatibility with the existing published catalog classification.
     const legacy = { ...asset, connector: { ...asset.connector!, pathStyle: 'interval' } };
-    for (const endX of [160, 640, 960]) {
-        const nodes = renderFoxholeSceneV2SplineConnector(connector('cranerailtrackspline', {
-            endX, minLength: 160, maxLength: 960, minRadius: 0, maxRadius: 0,
+    const template = createFoxholeSceneV2SplineProductData(key, asset.connector!);
+    for (const endX of [Number(template.minLength), 640, Number(template.maxLength)]) {
+        const nodes = renderFoxholeSceneV2SplineConnector(connector(key, {
+            ...template, endX, startRotation: Math.PI / 3, endRotation: Math.PI / 2,
         }), legacy);
         const span = nodes.find(node => node.id === 'spline-connector-span');
         assert.ok(span?.kind === 'mesh');

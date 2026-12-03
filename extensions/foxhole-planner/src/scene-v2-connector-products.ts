@@ -1,6 +1,7 @@
 import type { NixieComponentJsonObjectV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { FoxholeSceneV2ConnectorMetadata } from './scene-v2-asset-metadata.ts';
 import { isTrenchConnector } from './trench-connector.ts';
+import { resolveConnectorBehavior, usesBiarcRailPath } from './connector-behavior.ts';
 
 const PIXELS_PER_CENTIMETER = 32 / 100;
 export const FOXHOLE_POWERLINE_PREVIEW_LENGTH = 96;
@@ -25,6 +26,7 @@ export function createFoxholeSceneV2SplineProductData(assetId: string, connector
         endX: assetId === 'powerline' ? Math.min(FOXHOLE_POWERLINE_PREVIEW_LENGTH, maxLength) : minLength, endY: 0, endRotation: assetId === 'facilitypipe' ? Math.PI : 0,
         minLength, maxLength, minRadius, maxRadius,
         maxBuffer: Math.max(0, pixels(connector.maxBufferCm, connector.minLengthCm ?? 300)), curveT: 0, blueprint: false,
+        ...(resolveConnectorBehavior(assetId).railTrack ? { railPathMode: usesBiarcRailPath(assetId) ? 'biarc' : 'arc' } : {}),
         ...(backSocketName ? { startSocketName: backSocketName } : {}),
         ...(frontSocketName ? { endSocketName: frontSocketName } : {}),
         ...(connector.maxTargetAngleDeg === undefined || connector.maxTargetAngleDeg < 0 ? {} : { maxTargetAngleDeg: Math.min(360, connector.maxTargetAngleDeg) }),

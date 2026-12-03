@@ -104,7 +104,7 @@ export function inspectFoxholeSceneV2SplineConnector(request: NixieInspectorRequ
         { path: ['foxholeKey'], title: 'Asset', hidden: Boolean(asset), readOnly: true,
             description: 'This asset is unavailable in the installed catalog.' },
         ...['startX', 'startY', 'startRotation', 'startHandleLength', 'endX', 'endY', 'endRotation', 'endHandleLength',
-            'minLength', 'maxLength', 'minRadius', 'maxRadius', 'maxBuffer', 'maxTargetAngleDeg', 'maxArcAngleDeg',
+            'minLength', 'maxLength', 'minRadius', 'maxRadius', 'maxBuffer', 'maxTargetAngleDeg', 'maxArcAngleDeg', 'railPathMode',
             'startSocketName', 'endSocketName', 'startAttachmentNodeId', 'startAttachmentSocketName',
             'endAttachmentNodeId', 'endAttachmentSocketName', 'startFixedRailEnd', 'endFixedRailEnd']
             .map(property => ({ path: [property], hidden: true })),

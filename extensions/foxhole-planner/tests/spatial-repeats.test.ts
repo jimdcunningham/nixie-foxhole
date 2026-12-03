@@ -134,7 +134,9 @@ test('all rail profiles preserve the authored path and rigid sleepers through se
         assert.ok(asset.model?.pathProfile, `focused export required: ${id}`);
         for (const limit of ['minLength', 'maxLength'] as const) {
             const data = createFoxholeSceneV2SplineProductData(id, asset.connector!) as unknown as FoxholeSceneV2SplineConnectorData;
-            Object.assign(data, { endX: data[limit], endY: 30, startRotation: .1, endRotation: -.1,
+            const curved = limit === 'maxLength';
+            Object.assign(data, { endX: data[limit] - (curved ? 10 : 0), endY: curved ? 30 : 0,
+                startRotation: curved ? .1 : 0, endRotation: curved ? -.1 : 0,
                 startZ: 16, endZ: 48 });
             const before = structuredClone(data);
             const plan = renderFoxholeSpatialConnector(entity, { ...data, endpointBindings }, asset)!;
@@ -149,7 +151,7 @@ test('all rail profiles preserve the authored path and rigid sleepers through se
             const span = plan.nodes.find(node => node.id === 'rail-span');
             assert.ok(span?.kind === 'model-path');
             assert.deepEqual(span.points.slice(0,3), [0,0,16]);
-            assert.deepEqual(span.points.slice(-3), [data.endX,30,48]);
+            assert.deepEqual(span.points.slice(-3), [data.endX,data.endY,48]);
             assert.equal(plan.nodes.some(node => node.id === 'rail-bed'), !id.endsWith('foundation') && !id.endsWith('town'));
         }
     }

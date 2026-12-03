@@ -41,6 +41,12 @@ export function normalizeConnectorFoxholeKey(value?: string): string {
     return String(value ?? '').trim().toLowerCase();
 }
 
+export function usesBiarcRailPath(foxholeKey: string): boolean {
+    const key = normalizeConnectorFoxholeKey(foxholeKey);
+    // Town inherits the standard Foundation track's connector component.
+    return key === 'railtracksplinetown' || /^(?:small)?railtrackspline(?:biarc|foundation)$/.test(key);
+}
+
 export function isFoxholeReferenceRoad(key: string): boolean {
     return /^(?:snow)?(?:dirt|gravel|packeddirt)road$/u.test(key) || key === 'greatmarchroad';
 }

@@ -110,6 +110,10 @@ export function renderFoxholeSpatialRepeats(data: FoxholeSceneV2SplineConnectorD
             }));
         }
     } else if (/^(?:small)?railtrackspline(?:biarc|foundation|town)?$/.test(data.foxholeKey)) {
+        if (isFoxholeRailCurveInvalid(data, asset, path)) {
+            rigid('rail-sleepers', 'sleeper', interval(0));
+            return { contractVersion: 1, nodes, modelMaterial: { color: FOXHOLE_SPATIAL_INVALID_COLOR, roughness: 0.6, metallic: 0 } };
+        }
         span('rail-bed', 'bed'); span('rail-span', 'rail');
         rigid('rail-sleepers', 'sleeper', [...interval(0), ...interval(1)]);
         const stations = railSwitchStations(data.foxholeKey, data.socketAttachments);
@@ -156,7 +160,5 @@ export function renderFoxholeSpatialRepeats(data: FoxholeSceneV2SplineConnectorD
         rigid('fence-bend-posts', 'post', [{ distance: 0 }, ...posts.filter(post => post.bend).map(locate), { distance: length }]);
         rigid('fence-middle-posts', 'middle', posts.filter(post => !post.bend).map(locate));
     }
-    const invalidRail = behavior.railTrack && isFoxholeRailCurveInvalid(data, asset, path);
-    return nodes.length ? { contractVersion: 1, nodes,
-        ...(invalidRail ? { modelMaterial: { color: FOXHOLE_SPATIAL_INVALID_COLOR, roughness: 0.6, metallic: 0 } } : {}) } : undefined;
+    return nodes.length ? { contractVersion: 1, nodes } : undefined;
 }

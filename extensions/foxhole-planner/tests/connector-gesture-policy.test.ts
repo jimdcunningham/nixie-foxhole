@@ -6,12 +6,18 @@ import type { FoxholeSceneV2SplineConnectorData } from '../src/scene-v2-spline-c
 import assets from '../src/scene-v2-assets-node.ts';
 
 test('portable connectors expose only useful endpoint and tangent handles', () => {
-    for (const key of ['powerline', 'waterwallsplinet1', 'facilitypipe', 'facilitypipeunderground', 'railtrackspline']) {
+    for (const key of ['powerline', 'waterwallsplinet1', 'facilitypipe', 'facilitypipeunderground', 'railtrackspline',
+        'railtracksplinebiarc', 'railtracksplinefoundation', 'railtracksplinetown', 'smallrailtrackspline',
+        'smallrailtracksplinebiarc', 'smallrailtracksplinefoundation']) {
         const asset = assets[key]!;
         const data = createFoxholeSceneV2SplineProductData(key, asset.connector!) as unknown as FoxholeSceneV2SplineConnectorData;
         const handles = foxholeConnectorGeometryHandles(data, asset);
         assert.deepEqual(handles.slice(0, 2).map(handle => handle.id), ['start', 'end']);
-        assert.equal(handles.length, ['powerline', 'waterwallsplinet1'].includes(key) ? 2 : 4, key);
+        const endpointsOnly = ['powerline', 'waterwallsplinet1', 'railtrackspline', 'smallrailtrackspline'];
+        assert.deepEqual(handles.slice(2).map(handle => handle.id), endpointsOnly.includes(key) ? [] : ['start-rotation', 'end-rotation'], key);
+        if (key === 'railtracksplinetown') {
+            assert.deepEqual(foxholeConnectorGeometryHandles({ ...data, railPathMode: 'arc' }, asset), handles);
+        }
         if (key === 'facilitypipe') {
             const end = handles.find(handle => handle.id === 'end-rotation')!;
             assert.ok(Math.abs(end.local.x - data.endX - Math.cos(data.endRotation) * 36) < 1e-8);
