@@ -1377,6 +1377,47 @@ test('a pipe endpoint uses the shared zoom-scaled capture and release ranges', (
         'capture also beats a lock in the outer release range');
 });
 
+test('rails, pipes, and walls share capture and release ranges for anchors and whole connectors', () => {
+    for (const foxholeKey of ['railtracksplinefoundation', 'facilitypipe', 'barbedwirewallspline']) {
+        const moving = pipe('moving', 0), target = pipe('target', 0);
+        Object.assign(moving.components[1]!.data, { foxholeKey, endX: 500, endRotation: 0 });
+        Object.assign(target.components[1]!.data, { foxholeKey, endX: 500, endRotation: 0 });
+        target.components[0]!.data.x = 500;
+        const move = (offset: number, anchor: boolean, previousSnapId?: string, phase: 'preview' | 'commit' = 'preview',
+            snappingEnabled = true, retainInitialConnection = false) => finalizeFoxholeSceneV2Transform({
+            contractVersion: 1, entityId: moving.entityId, previousSnapId, snappingEnabled,
+            interaction: anchor ? 'transform' : 'planar-translation',
+            transform: { x: anchor ? 0 : -offset, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+            ...(anchor ? { geometryGesture: { phase, handleId: 'end', snappingEnabled,
+                worldPoint: { x: 500 - offset, y: 0, z: 0 }, hoveredEntityIds: [] } } : {}),
+            context: { contractVersion: 1, entities: [moving, target], viewport: { renderScale: 3 }, settings: {
+                'nixie.scene.snapFeedback': true, 'nixie.scene.snapDebug': true,
+                'nixie.scene.retainInitialConnection': retainInitialConnection,
+                'nixie.foxhole-planner.socket.minimum-capture': '30', 'nixie.foxhole-planner.socket.maximum-capture': '70',
+                'nixie.foxhole-planner.socket.release-buffer': '10',
+            } },
+        });
+        for (const anchor of [false, true]) {
+            const acquired = move(39, anchor);
+            assert.ok(acquired.snap, foxholeKey);
+            const captureProbes = acquired.snapDebug?.probes.filter(probe => probe.capture > 0);
+            assert.ok(captureProbes?.length && captureProbes.every(probe => probe.capture === 40), foxholeKey);
+            assert.ok(acquired.snapDebug?.probes.some(probe => probe.release === 50), foxholeKey);
+            assert.equal(move(41, anchor).snap, undefined, foxholeKey);
+            assert.deepEqual(move(49, anchor, acquired.snap.id, 'commit').snap, acquired.snap, foxholeKey);
+            assert.equal(move(51, anchor, acquired.snap.id).snap, undefined, foxholeKey);
+            assert.equal(move(39, anchor, acquired.snap.id, 'commit', false).snap, undefined, foxholeKey);
+        }
+        Object.assign(moving.components[1]!.data, { endAttachmentNodeId: target.entityId, endAttachmentSocketName: 'BackSocket' });
+        for (const phase of ['preview', 'commit'] as const) {
+            assert.ok(move(49, true, undefined, phase, true, true).snap, foxholeKey);
+            assert.equal(move(51, true, undefined, phase, true, true).snap, undefined, foxholeKey);
+        }
+        Object.assign(target.components[1]!.data, { startAttachmentNodeId: moving.entityId, startAttachmentSocketName: 'FrontSocket' });
+        assert.equal(move(0, false).snap, undefined, `${foxholeKey} does not snap to an endpoint that follows it`);
+    }
+});
+
 test('picking up a connected pipe anchor starts inside release tolerance before any new capture', () => {
     const moving = pipe('pipe', 0);
     const facility = structure('facility', 100);

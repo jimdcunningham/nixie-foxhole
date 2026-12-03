@@ -238,7 +238,7 @@ for (const [region, count, suffix] of [['westgate', 15, 'foundation_6:end'], ['g
         assert.ok(endpoint);
         const [x, y, elevation] = endpoint.point;
         const heading = endpoint.rotation;
-        const settings = { [`foxhole.map.fixedRails.${region}`]: true };
+        const settings = { [`foxhole.map.fixedRails.${region}`]: true, 'nixie.scene.snapFeedback': true, 'nixie.scene.snapDebug': true };
         const extension = track('railtrackspline', `${region}-extension`);
         Object.assign(extension.components[0]!.data, { x, y, rotation: heading });
         extension.components[1]!.data.elevation = elevation;
@@ -248,6 +248,15 @@ for (const [region, count, suffix] of [['westgate', 15, 'foundation_6:end'], ['g
             geometryGesture: { phase: 'commit', handleId: 'start', worldPoint: { x, y, z: elevation },
                 hoveredEntityIds: [], snappingEnabled: true } };
         const snapped = finalizeFoxholeSceneV2Transform(proposal);
+        assert.ok(snapped.snap);
+        const position = { x, y, z: elevation };
+        assert.ok(snapped.snapDebug?.targets.some(target => target.x === x && target.y === y && target.z === elevation));
+        assert.deepEqual(snapped.snapDebug?.probes.find(probe => probe.release !== undefined), { ...position, capture: 0, release: 70 });
+        const drag = (distance: number, previousSnapId?: string) => finalizeFoxholeSceneV2Transform({ ...proposal, previousSnapId,
+            geometryGesture: { ...proposal.geometryGesture!, worldPoint: { ...position, z: elevation + distance } } });
+        assert.equal(drag(69).snap, undefined);
+        assert.equal(drag(69, snapped.snap.id).snap?.id, snapped.snap.id);
+        assert.equal(drag(71, snapped.snap.id).snap, undefined);
         const patch = snapped.transaction?.operations.find(operation => operation.op === 'patch' && operation.componentId === 'spline-connector');
         assert.equal(patch?.op === 'patch' && patch.set?.startFixedRailEnd, endpoint.id);
         assert.equal(snapped.transaction?.operations.every(operation => operation.entityId === extension.entityId), true);

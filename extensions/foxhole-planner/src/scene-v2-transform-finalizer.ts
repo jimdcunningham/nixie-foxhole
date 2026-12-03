@@ -645,19 +645,21 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
     const spline = connector.data as unknown as FoxholeSceneV2SplineConnectorData;
     const rail = connector.componentId === 'spline-connector' ? railPathSocketPolicy(spline.foxholeKey) : undefined;
     const pipeline = connector.componentId === 'spline-connector' && spline.foxholeKey === 'facilitypipe';
-    const showEndpointSnap = gesture && canSnap && request.context.settings?.['nixie.scene.snapFeedback'] === true;
-    const retainInitial = showEndpointSnap && !request.previousSnapId && request.context.settings?.['nixie.scene.retainInitialConnection'] === true;
-    const originalLink = showEndpointSnap && dragged && (endpointAttachmentAt(moved, dragged.socket.name)
+    const showSocketSnap = canSnap && request.context.settings?.['nixie.scene.snapFeedback'] === true
+        && (!!gesture || request.interaction === 'planar-translation' || request.interaction === 'placement');
+    const retainInitial = showSocketSnap && gesture && !request.previousSnapId && request.context.settings?.['nixie.scene.retainInitialConnection'] === true;
+    const originalLink = retainInitial && dragged && (endpointAttachmentAt(moved, dragged.socket.name)
         ?? attachmentAt(readAttachments(moved), dragged.socket.name));
     const originalFixed = retainInitial && role && readFixedRailEndpoint(connector.data[`${role}FixedRailEnd`]);
-    const previousEndpoint = showEndpointSnap ? readEndpointSnapId(request.previousSnapId) : undefined;
+    const previousEndpoint = showSocketSnap ? readEndpointSnapId(request.previousSnapId) : undefined;
     let endpointSnap: NixieTransformFinalizeResultV1['snap'];
     const endpointSnapId = (endpoint: 'start' | 'end', target: WorldSocket) =>
         JSON.stringify(['connector-end', endpoint, target.entityId, target.socket.name]);
     const matchesOriginalLink = (target: WorldSocket) => originalLink && originalLink.targetEntityId === target.entityId
         && normalizedName(originalLink.targetSocketName) === normalizedName(target.socket.name);
-    const isRetainedEndpoint = (endpoint: 'start' | 'end', target: WorldSocket) => showEndpointSnap && (request.previousSnapId
-        ? request.previousSnapId === endpointSnapId(endpoint, target)
+    const isRetainedEndpoint = (endpoint: 'start' | 'end', target: WorldSocket) => showSocketSnap && (request.previousSnapId
+        ? previousEndpoint?.role === endpoint && previousEndpoint.targetEntityId === target.entityId
+            && previousEndpoint.targetSocketName === target.socket.name
         : retainInitial && ((originalFixed && originalFixed.id === target.entityId) || matchesOriginalLink(target)));
     const splineAsset = assets[spline.foxholeKey];
     const worldRail = rail && !spline.foxholeKey.toLowerCase().startsWith('small');
@@ -692,7 +694,10 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
                     : null };
         });
     });
-    const candidatesByEndpoint = new Map<typeof endpoints[number], Array<{ target: WorldSocket; score: number }>>();
+    type Candidate = { target: WorldSocket; distance: number; angle: number; inCapture: boolean; };
+    const bestByEndpoint = new Map<typeof endpoints[number], Candidate>();
+    const compareCandidates = (a: Candidate, b: Candidate) => Number(b.inCapture) - Number(a.inCapture)
+        || a.distance - b.distance || a.angle - b.angle;
     const eligibleTargets = (endpoint: typeof endpoints[number]) => {
         const moving = movingSockets.find(socket => socket.socket.name === endpoint.socket.name)!;
         const opposite = endpoints.find(other => other.role !== endpoint.role);
@@ -755,6 +760,8 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
                 if (outsideCursor && !showCandidate) continue;
                 const key = target.entityId + ':' + target.socket.name;
                 const endpointLink = endpointAttachmentAt(entity, target.socket.name);
+                // An endpoint that follows this connector cannot anchor its whole-object drag.
+                if (!gesture && endpointLink?.targetEntityId === moved.entityId) continue;
                 const fixedEnd = peer && connectorEndpoints(entity).find(value => value.socket.name === target.socket.name)?.role;
                 if (fixedEnd && readFixedRailEndpoint(peer.data[`${fixedEnd}FixedRailEnd`])) continue;
                 if (endpointLink && (endpointLink.targetEntityId !== moved.entityId
@@ -801,6 +808,7 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
                 if (!aligned(target.direction, -dx, -dy) || (lockedSocket && !aligned(lockedSocket.direction, dx, dy))
                     || reach < spline.minLength - 0.01 || reach > spline.maxLength + 0.01) continue;
             }
+            if (snapDebug && snapDebug.targets.length < 512) snapDebug.targets.push(snapDebugPoint(target.world));
             eligible.push({ entityId: endpoint.id, id: endpoint.socket.name, position: endpoint.point, target });
         }
         return { moving, lockedSocket, placingFirstEnd, eligible };
@@ -810,17 +818,22 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
             const internal = endpointAttachmentAt(moved, endpoint.socket.name);
             if (internal && movingIds.has(internal.targetEntityId)) continue;
             const { moving, eligible } = eligibleTargets(endpoint);
-            const candidates = eligible.flatMap(({ target }) => {
+            let best: Candidate | undefined;
+            for (const { target } of eligible) {
+                const inCapture = insideSocketRange(moving.world, target.world, captureReach);
+                if (!inCapture && !(isRetainedEndpoint(endpoint.role, target)
+                    && insideSocketRange(moving.world, target.world, releaseReach))) continue;
                 const distance = Math.hypot(target.world[0] - moving.world[0], target.world[1] - moving.world[1],
                     target.world[2] - moving.world[2]);
-                if (!insideSocketRange(moving.world, target.world, captureReach)) return [];
-                const score = distance + (power ? 0 : Math.abs(facingCorrection(moving, target)) * SNAP_DISTANCE / Math.PI);
-                return [{ target, score }];
-            }).sort((a, b) => a.score - b.score);
-            candidatesByEndpoint.set(endpoint, candidates);
+                const candidate = { target, distance, inCapture, angle: power ? 0 : Math.abs(facingCorrection(moving, target)) };
+                if (!best || compareCandidates(candidate, best) < 0) best = candidate;
+            }
+            if (best) bestByEndpoint.set(endpoint, best);
         }
-        endpoints.sort((a, b) => (candidatesByEndpoint.get(a)?.[0]?.score ?? Infinity)
-            - (candidatesByEndpoint.get(b)?.[0]?.score ?? Infinity));
+        endpoints.sort((a, b) => {
+            const left = bestByEndpoint.get(a), right = bestByEndpoint.get(b);
+            return left && right ? compareCandidates(left, right) : Number(Boolean(right)) - Number(Boolean(left));
+        });
     }
     for (const endpoint of endpoints) {
         const internal = !gesture && endpointAttachmentAt(moved, endpoint.socket.name);
@@ -844,8 +857,8 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
         const { moving, lockedSocket, placingFirstEnd, eligible } = eligibleTargets(endpoint);
         const proposedPoint = pose?.apply(moving.world) ?? moving.world;
         const debugProbe: FoxholeSnapDebug['probes'][number] | undefined = snapDebug && canSnap ? {
-            ...snapDebugPoint(snapPoint ? [snapPoint.x, snapPoint.y, snapPoint.z ?? moving.world[2]] : proposedPoint),
-            capture: pose ? 1 : captureReach,
+            ...snapDebugPoint(snapPoint ? [snapPoint.x, snapPoint.y, snapPoint.z ?? moving.world[2]] : moving.world),
+            capture: captureReach,
         } : undefined;
         if (debugProbe) snapDebug!.probes.push(debugProbe);
         const requestedPort = power ? gesture?.connectionTarget : undefined;
@@ -871,7 +884,7 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
             && (!requestedPort.portId || candidate.id.toLowerCase() === requestedPort.portId)) : eligible;
         const retained = targets.find(({ target }) => isRetainedEndpoint(endpoint.role, target)
             && insideSocketRange(point, target.world, releaseReach) && validGeometry(target));
-        const selected = !gesture && !pose ? candidatesByEndpoint.get(endpoint)?.[0]
+        const selected = !gesture && !pose ? bestByEndpoint.get(endpoint)
             : canSnap ? selectNixieConnectionTargetV1({
                 point,
                 targets: targets.filter(({ target }) => (requestedPort
@@ -970,7 +983,7 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
                 }
             }
         }
-        if (showEndpointSnap) {
+        if (showSocketSnap && !endpointSnap) {
             const position = snapDebugPoint(best.target.world);
             endpointSnap = { id: endpointSnapId(endpoint.role, best.target), points: [position] };
             if (debugProbe) snapDebug?.probes.push({ ...position, capture: 0, release: releaseReach });
