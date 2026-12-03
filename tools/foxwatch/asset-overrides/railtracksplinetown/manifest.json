@@ -1,4 +1,5 @@
 {
+  "previewDirection": "ne",
   "componentRenderOverrides": {
     "span": {
       "repeatCropPixels": {
