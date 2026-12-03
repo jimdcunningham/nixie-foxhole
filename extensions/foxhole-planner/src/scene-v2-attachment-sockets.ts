@@ -36,7 +36,10 @@ export function resolveFoxholeEntityAttachmentSockets(entity: NixieComponentEnti
     const points = resolveFoxholeConnectorDisplaySockets(data, asset);
     const sockets: FoxholeSceneV2BuildSocketMetadata[] = points.map(point => ({
         ...templates.find(template => normalizeFoxholeBuildSocketName(template.name) === normalizeFoxholeBuildSocketName(point.socket.name)),
-        name: point.socket.name, x: point.x, y: point.y, z: 0, rotation: point.rotation,
+        name: point.socket.name, x: point.x, y: point.y,
+        z: point.endpoint === 'start' ? data.startZ ?? 0
+            : point.endpoint === 'end' ? data.endZ ?? 0 : ((data.startZ ?? 0) + (data.endZ ?? 0)) / 2,
+        rotation: point.rotation,
         socketTags: point.socket.socketTags,
     }));
     const occupancy = entity.components.find(component => component.ownerId === 'nixie.foxhole-planner'
@@ -48,7 +51,7 @@ export function resolveFoxholeEntityAttachmentSockets(entity: NixieComponentEnti
     if (names.length) {
         const path = sampleFoxholeSceneV2Connector(data, asset);
         for (const name of names) {
-            const socket = railPathSocket(data.foxholeKey, path, name, resolvedSpline);
+            const socket = railPathSocket(data.foxholeKey, path, name, data);
             if (socket) sockets.push(socket);
         }
     }

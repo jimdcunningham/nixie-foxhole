@@ -27,10 +27,12 @@ export interface FoxholeSceneV2SplineConnectorData {
     foxholeKey: string;
     startX: number;
     startY: number;
+    startZ?: number;
     startRotation: number;
     startHandleLength?: number;
     endX: number;
     endY: number;
+    endZ?: number;
     endRotation: number;
     railPathMode?: 'arc' | 'biarc';
     endHandleLength?: number;

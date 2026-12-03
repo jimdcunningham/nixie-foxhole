@@ -20,7 +20,7 @@ export function resolveFoxholeSpatialSplineAttachments(entity: Entity, spline: F
     projection = createFoxholeSpatialProjection(context.entities), visited: ReadonlySet<string> = new Set()) {
     const resolving = new Set(visited).add(entity.entityId);
     const endpointBindings: NixieSpatialEndpointBindingsV1 = {};
-    const result = { ...spline, startZ: 0, endZ: 0, endpointBindings };
+    const result = { ...spline, startZ: spline.startZ ?? 0, endZ: spline.endZ ?? 0, endpointBindings };
     const underground = resolveConnectorBehavior(spline.foxholeKey, metadata[spline.foxholeKey]?.connector).undergroundPipe;
     for (const prefix of ['start', 'end'] as const) {
         const fixed = readFixedRailEndpoint(spline[`${prefix}FixedRailEnd`]);

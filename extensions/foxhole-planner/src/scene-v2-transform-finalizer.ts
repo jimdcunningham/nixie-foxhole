@@ -214,6 +214,7 @@ function connectorEndpoints(entity: NixieComponentEntitySnapshotV1): Array<{ rol
         const index = start ? 0 : points.length - 2;
         const x = spline ? finite(data[`${role}X`], 0) : points[index]!;
         const y = spline ? finite(data[`${role}Y`], 0) : points[index + 1]!;
+        const z = spline ? finite(data[`${role}Z`], template.z ?? 0) : template.z;
         const straight = spline && requiresStraightConnectorSocketAlignment(key);
         const rotation = straight
             ? Math.atan2(finite(data.endY, 0) - finite(data.startY, 0), finite(data.endX, 0) - finite(data.startX, 0))
@@ -223,7 +224,7 @@ function connectorEndpoints(entity: NixieComponentEntitySnapshotV1): Array<{ rol
             : start
                 ? Math.atan2(points[1]! - points[3]!, points[0]! - points[2]!)
                 : Math.atan2(y - points[index - 1]!, x - points[index - 2]!);
-        return [{ role, socket: { ...template, name, x, y, rotation } }];
+        return [{ role, socket: { ...template, name, x, y, z, rotation } }];
     });
 }
 
@@ -240,7 +241,9 @@ function sockets(entity: NixieComponentEntitySnapshotV1, matrix: Matrix,
         const span = asset?.renderLayers.span ?? asset?.renderLayers.underlay;
         const sideSockets = resolveFacilityPipeSideSocketsFromPath(sampleFoxholeSceneV2Connector(data, asset ?? undefined),
             Math.max(2, (span?.height ?? 8) * 0.5));
-        localSockets.push(...sideSockets.map(socket => ({ ...localSockets[0]!, ...socket })));
+        const sideElevation = data.startZ === undefined && data.endZ === undefined
+            ? localSockets[0]!.z : ((data.startZ ?? 0) + (data.endZ ?? 0)) / 2;
+        localSockets.push(...sideSockets.map(socket => ({ ...localSockets[0]!, ...socket, z: sideElevation })));
     }
     if (connector?.componentId === 'spline-connector' && railPathSocketPolicy(String(connector.data.foxholeKey))) {
         const data = connector.data as unknown as FoxholeSceneV2SplineConnectorData;
@@ -248,7 +251,7 @@ function sockets(entity: NixieComponentEntitySnapshotV1, matrix: Matrix,
         if (names.length) {
             const path = sampleFoxholeSceneV2Connector(data, asset ?? undefined);
             for (const name of names) {
-                const socket = railPathSocket(data.foxholeKey, path, name);
+                const socket = railPathSocket(data.foxholeKey, path, name, data);
                 if (socket) localSockets.push(socket);
             }
         }
@@ -718,7 +721,7 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
                     if (!resolved) {
                         const geometry = data.startAttachmentNodeId || data.endAttachmentNodeId || data.startFixedRailEnd || data.endFixedRailEnd
                             ? resolveFoxholeSpatialSplineAttachments(entity, data, request.context, foxholeSceneV2Assets, projection)
-                            : { ...data, startZ: 0, endZ: 0 };
+                            : { ...data, startZ: data.startZ ?? 0, endZ: data.endZ ?? 0 };
                         resolved = { path: sampleFoxholeSceneV2Connector(geometry, assetMetadata(entity) ?? undefined),
                             startZ: geometry.startZ, endZ: geometry.endZ };
                         railPaths.set(entity.entityId, resolved);

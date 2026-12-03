@@ -353,6 +353,9 @@ test('catalog and standalone spline stencils expose only applicable authoring co
         const result = inspectFoxholeSceneV2SplineConnector(request);
         validateNixieInspectorResultV1(result, connectorProvider, manifest.contributes.components!.components, request);
         assert.deepEqual(request, before);
+        for (const key of ['startZ', 'endZ']) {
+            assert.equal(result.components[0]!.fields.find(field => field.path[0] === key)?.hidden, true, product.id);
+        }
         const hasAsset = subject.components.some(component => component.componentId === 'asset');
         let layout = result.layout;
         if (hasAsset) {
