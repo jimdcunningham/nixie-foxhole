@@ -43,6 +43,7 @@ test('declares real Planner migrations through the public SDK', async () => {
     const alignment = manifest.contributes.transformFinalizers?.find(finalizer => finalizer.id === 'align-to-foundation');
     assert.equal(alignment?.inspectorOnly, true);
     assert.equal(alignment?.candidateQuery.match.componentId, 'asset');
+    assert.equal(alignment?.candidateQuery.includeReferencedEntities, true);
     const command = manifest.contributes.commands.find(command => command.id.endsWith('.align-to-foundation'));
     assert.deepEqual(command?.action, { type: 'inspector-action', actionId: alignment?.id, mode: 'vertical-transform' });
     assert.ok(manifest.contributes.menus.some(menu => menu.menu === 'inspector.transform'

@@ -8,6 +8,8 @@ import type { FoxholeModelLayerMetadata } from '../src/model-layer-nodes.ts';
 import { finalizeFoxholeSurfacePlacement, proposeFoxholeFoundationAlignment } from '../src/surface-placement.ts';
 import { createFoxholeSceneV2SplineProductData } from '../src/scene-v2-connector-products.ts';
 import { resolveFoxholeSpatialSplineAttachments } from '../src/scene-v2-spatial-attachments.ts';
+import { resolveFoxholeEntityAttachmentSockets } from '../src/scene-v2-attachment-sockets.ts';
+import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
 import { createFoxholeSpatialProjection } from '../src/scene-v2-spatial-transforms.ts';
 import { withFoxholeSceneV2TransformProposal } from '../src/scene-v2-core-transforms.ts';
 import type { FoxholeSceneV2SplineConnectorData } from '../src/scene-v2-spline-connectors.ts';
@@ -136,10 +138,14 @@ test('a stationary foundation beneath another group member supports the entire r
  assert.ok(Math.abs(result.transform.elevation!-(128+floor.foundationSurfaceZ!-20))<1e-6);
 });
 
-function align(subject: Entity, ...context: Entity[]) {
+function proposeAlignment(subject: Entity, ...context: Entity[]) {
     return proposeFoxholeFoundationAlignment({ contractVersion: 1, entityId: subject.entityId,
         transform: { x: Number(subject.components[1]!.data.x), y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
-        context: { contractVersion: 1, entities: [subject, ...context] } }).transform;
+        context: { contractVersion: 1, entities: [subject, ...context] } });
+}
+
+function align(subject: Entity, ...context: Entity[]) {
+    return proposeAlignment(subject, ...context).transform;
 }
 
 test('explicit foundation alignment picks the closest overlapping floor with a lower-floor tie break', () => {
@@ -166,4 +172,142 @@ test('explicit foundation alignment samples the pitched floor and proposes trans
     foundation.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'appearance', version: 1,
         definitionAvailable: true, data: { blueprint: true } });
     assert.equal(align(subject, foundation).elevation, undefined);
+});
+
+test('explicit foundation alignment lifts a pipe-connected building and retains rigid sockets', () => {
+    const deck = entity('deck', 'foundation012x2t1');
+    const pipe = entity('pipe', 'facilitypipe', 1600);
+    const station = entity('station', 'facilitytransferliquid', 0, -20);
+    const attachment = { localSocketName: 'Pipe', targetEntityId: pipe.entityId, targetSocketName: 'Start' };
+    station.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'socket-attachments', version: 1,
+        definitionAvailable: true, data: { attachments: [attachment] } });
+    const before = structuredClone(station);
+    assert.equal(align(station, deck, pipe).elevation, floor.foundationSurfaceZ);
+    assert.deepEqual(station, before);
+    assert.equal(align(station, deck).elevation, undefined);
+    const building = entity('other', 'facilitytransferliquid');
+    attachment.targetEntityId = building.entityId;
+    assert.equal(align(station, deck, building).elevation, undefined);
+    assert.equal(align(entity('foundation', 'foundation012x2t1', 0, -20), deck).elevation, undefined);
+});
+
+test('explicit foundation alignment raises and lowers the two ends of an unbound rail onto separate decks', () => {
+    const key = 'railtracksplinefoundation';
+    const rail = entity('rail', key, -240, 48);
+    const spline = createFoxholeSceneV2SplineProductData(key, assets[key]!.connector!);
+    Object.assign(spline, { endX: 480, endY: 0 });
+    rail.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1,
+        definitionAvailable: true, data: spline });
+    const first = entity('first', 'foundation012x2t1', -160);
+    const second = entity('second', 'foundation012x2t1', 192, 64);
+    const before = structuredClone([rail, first, second]);
+    const result = proposeAlignment(rail, first, second);
+    const patch = result.transaction?.operations[0];
+    assert.ok(patch?.op === 'patch');
+    assert.equal(patch.entityId, rail.entityId);
+    assert.equal(patch.componentId, 'spline-connector');
+    assert.deepEqual(result.transform, { x: -240, y: 0 });
+    assert.deepEqual(patch.set, { startZ: floor.foundationSurfaceZ! - 48, endZ: floor.foundationSurfaceZ! + 16 });
+    assert.deepEqual([rail, first, second], before);
+    const single = proposeAlignment(rail, first).transaction?.operations[0];
+    assert.ok(single?.op === 'patch');
+    assert.deepEqual(single.set, { startZ: floor.foundationSurfaceZ! - 48 });
+    Object.assign(spline, patch.set);
+    const entities = [rail, first, second];
+    const projection = createFoxholeSpatialProjection(entities);
+    const geometry = resolveFoxholeSpatialSplineAttachments(rail, spline as unknown as FoxholeSceneV2SplineConnectorData,
+        { contractVersion: 1, entities }, assets, projection);
+    const start = projection.toWorld(rail, [geometry.startX, geometry.startY, geometry.startZ]);
+    const end = projection.toWorld(rail, [geometry.endX, geometry.endY, geometry.endZ]);
+    assert.deepEqual(start.slice(0, 2), [-240, 0]);
+    assert.deepEqual(end.slice(0, 2), [240, 0]);
+    assert.ok(Math.abs(start[2] - floor.foundationSurfaceZ!) < 1e-8);
+    assert.ok(Math.abs(end[2] - (64 + floor.foundationSurfaceZ!)) < 1e-8);
+    const sockets = resolveFoxholeEntityAttachmentSockets(rail, assets[key]);
+    assert.equal(sockets.find(socket => socket.name === spline.startSocketName)?.z, geometry.startZ);
+    assert.equal(sockets.find(socket => socket.name === spline.endSocketName)?.z, geometry.endZ);
+    const span = renderFoxholeSceneV2Entity(rail, { contractVersion: 1, entities }).spatial?.nodes.find(node => node.id === 'rail-span');
+    assert.ok(span?.kind === 'model-path');
+    assert.equal(span.points[2], geometry.startZ);
+    assert.equal(span.points.at(-1), geometry.endZ);
+    assert.equal(proposeAlignment(rail, first, second).transaction, undefined);
+});
+
+test('explicit foundation alignment lifts a polyline connector as one span', () => {
+    const connector = entity('pipe', 'facilitypipe', -50, -20);
+    connector.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'connector', version: 1,
+        definitionAvailable: true, data: { points: [0, 0, 50, 100, 100, 0] } });
+    const deck = entity('deck', 'foundation012x2t1');
+    assert.equal(align(connector, deck).elevation, floor.foundationSurfaceZ);
+});
+
+test('explicit foundation alignment moves connected rail joints without breaking reciprocal sockets', () => {
+    const key = 'railtracksplinefoundation';
+    const track = (id: string, x: number, z: number, bindings: Record<string, string>) => {
+        const rail = entity(id, key, x, z);
+        rail.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1,
+            definitionAvailable: true, data: { ...createFoxholeSceneV2SplineProductData(key, assets[key]!.connector!),
+                endX: 200, endY: 0, startSocketName: 'BackSocket', endSocketName: 'FrontSocket', ...bindings } });
+        return rail;
+    };
+    const selected = track('middle', -100, 24, { startAttachmentNodeId: 'left', startAttachmentSocketName: 'BackSocket',
+        endAttachmentNodeId: 'right', endAttachmentSocketName: 'BackSocket' });
+    const left = track('left', -100, 20, { startAttachmentNodeId: 'middle', startAttachmentSocketName: 'BackSocket' });
+    const right = track('right', 100, 20, { startAttachmentNodeId: 'middle', startAttachmentSocketName: 'FrontSocket' });
+    const low = entity('low', 'foundation012x2t1', -160);
+    const high = entity('high', 'foundation012x2t1', 160, 32);
+    const tracks = [selected, left, right];
+    const result = proposeAlignment(selected, left, right, low, high);
+    assert.equal(result.transform.elevation, undefined);
+    const operations = result.transaction?.operations;
+    assert.equal(operations?.length, 3);
+    for (const op of operations ?? []) {
+        assert.equal(op.op, 'patch');
+        const spline = tracks.find(track => track.entityId === op.entityId)!.components.at(-1)!.data;
+        Object.assign(spline, op.set);
+    }
+    const entities = [...tracks, low, high];
+    const projection = createFoxholeSpatialProjection(entities);
+    const ends = tracks.map(track => {
+        const spline = track.components.at(-1)!.data as unknown as FoxholeSceneV2SplineConnectorData;
+        const resolved = resolveFoxholeSpatialSplineAttachments(track, spline, { contractVersion: 1, entities }, assets, projection);
+        return [projection.toWorld(track, [resolved.startX, resolved.startY, resolved.startZ])[2],
+            projection.toWorld(track, [resolved.endX, resolved.endY, resolved.endZ])[2]];
+    });
+    assert.ok(Math.abs(ends[0]![0]! - floor.foundationSurfaceZ!) < 1e-8);
+    assert.ok(Math.abs(ends[0]![1]! - (32 + floor.foundationSurfaceZ!)) < 1e-8);
+    assert.equal(ends[1]![0], ends[0]![0]);
+    assert.equal(ends[2]![0], ends[0]![1]);
+    assert.equal(ends[1]![1], 20);
+    assert.equal(ends[2]![1], 20);
+    assert.equal(proposeAlignment(selected, left, right, low, high).transaction, undefined);
+});
+
+test('explicit foundation alignment moves only the free spline end', () => {
+    const key = 'smallrailtracksplinefoundation';
+    const anchor = entity('anchor', key, -340, 32);
+    const rail = entity('rail', key, -200, -20);
+    const spline = createFoxholeSceneV2SplineProductData(key, assets[key]!.connector!);
+    Object.assign(spline, { endX: 140, endY: 0, startAttachmentNodeId: anchor.entityId,
+        startAttachmentSocketName: 'FrontSocket' });
+    rail.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1,
+        definitionAvailable: true, data: spline });
+    rail.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'socket-attachments', version: 1,
+        definitionAvailable: true, data: { attachments: [{ localSocketName: spline.startSocketName!,
+            targetEntityId: anchor.entityId, targetSocketName: 'FrontSocket' }] } });
+    const deck = entity('deck', 'foundation012x2t1');
+    const result = proposeAlignment(rail, anchor, deck);
+    const patch = result.transaction?.operations[0];
+    assert.ok(patch?.op === 'patch');
+    assert.deepEqual(patch.set, { endZ: floor.foundationSurfaceZ! + 20 });
+    Object.assign(spline, patch.set);
+    const entities = [rail, anchor, deck];
+    const projection = createFoxholeSpatialProjection(entities);
+    const geometry = resolveFoxholeSpatialSplineAttachments(rail, spline as unknown as FoxholeSceneV2SplineConnectorData,
+        { contractVersion: 1, entities }, assets, projection);
+    assert.equal(geometry.endpointBindings.start?.entityId, anchor.entityId);
+    assert.equal(projection.toWorld(rail, [geometry.startX, geometry.startY, geometry.startZ])[2], 32);
+    assert.ok(Math.abs(projection.toWorld(rail, [geometry.endX, geometry.endY, geometry.endZ])[2] - floor.foundationSurfaceZ!) < 1e-8);
+    spline.endAttachmentNodeId = 'other-track';
+    assert.equal(proposeAlignment(rail, anchor, deck).transaction, undefined);
 });

@@ -2308,7 +2308,7 @@
         "systemId": "transforms.align-to-foundation",
         "inspectorOnly": true,
         "match": {"ownerId":"nixie.foxhole-planner","componentId":"asset","data":{"catalogId":"foxhole.structures"}},
-        "candidateQuery": {"worldRadius":1024,"maxCandidates":256,"spatialCoreOnly":true,"match":{"ownerId":"nixie.foxhole-planner","componentId":"asset","data":{"catalogId":"foxhole.structures"}}}
+        "candidateQuery": {"worldRadius":1024,"maxCandidates":256,"includeReferencedEntities":true,"spatialCoreOnly":true,"match":{"ownerId":"nixie.foxhole-planner","componentId":"asset","data":{"catalogId":"foxhole.structures"}}}
       },
       {
         "contractVersion": 1,

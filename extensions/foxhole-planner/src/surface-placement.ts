@@ -1,4 +1,4 @@
-import type { NixieComponentEntitySnapshotV1 as Entity, NixieTransformFinalizeRequestV1 as Request,
+import type { NixieComponentEntitySnapshotV1 as Entity, NixieComponentJsonObjectV1, NixieTransformFinalizeRequestV1 as Request,
     NixieTransformFinalizeResultV1 as Result } from '@nixiejs/extension-sdk/scene-v2';
 import assets from '#foxhole-scene-v2-assets';
 import type { FoxholeModelLayerMetadata } from './model-layer-nodes.ts';
@@ -11,6 +11,7 @@ import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connec
 import { isTrenchConnector } from './trench-connector.ts';
 import { resolveConnectorBehavior } from './connector-behavior.ts';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
+import { normalizeFoxholeBuildSocketName } from './bunker-statistics-sockets.ts';
 
 const data = (entity: Entity, owner: string, id: string) => entity.components.find(component =>
     component.ownerId === owner && component.componentId === id && component.definitionAvailable)?.data;
@@ -38,6 +39,112 @@ function foundationSurfaceAt(foundation: Entity, floor: FoxholeModelLayerMetadat
     };
 }
 
+type ConnectorBindings = Partial<Record<`${'start' | 'end'}${'AttachmentNodeId' | 'FixedRailEnd' | 'Attachment'}`, unknown>>;
+
+function connectorEndpointIsBound(connector: ConnectorBindings, end: 'start' | 'end') {
+    return Boolean(connector[`${end}AttachmentNodeId`] || connector[`${end}FixedRailEnd`] || connector[`${end}Attachment`]);
+}
+
+function connectorSupportPoints(connector: NonNullable<ReturnType<typeof data>>, asset: FoxholeModelLayerMetadata,
+    isSpline: boolean, freeEnd?: 'start' | 'end') {
+    if (freeEnd) return [{ x: Number(connector[`${freeEnd}X`]), y: Number(connector[`${freeEnd}Y`]) }];
+    if (isSpline) return sampleFoxholeSceneV2Connector(connector as unknown as FoxholeSceneV2SplineConnectorData,
+        asset as FoxholeSceneV2AssetMetadata).points;
+    const polyline = connector.points;
+    return Array.isArray(polyline) ? polyline.flatMap((x, index) => index % 2 === 0 && typeof x === 'number'
+        && typeof polyline[index + 1] === 'number' ? [{ x, y: polyline[index + 1] as number }] : []) : [];
+}
+
+function sampleSupportSpan(points: FoxholeSpatialPoint[]): FoxholeSpatialPoint[] {
+    const lengths = points.slice(1).map(([x, y], index) => Math.hypot(x - points[index]![0], y - points[index]![1]));
+    const spacing = Math.max(8, lengths.reduce((total, length) => total + length, 0) / 512);
+    return [points[0]!, ...points.slice(1).flatMap((point, index) => {
+        const start = points[index]!;
+        const segments = Math.max(1, Math.ceil(lengths[index]! / spacing));
+        return Array.from({ length: segments }, (_, step): FoxholeSpatialPoint => {
+            const t = (step + 1) / segments;
+            return [start[0] + (point[0] - start[0]) * t, start[1] + (point[1] - start[1]) * t,
+                start[2] + (point[2] - start[2]) * t];
+        });
+    })];
+}
+
+type FoundationSurface = NonNullable<ReturnType<typeof foundationSurfaceAt>>;
+
+function closestFoundationHeight(point: FoxholeSpatialPoint, surfaces: readonly FoundationSurface[],
+    rest: readonly FoxholeSpatialPoint[] = []): number | undefined {
+    let target: number | undefined;
+    let distance = Infinity;
+    for (const surface of surfaces) {
+        const elevation = surface(point);
+        if (elevation === undefined) continue;
+        const delta = elevation - point[2];
+        const gap = Math.abs(delta);
+        if (!(gap < distance - 1e-6 || (target !== undefined && Math.abs(gap - distance) <= 1e-6 && elevation < target))) continue;
+        if (!rest.every(sample => surfaces.some(at => Math.abs((at(sample) ?? Infinity) - sample[2] - delta) < 0.001))) continue;
+        target = elevation;
+        distance = gap;
+    }
+    return target;
+}
+
+const splineEnds = ['start', 'end'] as const;
+type SplineEnd = typeof splineEnds[number];
+
+function alignSplineEnds(subject: Entity, spline: FoxholeSceneV2SplineConnectorData,
+    projection: ReturnType<typeof createFoxholeSpatialProjection>, surfaces: readonly FoundationSurface[],
+    assetFor: (entity: Entity) => FoxholeModelLayerMetadata | undefined, result: Result): Result {
+    const patches = new Map<string, NixieComponentJsonObjectV1>();
+    const point = (geometry: FoxholeSceneV2SplineConnectorData, end: SplineEnd): FoxholeSpatialPoint =>
+        [geometry[`${end}X`], geometry[`${end}Y`], geometry[`${end}Z`] ?? 0];
+    const socket = (entity: Entity, geometry: FoxholeSceneV2SplineConnectorData, end: SplineEnd) =>
+        normalizeFoxholeBuildSocketName(geometry[`${end}SocketName`]
+            ?? (end === 'start' ? assetFor(entity)?.connector?.backSocketName : assetFor(entity)?.connector?.frontSocketName));
+    const store = (entity: Entity, end: SplineEnd, local: FoxholeSpatialPoint, world: FoxholeSpatialPoint, height: number) => {
+        if (Math.abs(height - world[2]) < 1e-6) return;
+        const aligned = projection.toLocal(entity, [world[0], world[1], height]);
+        if (!aligned.every(Number.isFinite)) return;
+        const set = patches.get(entity.entityId) ?? {};
+        for (const [axis, key] of ['X', 'Y', 'Z'].entries()) {
+            if (Math.abs(aligned[axis]! - local[axis]!) >= 1e-6) set[end + key] = aligned[axis]!;
+        }
+        if (Object.keys(set).length) patches.set(entity.entityId, set);
+    };
+    for (const end of splineEnds) {
+        const local = point(spline, end);
+        if (!local.every(Number.isFinite)) continue;
+        const world = projection.toWorld(subject, local);
+        if (!connectorEndpointIsBound(spline, end)) {
+            const height = closestFoundationHeight(world, surfaces);
+            if (height !== undefined) store(subject, end, local, world, height);
+            continue;
+        }
+        const peerId = spline[`${end}AttachmentNodeId`];
+        const peer = peerId ? projection.entityById(peerId) : undefined;
+        const other = peer ? data(peer, planner, 'spline-connector') as unknown as FoxholeSceneV2SplineConnectorData | undefined : undefined;
+        const peerSocket = normalizeFoxholeBuildSocketName(spline[`${end}AttachmentSocketName`]);
+        const ownSocket = socket(subject, spline, end);
+        if (!peer || !other || !peerSocket || !ownSocket || isTrenchConnector(other.foxholeKey)
+            || resolveConnectorBehavior(other.foxholeKey, assetFor(peer)?.connector).undergroundPipe) continue;
+        const peerEnd = splineEnds.find(role => socket(peer, other, role) === peerSocket
+            && other[`${role}AttachmentNodeId`] === subject.entityId
+            && normalizeFoxholeBuildSocketName(other[`${role}AttachmentSocketName`]) === ownSocket);
+        if (!peerEnd) continue;
+        const peerLocal = point(other, peerEnd);
+        if (!peerLocal.every(Number.isFinite)) continue;
+        const peerWorld = projection.toWorld(peer, peerLocal);
+        // Use one sample for the joint regardless of which side of the joint is selected.
+        const joint: FoxholeSpatialPoint = [(world[0] + peerWorld[0]) / 2, (world[1] + peerWorld[1]) / 2, (world[2] + peerWorld[2]) / 2];
+        const height = closestFoundationHeight(joint, surfaces);
+        if (height === undefined) continue;
+        store(subject, end, local, world, height);
+        store(peer, peerEnd, peerLocal, peerWorld, height);
+    }
+    if (!patches.size) return result;
+    return { ...result, transaction: { contractVersion: 1, transactionId: `foundation-${globalThis.crypto.randomUUID()}`,
+        operations: [...patches].map(([entityId, set]) => ({ op: 'patch', entityId, componentId: 'spline-connector', set })) } };
+}
+
 /** Explicit alignment uses the nearest floor to the current world height. Equal distances prefer the lower floor. */
 export function proposeFoxholeFoundationAlignment(request: Request, metadata = assets as Record<string, FoxholeModelLayerMetadata>): Result {
     const result: Result = { contractVersion: 1, transform: { x: request.transform.x, y: request.transform.y } };
@@ -47,29 +154,47 @@ export function proposeFoxholeFoundationAlignment(request: Request, metadata = a
     if (!subject) return result;
     const assetFor = (entity: Entity) => metadata[String(data(entity, planner, 'asset')?.assetId)];
     const asset = assetFor(subject);
-    const attached = data(subject, planner, 'socket-attachments')?.attachments;
-    if (!asset || foundationAsset(asset) || asset.isVehicle || asset.isItem || asset.connector
-        || data(subject, planner, 'spline-connector') || data(subject, planner, 'connector')
-        || (Array.isArray(attached) && attached.length)) return result;
-    const origin = projection.toWorld(subject, [0, 0, 0]);
-    let target: number | undefined;
-    let distance = Infinity;
-    for (const entity of entities) {
+    if (!asset || asset.isVehicle || asset.isItem) return result;
+    const attachments = data(subject, planner, 'socket-attachments')?.attachments;
+    const spline = data(subject, planner, 'spline-connector');
+    const connector = spline ?? data(subject, planner, 'connector');
+    // Rail-bed splines are cataloged as foundations, but lack a foundation floor of their own.
+    if (foundationAsset(asset) && (!connector || asset.foundationSurfaceZ !== undefined)) return result;
+    const surfaces = entities.flatMap(entity => {
         const floor = assetFor(entity);
         const appearance = data(entity, planner, 'appearance');
-        if (!floor || appearance?.destroyed || appearance?.packaged || appearance?.blueprint) continue;
-        const elevation = foundationSurfaceAt(entity, floor, projection)?.(origin);
-        if (elevation === undefined) continue;
-        const gap = Math.abs(elevation - origin[2]);
-        if (gap < distance - 1e-6 || (Math.abs(gap - distance) <= 1e-6 && elevation < target!)) {
-            target = elevation;
-            distance = gap;
-        }
-    }
-    if (target === undefined || distance < 1e-6) return result;
+        if (entity === subject || !floor || appearance?.destroyed || appearance?.packaged || appearance?.blueprint) return [];
+        const surface = foundationSurfaceAt(entity, floor, projection);
+        return surface ? [surface] : [];
+    });
+    if (!surfaces.length) return result;
+    const origin = projection.toWorld(subject, [0, 0, 0]);
+    let support = [origin];
+    if (connector || asset.connector) {
+        if (!connector || isTrenchConnector(asset.codeName)
+            || resolveConnectorBehavior(asset.codeName, asset.connector).undergroundPipe) return result;
+        const startBound = connectorEndpointIsBound(connector, 'start');
+        const endBound = connectorEndpointIsBound(connector, 'end');
+        if (spline) return alignSplineEnds(subject, spline as unknown as FoxholeSceneV2SplineConnectorData, projection, surfaces, assetFor, result);
+        if (startBound || endBound || (Array.isArray(attachments) && attachments.length)) return result;
+        const points = connectorSupportPoints(connector, asset, false);
+        if (points.length < 2 || points.some(({ x, y }) => !Number.isFinite(x) || !Number.isFinite(y))) return result;
+        const worldPoints = points.map(({ x, y }) => projection.toWorld(subject, [x, y, 0]));
+        if (worldPoints.some(point => !point.every(Number.isFinite))) return result;
+        support = sampleSupportSpan(worldPoints);
+    } else if (Array.isArray(attachments) && attachments.some(attachment => {
+        // Flexible connectors follow the moved structure, whereas rigid sockets own its XYZ.
+        if (!attachment || typeof attachment !== 'object' || Array.isArray(attachment)
+            || typeof attachment.targetEntityId !== 'string') return true;
+        const target = projection.entityById(attachment.targetEntityId);
+        return !target || !assetFor(target)?.connector;
+    })) return result;
+    const first = support[0]!;
+    const target = closestFoundationHeight(first, surfaces, support.slice(1));
+    if (target === undefined || Math.abs(target - first[2]) < 1e-6) return result;
     const parentId = data(subject, 'nixie.core', 'hierarchy')?.parentId;
     const parent = typeof parentId === 'string' ? projection.entityById(parentId) : undefined;
-    const world: FoxholeSpatialPoint = [origin[0], origin[1], target];
+    const world: FoxholeSpatialPoint = [origin[0], origin[1], target + (origin[2] - first[2])];
     const [x, y, elevation] = parent ? projection.toLocal(parent, world) : world;
     return { contractVersion: 1, transform: { x, y, elevation } };
 }
@@ -91,10 +216,8 @@ export function finalizeFoxholeSurfacePlacement(request: Request, metadata = ass
         if (!connector || request.interaction !== 'placement' || (request.movingEntityIds?.length ?? 0) > 1
             || request.context.settings?.['nixie.scene.placeOnBuildings'] === false
             || isTrenchConnector(asset.codeName) || resolveConnectorBehavior(asset.codeName, asset.connector).undergroundPipe) return result;
-        const bound = (end: 'start' | 'end') => Boolean(connector[`${end}AttachmentNodeId`]
-            || connector[`${end}FixedRailEnd`] || connector[`${end}Attachment`]);
-        const startBound = bound('start');
-        const endBound = bound('end');
+        const startBound = connectorEndpointIsBound(connector, 'start');
+        const endBound = connectorEndpointIsBound(connector, 'end');
         if (startBound && endBound) return result;
         const mixed = startBound || endBound;
         // Only splines resolve a bound endpoint independently of the entity height.
@@ -102,11 +225,7 @@ export function finalizeFoxholeSurfacePlacement(request: Request, metadata = ass
         const subject = withFoxholeSceneV2TransformProposal(original, request.transform);
         const projection = createFoxholeSpatialProjection(request.context.entities.map(entity => entity === original ? subject : entity));
         const origin = projection.toWorld(subject, [0, 0, 0]);
-        const polyline = connector.points;
-        const points = mixed ? [{ x: Number(connector[startBound ? 'endX' : 'startX']), y: Number(connector[startBound ? 'endY' : 'startY']) }]
-            : spline ? sampleFoxholeSceneV2Connector(spline as unknown as FoxholeSceneV2SplineConnectorData, asset as FoxholeSceneV2AssetMetadata).points
-                : Array.isArray(polyline) ? polyline.flatMap((x, index) => index % 2 === 0 && typeof x === 'number'
-                    && typeof polyline[index + 1] === 'number' ? [{ x, y: polyline[index + 1] as number }] : []) : [];
+        const points = connectorSupportPoints(connector, asset, Boolean(spline), mixed ? startBound ? 'end' : 'start' : undefined);
         if (points.length < (mixed ? 1 : 2) || points.some(point => !Number.isFinite(point.x) || !Number.isFinite(point.y))) return result;
         const worldPoints = points.map(point => projection.toWorld(subject, [point.x, point.y, 0]));
         const minimum = mixed ? -Infinity : Math.max(origin[2], request.groundElevation ?? -Infinity);
