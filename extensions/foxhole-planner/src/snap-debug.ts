@@ -4,7 +4,7 @@ import { NIXIE_TRANSFORM_FINALIZER_MAX_BYTES, parseNixieTransformFinalizeResultV
 // Keep standalone Planner builds compatible with SDK releases that predate diagnostics.
 type Point = { x: number; y: number; z: number };
 export interface FoxholeSnapDebug {
-    probes: Array<Point & { capture: number; release?: number; planar?: boolean; verticalCapture?: number; verticalRelease?: number }>;
+    probes: Array<Point & { capture: number; release?: number; planar?: boolean }>;
     targets: Point[];
 }
 
@@ -19,7 +19,7 @@ export function fitSnapDebug(result: FoxholeSnapResult): FoxholeSnapResult {
 export const supportsSnapDebug = (() => {
     try {
         return 'snapDebug' in parseNixieTransformFinalizeResultV1({ contractVersion: 1, transform: { x: 0, y: 0 },
-            snapDebug: { probes: [{ x: 0, y: 0, z: 0, capture: 28, verticalCapture: 20 }], targets: [] } });
+            snapDebug: { probes: [{ x: 0, y: 0, z: 0, capture: 28 }], targets: [] } });
     } catch {
         return false;
     }

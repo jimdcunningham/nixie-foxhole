@@ -41,6 +41,7 @@ const FOXHOLE_OWNER_ID = 'nixie.foxhole-planner';
 const CORE_OWNER_ID = 'nixie.core';
 const SOCKET_ATTACHMENTS_COMPONENT_ID = 'socket-attachments';
 const SNAP_DISTANCE = 20;
+const RAIL_PATH_ENDPOINT_CLEARANCE = 20;
 const STRAIGHT_SOCKET_ALIGNMENT = Math.cos(Math.PI / 180);
 const MAX_MOVE_SNAP_ROTATION = Math.PI / 4;
 const MAX_FACING_ERROR = 8 * Math.PI / 180;
@@ -270,8 +271,29 @@ function worldSocket(entity: NixieComponentEntitySnapshotV1, socket: FoxholeScen
 
 type SpatialPoint = WorldSocket['world'];
 
-function socketCaptureReach(range: { minimum: number; maximum: number; pixels: number }, renderScale = 0): number {
-    return Math.max(range.minimum, Math.min(range.maximum, range.pixels * renderScale));
+function readEndpointSnapId(id: string | undefined) {
+    if (!id) return undefined;
+    try {
+        const candidate: unknown = JSON.parse(id);
+        if (Array.isArray(candidate) && candidate.length === 4 && candidate[0] === 'connector-end'
+            && (candidate[1] === 'start' || candidate[1] === 'end')
+            && typeof candidate[2] === 'string' && typeof candidate[3] === 'string') {
+            return { role: candidate[1], targetEntityId: candidate[2], targetSocketName: candidate[3] };
+        }
+    } catch {
+        // Ignore stale or unrecognized snap IDs.
+    }
+    return undefined;
+}
+
+// Inverse canvas scale at the zoom levels where the original defaults hit their bounds.
+const SOCKET_CAPTURE_NEAR_RENDER_SCALE = 7 / 3;
+const SOCKET_CAPTURE_FAR_RENDER_SCALE = 5;
+
+function socketCaptureReach(range: { minimum: number; maximum: number }, renderScale = 0): number {
+    const progress = Math.max(0, Math.min(1, (renderScale - SOCKET_CAPTURE_NEAR_RENDER_SCALE)
+        / (SOCKET_CAPTURE_FAR_RENDER_SCALE - SOCKET_CAPTURE_NEAR_RENDER_SCALE)));
+    return range.minimum + Math.max(0, range.maximum - range.minimum) * progress;
 }
 
 function socketTolerances(settings: NixieTransformFinalizeRequestV1['context']['settings']) {
@@ -283,17 +305,15 @@ function socketTolerances(settings: NixieTransformFinalizeRequestV1['context']['
     return {
         minimum: read('minimum-capture', 56, 1, 640),
         maximum: read('maximum-capture', 120, 1, 640),
-        pixels: read('screen-capture', 24, 1, 96),
-        vertical: read('vertical-capture', 40, 1, 320),
-        otherConnector: read('other-connector-capture', SNAP_DISTANCE, 1, 160),
         releaseBuffer: read('release-buffer', 14, 0, 200),
     };
 }
 
-function insideSocketRange(point: SpatialPoint, target: SpatialPoint, reach: number, verticalReach: number, planar = false): boolean {
-    const x = (target[0] - point[0]) / reach, y = (target[1] - point[1]) / reach;
-    const z = planar ? 0 : (target[2] - point[2]) / verticalReach;
-    return x * x + y * y + z * z <= 1;
+function insideSocketRange(point: SpatialPoint, target: SpatialPoint, reach: number): boolean {
+    const x = target[0] - point[0];
+    const y = target[1] - point[1];
+    const z = target[2] - point[2];
+    return x * x + y * y + z * z <= reach * reach;
 }
 
 // Search the moving sockets at their current or snapped pose. Keep input order
@@ -549,7 +569,7 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
         ? { ...gesture.worldPoint, x: rawX, y: rawY } : gesture.worldPoint);
     const tolerances = socketTolerances(request.context.settings);
     const captureReach = socketCaptureReach(tolerances, request.context.viewport?.renderScale);
-    const verticalCaptureReach = tolerances.vertical;
+    const releaseReach = captureReach + tolerances.releaseBuffer;
     // A rigid group moves together: its existing internal links are occupied,
     // not candidates to detach or rediscover during this transform.
     const movingIds = new Set(gesture ? [moved.entityId] : request.movingEntityIds ?? [moved.entityId]);
@@ -622,16 +642,12 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
     const spline = connector.data as unknown as FoxholeSceneV2SplineConnectorData;
     const rail = connector.componentId === 'spline-connector' ? railPathSocketPolicy(spline.foxholeKey) : undefined;
     const pipeline = connector.componentId === 'spline-connector' && spline.foxholeKey === 'facilitypipe';
-    const pipeEndpoint = !!gesture && spline.foxholeKey?.startsWith('facilitypipe');
-    const endpointCapture = pipeEndpoint ? captureReach : tolerances.otherConnector;
-    const endpointRelease = endpointCapture + tolerances.releaseBuffer;
-    const verticalCapture = pipeEndpoint ? verticalCaptureReach : endpointCapture;
-    const verticalRelease = verticalCapture + tolerances.releaseBuffer;
     const showEndpointSnap = gesture && canSnap && request.context.settings?.['nixie.scene.snapFeedback'] === true;
     const retainInitial = showEndpointSnap && !request.previousSnapId && request.context.settings?.['nixie.scene.retainInitialConnection'] === true;
     const originalLink = showEndpointSnap && dragged && (endpointAttachmentAt(moved, dragged.socket.name)
         ?? attachmentAt(readAttachments(moved), dragged.socket.name));
     const originalFixed = retainInitial && role && readFixedRailEndpoint(connector.data[`${role}FixedRailEnd`]);
+    const previousEndpoint = showEndpointSnap ? readEndpointSnapId(request.previousSnapId) : undefined;
     let endpointSnap: NixieTransformFinalizeResultV1['snap'];
     const endpointSnapId = (endpoint: 'start' | 'end', target: WorldSocket) =>
         JSON.stringify(['connector-end', endpoint, target.entityId, target.socket.name]);
@@ -716,26 +732,22 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
                         { x: towardBranch[0] - local[0], y: towardBranch[1] - local[1] },
                         (nextAttachments.get(entity.entityId) ?? []).filter(link => readRailPathSocket(link.localSocketName)
                             && railPathSocketHasBranch(entity.entityId, link.localSocketName, byId.get(link.targetEntityId)))
-                            .map(link => link.localSocketName), tolerances.otherConnector);
-                    const retainedStation = entitySockets.find(target => readRailPathSocket(target.socket.name)
-                        && isRetainedEndpoint(endpoint.role, target));
-                    if (retainedStation) {
-                        const socket = railPathSocket(data.foxholeKey, resolved.path, retainedStation.socket.name, resolved);
+                            .map(link => link.localSocketName), RAIL_PATH_ENDPOINT_CLEARANCE);
+                    // A path socket can be acquired in preview before a link exists on the track.
+                    const retainedLink = previousEndpoint?.role === endpoint.role ? previousEndpoint
+                        : retainInitial && originalLink ? originalLink : undefined;
+                    const retainedName = retainedLink?.targetEntityId === entity.entityId ? retainedLink.targetSocketName : undefined;
+                    const stations = new Set([retainedName, station?.name]);
+                    for (const name of stations) {
+                        const socket = name && railPathSocket(data.foxholeKey, resolved.path, name, resolved);
                         if (socket) targets.push(worldSocket(entity, socket, matrices.get(entity.entityId) ?? localMatrix(entity), projection));
-                    }
-                    const socket = station && station.name !== retainedStation?.socket.name
-                        && railPathSocket(data.foxholeKey, resolved.path, station.name, resolved);
-                    if (socket) {
-                        const target = worldSocket(entity, socket, matrices.get(entity.entityId) ?? localMatrix(entity), projection);
-                        // Both rail CDOs permit a 50 cm height difference at the junction.
-                        if (Math.abs(target.z - reference[2]) <= 16) targets.push(target);
                     }
                 }
             }
             for (const target of targets) {
                 const retained = isRetainedEndpoint(endpoint.role, target);
-                const outsideCursor = cursor !== undefined && !power && !insideSocketRange(cursor, target.world,
-                    retained ? endpointRelease : endpointCapture, retained ? verticalRelease : verticalCapture);
+                const outsideCursor = cursor !== undefined && !(power && gesture?.connectionTarget)
+                    && !insideSocketRange(cursor, target.world, retained ? releaseReach : captureReach);
                 const showCandidate = snapDebug && snapDebug.targets.length < 512;
                 if (outsideCursor && !showCandidate) continue;
                 const key = target.entityId + ':' + target.socket.name;
@@ -767,7 +779,7 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
                 }
                 if (showCandidate) snapDebug.targets.push(snapDebugPoint(target.world));
                 if (outsideCursor) continue;
-                eligible.push({ entityId: target.entityId, id: target.socket.name, position: power ? [target.world[0], target.world[1], 0] : target.world, target });
+                eligible.push({ entityId: target.entityId, id: target.socket.name, position: target.world, target });
             }
         }
         const fixedEndpoints = worldRail && canSnap
@@ -797,8 +809,8 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
             const { moving, eligible } = eligibleTargets(endpoint);
             const candidates = eligible.flatMap(({ target }) => {
                 const distance = Math.hypot(target.world[0] - moving.world[0], target.world[1] - moving.world[1],
-                    power ? 0 : target.world[2] - moving.world[2]);
-                if (!insideSocketRange(moving.world, target.world, captureReach, verticalCaptureReach, power)) return [];
+                    target.world[2] - moving.world[2]);
+                if (!insideSocketRange(moving.world, target.world, captureReach)) return [];
                 const score = distance + (power ? 0 : Math.abs(facingCorrection(moving, target)) * SNAP_DISTANCE / Math.PI);
                 return [{ target, score }];
             }).sort((a, b) => a.score - b.score);
@@ -830,8 +842,7 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
         const proposedPoint = pose?.apply(moving.world) ?? moving.world;
         const debugProbe: FoxholeSnapDebug['probes'][number] | undefined = snapDebug && canSnap ? {
             ...snapDebugPoint(snapPoint ? [snapPoint.x, snapPoint.y, snapPoint.z ?? moving.world[2]] : proposedPoint),
-            capture: pose ? 1 : gesture ? endpointCapture : captureReach,
-            ...(power ? { planar: true } : !pose && (!gesture || pipeEndpoint) ? { verticalCapture: verticalCaptureReach } : {}),
+            capture: pose ? 1 : captureReach,
         } : undefined;
         if (debugProbe) snapDebug!.probes.push(debugProbe);
         const requestedPort = power ? gesture?.connectionTarget : undefined;
@@ -851,25 +862,21 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
                 : isFoxholeSplineConnectorInvalid(proposed, splineAsset));
         };
         const point: SpatialPoint = snapPoint
-            ? [snapPoint.x, snapPoint.y, power ? 0 : snapPoint.z ?? moving.world[2]]
-            : [proposedPoint[0], proposedPoint[1], power ? 0 : proposedPoint[2]];
+            ? [snapPoint.x, snapPoint.y, snapPoint.z ?? moving.world[2]]
+            : proposedPoint;
         const targets = requestedPort ? eligible.filter(candidate => candidate.entityId === requestedPort.entityId
             && (!requestedPort.portId || candidate.id.toLowerCase() === requestedPort.portId)) : eligible;
         const retained = targets.find(({ target }) => isRetainedEndpoint(endpoint.role, target)
-            && insideSocketRange(point, target.world, endpointRelease, verticalRelease, power));
+            && insideSocketRange(point, target.world, releaseReach) && validGeometry(target));
         const selected = !gesture && !pose ? candidatesByEndpoint.get(endpoint)?.[0]
             : canSnap ? selectNixieConnectionTargetV1({
                 point,
-                targets: targets.filter(({ target }) => {
-                    const inCapture = insideSocketRange(point, target.world, endpointCapture, verticalCapture, power);
-                    if (pipeEndpoint) return inCapture && validGeometry(target);
-                    return inCapture || !!requestedPort || (!isRetainedEndpoint(endpoint.role, target) && !matchesOriginalLink(target));
-                }),
-                maximumDistance: pose ? 1 : endpointCapture,
-                ...((power || rail) && gesture ? { hoveredEntityIds: gesture.hoveredEntityIds } : {}),
+                targets: targets.filter(({ target }) => (requestedPort
+                    || insideSocketRange(point, target.world, captureReach)) && validGeometry(target)),
+                maximumDistance: pose ? 1 : captureReach,
+                ...(requestedPort ? { hoveredEntityIds: [requestedPort.entityId] } : {}),
             }) : null;
-        const best = selected && (pipeEndpoint || validGeometry(selected.target)) ? selected
-            : retained && validGeometry(retained.target) ? retained : null;
+        const best = selected ?? retained;
         if (gesture) for (const peer of entities) {
             const peerGeometry = connectorComponent(peer);
             if (peer.entityId === moved.entityId || !peerGeometry
@@ -963,8 +970,7 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
         if (showEndpointSnap) {
             const position = snapDebugPoint(best.target.world);
             endpointSnap = { id: endpointSnapId(endpoint.role, best.target), points: [position] };
-            if (debugProbe) snapDebug?.probes.push({ ...position, capture: 0, release: endpointRelease,
-                ...(power ? { planar: true } : { verticalRelease }) });
+            if (debugProbe) snapDebug?.probes.push({ ...position, capture: 0, release: releaseReach });
         }
         if (readFixedRailEndpoint(best.target.entityId)) {
             set[fixedField] = best.target.entityId;
@@ -1068,8 +1074,6 @@ function finalizeFoxholeSceneV2TransformCore(
     const tolerances = socketTolerances(request.context.settings);
     const captureReach = socketCaptureReach(tolerances, request.context.viewport?.renderScale);
     const releaseReach = captureReach + tolerances.releaseBuffer;
-    const verticalCapture = tolerances.vertical;
-    const verticalRelease = verticalCapture + tolerances.releaseBuffer;
     const searchDistance = showSnap && request.previousSnapId ? releaseReach : captureReach;
     const nearby = nearbyMovingSockets(availableSockets, socket => socket.world);
     const travelSetting = request.context.settings?.['nixie.scene.socketBreakawayTravel'];
@@ -1122,9 +1126,9 @@ function finalizeFoxholeSceneV2TransformCore(
                 if (occupied && occupied.targetEntityId !== moving.entityId) {
                     continue;
                 }
-                const inCapture = insideSocketRange(moving.world, target.world, captureReach, verticalCapture);
+                const inCapture = insideSocketRange(moving.world, target.world, captureReach);
                 if ((!inCapture && (!showSnap || !request.previousSnapId || !insideSocketRange(moving.world, target.world,
-                    releaseReach, verticalRelease))) || isDeparting(moving, target)) continue;
+                    releaseReach))) || isDeparting(moving, target)) continue;
                 const overlap = compatible(moving, target);
                 if (overlap <= 0) {
                     continue;
@@ -1287,8 +1291,8 @@ function finalizeFoxholeSceneV2TransformCore(
         ...(searchForTargets && reportDebug ? { snapDebug: {
             probes: [...breakawayProbes, ...availableSockets.slice(0, 512 - breakawayProbes.length).map(socket => {
                 const locked = pose && best?.moving === socket;
-                return { ...snapDebugPoint(socket.world), capture: captureReach, verticalCapture,
-                    ...(locked ? { release: releaseReach, verticalRelease } : {}) };
+                return { ...snapDebugPoint(socket.world), capture: captureReach,
+                    ...(locked ? { release: releaseReach } : {}) };
             })],
             targets: debugTargets.map(({ world }) => snapDebugPoint(world)),
         } } : {}),

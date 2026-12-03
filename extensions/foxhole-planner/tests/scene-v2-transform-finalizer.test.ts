@@ -393,13 +393,23 @@ test('a rail branch tests height at the junction and binds its end facing into t
         endX: 250, endY: 5, endRotation: 0 });
     host.components.push({ ownerId: 'nixie.core', componentId: 'spatial-transform', version: 1,
         definitionAvailable: true, data: { elevation: 64 } });
-    const finalize = (z: number, phase: 'preview' | 'commit' = 'commit') => finalizeFoxholeSceneV2Transform({ contractVersion: 1, entityId: branch.entityId,
-        transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, context: { contractVersion: 1, entities: [host, branch] },
-        geometryGesture: { phase, handleId: 'end', snappingEnabled: true, worldPoint: { x: 250, y: 5, z },
+    const finalize = (y: number, z: number, phase: 'preview' | 'commit' = 'commit', renderScale = 1, previousSnapId?: string, x = 250) =>
+        finalizeFoxholeSceneV2Transform({ contractVersion: 1, entityId: branch.entityId, previousSnapId,
+        transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, context: { contractVersion: 1, entities: [host, branch], viewport: { renderScale },
+            settings: { 'nixie.scene.snapFeedback': true } },
+        geometryGesture: { phase, handleId: 'end', snappingEnabled: true, worldPoint: { x, y, z },
             hoveredEntityIds: [host.entityId] },
-    }).transaction?.operations;
-    assert.ok(!finalize(46, 'preview')?.some(operation => operation.entityId === host.entityId));
-    const operations = finalize(64);
+    });
+    const attaches = (result: ReturnType<typeof finalize>) => result.transaction?.operations.some(operation => operation.entityId === host.entityId) ?? false;
+    assert.equal(attaches(finalize(40, 24, 'preview')), false, 'combined XY and height exceed the shared radius');
+    assert.equal(attaches(finalize(5, 23, 'preview')), true, 'height uses the same radius as XY');
+    assert.equal(attaches(finalize(57, 64, 'preview')), false, 'hovering the rail does not bypass the shared range');
+    assert.equal(attaches(finalize(57, 64, 'preview', 3)), true, 'the same pointer location can capture when zoomed out');
+    const captured = finalize(5, 64, 'preview');
+    assert.ok(captured.snap);
+    assert.equal(finalize(69, 64, 'commit', 1, captured.snap.id, 260).snap?.id, captured.snap.id);
+    assert.equal(finalize(71, 64, 'preview', 1, captured.snap.id).snap, undefined);
+    const operations = finalize(5, 64).transaction?.operations;
     const endpoint = operations?.find(operation => operation.entityId === branch.entityId);
     const reciprocal = operations?.find(operation => operation.entityId === host.entityId);
     assert.ok(endpoint?.op === 'patch' && reciprocal?.op === 'add');
@@ -592,14 +602,17 @@ test('power socket capacity counts every endpoint and preserves reciprocal conne
     target.components[1]!.data.assetId = 'powerbox';
     const moving = pipe('new-line', 38.4);
     Object.assign(moving.components[1]!.data, { foxholeKey: 'powerline', startY: 0.0128, endX: 500, endY: 0 });
+    const elevation = (assets.powerbox!.buildSockets.find(socket => socket.name === 'PowerSocket')?.z ?? 0)
+        - (assets.powerline!.buildSockets.find(socket => socket.name === 'BackSocket')?.z ?? 0);
     const existing = Array.from({ length: 4 }, (_, index) => {
         const line = pipe(`existing-${index}`, -1000 - index * 100);
         Object.assign(line.components[1]!.data, { foxholeKey: 'powerline', endAttachmentNodeId: target.entityId, endAttachmentSocketName: 'PowerSocket' });
         return line;
     });
     target.components[2]!.data.attachments = [{ localSocketName: 'PowerSocket', targetEntityId: existing[0]!.entityId, targetSocketName: 'FrontSocket' }];
+    const elevated = withFoxholeSceneV2TransformProposal(moving, {}, elevation);
     const run = (lines: typeof existing) => finalizeFoxholeSceneV2Transform({ contractVersion: 1, entityId: moving.entityId,
-        transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, context: { contractVersion: 1, entities: [moving, target, ...lines] } });
+        transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, context: { contractVersion: 1, entities: [elevated, target, ...lines] } });
     const free = run(existing.slice(0, 1));
     const geometry = free.transaction!.operations.find(operation => operation.entityId === moving.entityId);
     assert.ok(geometry?.op === 'patch');
@@ -624,8 +637,11 @@ test('power endpoints already linked to a structure cannot be reused as a capaci
     target.components[2]!.data.attachments = [{ localSocketName: 'PowerSocket', targetEntityId: existing.entityId, targetSocketName: 'BackSocket' }];
     const moving = pipe('new-line', 38.4);
     Object.assign(moving.components[1]!.data, { foxholeKey: 'powerline', startY: 0.0128, endX: 600 });
+    const elevation = (assets.powerbox!.buildSockets.find(socket => socket.name === 'PowerSocket')?.z ?? 0)
+        - (assets.powerline!.buildSockets.find(socket => socket.name === 'BackSocket')?.z ?? 0);
+    const elevated = withFoxholeSceneV2TransformProposal(moving, {}, elevation);
     const run = (others: typeof existing[]) => finalizeFoxholeSceneV2Transform({ contractVersion: 1, entityId: moving.entityId,
-        transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, context: { contractVersion: 1, entities: [moving, ...others, target] } });
+        transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, context: { contractVersion: 1, entities: [elevated, ...others, target] } });
     const free = run([existing]);
     const geometry = free.transaction!.operations.find(operation => operation.entityId === moving.entityId);
     assert.ok(geometry?.op === 'patch');
@@ -841,10 +857,10 @@ test('large foundation seams report every joined socket to a host that supports 
     assert.deepEqual(full.transaction?.operations, legacy.transaction?.operations);
 });
 
-test('circular socket capture grows with zoom-out and keeps the vertical limit fixed', () => {
+test('one 3D socket capture radius grows with zoom-out', () => {
     const moving = structure('moving', 0), target = structure('target', 160);
     for (const interaction of ['placement', 'planar-translation'] as const) {
-        for (const [renderScale, reach] of [[0.05, 56], [1, 56], [3, 72], [10, 120]] as const) {
+        for (const [renderScale, reach] of [[0.05, 56], [1, 56], [7 / 3, 56], [3, 72], [4, 96], [5, 120], [10, 120]] as const) {
             const resolve = (offset: number, previousSnapId?: string, y = 0) => finalizeFoxholeSceneV2Transform({
                 contractVersion: 1, entityId: moving.entityId, interaction, previousSnapId,
                 transform: { x: -offset, y, rotation: 0, scaleX: 1, scaleY: 1 },
@@ -861,8 +877,10 @@ test('circular socket capture grows with zoom-out and keeps the vertical limit f
             assert.equal(resolve(0, undefined, reach + 1).snap, undefined);
             assert.equal(resolve(-reach).transform.x, 0);
             target.components.push({ ownerId: 'nixie.core', componentId: 'spatial-transform', version: 1,
-                definitionAvailable: true, data: { elevation: 41 } });
-            assert.equal(resolve(0).snap, undefined);
+                definitionAvailable: true, data: { elevation: reach - 1 } });
+            assert.ok(resolve(0).snap);
+            assert.equal(resolve(reach / 2).snap, undefined);
+            assert.equal(resolve(0, undefined, reach / 2).snap, undefined);
             target.components.pop();
         }
     }
@@ -885,16 +903,15 @@ test('whole-object capture chooses the closest socket before retaining a lock', 
     assert.ok(switched.snap && switched.snap.id !== acquired.snap.id);
 });
 
-test('numeric socket settings control both capture radii and the release buffer', () => {
+test('numeric socket settings control capture and release distance', () => {
     const moving = structure('moving', 0), target = structure('target', 160);
-    const move = (x: number, minimum: string, release: string, previousSnapId?: string, renderScale = 0.05) => finalizeFoxholeSceneV2Transform({
+    const move = (x: number, minimum: string, release: string, previousSnapId?: string, renderScale = 0.05, maximum = '90') => finalizeFoxholeSceneV2Transform({
         contractVersion: 1, entityId: moving.entityId, interaction: 'planar-translation', previousSnapId,
         transform: { x, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
         context: { contractVersion: 1, entities: [moving, target], viewport: { renderScale }, settings: {
             'nixie.scene.snapFeedback': true, 'nixie.scene.snapDebug': true,
             'nixie.foxhole-planner.socket.minimum-capture': minimum, 'nixie.foxhole-planner.socket.release-buffer': release,
-            'nixie.foxhole-planner.socket.maximum-capture': '90', 'nixie.foxhole-planner.socket.screen-capture': '30',
-            'nixie.foxhole-planner.socket.vertical-capture': '36',
+            'nixie.foxhole-planner.socket.maximum-capture': maximum,
         } },
     });
     assert.equal(move(-30, '25', '25').snap, undefined);
@@ -905,10 +922,13 @@ test('numeric socket settings control both capture radii and the release buffer'
     assert.equal(move(-57, '56', '0', snapped.snap.id).snap, undefined);
     const held = move(-65, '56', '28', snapped.snap.id);
     assert.equal(held.snap?.id, snapped.snap.id);
-    assert.ok(held.snapDebug?.probes.some(probe => probe.capture === 56 && probe.release === 84 && probe.verticalCapture === 36));
-    assert.ok(move(-59, '25', '25', undefined, 2).snap);
-    assert.equal(move(-61, '25', '25', undefined, 2).snap, undefined);
+    assert.ok(held.snapDebug?.probes.some(probe => probe.capture === 56 && probe.release === 84));
+    assert.ok(move(-57, '25', '25', undefined, 11 / 3).snap);
+    assert.equal(move(-58, '25', '25', undefined, 11 / 3).snap, undefined);
+    assert.ok(move(-90, '25', '25', undefined, 10).snap);
     assert.equal(move(-91, '25', '25', undefined, 10).snap, undefined);
+    assert.ok(move(-56, '56', '25', undefined, 10, '40').snap);
+    assert.equal(move(-57, '56', '25', undefined, 10, '40').snap, undefined);
 });
 
 test('socket diagnostics report world probes and candidates even when no socket captures', () => {
@@ -919,7 +939,7 @@ test('socket diagnostics report world probes and candidates even when no socket 
             settings: { 'nixie.scene.snapFeedback': true, 'nixie.scene.snapDebug': true } } };
     const miss = finalizeFoxholeSceneV2Transform(request);
     assert.equal(miss.snap, undefined);
-    assert.ok(miss.snapDebug?.probes.some(point => point.x === 23 && point.capture === 56 && point.verticalCapture === 40));
+    assert.ok(miss.snapDebug?.probes.some(point => point.x === 23 && point.capture === 56 && !('verticalCapture' in point)));
     assert.ok(miss.snapDebug?.targets.some(point => point.x === 80));
     assert.deepEqual(miss.transform, { x: -57, y: 0 });
     assert.equal(miss.snapDebug?.probes.some(point => point.release !== undefined), false);
@@ -928,7 +948,7 @@ test('socket diagnostics report world probes and candidates even when no socket 
     const locked = acquired.snapDebug?.probes.filter(point => point.release !== undefined);
     assert.equal(locked?.length, 1);
     assert.equal(locked?.[0]?.release, 70);
-    assert.equal(locked?.[0]?.verticalRelease, 54);
+    assert.ok(locked?.every(point => !('verticalRelease' in point)));
     const held = finalizeFoxholeSceneV2Transform({ ...request, previousSnapId: acquired.snap.id,
         transform: { ...request.transform, x: -69 } });
     assert.equal(held.snap?.id, acquired.snap.id);
@@ -1104,14 +1124,17 @@ test('a foundation group shares height correction and detaches external links wi
 });
 
 
-test('live power endpoint hover selects the building terminal away from the pointer', () => {
+test('power endpoints require proximity unless the port is explicitly targeted', () => {
     const line = pipe('line', 0), building = structure('building', 500);
     Object.assign(line.components[1]!.data, { foxholeKey: 'powerline', endX: 500, endY: 100 });
     building.components[1]!.data.assetId = 'facilityrefinery1';
-    const result = finalizeFoxholeSceneV2Transform({ contractVersion: 1, entityId: line.entityId,
+    const move = (connectionTarget?: { entityId: string; portId: string }) => finalizeFoxholeSceneV2Transform({ contractVersion: 1, entityId: line.entityId,
         transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
-        geometryGesture: { phase: 'preview', handleId: 'end', snappingEnabled: true, worldPoint: { x: 500, y: 100, z: 0 }, hoveredEntityIds: [building.entityId] },
+        geometryGesture: { phase: 'preview', handleId: 'end', snappingEnabled: true, worldPoint: { x: 500, y: 100, z: 0 },
+            hoveredEntityIds: [building.entityId], connectionTarget },
         context: { contractVersion: 1, entities: [line, building] } });
+    assert.ok(!move().transaction?.operations.some(op => op.op === 'patch' && op.set?.endAttachmentNodeId));
+    const result = move({ entityId: building.entityId, portId: 'powersocket' });
     const patch = result.transaction?.operations.find(op => op.entityId === line.entityId);
     assert.ok(patch?.op === 'patch');
     assert.equal(patch.set?.endAttachmentNodeId, building.entityId);
@@ -1324,13 +1347,14 @@ test('a pipe endpoint uses the shared zoom-scaled capture and release ranges', (
     for (const [scale, capture] of [[0.05, 56], [3, 72], [10, 120]] as const) {
         const release = capture + 14;
         assert.equal(move(capture + 1, undefined, 'preview', [], scale).snap, undefined);
-        assert.ok(move(0, undefined, 'preview', [], scale, 39).snap);
-        assert.equal(move(0, undefined, 'preview', [], scale, 41).snap, undefined);
+        assert.ok(move(0, undefined, 'preview', [], scale, capture - 1).snap);
+        assert.equal(move(0, undefined, 'preview', [], scale, capture + 1).snap, undefined);
+        assert.equal(move(capture * 0.8, undefined, 'preview', [], scale, capture * 0.8).snap, undefined);
         const acquired = move(capture - 1, undefined, 'preview', [], scale);
         assert.ok(acquired.snap);
         assert.equal(acquired.snapDebug?.probes[0]?.capture, capture);
         assert.deepEqual(acquired.snapDebug?.probes.find(probe => probe.release !== undefined),
-            { ...acquired.snap.points[0], capture: 0, release, verticalRelease: 54 });
+            { ...acquired.snap.points[0], capture: 0, release });
         const held = move(release - 1, acquired.snap.id, 'commit', [], scale);
         assert.deepEqual(held.snap, acquired.snap);
         const link = held.transaction?.operations.find(op => op.entityId === moving.entityId && op.op === 'patch');
@@ -1339,8 +1363,8 @@ test('a pipe endpoint uses the shared zoom-scaled capture and release ranges', (
         const released = move(release + 1, acquired.snap.id, 'preview', [], scale);
         assert.equal(released.snap, undefined);
         assert.equal(released.snapDebug?.probes.some(probe => probe.release !== undefined), false);
-        assert.deepEqual(move(0, acquired.snap.id, 'preview', [], scale, 53).snap, acquired.snap);
-        assert.equal(move(0, acquired.snap.id, 'preview', [], scale, 55).snap, undefined);
+        assert.deepEqual(move(0, acquired.snap.id, 'preview', [], scale, release - 1).snap, acquired.snap);
+        assert.equal(move(0, acquired.snap.id, 'preview', [], scale, release + 1).snap, undefined);
     }
     const acquired = move(55);
     assert.ok(acquired.snap);
@@ -1373,7 +1397,7 @@ test('picking up a connected pipe anchor starts inside release tolerance before 
         const held = move(65, true, phase);
         assert.ok(held.snap);
         assert.deepEqual(held.snapDebug?.probes.find(probe => probe.release !== undefined),
-            { ...held.snap.points[0], capture: 0, release: 70, verticalRelease: 54 });
+            { ...held.snap.points[0], capture: 0, release: 70 });
         const released = move(71, true, phase);
         assert.equal(released.snap, undefined);
         const detach = released.transaction?.operations.find(op => op.entityId === moving.entityId && op.op === 'patch');
@@ -1442,13 +1466,15 @@ test('first power-line snap points the 3-metre preview out of the selected socke
     assert.equal(patch.set?.minLength, undefined);
 });
 
-test('moving the pointer over the same power socket host preserves both spatial preview endpoints', () => {
+test('moving within the same power socket capture range preserves both spatial preview endpoints', () => {
     const line = pipe('line', 0), building = structure('building', 500);
     Object.assign(line.components[1]!.data, { foxholeKey: 'powerline', minLength: 3.2, endX: 32 });
     building.components[1]!.data.assetId = 'facilityrefinery1';
+    const terminal = assets.facilityrefinery1!.buildSockets.find(socket => socket.name === 'PowerSocket')!;
+    const [portX, portY, portZ] = createFoxholeSpatialProjection([building]).toWorld(building, [terminal.x, terminal.y, terminal.z ?? 0]);
     function preview(x: number, y: number, z?: number) {
         const transform = { x, y, rotation: 0, scaleX: 1, scaleY: 1 };
-        const draft = withFoxholeSceneV2TransformProposal(line, transform, z);
+        const draft = withFoxholeSceneV2TransformProposal(line, transform, z ?? portZ);
         const result = finalizeFoxholeSceneV2Transform({ contractVersion: 1, entityId: line.entityId,
             interaction: 'placement', transform,
             geometryGesture: { phase: 'preview', handleId: 'start', snappingEnabled: true, worldPoint: { x, y, z },
@@ -1462,10 +1488,10 @@ test('moving the pointer over the same power socket host preserves both spatial 
         const projection = createFoxholeSpatialProjection([placed, building]);
         return projection.toWorld(placed, [Number(geometry.endX), Number(geometry.endY), 0]);
     }
-    const first = preview(500, 100, 20);
-    const second = preview(515, 120, 70);
+    const first = preview(portX - 10, portY - 10, portZ - 10);
+    const second = preview(portX + 15, portY + 15, portZ + 10);
     assert.ok(first.every((value, axis) => Math.abs(value - second[axis]!) < 1e-6), `${first} moved to ${second}`);
-    const withoutSurfaceHeight = preview(515, 120);
+    const withoutSurfaceHeight = preview(portX + 15, portY + 15);
     assert.ok(first.every((value, axis) => Math.abs(value - withoutSurfaceHeight[axis]!) < 1e-6),
         `missing surface height moved the free end from ${first} to ${withoutSurfaceHeight}`);
 });
