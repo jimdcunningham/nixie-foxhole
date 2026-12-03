@@ -169,13 +169,17 @@ export function listFoxholeSceneV2Products(query: CatalogQuery): CatalogResult {
     const { assets, upgrades, dictionary } = catalogForQuery(query.settings, query.locale);
     const scope = query.scope;
     const needle = query.query.toLocaleLowerCase();
+    const terms = needle.match(/[\p{L}\p{N}]+/gu) ?? [];
     const candidates = query.settings?.['foxhole.assets.filter.upgrades'] === true ? [...assets, ...upgrades] : assets;
     const filtered = candidates.filter(({ metadata }) => !query.settings || matchesFoxholeSceneV2ProductFilters(metadata, query.settings))
         .filter(({ metadata }) => scope?.kind !== 'category' || (metadata.categoryLabel ?? metadata.category) === scope.name)
         .filter(({ assetId, productId }) => scope?.kind !== 'product' || (productId ?? `asset.${assetId}`) === scope.id)
         .filter(({ assetId, metadata }) => !needle || (
             [metadata.label, metadata.category, metadata.categoryLabel ?? '', assetId, ...metadata.keywords]
-                .some(value => value.toLocaleLowerCase().includes(needle))
+                .some(value => {
+                    const text = value.toLocaleLowerCase();
+                    return text.includes(needle) || (terms.length > 1 && terms.every(term => text.includes(term)));
+                })
         ));
     if (scope?.kind === 'categories') {
         const categories = new Map<string, number>();

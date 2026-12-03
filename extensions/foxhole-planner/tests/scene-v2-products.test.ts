@@ -9,6 +9,7 @@ import { sampleFoxholeSceneV2Connector } from '../src/scene-v2-connector-path.ts
 import { resolveFacilityPipeSideSocketsFromPath } from '../src/connector-side-sockets.ts';
 import { resolveFoxholeConnectorDisplaySockets } from '../src/scene-v2-connector-socket-overlays.ts';
 import type { FoxholeSceneV2SplineConnectorData } from '../src/scene-v2-spline-connectors.ts';
+import { inspectFoxholeSceneV2SplineConnector, inspectFoxholeSceneV2Structure } from '../src/scene-v2-inspector.ts';
 
 test('searches the full published Foxhole asset catalog through a bounded provider page', () => {
     const firstPage = listFoxholeSceneV2Products({
@@ -33,6 +34,24 @@ test('searches the full published Foxhole asset catalog through a bounded provid
         && item.product.components.some(component => component.componentId === 'cargo')
     )));
     assert.ok(ammoFactories.items.some(item => item.label === 'Ammunition Factory' && item.category === 'Facilities'));
+});
+
+test('Track foundation finds the two native Foundation rail products with hidden path modes', () => {
+    const query = { contractVersion: 1 as const, query: 'Track foundation', offset: 0, limit: 50 };
+    const result = parseNixieProductResultV1(listFoxholeSceneV2Products(query));
+    assert.deepEqual(new Set(result.items.map(item => item.product.id)),
+        new Set(['asset.railtracksplinefoundation', 'asset.smallrailtracksplinefoundation']));
+    for (const item of result.items) {
+        const lookup = listFoxholeSceneV2Products({ ...query, query: '', scope: { kind: 'product', id: item.product.id } });
+        assert.equal(lookup.items[0]?.product.id, item.product.id);
+        const components = item.product.components.map(component => ({ ...component, definitionAvailable: true }));
+        const subject = { entityId: 'rail', revision: 1, components };
+        const request = { contractVersion: 1 as const, subject };
+        const inspector = inspectFoxholeSceneV2SplineConnector(request);
+        assert.ok(inspector.components.flatMap(component => component.fields ?? [])
+            .some(field => field.path[0] === 'railPathMode' && field.hidden));
+        assert.equal(inspectFoxholeSceneV2Structure(request).layout?.summary?.title, item.label);
+    }
 });
 
 test('browse requests list category labels without constructing asset products', () => {
@@ -116,7 +135,7 @@ test('every provider page is bounded and all published items create portable ico
         items.push(...result.items);
     }
     const seen = new Set(items.map(item => item.product.id));
-    assert.equal(seen.size, Object.keys(foxholeSceneV2Assets).length);
+    assert.deepEqual(seen, new Set(Object.keys(foxholeSceneV2Assets).map(id => `asset.${id}`)));
     let iconCount = 0;
     for (const item of items) {
         const asset = item.product.components.find(component => component.componentId === 'asset')!;
