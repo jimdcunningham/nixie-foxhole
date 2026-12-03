@@ -5,13 +5,21 @@ import { FOXHOLE_POWERLINE_CORE_WIDTH } from './powerline-stroke.ts';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
 import { sampleFoxholeSceneV2Connector } from './scene-v2-connector-path.ts';
+import { railRunningSurfaceHeight } from './rail-connector-path.ts';
 
 export function foxholeRailSelectionOutline(data: FoxholeSceneV2SplineConnectorData,
-    asset: FoxholeSceneV2AssetMetadata | undefined, startZ = 0, endZ = 0) {
+    asset: FoxholeSceneV2AssetMetadata | undefined, startZ = 0, endZ = 0,
+    localQuad?: NixieSelectionGeometryV1['localQuad']) {
+    if (data.foxholeKey.toLowerCase() === 'cranerailtrackspline') {
+        const railhead = railRunningSurfaceHeight('crane', asset?.model);
+        return localQuad?.map((point, index) => ({ ...point, z: railhead + (index === 0 || index === 3 ? startZ : endZ) }));
+    }
     if (!resolveConnectorBehavior(data.foxholeKey, asset?.connector).railTrack) return;
     const path = sampleFoxholeSceneV2Connector(data, asset);
     if (path.totalLength <= 1e-6) return;
     const radius = Math.max(4, (asset?.renderLayers.underlay?.height ?? asset?.renderLayers.span?.height ?? 19) / 2);
+    // A rail placed on a foundation must pick at the railhead, above the surface supporting it.
+    const railhead = railRunningSurfaceHeight(data.foxholeKey.toLowerCase().startsWith('small') ? 'small' : 'standard');
     const left = [], right = [];
     const count = Math.min(128, path.points.length);
     for (let i = 0; i < count; i++) {
@@ -21,7 +29,7 @@ export function foxholeRailSelectionOutline(data: FoxholeSceneV2SplineConnectorD
         const after = path.points[Math.min(path.points.length - 1, index + 1)]!;
         const tangent = Math.atan2(after.y - before.y, after.x - before.x);
         const dx = -Math.sin(tangent) * radius, dy = Math.cos(tangent) * radius;
-        const z = startZ + (endZ - startZ) * path.lengths[index]! / path.totalLength;
+        const z = railhead + startZ + (endZ - startZ) * path.lengths[index]! / path.totalLength;
         left.push({ x: point.x + dx, y: point.y + dy, z });
         right.push({ x: point.x - dx, y: point.y - dy, z });
     }

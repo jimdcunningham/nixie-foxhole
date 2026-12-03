@@ -848,11 +848,12 @@ function renderFoxholeSceneV2EntityPlan(
             ? renderPlanarTrench(entity, rendered, splineAsset,
                 assetMetadataById[rendered.foxholeKey === 'trenchconnectort3' ? 'trencht3' : 'trencht1']?.renderLayers.floor, settings)
             : renderFoxholeSceneV2SplineConnector(destroyedAsset ? { ...rendered, ...appearance } : rendered, splineAsset, destroyedAsset, invalid);
+        const selectionGeometry = resolveFoxholeConnectorSelectionGeometry(resolved, splineAsset, content);
         const localOutline = !overstretched && settings?.['nixie.scene.selectionOutline'] === true
-            ? foxholeRailSelectionOutline(resolved, splineAsset, spatialResolved.startZ, spatialResolved.endZ) : undefined;
+            ? foxholeRailSelectionOutline(resolved, splineAsset, spatialResolved.startZ, spatialResolved.endZ, selectionGeometry.localQuad) : undefined;
         return {
             schemaVersion: 1,
-            selectionGeometry: { ...resolveFoxholeConnectorSelectionGeometry(resolved, splineAsset, content), geometryHandles,
+            selectionGeometry: { ...selectionGeometry, geometryHandles,
                 ...(localOutline ? { localOutline } : {}),
                 ...(wheel ? { geometryWheelControl: wheel } : {}) },
             ...(spatial ? { spatial: spatial } : {}),

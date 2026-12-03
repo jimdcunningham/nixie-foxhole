@@ -17,8 +17,9 @@ for (const key of ['railtracksplinefoundation', 'smallrailtracksplinefoundation'
         const outline = foxholeRailSelectionOutline({ ...data, foxholeKey: key, startX: 0, startY: 0,
             endX: 400, endY: 400, endRotation: -Math.PI / 2, minRadius: 48 }, assets[key], 12, 44)!;
         assert.ok(outline.length > 4 && outline.length <= 256);
-        assert.equal(outline[0]!.z, 12);
-        assert.equal(outline[outline.length / 2 - 1]!.z, 44);
+        const railhead = key.startsWith('small') ? 6.4 : 11.52;
+        assert.equal(outline[0]!.z, 12 + railhead);
+        assert.equal(outline[outline.length / 2 - 1]!.z, 44 + railhead);
         const contains = (x: number, y: number) => {
             let inside = false;
             for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
@@ -111,4 +112,21 @@ test('the entity renderer publishes oriented bounds from visible content rather 
         assert.deepEqual(plan.selectionGeometry?.localQuad, expected.localQuad);
         assert.equal(plan.selectionGeometry?.frameAngle, Math.PI / 4);
     }
+});
+
+test('crane rail publishes its entire rotated selection frame as a pickable outline at rail height', () => {
+    const foxholeKey = 'cranerailtrackspline';
+    const asset = assets[foxholeKey]!;
+    const input = { ...data, foxholeKey };
+    const entity = { entityId: 'crane-track', revision: 1, components: [{ ownerId: 'nixie.foxhole-planner',
+        componentId: 'spline-connector', version: 1, definitionAvailable: true, data: JSON.parse(JSON.stringify(input)) }] };
+    const plan = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(entity, {
+        contractVersion: 1, entities: [entity], settings: { 'nixie.scene.selectionOutline': true },
+    }));
+    const quad = plan.selectionGeometry?.localQuad;
+    assert.ok(quad);
+    const railhead = asset.model ? asset.model.offsetZ + asset.model.height / 2 : 26.506 * 0.32;
+    assert.deepEqual(plan.selectionGeometry?.localOutline, quad.map(point => ({ ...point, z: railhead })));
+    assert.deepEqual(foxholeRailSelectionOutline(input, asset, 12, 44, quad)?.map(point => point.z),
+        [railhead + 12, railhead + 44, railhead + 44, railhead + 12]);
 });
