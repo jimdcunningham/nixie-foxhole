@@ -735,6 +735,90 @@
         "defaultValue": true
       },
       {
+        "id": "nixie.foxhole-planner.socket.minimum-capture",
+        "name": "Minimum Capture Radius",
+        "description": "Smallest horizontal capture radius for objects and pipe anchors, expressed in pixels at 100% zoom in 2D/2.5D views.",
+        "group": "general",
+        "settingsPageSectionId": "viewport",
+        "scope": "user",
+        "type": "number",
+        "defaultValue": 56,
+        "suffix": "px",
+        "min": 1,
+        "max": 640,
+        "step": 1
+      },
+      {
+        "id": "nixie.foxhole-planner.socket.maximum-capture",
+        "name": "Maximum Capture Radius",
+        "description": "Largest horizontal capture radius, expressed in pixels at 100% zoom in 2D/2.5D views. The minimum takes precedence if it is higher.",
+        "group": "general",
+        "settingsPageSectionId": "viewport",
+        "scope": "user",
+        "type": "number",
+        "defaultValue": 120,
+        "suffix": "px",
+        "min": 1,
+        "max": 640,
+        "step": 1
+      },
+      {
+        "id": "nixie.foxhole-planner.socket.screen-capture",
+        "name": "Screen Capture",
+        "description": "Target horizontal radius in screen pixels at your current zoom. The minimum and maximum capture radii limit how far it can reach in the scene.",
+        "group": "general",
+        "settingsPageSectionId": "viewport",
+        "scope": "user",
+        "type": "number",
+        "defaultValue": 24,
+        "suffix": "px",
+        "min": 1,
+        "max": 96,
+        "step": 1
+      },
+      {
+        "id": "nixie.foxhole-planner.socket.vertical-capture",
+        "name": "Vertical Capture Radius",
+        "description": "Maximum height difference for objects and pipe anchors, using the same pixel scale as the horizontal limits. This distance stays fixed as you zoom.",
+        "group": "general",
+        "settingsPageSectionId": "viewport",
+        "scope": "user",
+        "type": "number",
+        "defaultValue": 40,
+        "suffix": "px",
+        "min": 1,
+        "max": 320,
+        "step": 1
+      },
+      {
+        "id": "nixie.foxhole-planner.socket.other-connector-capture",
+        "name": "Other Connector Capture",
+        "description": "Fixed capture radius for connectors such as rail ends, expressed in pixels at 100% zoom in 2D/2.5D views.",
+        "group": "general",
+        "settingsPageSectionId": "viewport",
+        "scope": "user",
+        "type": "number",
+        "defaultValue": 20,
+        "suffix": "px",
+        "min": 1,
+        "max": 160,
+        "step": 1
+      },
+      {
+        "id": "nixie.foxhole-planner.socket.release-buffer",
+        "name": "Release Buffer",
+        "description": "Extra distance a snap holds beyond the capture radius, expressed in pixels at 100% zoom in 2D/2.5D views.",
+        "group": "general",
+        "settingsPageSectionId": "viewport",
+        "scope": "user",
+        "type": "number",
+        "defaultValue": 14,
+        "suffix": "px",
+        "min": 0,
+        "max": 200,
+        "step": 1
+      },
+      {
         "id": "foxhole.structure.hideRoofs",
         "name": "Foxhole Structure Hide Roofs",
         "group": "foxhole.debug",
@@ -1251,7 +1335,7 @@
         "icon": "ph:plugs-connected",
         "tooltip": "Socket Snapping",
         "requiresEdit": true,
-        "action": {"type":"toggle-setting","settingId":"foxhole.viewport.socketSnapping"}
+        "action": {"type":"settings-menu","settingIds":["foxhole.viewport.socketSnapping","nixie.foxhole-planner.socket.minimum-capture","nixie.foxhole-planner.socket.maximum-capture","nixie.foxhole-planner.socket.screen-capture","nixie.foxhole-planner.socket.vertical-capture","nixie.foxhole-planner.socket.other-connector-capture","nixie.foxhole-planner.socket.release-buffer"],"separatorBefore":"nixie.foxhole-planner.socket.minimum-capture"}
       }
     ],
     "commands": [
@@ -2227,6 +2311,7 @@
         "contractVersion": 1,
         "id": "spline-socket-snapping",
         "systemId": "transforms.spline-socket-snapping",
+        "settingIds": ["nixie.foxhole-planner.socket.minimum-capture","nixie.foxhole-planner.socket.maximum-capture","nixie.foxhole-planner.socket.screen-capture","nixie.foxhole-planner.socket.vertical-capture","nixie.foxhole-planner.socket.other-connector-capture","nixie.foxhole-planner.socket.release-buffer"],
         "geometryGestures": true,
         "enabledSettingId": "foxhole.viewport.socketSnapping",
         "match": {"ownerId":"nixie.foxhole-planner","componentId":"spline-connector"},
@@ -2236,6 +2321,7 @@
         "contractVersion": 1,
         "id": "connector-socket-snapping",
         "systemId": "transforms.connector-socket-snapping",
+        "settingIds": ["nixie.foxhole-planner.socket.minimum-capture","nixie.foxhole-planner.socket.maximum-capture","nixie.foxhole-planner.socket.screen-capture","nixie.foxhole-planner.socket.vertical-capture","nixie.foxhole-planner.socket.other-connector-capture","nixie.foxhole-planner.socket.release-buffer"],
         "geometryGestures": true,
         "enabledSettingId": "foxhole.viewport.socketSnapping",
         "match": {"ownerId":"nixie.foxhole-planner","componentId":"connector"},
@@ -2245,6 +2331,7 @@
         "contractVersion": 1,
         "id": "socket-snapping",
         "systemId": "transforms.socket-snapping",
+        "settingIds": ["nixie.foxhole-planner.socket.minimum-capture","nixie.foxhole-planner.socket.maximum-capture","nixie.foxhole-planner.socket.screen-capture","nixie.foxhole-planner.socket.vertical-capture","nixie.foxhole-planner.socket.release-buffer"],
         "enabledSettingId": "foxhole.viewport.socketSnapping",
         "match": {"ownerId":"nixie.foxhole-planner","componentId":"socket-attachments"},
         "candidateQuery": {"worldRadius":4096,"maxCandidates":256,"includeReferencedEntities":true,"spatialCoreOnly":true,"match":{"ownerId":"nixie.foxhole-planner","componentId":"socket-attachments"}}

@@ -654,11 +654,11 @@ test('moving a structure preserves its attached connector and carries the endpoi
     const connected = pipe('pipe', 100);
     connected.components[1]!.data.startAttachmentNodeId = 'target';
     connected.components[1]!.data.startAttachmentSocketName = 'BackSocket';
-    const result = finalizeFoxholeSceneV2Transform({ contractVersion: 1, entityId: 'target', transform: { x: 140, y: 20, rotation: 0, scaleX: 1, scaleY: 1 }, context: { contractVersion: 1, entities: [moving, connected] } });
+    const result = finalizeFoxholeSceneV2Transform({ contractVersion: 1, entityId: 'target', transform: { x: 140, y: 80, rotation: 0, scaleX: 1, scaleY: 1 }, context: { contractVersion: 1, entities: [moving, connected] } });
     const geometry = result.transaction!.operations.find(operation => operation.entityId === 'pipe');
     assert.ok(geometry?.op === 'patch');
     assert.equal(geometry.set?.startX, 140);
-    assert.equal(geometry.set?.startY, 20);
+    assert.equal(geometry.set?.startY, 80);
     assert.equal(result.transaction!.operations.some(operation => operation.entityId === 'target'), false);
 });
 
@@ -738,8 +738,8 @@ test('moving an attached structure clears the original sockets before it can sna
         assert.equal(operation.op, 'patch');
         assert.deepEqual(operation.set?.attachments, []);
     }
-    assert.equal(drag(53).snap, undefined);
-    const returning = drag(55);
+    assert.equal(drag(86).snap, undefined);
+    const returning = drag(87);
     assert.deepEqual(returning.transform, { x: 0, y: 0 });
     assert.ok(returning.snap);
 
@@ -800,10 +800,10 @@ test('foundation placement holds the acquired edge beyond the capture radius and
     assert.equal(acquired.transform.x, 320);
     assert.equal(acquired.snap?.points.length, 2);
     assert.ok(acquired.snap);
-    assert.equal(place(345).transform.x, 345, 'the original capture radius still applies');
-    assert.deepEqual(place(345, acquired.snap.id).snap, acquired.snap);
-    assert.equal(place(345, acquired.snap.id).transform.x, 320);
-    assert.equal(place(351, acquired.snap.id).snap, undefined);
+    assert.equal(place(377).transform.x, 377, 'the gap exceeds capture');
+    assert.deepEqual(place(377, acquired.snap.id).snap, acquired.snap);
+    assert.equal(place(377, acquired.snap.id).transform.x, 320);
+    assert.equal(place(391, acquired.snap.id).snap, undefined);
     assert.equal(place(336, acquired.snap.id, false).snap, undefined);
     context.entities = [moving];
     assert.equal(place(336, acquired.snap.id).snap, undefined, 'a removed neighbor cannot be retained');
@@ -835,24 +835,75 @@ test('large foundation seams report every joined socket to a host that supports 
     assert.deepEqual(full.transaction?.operations, legacy.transaction?.operations);
 });
 
-test('structure capture uses 12 screen pixels and caps world reach in placement and drag', () => {
-    const moving = structure('moving', 0), target = structure('target', 0);
-    for (const entity of [moving, target]) entity.components[1]!.data.assetId = 'foundation012x2t3';
+test('circular socket capture grows with zoom-out and keeps the vertical limit fixed', () => {
+    const moving = structure('moving', 0), target = structure('target', 160);
     for (const interaction of ['placement', 'planar-translation'] as const) {
-        const resolve = (offset: number, renderScale: number) => finalizeFoxholeSceneV2Transform({
-            contractVersion: 1, entityId: moving.entityId, interaction,
-            transform: { x: 320 + offset, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
-            context: { contractVersion: 1, entities: [moving, target], viewport: { renderScale },
-                settings: { 'nixie.scene.snapFeedback': true } },
-        }).transform.x;
-        assert.equal(resolve(11, 1), 320);
-        assert.equal(resolve(13, 1), 333);
-        assert.equal(resolve(30, 1 / 0.38), 320);
-        assert.equal(resolve(33, 1 / 0.38), 353);
-        assert.equal(resolve(59, 10), 320);
-        assert.equal(resolve(61, 10), 381);
+        for (const [renderScale, reach] of [[0.05, 56], [1, 56], [3, 72], [10, 120]] as const) {
+            const resolve = (offset: number, previousSnapId?: string, y = 0) => finalizeFoxholeSceneV2Transform({
+                contractVersion: 1, entityId: moving.entityId, interaction, previousSnapId,
+                transform: { x: -offset, y, rotation: 0, scaleX: 1, scaleY: 1 },
+                context: { contractVersion: 1, entities: [moving, target], viewport: { renderScale },
+                    settings: { 'nixie.scene.snapFeedback': true } },
+            });
+            const captured = resolve(reach);
+            assert.equal(captured.transform.x, 0);
+            assert.ok(captured.snap?.id);
+            assert.equal(resolve(reach + 1).snap, undefined);
+            assert.equal(resolve(reach + 14, captured.snap.id).transform.x, 0);
+            assert.equal(resolve(reach + 15, captured.snap.id).snap, undefined);
+            assert.equal(resolve(0, undefined, reach).transform.y, 0);
+            assert.equal(resolve(0, undefined, reach + 1).snap, undefined);
+            assert.equal(resolve(-reach).transform.x, 0);
+            target.components.push({ ownerId: 'nixie.core', componentId: 'spatial-transform', version: 1,
+                definitionAvailable: true, data: { elevation: 41 } });
+            assert.equal(resolve(0).snap, undefined);
+            target.components.pop();
+        }
     }
 });
+
+test('whole-object capture chooses the closest socket before retaining a lock', () => {
+    const moving = structure('moving', 0);
+    const first = structure('first', 160), second = structure('second', 200);
+    const move = (x: number, previousSnapId?: string) => finalizeFoxholeSceneV2Transform({
+        contractVersion: 1, entityId: moving.entityId, interaction: 'planar-translation', previousSnapId,
+        transform: { x, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+        context: { contractVersion: 1, entities: [moving, first, second], settings: { 'nixie.scene.snapFeedback': true } },
+    });
+    const acquired = move(0);
+    assert.ok(acquired.snap);
+    assert.equal(move(-70, acquired.snap.id).snap?.id, acquired.snap.id, 'retain the lock outside capture');
+    assert.equal(move(10, acquired.snap.id).snap?.id, acquired.snap.id, 'retain the closest socket');
+    const switched = move(30, acquired.snap.id);
+    assert.equal(switched.transform.x, 40);
+    assert.ok(switched.snap && switched.snap.id !== acquired.snap.id);
+});
+
+test('numeric socket settings control both capture radii and the release buffer', () => {
+    const moving = structure('moving', 0), target = structure('target', 160);
+    const move = (x: number, minimum: string, release: string, previousSnapId?: string, renderScale = 0.05) => finalizeFoxholeSceneV2Transform({
+        contractVersion: 1, entityId: moving.entityId, interaction: 'planar-translation', previousSnapId,
+        transform: { x, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+        context: { contractVersion: 1, entities: [moving, target], viewport: { renderScale }, settings: {
+            'nixie.scene.snapFeedback': true,
+            'nixie.foxhole-planner.socket.minimum-capture': minimum, 'nixie.foxhole-planner.socket.release-buffer': release,
+            'nixie.foxhole-planner.socket.maximum-capture': '90', 'nixie.foxhole-planner.socket.screen-capture': '30',
+            'nixie.foxhole-planner.socket.vertical-capture': '36',
+        } },
+    });
+    assert.equal(move(-30, '25', '25').snap, undefined);
+    assert.ok(move(-60, '72', '25').snap);
+    const snapped = move(-55, '56', '8');
+    assert.ok(snapped.snap);
+    assert.equal(move(-65, '56', '8', snapped.snap.id).snap, undefined);
+    assert.equal(move(-57, '56', '0', snapped.snap.id).snap, undefined);
+    const held = move(-65, '56', '28', snapped.snap.id);
+    assert.equal(held.snap?.id, snapped.snap.id);
+    assert.ok(move(-59, '25', '25', undefined, 2).snap);
+    assert.equal(move(-61, '25', '25', undefined, 2).snap, undefined);
+    assert.equal(move(-91, '25', '25', undefined, 10).snap, undefined);
+});
+
 
 test('a foundation connects every aligned neighbor and clears every reciprocal link on detach', () => {
     const moving = structure('moving', 320), left = structure('left', 0), above = structure('above', 320);
@@ -1199,6 +1250,82 @@ test('placing the first pipe endpoint points the draft straight out of the snapp
     assert.ok(Math.abs(Number(geometry.startRotation) - Math.PI / 2) < 1e-8);
     assert.ok(Math.abs(Number(geometry.endX) - Number(geometry.startX)) < 1e-8);
     assert.ok(Math.abs(Number(geometry.endY) - Number(geometry.startY) - 48) < 1e-8);
+});
+
+test('a pipe endpoint uses the shared zoom-scaled capture and release ranges', () => {
+    const moving = pipe('pipe', 0);
+    const facility = structure('facility', 100);
+    facility.components[1]!.data.assetId = 'facilitytransferliquid';
+    const input = assets.facilitytransferliquid!.buildSockets.find(socket => socket.name === 'PipeInput0')!;
+    const [x, y, z] = createFoxholeSpatialProjection([facility]).toWorld(facility, [input.x, input.y, input.z ?? 0]);
+    const move = (offset: number, previousSnapId?: string, phase: 'preview' | 'commit' = 'preview',
+        neighbors: NixieComponentEntitySnapshotV1[] = [], renderScale = 0.05, dz = 0) => finalizeFoxholeSceneV2Transform({
+        contractVersion: 1, entityId: moving.entityId, interaction: 'placement', previousSnapId,
+        transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+        geometryGesture: { phase, handleId: 'start', snappingEnabled: true, worldPoint: { x: x - offset, y, z: z + dz }, hoveredEntityIds: [] },
+        context: { contractVersion: 1, entities: [moving, facility, ...neighbors], viewport: { renderScale },
+            settings: { 'nixie.scene.snapFeedback': true } },
+    });
+    for (const [scale, capture] of [[0.05, 56], [3, 72], [10, 120]] as const) {
+        const release = capture + 14;
+        assert.equal(move(capture + 1, undefined, 'preview', [], scale).snap, undefined);
+        assert.ok(move(0, undefined, 'preview', [], scale, 39).snap);
+        assert.equal(move(0, undefined, 'preview', [], scale, 41).snap, undefined);
+        const acquired = move(capture - 1, undefined, 'preview', [], scale);
+        assert.ok(acquired.snap);
+        const held = move(release - 1, acquired.snap.id, 'commit', [], scale);
+        assert.deepEqual(held.snap, acquired.snap);
+        const link = held.transaction?.operations.find(op => op.entityId === moving.entityId && op.op === 'patch');
+        assert.ok(link?.op === 'patch');
+        assert.equal(link.set?.startAttachmentSocketName, 'PipeInput0');
+        const released = move(release + 1, acquired.snap.id, 'preview', [], scale);
+        assert.equal(released.snap, undefined);
+        assert.deepEqual(move(0, acquired.snap.id, 'preview', [], scale, 53).snap, acquired.snap);
+        assert.equal(move(0, acquired.snap.id, 'preview', [], scale, 55).snap, undefined);
+    }
+    const acquired = move(55);
+    assert.ok(acquired.snap);
+    const neighbor = structure('neighbor', 60);
+    neighbor.components[1]!.data.assetId = 'facilitytransferliquid';
+    assert.deepEqual(move(10, acquired.snap.id, 'preview', [neighbor]).snap, acquired.snap);
+    const switched = move(31, acquired.snap.id, 'preview', [neighbor]);
+    assert.ok(switched.snap && switched.snap.id !== acquired.snap.id, 'the closer capture beats a lock inside capture');
+    assert.equal(move(62, acquired.snap.id, 'preview', [neighbor]).snap?.id, switched.snap.id,
+        'capture also beats a lock in the outer release range');
+});
+
+test('picking up a connected pipe anchor starts inside release tolerance before any new capture', () => {
+    const moving = pipe('pipe', 0);
+    const facility = structure('facility', 100);
+    facility.components[1]!.data.assetId = 'facilitytransferliquid';
+    const input = assets.facilitytransferliquid!.buildSockets.find(socket => socket.name === 'PipeInput0')!;
+    const [x, y, z] = createFoxholeSpatialProjection([facility]).toWorld(facility, [input.x, input.y, input.z ?? 0]);
+    Object.assign(moving.components[1]!.data, { startAttachmentNodeId: facility.entityId, startAttachmentSocketName: input.name,
+        startX: x, startY: y, startZ: z, endX: x - 100, endY: y });
+    const move = (offset: number, initial: boolean, phase: 'preview' | 'commit', snappingEnabled = true, rawOffset?: number) => finalizeFoxholeSceneV2Transform({
+        contractVersion: 1, entityId: moving.entityId, interaction: 'transform',
+        transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+        geometryGesture: { phase, handleId: 'start', snappingEnabled, worldPoint: { x: x - offset, y, z }, hoveredEntityIds: [] },
+        context: { contractVersion: 1, entities: [moving, facility], viewport: { renderScale: 0.05 },
+            settings: { 'nixie.scene.snapFeedback': true, 'nixie.scene.retainInitialConnection': initial,
+                ...(rawOffset === undefined ? {} : { 'nixie.scene.rawAnchorPoint': `${x - rawOffset},${y}` }) } },
+    });
+    for (const phase of ['preview', 'commit'] as const) {
+        const held = move(65, true, phase);
+        assert.ok(held.snap);
+        const released = move(71, true, phase);
+        assert.equal(released.snap, undefined);
+        const detach = released.transaction?.operations.find(op => op.entityId === moving.entityId && op.op === 'patch');
+        assert.ok(detach?.op === 'patch' && detach.unset?.includes('startAttachmentNodeId'));
+        assert.ok(move(73, true, phase, true, 65).snap, 'a grid point outside release cannot break the lock early');
+        const rawReleased = move(65, true, phase, true, 73);
+        assert.equal(rawReleased.snap, undefined, 'a grid point inside release cannot keep the lock past the ring');
+        assert.deepEqual(rawReleased.transaction?.operations, move(65, false, phase).transaction?.operations,
+            'after release, the endpoint falls back to grid placement');
+        assert.equal(move(65, false, phase).snap, undefined, 'returning to the release-only range does not reacquire');
+        assert.equal(move(65, true, phase, false).snap, undefined, 'Shift bypasses the pickup lock');
+        assert.ok(move(40, false, phase).snap, 'returning to capture can reacquire');
+    }
 });
 
 test('an underground pipe keeps the snapped second endpoint facing in both render modes', () => {
