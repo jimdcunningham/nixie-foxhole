@@ -192,10 +192,14 @@ test('standalone wreck identities accept blueprint styling', () => {
     assert.equal(renderFoxholeSceneV2Entity(entity).spatial?.modelMaterial, undefined);
 });
 
-test('sprite-only structures keep their 2D blueprint art and tint the spatial fallback separately', () => {
+test('sprite-only structures keep their 2D blueprint art and tint the spatial fallback separately', t => {
+    const assetId = 'shippable';
+    const asset = metadata[assetId]!;
+    metadata[assetId] = { ...asset, model: undefined };
+    t.after(() => { metadata[assetId] = asset; });
     const entity: NixieComponentEntitySnapshotV1 = { entityId: 'flat-blueprint', revision: 1,
         components: [{ ownerId: 'nixie.foxhole-planner', componentId: 'asset', version: 1, definitionAvailable: true,
-            data: { catalogId: 'foxhole.structures', assetId: 'shippable' } },
+            data: { catalogId: 'foxhole.structures', assetId } },
         { ownerId: 'nixie.foxhole-planner', componentId: 'appearance', version: 1, definitionAvailable: true,
             data: { blueprint: true } }] };
     const plan = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(entity, {
