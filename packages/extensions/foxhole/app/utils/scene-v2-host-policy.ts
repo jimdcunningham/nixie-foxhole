@@ -9,10 +9,14 @@ import { regionIdForKey } from '../../../../foxhole-world/runtime/region-id.mjs'
 import { FOXHOLE_SCENE_FACTION_SETTING_ID, normalizeFoxholeSceneFaction } from './scene-faction.ts';
 
 const OWNER_ID = 'nixie.foxhole-planner';
+const foundationCandidateProjection = { stationaryComponentIds: ['asset', 'appearance'], retainReferencedComponentId: 'spline-connector' };
 export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
     ownerId: OWNER_ID,
     legacyCapabilities: foxholeLegacyEditingCapabilities,
     rail: foxholeRailPresentation,
+    inspectorSpatialCandidateProjection(finalizerId, systemId) {
+        if (finalizerId === 'align-to-foundation' && systemId === 'transforms.align-to-foundation') return foundationCandidateProjection;
+    },
     transformSettings(readSetting) {
         if (readSetting('foxhole.map.enabled') !== true) return {};
         const regions = String(readSetting('foxhole.map.regionKeys') ?? '').split(',').map(key => key.trim());
