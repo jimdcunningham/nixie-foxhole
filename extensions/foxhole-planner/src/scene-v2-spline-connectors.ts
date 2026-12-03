@@ -13,7 +13,7 @@ import type { FoxholeSceneV2AssetMetadata, FoxholeSceneV2VisualMetadata } from '
 import { isFoxholeReferenceRoad, requiresStraightConnectorSocketAlignment, resolveConnectorBehavior } from './connector-behavior.ts';
 import { resolveIntervalMarkerVariantIds } from './interval-marker-variants.ts';
 import { isBarbedWireFence, resolveBarbedWireFencePosts } from './barbed-wire-fence.ts';
-import { isWaterWallSpline, resolveWaterWallBuoys, resolveWaterWallNetInsets } from './water-wall-spline.ts';
+import { isWaterWallSpline, resolveWaterWallStations } from './water-wall-spline.ts';
 import { resolveFoxholePowerlineStroke } from './powerline-stroke.ts';
 import { buildSplineRibbonMeshData, resolveConnectorSplineTextureSlicing, resolveSpanTrimSocketInset, resolveTrimSocketAnchor } from './spline-ribbon-mesh.ts';
 import { foxholePipelineMinBuffer, foxholeSceneV2ConnectorConstraints, foxholeSceneV2ConnectorEndpoints, foxholeSceneV2GeometryLayer, isFoxholeConnectorLengthInvalid, isFoxholeRailCurveInvalid, sampleFoxholeSceneV2Connector, useFoxholeConnectorOverstretchPreview } from './scene-v2-connector-path.ts';
@@ -165,9 +165,12 @@ function buildSplineRibbon(
     const repeatLength = style === 'straight-telescoping' && !layeredWall && (primaryConfig?.interval ?? 0) > 0
         ? primaryConfig!.interval
         : visual.width;
-    // The wire reaches the handle centers; centered posts paint over its ends.
-    const insets = isWaterWallSpline(data.foxholeKey)
-        ? resolveWaterWallNetInsets({ x: data.startX, y: data.startY }, { x: data.endX, y: data.endY }, rawMeshConfig(asset?.connector?.meshConfigs[1]))
+    const pathSample = sampleFoxholeSceneV2Connector(data, asset);
+    const waterWall = isWaterWallSpline(data.foxholeKey);
+    const endBuoy = waterWall ? resolveWaterWallStations(pathSample.totalLength, data.maxLength, asset?.connector)?.buoys.at(-1) : undefined;
+    if (waterWall && endBuoy === undefined) return null;
+    const insets = endBuoy !== undefined
+        ? { startInset: 0, endInset: Math.max(0, pathSample.totalLength - endBuoy) }
         : id !== 'spline-connector-span' || behavior.fieldConnectorSpan || layeredWall
         || data.foxholeKey === 'barbedwirespline' || isBarbedWireFence(data.foxholeKey)
         ? { startInset: 0, endInset: 0 }
@@ -178,7 +181,7 @@ function buildSplineRibbon(
     const railRibbonCount = behavior.railTrack
         ? [asset?.renderLayers.span, asset?.renderLayers.underlay].filter(layer => layer && layer.width > 0 && layer.height > 0).length
         : 0;
-    const geometry = buildSplineRibbonMeshData({ spanLayer: rawLayer, pathSample: sampleFoxholeSceneV2Connector(data, asset),
+    const geometry = buildSplineRibbonMeshData({ spanLayer: rawLayer, pathSample,
         textureMapping: { repeatLength }, textureMaterialScale: primaryConfig?.materialScale, ...insets,
         // Rails and ballast share the plan budget. Each ribbon has two vertices
         // per section and six indices per segment.
@@ -261,10 +264,14 @@ function buildIntervalMarkers(data: FoxholeSceneV2SplineConnectorData, asset: Fo
         }
     }
     if (isWaterWallSpline(data.foxholeKey)) {
-        for (const sample of resolveWaterWallBuoys(
-            { x: data.startX, y: data.startY }, { x: data.endX, y: data.endY }, raw.meshConfigs[1],
-        )) {
-            append(sample, sample.role === 'front' ? asset?.renderLayers.fronttrim : asset?.renderLayers.backtrim, 'buoy');
+        const stations = resolveWaterWallStations(path.totalLength, data.maxLength, connector);
+        if (stations && path.totalLength > 0) {
+            const rotation = Math.atan2(data.endY - data.startY, data.endX - data.startX);
+            for (const distance of [0, ...stations.buoys]) {
+                const t = distance / path.totalLength;
+                append({ x: data.startX + (data.endX - data.startX) * t, y: data.startY + (data.endY - data.startY) * t, rotation },
+                    distance > 0 && distance === stations.buoys.at(-1) ? asset?.renderLayers.fronttrim : asset?.renderLayers.backtrim, 'buoy');
+            }
         }
     }
     if (isBarbedWireFence(data.foxholeKey)) {

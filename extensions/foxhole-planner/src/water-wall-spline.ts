@@ -1,5 +1,30 @@
+import { resolveMeshConfigIntervalMarkerDistances } from './interval-marker-distances.ts';
+import type { FoxholeSceneV2ConnectorMetadata, FoxholeSceneV2ConnectorMeshMetadata } from './scene-v2-asset-metadata.ts';
+
 export function isWaterWallSpline(foxholeKey?: string): boolean {
     return String(foxholeKey ?? '').trim().toLowerCase() === 'waterwallsplinet1';
+}
+
+/** Scene V2 draws only complete bays in both planar artwork and spatial models. */
+export function resolveWaterWallStations(length: number, maxLength: number, connector?: FoxholeSceneV2ConnectorMetadata) {
+    const [net, buoy] = connector?.meshConfigs ?? [];
+    if (net?.mode !== 'interval' || buoy?.mode !== 'interval') return undefined;
+
+    const intervalStations = (config: FoxholeSceneV2ConnectorMeshMetadata, spanLength: number) =>
+        resolveMeshConfigIntervalMarkerDistances({
+            interval: config.interval / 0.32,
+            startOffset: config.startOffset / 0.32,
+            endOffset: config.endOffset / 0.32,
+        }, spanLength)
+            .map(marker => marker.distance)
+            .filter(distance => distance <= spanLength - config.endOffset + 0.001)
+            .map(distance => Math.min(distance, spanLength));
+    const spanLength = Math.min(length, connector?.maxLengthCm === undefined ? maxLength : connector.maxLengthCm * 0.32);
+    const nets = intervalStations(net, spanLength);
+    const lastNet = nets.at(-1);
+    const buoys = lastNet === undefined ? [] : intervalStations(buoy, Math.min(spanLength, lastNet + net.endOffset))
+        .filter(distance => distance > 0);
+    return { nets, buoys, netOrigin: net.startOffset, buoyOrigin: buoy.startOffset };
 }
 
 interface WaterWallBuoy {
