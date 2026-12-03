@@ -5,11 +5,10 @@ import { renderFoxholeSpatialRepeats } from './scene-v2-spatial-repeats.ts';
 import { renderFoxholeStraightSpatialSpan } from './scene-v2-straight-spans.ts';
 import type { NixieComponentEntitySnapshotV1, NixieSpatialEndpointBindingsV1,
     NixieSpatialPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
-import { SPLINE_PATH_INVALID_TINT } from '@nixiejs/extension-sdk/scene-v2';
+import { FOXHOLE_SPATIAL_BLUEPRINT_COLOR, FOXHOLE_SPATIAL_INVALID_COLOR } from './scene-v2-tint.ts';
 import { isFoxholeConnectorLengthInvalid, sampleFoxholeSceneV2Connector, useFoxholeConnectorOverstretchPreview } from './scene-v2-connector-path.ts';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
-import { resolveFoxholePowerlineStroke } from './powerline-stroke.ts';
 
 /** Spatial geometry is derived from the same state and attachment-resolved path as the 2D view. */
 export function renderFoxholeSpatialConnector(entity: NixieComponentEntitySnapshotV1,
@@ -41,7 +40,7 @@ export function renderFoxholeSpatialConnector(entity: NixieComponentEntitySnapsh
         }).flat();
         if (distance < 1e-8) return undefined;
         return { contractVersion: 1, nodes: [{ id: 'power-cable', kind: 'tube', points, radius: 0.8,
-            color: invalid ? resolveFoxholePowerlineStroke(1, true).color : data.blueprint ? 0x335cff : data.tint ?? 0x191919, radialSegments: 12,
+            color: invalid ? FOXHOLE_SPATIAL_INVALID_COLOR : data.blueprint ? FOXHOLE_SPATIAL_BLUEPRINT_COLOR : data.tint ?? 0x191919, radialSegments: 12,
             motion: { kind: 'spring-sway', amplitude: Math.max(2, Math.min(12, distance * 0.025)), frequency: 0.42, phase },
             ...(data.endpointBindings && Object.keys(data.endpointBindings).length ? { endpointBindings: data.endpointBindings } : {}) }] };
     }
@@ -108,6 +107,6 @@ function renderSpatialInvalidSpan(data: FoxholeSceneV2SplineConnectorData & {
         return { contractVersion: 1, nodes: [] };
     }
     return { contractVersion: 1, nodes: [{ id: 'invalid-connector-span', kind: 'tube', points,
-        radius: 3, radialSegments: 8, color: SPLINE_PATH_INVALID_TINT,
+        radius: 3, radialSegments: 8, color: FOXHOLE_SPATIAL_INVALID_COLOR,
         ...(data.endpointBindings && Object.keys(data.endpointBindings).length ? { endpointBindings: data.endpointBindings } : {}) }] };
 }

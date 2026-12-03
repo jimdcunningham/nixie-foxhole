@@ -31,7 +31,7 @@ test('rail curves tighter than the catalog radius are red in the planar and spat
             assert.ok(span?.kind === 'mesh', key);
             assert.equal(span.tint, invalid ? SPLINE_PATH_INVALID_TINT : undefined, `${key} planar radius ${radius}`);
             assert.ok(plan.spatial?.nodes.some(node => node.id === 'rail-span'), key);
-            assert.equal(plan.spatial?.modelMaterial?.color, invalid ? SPLINE_PATH_INVALID_TINT : undefined, `${key} spatial radius ${radius}`);
+            assert.equal(plan.spatial?.modelMaterial?.color, invalid ? 0x641b27 : undefined, `${key} spatial radius ${radius}`);
         }
     }
 });

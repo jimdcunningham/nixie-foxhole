@@ -43,7 +43,8 @@ import { createFoxholeSpotlightBeamGraphics } from './spotlight-beam.ts';
 import { renderFoxholeConnectorGuides } from './scene-v2-connector-guides.ts';
 import { renderFoxholeConnectorSocketOverlays, renderFoxholeConnectorSpatialMarkers } from './scene-v2-connector-socket-overlays.ts';
 import { renderFoxholeStructureSocketOverlays, renderFoxholeSpatialSocketMarkers, resolveFoxholeSocketDisplayKind, resolveOccupiedSockets } from './scene-v2-socket-overlays.ts';
-import { parseNixieSpatialPlanV1, SPLINE_PATH_INVALID_TINT } from '@nixiejs/extension-sdk/scene-v2';
+import { parseNixieSpatialPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
+import { FOXHOLE_SPATIAL_BLUEPRINT_COLOR, FOXHOLE_SPATIAL_BLUEPRINT_SPRITE_TINT, FOXHOLE_SPATIAL_INVALID_COLOR } from './scene-v2-tint.ts';
 import { foxholePlanarBrightness, readFoxholeBrightness } from './scene-v2-brightness.ts';
 import { foxholeBakedTint } from './scene-v2-tint.ts';
 import type {
@@ -691,8 +692,12 @@ export function renderFoxholeSceneV2Entity(
         && (appearance.blueprint || spline?.data.blueprint === true)) {
         plan.spatial = {
             ...(plan.spatial ?? { contractVersion: 1, supplementModel: true, nodes: [] }),
-            modelMaterial: { color: 0x4f79c6, roughness: 0.6, metallic: 0 },
+            modelMaterial: { color: FOXHOLE_SPATIAL_BLUEPRINT_COLOR, roughness: 0.6, metallic: 0 },
         };
+    } else if (metadata && !metadata.model && !modelPath && appearance.blueprint
+        && context.settings?.['nixie.scene.modelTint'] === true) {
+        plan.spatial = { contractVersion: 1, nodes: [], ...plan.spatial, supplementModel: true,
+            model: null, modelTint: FOXHOLE_SPATIAL_BLUEPRINT_SPRITE_TINT };
     } else if (applyModelAppearance && supportsModelTint && context.settings?.['nixie.scene.modelTint'] === true) {
         const tint = appearance.tint ?? spline?.data.tint;
         if (typeof tint === 'number' && tint !== 0xffffff) {
@@ -827,7 +832,7 @@ function renderFoxholeSceneV2EntityPlan(
         const spatial = !appearance.destroyed ? renderFoxholeSpatialConnector(entity, spatialResolved, splineAsset, settings ?? {}, context.entities, overstretched) : undefined;
         if (spatial) {
             if (invalid && spatial.nodes.some(node => node.kind === 'model-path')) {
-                spatial.modelMaterial = { color: trench ? 0xff4444 : SPLINE_PATH_INVALID_TINT, roughness: 0.6, metallic: 0 };
+                spatial.modelMaterial = { color: FOXHOLE_SPATIAL_INVALID_COLOR, roughness: 0.6, metallic: 0 };
             }
             spatial.markers = renderFoxholeConnectorSpatialMarkers(spatialResolved, splineAsset, attachments, settings ?? {});
         }

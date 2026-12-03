@@ -162,7 +162,7 @@ test('power spline blueprint rendering keeps the straight stroke despite socket 
         { op: 'stroke', color: 0x335cff, width: 3, alpha: 1, cap: 'round', join: 'round' },
     ]);
     const cable = plan.spatial?.nodes[0];
-    assert.equal(cable?.kind === 'tube' && cable.color, 0x335cff);
+    assert.equal(cable?.kind === 'tube' && cable.color, 0x333f70);
 });
 
 test('render layers use their own default offsets instead of inheriting the composite sprite origin', () => {

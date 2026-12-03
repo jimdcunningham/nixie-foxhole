@@ -47,7 +47,7 @@ test('power cable follows real pole and facility sockets, retains heights and re
     entities.push(obstacle);
     const blocked = render();
     assert.equal(blocked.kind, 'tube');
-    assert.equal(blocked.kind === 'tube' && blocked.color, FOXHOLE_POWERLINE_INVALID_COLOR,
+    assert.equal(blocked.kind === 'tube' && blocked.color, 0x641b27,
         'an unrelated authored footprint invalidates the 3D cable');
     const planar = renderFoxholeSceneV2Entity(cable, { contractVersion: 1, entities }).root.children
         .find(candidate => candidate.kind === 'graphics');
@@ -208,6 +208,7 @@ test('an attached ground pipe shares length feedback with both spatial views and
     const heading = endRotation + Math.PI;
     Object.assign(spline, { startX: endX - 300 * Math.cos(heading), startY: endY - 300 * Math.sin(heading), startRotation: heading });
     const transform = refinery.components.find(component => component.componentId === 'transform')!.data;
+    const spatialInvalidTint = 0x641b27;
     for (const [length, invalid] of [[48, true], [300, false], [640, false], [641, true], [2300, true], [10000, true], [300, false]] as const) {
         Object.assign(transform, { x: (length - 300) * Math.cos(heading), y: (length - 300) * Math.sin(heading) });
         const plan = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(pipe, context));
@@ -216,8 +217,8 @@ test('an attached ground pipe shares length feedback with both spatial views and
             : node.kind === 'graphics' && node.commands.some(command => command.op === 'stroke' && command.color === SPLINE_PATH_INVALID_TINT));
         const path = plan.spatial?.nodes[0];
         assert.equal(planar, invalid, 'flat validity at ' + length);
-        assert.equal(path?.kind === 'tube' ? path.color === SPLINE_PATH_INVALID_TINT
-            : plan.spatial?.modelMaterial?.color === SPLINE_PATH_INVALID_TINT, invalid, 'spatial validity at ' + length);
+        assert.equal(path?.kind === 'tube' ? path.color === spatialInvalidTint
+            : plan.spatial?.modelMaterial?.color === spatialInvalidTint, invalid, 'spatial validity at ' + length);
         assert.ok(path?.kind !== 'line' && path?.endpointBindings?.end?.entityId === refinery.entityId);
     }
 });
@@ -228,5 +229,5 @@ test('short overhead pipe previews remain valid plans when the two fittings over
     spline.endX = 128;
     const plan = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(pipe));
     const path = plan.spatial?.nodes[0];
-    assert.equal(path?.kind === 'tube' && path.color, SPLINE_PATH_INVALID_TINT);
+    assert.equal(path?.kind === 'tube' && path.color, 0x641b27);
 });
