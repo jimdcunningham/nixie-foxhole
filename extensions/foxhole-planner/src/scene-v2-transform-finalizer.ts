@@ -33,6 +33,8 @@ import type {
     FoxholeSceneV2BuildSocketMetadata,
 } from './scene-v2-asset-metadata.ts';
 
+import type { FoxholeSnapDebug, FoxholeSnapResult } from './snap-debug.ts';
+
 export const FOXHOLE_SCENE_V2_TRANSFORM_FINALIZER_SYSTEM_ID = 'transforms.socket-snapping';
 
 const FOXHOLE_OWNER_ID = 'nixie.foxhole-planner';
@@ -45,7 +47,7 @@ const MAX_FACING_ERROR = 8 * Math.PI / 180;
 const FOUNDATION_MASK = 8n;
 const assets = foxholeSceneV2Assets as Record<string, FoxholeSceneV2AssetMetadata>;
 
-const socketPoint = ([x, y, z]: SpatialPoint) => ({ x, y, z });
+const snapDebugPoint = ([x, y, z]: SpatialPoint) => ({ x, y, z });
 
 interface Matrix {
     a: number;
@@ -533,8 +535,10 @@ function carriedConnectorPatches(moved: NixieComponentEntitySnapshotV1,
     return patches;
 }
 
-function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: NixieComponentEntitySnapshotV1): NixieTransformFinalizeResultV1 {
+function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: NixieComponentEntitySnapshotV1): FoxholeSnapResult {
     const entities = request.context.entities;
+    const snapDebug: FoxholeSnapDebug | undefined = request.context.settings?.['nixie.scene.snapDebug'] === true
+        && request.snappingEnabled !== false ? { probes: [], targets: [] } : undefined;
     const connector = connectorComponent(moved)!;
     const gesture = request.geometryGesture;
     const canSnap = request.snappingEnabled !== false && (!gesture || gesture.snappingEnabled);
@@ -732,7 +736,8 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
                 const retained = isRetainedEndpoint(endpoint.role, target);
                 const outsideCursor = cursor !== undefined && !power && !insideSocketRange(cursor, target.world,
                     retained ? endpointRelease : endpointCapture, retained ? verticalRelease : verticalCapture);
-                if (outsideCursor) continue;
+                const showCandidate = snapDebug && snapDebug.targets.length < 512;
+                if (outsideCursor && !showCandidate) continue;
                 const key = target.entityId + ':' + target.socket.name;
                 const endpointLink = endpointAttachmentAt(entity, target.socket.name);
                 const fixedEnd = peer && connectorEndpoints(entity).find(value => value.socket.name === target.socket.name)?.role;
@@ -760,6 +765,8 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
                         || (lockedSocket && !aligned(lockedSocket.direction, dx, dy))
                         || reach < spline.minLength - 0.01 || reach > spline.maxLength + 0.01) continue;
                 }
+                if (showCandidate) snapDebug.targets.push(snapDebugPoint(target.world));
+                if (outsideCursor) continue;
                 eligible.push({ entityId: target.entityId, id: target.socket.name, position: power ? [target.world[0], target.world[1], 0] : target.world, target });
             }
         }
@@ -821,6 +828,12 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
         }
         const { moving, lockedSocket, placingFirstEnd, eligible } = eligibleTargets(endpoint);
         const proposedPoint = pose?.apply(moving.world) ?? moving.world;
+        const debugProbe: FoxholeSnapDebug['probes'][number] | undefined = snapDebug && canSnap ? {
+            ...snapDebugPoint(snapPoint ? [snapPoint.x, snapPoint.y, snapPoint.z ?? moving.world[2]] : proposedPoint),
+            capture: pose ? 1 : gesture ? endpointCapture : captureReach,
+            ...(power ? { planar: true } : !pose && (!gesture || pipeEndpoint) ? { verticalCapture: verticalCaptureReach } : {}),
+        } : undefined;
+        if (debugProbe) snapDebug!.probes.push(debugProbe);
         const requestedPort = power ? gesture?.connectionTarget : undefined;
         const nodeField = `${endpoint.role}AttachmentNodeId`;
         const socketField = `${endpoint.role}AttachmentSocketName`;
@@ -948,8 +961,10 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
             }
         }
         if (showEndpointSnap) {
-            const position = socketPoint(best.target.world);
+            const position = snapDebugPoint(best.target.world);
             endpointSnap = { id: endpointSnapId(endpoint.role, best.target), points: [position] };
+            if (debugProbe) snapDebug?.probes.push({ ...position, capture: 0, release: endpointRelease,
+                ...(power ? { planar: true } : { verticalRelease }) });
         }
         if (readFixedRailEndpoint(best.target.entityId)) {
             set[fixedField] = best.target.entityId;
@@ -1013,13 +1028,13 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
             ? { op: 'patch', entityId: entity.entityId, componentId: SOCKET_ATTACHMENTS_COMPONENT_ID, set: { attachments } }
             : { op: 'add', entityId: entity.entityId, componentId: SOCKET_ATTACHMENTS_COMPONENT_ID, data: { attachments } });
     }
-    return { contractVersion: 1, transform: finalizedTransform, ...(endpointSnap ? { snap: endpointSnap } : {}),
+    return { contractVersion: 1, transform: finalizedTransform, ...(endpointSnap ? { snap: endpointSnap } : {}), ...(snapDebug ? { snapDebug } : {}),
         ...(operations.length ? { transaction: { contractVersion: 1, transactionId: `connector-snap-${globalThis.crypto.randomUUID()}`, operations } } : {}) };
 }
 
 function finalizeFoxholeSceneV2TransformCore(
     request: NixieTransformFinalizeRequestV1 & { previousSnapId?: string; },
-): NixieTransformFinalizeResultV1 {
+): FoxholeSnapResult {
     const entities = request.context.entities;
     const moved = entities.find(entity => entity.entityId === request.entityId);
     if (moved && connectorComponent(moved)) {
@@ -1076,6 +1091,8 @@ function finalizeFoxholeSceneV2TransformCore(
     }) : [];
     let best: { moving: WorldSocket; target: WorldSocket; distance: number; score: number; snapId?: string; inCapture: boolean; } | null = null;
     const eligibleTargets: Array<{ target: WorldSocket; occupiedBy?: string }> = [];
+    const reportDebug = request.context.settings?.['nixie.scene.snapDebug'] === true;
+    const debugTargets: WorldSocket[] = [];
     const isDeparting = (moving: WorldSocket, target: WorldSocket) => {
         if (!breakingAway) return false;
         const originalLink = attachmentAt(attachmentsByEntity.get(moving.entityId) ?? [], moving.socket.name);
@@ -1095,6 +1112,12 @@ function finalizeFoxholeSceneV2TransformCore(
         for (const target of targets) {
             const occupied = occupiedSocket(target.socket.name);
             eligibleTargets.push({ target, occupiedBy: occupied?.targetEntityId });
+            // Keep out-of-range sockets visible only when they could pair with this selection.
+            if (reportDebug && debugTargets.length < 512 && nearby(target.world, searchDistance + captureReach).some(({ socket: moving }) =>
+                (!occupied || occupied.targetEntityId === moving.entityId) && !isDeparting(moving, target)
+                && compatible(moving, target) > 0 && Math.abs(facingCorrection(moving, target)) <= MAX_MOVE_SNAP_ROTATION + 1e-8)) {
+                debugTargets.push(target);
+            }
             for (const { socket: moving } of nearby(target.world, searchDistance)) {
                 if (occupied && occupied.targetEntityId !== moving.entityId) {
                     continue;
@@ -1254,10 +1277,21 @@ function finalizeFoxholeSceneV2TransformCore(
             ? { op: 'patch', entityId, componentId: SOCKET_ATTACHMENTS_COMPONENT_ID, set: { attachments } }
             : { op: 'add', entityId, componentId: SOCKET_ATTACHMENTS_COMPONENT_ID, data: { attachments } });
     }
+    const breakawayProbes = reportDebug && searchForTargets ? originalSeams.slice(0, 512).map(({ target }) => ({
+        ...snapDebugPoint(target.world), capture: 0, release: breakawayDistance, planar: true,
+    })) : [];
     return {
         contractVersion: 1,
         transform: finalizedTransform,
         ...(best?.snapId && snapPoints.length ? { snap: { id: best.snapId, points: snapPoints } } : {}),
+        ...(searchForTargets && reportDebug ? { snapDebug: {
+            probes: [...breakawayProbes, ...availableSockets.slice(0, 512 - breakawayProbes.length).map(socket => {
+                const locked = pose && best?.moving === socket;
+                return { ...snapDebugPoint(socket.world), capture: captureReach, verticalCapture,
+                    ...(locked ? { release: releaseReach, verticalRelease } : {}) };
+            })],
+            targets: debugTargets.map(({ world }) => snapDebugPoint(world)),
+        } } : {}),
         ...(operations.length
             ? {
                 transaction: {
@@ -1335,7 +1369,7 @@ function reconcileStructureAttachments(request: NixieTransformFinalizeRequestV1)
 
 export function finalizeFoxholeSceneV2Transform(
     request: NixieTransformFinalizeRequestV1 & { previousSnapId?: string; },
-): NixieTransformFinalizeResultV1 {
+): FoxholeSnapResult {
     const moved = request.context.entities.find(entity => entity.entityId === request.entityId);
     if (!moved || connectorComponent(moved) || !assetMetadata(moved)) {
         return finalizeFoxholeSceneV2TransformCore(request);

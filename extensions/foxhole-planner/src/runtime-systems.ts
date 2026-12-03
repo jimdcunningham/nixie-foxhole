@@ -4,6 +4,7 @@ import { buildFoxholeStatisticsReport } from './statistics-report.ts';
 import { prepareFoxholeCatalogLocale } from './catalog-localization.ts';
 import { renderFoxholePlanningMap } from './scene-v2-map-renderer.ts';
 import { renderFoxholePlanningGrid } from './scene-v2-map-grid.ts';
+import { fitSnapDebug, supportsSnapDebug } from './snap-debug.ts';
 import type { ConnectNixieExtensionOptions } from '@nixiejs/extension-sdk';
 import { parseNixieTransformFinalizeResultV1 } from '@nixiejs/extension-sdk/scene-v2';
 import { FOXHOLE_INSPECTOR_SYSTEM_ID, FOXHOLE_CONNECTOR_INSPECTOR_SYSTEM_ID, inspectFoxholeSceneV2Structure, inspectFoxholeSceneV2SplineConnector, inspectFoxholeSceneV2PlanningPath } from './scene-v2-inspector.ts';
@@ -33,16 +34,19 @@ function supportsSnapPoints(count: number): boolean {
 
 const supportsAllSnapPoints = supportsSnapPoints(9);
 const supportsSnapFeedback = supportsAllSnapPoints || supportsSnapPoints(1);
-
 const finalizeSocketTransform: typeof finalizeFoxholeSceneV2Transform = request => {
-    const settings = request.context.settings;
+    let settings = request.context.settings;
+    if (settings?.['nixie.scene.snapDebug'] && !supportsSnapDebug) {
+        settings = { ...settings, 'nixie.scene.snapDebug': false };
+        request = { ...request, context: { ...request.context, settings } };
+    }
     if (!settings?.['nixie.scene.snapFeedback'] || supportsAllSnapPoints
         || (supportsSnapFeedback && !settings['nixie.scene.snapFeedbackAll'])) {
-        return finalizeFoxholeSceneV2Transform(request);
+        return fitSnapDebug(finalizeFoxholeSceneV2Transform(request));
     }
-    return finalizeFoxholeSceneV2Transform({ ...request, context: { ...request.context, settings: {
+    return fitSnapDebug(finalizeFoxholeSceneV2Transform({ ...request, context: { ...request.context, settings: {
         ...settings, 'nixie.scene.snapFeedback': supportsSnapFeedback, 'nixie.scene.snapFeedbackAll': false,
-    } } });
+    } } }));
 };
 
 function withCatalogLocale<Request, Result>(provider: (request: Request) => Result, locale: (request: Request) => unknown) {

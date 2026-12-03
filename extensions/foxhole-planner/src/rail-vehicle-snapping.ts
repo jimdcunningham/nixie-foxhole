@@ -19,6 +19,7 @@ import { createFoxholeSpatialProjection } from './scene-v2-spatial-transforms.ts
 import type { FoxholeSpatialPoint } from './scene-v2-spatial-transforms.ts';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
+import { fitSnapDebug, supportsSnapDebug, type FoxholeSnapResult } from './snap-debug.ts';
 
 const SNAP_DISTANCE = 20;
 const PLACEMENT_SNAP_DISTANCE = 2 * UNITS_PER_METRE;
@@ -1156,7 +1157,7 @@ function buildRailConsist(rails: RunningRail[], anchor: DirectedRailLocation, an
     return { location: initial.location, engine, cannon, routes };
 }
 
-export function finalizeFoxholeRailVehicleSnap(request: Request): Result {
+export function finalizeFoxholeRailVehicleSnap(request: Request): FoxholeSnapResult {
     const { x, y, rotation } = request.transform;
     const preview = request.preview === true || request.geometryGesture?.phase === 'preview';
     const unchanged: Result = { contractVersion: 1, transform: { x, y } };
@@ -1401,11 +1402,20 @@ export function finalizeFoxholeRailVehicleSnap(request: Request): Result {
     const snapDistance = hoveredRail ? Infinity
         : request.interaction === 'placement' && gauge !== 'crane' ? PLACEMENT_SNAP_DISTANCE : SNAP_DISTANCE;
     const snapPoint = hoveredRail ? pointer!.worldPoint : { x: origin[0], y: origin[1], z: origin[2] };
+    const snapDebug: FoxholeSnapResult['snapDebug'] = supportsSnapDebug && request.context.settings?.['nixie.scene.snapDebug'] === true ? {
+        probes: Number.isFinite(snapDistance) ? [{ x: snapPoint.x, y: snapPoint.y, z: snapPoint.z ?? origin[2],
+            capture: snapDistance, planar: true }] : [], targets: [],
+    } : undefined;
     for (const rail of hoveredRail ? [hoveredRail] : rails) {
         const { points } = rail;
+        let debugPoint: { x: number; y: number; z: number; distance: number } | undefined;
         for (let index = 1; index < points.length; index++) {
             const start = points[index - 1]!, end = points[index]!;
             const nearest = nearestPointOnSegment(snapPoint, { x: start[0], y: start[1] }, { x: end[0], y: end[1] });
+            if (snapDebug && (!debugPoint || nearest.distance < debugPoint.distance)) {
+                debugPoint = { x: start[0] + (end[0] - start[0]) * nearest.t, y: start[1] + (end[1] - start[1]) * nearest.t,
+                    z: start[2] + (end[2] - start[2]) * nearest.t, distance: nearest.distance };
+            }
             if (!(nearest.distance <= snapDistance) || (best && nearest.distance > best.distance)) continue;
             const height = start[2] + (end[2] - start[2]) * nearest.t;
             const heightDifference = Math.abs(height - (snapPoint.z ?? origin[2]));
@@ -1413,9 +1423,14 @@ export function finalizeFoxholeRailVehicleSnap(request: Request): Result {
             if (Math.hypot(end[0] - start[0], end[1] - start[1]) < 1e-6) continue;
             best = { ...railLocation(rail, index, nearest.t), distance: nearest.distance, heightDifference };
         }
+        if (debugPoint && snapDebug && snapDebug.targets.length < 512) {
+            const { x, y, z } = debugPoint;
+            snapDebug.targets.push({ x, y, z });
+        }
     }
 
-    if (!best) return detach();
+    const debugResult = snapDebug ? { snapDebug } : {};
+    if (!best) return fitSnapDebug({ ...detach(), ...debugResult });
     // Either heading fits the track. Keep the vehicle facing the nearer direction.
     const reversed = Math.cos(fitBody(best).angle - rotation) < 0;
     let location: DirectedRailLocation = { ...best, step: reversed ? -1 : 1 };
@@ -1424,15 +1439,15 @@ export function finalizeFoxholeRailVehicleSnap(request: Request): Result {
     if (nearbyCoupler) {
         const { anchor, anchorSocket, movingSocket } = nearbyCoupler;
         const fitted = fitCoupledChassis(rails, anchor.location, anchor.chassis, anchorSocket, assetId, movingSocket);
-        if (!fitted) return detach();
+        if (!fitted) return fitSnapDebug({ ...detach(), ...debugResult });
         location = fitted.location;
     }
     if (pointer && gauge !== 'crane' && !railVehicleFits(assetId, rails, location, entities, original.entityId, projection)) {
-        return detach();
+        return fitSnapDebug({ ...detach(), ...debugResult });
     }
     const { local: point, angle } = fitBody(location, location.step);
     const heading = rotation + Math.atan2(Math.sin(angle - rotation), Math.cos(angle - rotation));
     const transaction = attachTrain(location, location.step, { portOwnerId: nearbyCoupler?.anchor.entity.entityId });
-    return { contractVersion: 1, transform: { x: point[0], y: point[1], elevation: point[2], rotation: heading },
-        ...(transaction ? { transaction } : {}) };
+    return fitSnapDebug({ contractVersion: 1, transform: { x: point[0], y: point[1], elevation: point[2], rotation: heading },
+        ...(transaction ? { transaction } : {}), ...debugResult });
 }

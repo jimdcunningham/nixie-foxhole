@@ -726,13 +726,18 @@ test('moving an attached structure clears the original sockets before it can sna
         const entity = operation.entityId === moving.entityId ? moving : target;
         entity.components[2]!.data.attachments = operation.set!.attachments;
     }
-    const drag = (travel: number) => finalizeFoxholeSceneV2Transform({ ...request, context: { ...request.context,
+    const drag = (travel: number, x = transform.x) => finalizeFoxholeSceneV2Transform({ ...request, transform: { ...transform, x }, context: { ...request.context,
         settings: { ...request.context.settings,
+            'nixie.scene.snapDebug': true,
             'nixie.scene.socketBreakawayTravel': String(travel), 'nixie.scene.socketBreakawayRenderScale': '3' } } });
 
     const pullingAway = drag(5);
     assert.deepEqual(pullingAway.transform, { x: 5, y: 0 });
     assert.equal(pullingAway.snap, undefined);
+    const releaseRing = { x: 80, y: 0, z: 0, capture: 0, release: 86, planar: true };
+    assert.deepEqual(pullingAway.snapDebug?.probes.find(probe => probe.capture === 0), releaseRing);
+    assert.deepEqual(drag(35, -35).snapDebug?.probes.find(probe => probe.capture === 0), releaseRing,
+        'the ring stays on the original seam and uses the drag-start zoom');
     assert.equal(pullingAway.transaction?.operations.length, 2);
     for (const operation of pullingAway.transaction!.operations) {
         assert.equal(operation.op, 'patch');
@@ -742,6 +747,7 @@ test('moving an attached structure clears the original sockets before it can sna
     const returning = drag(87);
     assert.deepEqual(returning.transform, { x: 0, y: 0 });
     assert.ok(returning.snap);
+    assert.equal(returning.snapDebug?.probes.some(probe => probe.capture === 0), false);
 
     const other = structure('other', -160);
     request.context.entities.push(other);
@@ -885,7 +891,7 @@ test('numeric socket settings control both capture radii and the release buffer'
         contractVersion: 1, entityId: moving.entityId, interaction: 'planar-translation', previousSnapId,
         transform: { x, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
         context: { contractVersion: 1, entities: [moving, target], viewport: { renderScale }, settings: {
-            'nixie.scene.snapFeedback': true,
+            'nixie.scene.snapFeedback': true, 'nixie.scene.snapDebug': true,
             'nixie.foxhole-planner.socket.minimum-capture': minimum, 'nixie.foxhole-planner.socket.release-buffer': release,
             'nixie.foxhole-planner.socket.maximum-capture': '90', 'nixie.foxhole-planner.socket.screen-capture': '30',
             'nixie.foxhole-planner.socket.vertical-capture': '36',
@@ -899,11 +905,60 @@ test('numeric socket settings control both capture radii and the release buffer'
     assert.equal(move(-57, '56', '0', snapped.snap.id).snap, undefined);
     const held = move(-65, '56', '28', snapped.snap.id);
     assert.equal(held.snap?.id, snapped.snap.id);
+    assert.ok(held.snapDebug?.probes.some(probe => probe.capture === 56 && probe.release === 84 && probe.verticalCapture === 36));
     assert.ok(move(-59, '25', '25', undefined, 2).snap);
     assert.equal(move(-61, '25', '25', undefined, 2).snap, undefined);
     assert.equal(move(-91, '25', '25', undefined, 10).snap, undefined);
 });
 
+test('socket diagnostics report world probes and candidates even when no socket captures', () => {
+    const moving = structure('moving', 0), target = structure('target', 160);
+    const request = { contractVersion: 1 as const, entityId: moving.entityId, interaction: 'planar-translation' as const,
+        transform: { x: -57, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+        context: { contractVersion: 1 as const, entities: [moving, target], viewport: { renderScale: 0.05 },
+            settings: { 'nixie.scene.snapFeedback': true, 'nixie.scene.snapDebug': true } } };
+    const miss = finalizeFoxholeSceneV2Transform(request);
+    assert.equal(miss.snap, undefined);
+    assert.ok(miss.snapDebug?.probes.some(point => point.x === 23 && point.capture === 56 && point.verticalCapture === 40));
+    assert.ok(miss.snapDebug?.targets.some(point => point.x === 80));
+    assert.deepEqual(miss.transform, { x: -57, y: 0 });
+    assert.equal(miss.snapDebug?.probes.some(point => point.release !== undefined), false);
+    const acquired = finalizeFoxholeSceneV2Transform({ ...request, transform: { ...request.transform, x: -55 } });
+    assert.ok(acquired.snap?.id);
+    const locked = acquired.snapDebug?.probes.filter(point => point.release !== undefined);
+    assert.equal(locked?.length, 1);
+    assert.equal(locked?.[0]?.release, 70);
+    assert.equal(locked?.[0]?.verticalRelease, 54);
+    const held = finalizeFoxholeSceneV2Transform({ ...request, previousSnapId: acquired.snap.id,
+        transform: { ...request.transform, x: -69 } });
+    assert.equal(held.snap?.id, acquired.snap.id);
+    assert.ok(held.snapDebug?.probes.some(point => point.release === 70));
+    const released = finalizeFoxholeSceneV2Transform({ ...request, previousSnapId: acquired.snap.id,
+        transform: { ...request.transform, x: -71 } });
+    assert.equal(released.snap, undefined);
+    assert.equal(released.snapDebug?.probes.some(point => point.release !== undefined), false);
+});
+
+test('dragging a foundation omits incompatible bunker and pipe sockets from both snapping and diagnostics', () => {
+    const moving = structure('moving-foundation', 0), peer = structure('other-foundation', 320);
+    for (const entity of [moving, peer]) entity.components[1]!.data.assetId = 'foundation012x2t3';
+    const bunker = structure('bunker', 160);
+    bunker.components[1]!.data.assetId = 'fortt3';
+    const pipeSegment = pipe('pipe', 160);
+    const snap = (entities: NixieComponentEntitySnapshotV1[]) => finalizeFoxholeSceneV2Transform({
+        contractVersion: 1, entityId: moving.entityId, interaction: 'planar-translation',
+        transform: { x: 1, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+        context: { contractVersion: 1, entities, settings: { 'nixie.scene.snapFeedback': true, 'nixie.scene.snapDebug': true } },
+    });
+    const incompatible = snap([moving, bunker, pipeSegment]);
+    assert.equal(incompatible.snap, undefined);
+    assert.equal(incompatible.transaction, undefined);
+    assert.deepEqual(incompatible.snapDebug?.targets, []);
+    const adjacent = snap([moving, peer]);
+    assert.ok(adjacent.snapDebug?.targets.length);
+    assert.ok(adjacent.snap);
+    assert.deepEqual(snap([moving, bunker, pipeSegment, peer]).snapDebug?.targets, adjacent.snapDebug.targets);
+});
 
 test('a foundation connects every aligned neighbor and clears every reciprocal link on detach', () => {
     const moving = structure('moving', 320), left = structure('left', 0), above = structure('above', 320);
@@ -1264,7 +1319,7 @@ test('a pipe endpoint uses the shared zoom-scaled capture and release ranges', (
         transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
         geometryGesture: { phase, handleId: 'start', snappingEnabled: true, worldPoint: { x: x - offset, y, z: z + dz }, hoveredEntityIds: [] },
         context: { contractVersion: 1, entities: [moving, facility, ...neighbors], viewport: { renderScale },
-            settings: { 'nixie.scene.snapFeedback': true } },
+            settings: { 'nixie.scene.snapFeedback': true, 'nixie.scene.snapDebug': true } },
     });
     for (const [scale, capture] of [[0.05, 56], [3, 72], [10, 120]] as const) {
         const release = capture + 14;
@@ -1273,6 +1328,9 @@ test('a pipe endpoint uses the shared zoom-scaled capture and release ranges', (
         assert.equal(move(0, undefined, 'preview', [], scale, 41).snap, undefined);
         const acquired = move(capture - 1, undefined, 'preview', [], scale);
         assert.ok(acquired.snap);
+        assert.equal(acquired.snapDebug?.probes[0]?.capture, capture);
+        assert.deepEqual(acquired.snapDebug?.probes.find(probe => probe.release !== undefined),
+            { ...acquired.snap.points[0], capture: 0, release, verticalRelease: 54 });
         const held = move(release - 1, acquired.snap.id, 'commit', [], scale);
         assert.deepEqual(held.snap, acquired.snap);
         const link = held.transaction?.operations.find(op => op.entityId === moving.entityId && op.op === 'patch');
@@ -1280,6 +1338,7 @@ test('a pipe endpoint uses the shared zoom-scaled capture and release ranges', (
         assert.equal(link.set?.startAttachmentSocketName, 'PipeInput0');
         const released = move(release + 1, acquired.snap.id, 'preview', [], scale);
         assert.equal(released.snap, undefined);
+        assert.equal(released.snapDebug?.probes.some(probe => probe.release !== undefined), false);
         assert.deepEqual(move(0, acquired.snap.id, 'preview', [], scale, 53).snap, acquired.snap);
         assert.equal(move(0, acquired.snap.id, 'preview', [], scale, 55).snap, undefined);
     }
@@ -1307,12 +1366,14 @@ test('picking up a connected pipe anchor starts inside release tolerance before 
         transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
         geometryGesture: { phase, handleId: 'start', snappingEnabled, worldPoint: { x: x - offset, y, z }, hoveredEntityIds: [] },
         context: { contractVersion: 1, entities: [moving, facility], viewport: { renderScale: 0.05 },
-            settings: { 'nixie.scene.snapFeedback': true, 'nixie.scene.retainInitialConnection': initial,
+            settings: { 'nixie.scene.snapFeedback': true, 'nixie.scene.snapDebug': true, 'nixie.scene.retainInitialConnection': initial,
                 ...(rawOffset === undefined ? {} : { 'nixie.scene.rawAnchorPoint': `${x - rawOffset},${y}` }) } },
     });
     for (const phase of ['preview', 'commit'] as const) {
         const held = move(65, true, phase);
         assert.ok(held.snap);
+        assert.deepEqual(held.snapDebug?.probes.find(probe => probe.release !== undefined),
+            { ...held.snap.points[0], capture: 0, release: 70, verticalRelease: 54 });
         const released = move(71, true, phase);
         assert.equal(released.snap, undefined);
         const detach = released.transaction?.operations.find(op => op.entityId === moving.entityId && op.op === 'patch');
