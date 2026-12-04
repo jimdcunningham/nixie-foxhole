@@ -6,6 +6,9 @@ import { FOXHOLE_LIGHTNING_POLYGON } from './scene-v2-socket-overlays.ts';
 import { foxholeProductionRecords, resolveFoxholeSdkProductionOrderLimit } from './production-statistics.ts';
 
 const CARGO_MAX_ITEMS = 256;
+const OVERLAY_FULL_SIZE_FRAME = 128;
+const OVERLAY_FULL_SIZE_BORDER = 3;
+const OVERLAY_MIN_BORDER = 1.25;
 const CARGO_FRAME_COLORS = { background: 0x191C21, border: 0x538EB4 };
 const PRODUCTION_FRAME_COLORS = { background: 0x191C1A, border: 0x22C55E };
 const OVERLAY_COLUMN_GAP = 12;
@@ -44,7 +47,7 @@ function cargoColumns(count: number): number {
 
 function resolveCargoSizing(count: number, width: number, height: number): CargoSizing {
     const base = count <= 1
-        ? { frame: 128, gap: 8 }
+        ? { frame: OVERLAY_FULL_SIZE_FRAME, gap: 8 }
         : count <= 3
             ? { frame: 80, gap: 8 }
             : { frame: 48, gap: 6 };
@@ -125,6 +128,8 @@ function renderOverlayCells(options: {
 }): NixieExtensionRenderNodeV1[] {
     const positions = cargoPositions(options.itemIds.length, options.sizing);
     const powerIconSize = options.sizing.inner * POWER_ICON_SIZE_RATIO;
+    const borderWidth = Math.max(OVERLAY_MIN_BORDER,
+        OVERLAY_FULL_SIZE_BORDER * options.sizing.frame / OVERLAY_FULL_SIZE_FRAME);
     return options.itemIds.map((itemId, index) => ({
         id: `${options.prefix}-${index + 1}`,
         kind: 'group' as const,
@@ -147,7 +152,7 @@ function renderOverlayCells(options: {
             }, {
                 op: 'stroke' as const,
                 color: options.colors.border,
-                width: 3,
+                width: borderWidth,
                 alpha: 0.9,
             }],
         }, itemId === POWER_OUTPUT ? {

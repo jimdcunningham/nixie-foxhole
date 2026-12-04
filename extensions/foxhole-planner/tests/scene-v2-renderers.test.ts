@@ -647,6 +647,7 @@ test('applies blueprint and custom appearance through bounded static render tran
 });
 
 test('renders persisted marked cargo as upright bounded item-icon tiles', () => {
+    const items = ['Diesel', 'Petrol', 'FlameAmmo', 'Coal'];
     const entity: Parameters<typeof renderFoxholeSceneV2Entity>[0] = {
         entityId: 'cargo-1',
         revision: 1,
@@ -661,7 +662,7 @@ test('renders persisted marked cargo as upright bounded item-icon tiles', () => 
             componentId: 'cargo',
             version: 1,
             definitionAvailable: true,
-            data: { items: ['Diesel', 'Petrol'] },
+            data: { items },
         }, {
             ownerId: 'nixie.core',
             componentId: 'transform',
@@ -677,13 +678,20 @@ test('renders persisted marked cargo as upright bounded item-icon tiles', () => 
     const previewCargo = preview.root.children.find(node => node.id === 'marked-cargo');
     assert.equal(previewCargo?.x, 80);
     assert.equal(previewCargo?.y, -30);
-    assert.deepEqual(entity.components[1]?.data, { items: ['Diesel', 'Petrol'] });
+    assert.deepEqual(entity.components[1]?.data, { items: ['Diesel', 'Petrol', 'FlameAmmo', 'Coal'] });
 
     const cargo = plan.root.children.find(node => node.id === 'marked-cargo');
     assert.equal(cargo?.kind, 'group');
     assert.equal(cargo?.laneId, 'overlay');
     assert.equal(cargo?.rotation, -0.4);
-    assert.equal(cargo?.kind === 'group' && cargo.children.length, 2);
+    assert.equal(cargo.children.length, 4);
+    const firstCell = cargo.children[0];
+    assert.ok(firstCell?.kind === 'group');
+    const frame = firstCell.children.find(child => child.id === 'cargo-frame-1');
+    assert.ok(frame?.kind === 'graphics');
+    const shape = frame.commands.find(command => command.op === 'round-rect');
+    assert.equal(shape?.width, 48);
+    assert.equal(frame.commands.find(command => command.op === 'stroke')?.width, 1.25);
     assert.deepEqual(cargo?.kind === 'group'
         ? cargo.children.map(cell => cell.kind === 'group'
             ? cell.children.find(child => child.kind === 'sprite')?.resourceId
@@ -691,6 +699,8 @@ test('renders persisted marked cargo as upright bounded item-icon tiles', () => 
         : [], [
         'foxhole.icon.diesel',
         'foxhole.icon.petrol',
+        'foxhole.icon.flameammo',
+        'foxhole.icon.coal',
     ]);
 });
 
@@ -765,10 +775,15 @@ test('renders persisted production orders as upright green output tiles', () => 
         && production.children[0]?.kind === 'group'
         && production.children[0].children.find(child => child.kind === 'sprite')?.resourceId,
     'foxhole.icon.flameammo');
-    assert.ok(production?.kind === 'group'
-        && production.children[0]?.kind === 'group'
-        && production.children[0].children.some(child => child.kind === 'graphics'
-            && child.commands.some(command => command.op === 'stroke' && command.color === 0x22C55E)));
+    const firstCell = production.children[0];
+    assert.ok(firstCell?.kind === 'group');
+    const frame = firstCell.children.find(child => child.id === 'production-frame-1');
+    assert.ok(frame?.kind === 'graphics');
+    const shape = frame.commands.find(command => command.op === 'round-rect');
+    assert.ok(shape);
+    const stroke = frame.commands.find(command => command.op === 'stroke');
+    assert.equal(stroke?.color, 0x22C55E);
+    assert.equal(stroke.width, 3 * shape.width / 128);
 });
 
 test('renders only active power orders as upright lightning output tiles', () => {
