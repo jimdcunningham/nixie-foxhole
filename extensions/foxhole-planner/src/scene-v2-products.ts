@@ -113,12 +113,13 @@ function productDetails(assetId: string, selections: AssetProductEntry['selectio
 
 /** Preserve the existing browser's tier/category overrides using immutable catalog signals. */
 export function matchesFoxholeSceneV2ProductFilters(metadata: FoxholeSceneV2AssetMetadata,
-    settings: Readonly<Record<string, boolean | string>>): boolean {
+    settings: Readonly<Record<string, boolean | string>>, assetId?: string): boolean {
     const enabled = (id: string, fallback = false) => typeof settings[`foxhole.assets.filter.${id}`] === 'boolean'
         ? settings[`foxhole.assets.filter.${id}`] === true
         : fallback;
     const faction = settings['foxhole.assets.filter.faction'];
-    if (enabled('3dReady') && (!metadata.model || metadata.isItem)) {
+    // Power Line renders as a procedural 3D cable and has no packaged mesh.
+    if (enabled('3dReady') && (metadata.isItem || (!metadata.model && assetId !== 'powerline'))) {
         return false;
     }
     if ((faction === 'c' || faction === 'w') && metadata.faction && metadata.faction !== faction) {
@@ -171,7 +172,7 @@ export function listFoxholeSceneV2Products(query: CatalogQuery): CatalogResult {
     const needle = query.query.toLocaleLowerCase();
     const terms = needle.match(/[\p{L}\p{N}]+/gu) ?? [];
     const candidates = query.settings?.['foxhole.assets.filter.upgrades'] === true ? [...assets, ...upgrades] : assets;
-    const filtered = candidates.filter(({ metadata }) => !query.settings || matchesFoxholeSceneV2ProductFilters(metadata, query.settings))
+    const filtered = candidates.filter(({ assetId, metadata }) => !query.settings || matchesFoxholeSceneV2ProductFilters(metadata, query.settings, assetId))
         .filter(({ metadata }) => scope?.kind !== 'category' || (metadata.categoryLabel ?? metadata.category) === scope.name)
         .filter(({ assetId, productId }) => scope?.kind !== 'product' || (productId ?? `asset.${assetId}`) === scope.id)
         .filter(({ assetId, metadata }) => !needle || (

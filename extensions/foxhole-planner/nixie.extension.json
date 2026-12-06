@@ -984,7 +984,7 @@
       {
         "id": "foxhole.assets.filter.3dReady",
         "name": "3D",
-        "description": "Show only Foxhole assets with packaged 3D models.",
+        "description": "Show Foxhole assets with packaged or procedural 3D geometry.",
         "icon": "ph:cube",
         "group": "foxhole.assets",
         "order": 35,

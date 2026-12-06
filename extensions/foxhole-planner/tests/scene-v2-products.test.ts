@@ -203,7 +203,7 @@ test('upgrade filtering exposes owner-local modification products without duplic
         .some(item => item.product.id.startsWith('upgrade.')), false);
 });
 
-test('3D-ready filtering pages every product with a packaged model binding', () => {
+test('3D-ready filtering includes packaged models and the procedural power line', () => {
     const query = { contractVersion: 1 as const, query: '', offset: 0, limit: 100,
         settings: { 'foxhole.assets.filter.3dReady': true, 'foxhole.assets.filter.showPreviousTiers': true,
             'foxhole.assets.filter.upgrades': true } };
@@ -216,7 +216,12 @@ test('3D-ready filtering pages every product with a packaged model binding', () 
     }
     assert.equal(items.length, first.total);
     assert.equal(new Set(items.map(item => item.product.id)).size, items.length);
-    assert.ok(items.every(item => item.product.components.some(component => component.componentId === 'model')));
+    assert.ok(items.filter(item => item.product.id !== 'asset.powerline')
+        .every(item => item.product.components.some(component => component.componentId === 'model')));
+    const power = listFoxholeSceneV2Products({ ...query, query: 'power line', scope: { kind: 'category', name: 'Power' },
+        settings: { ...query.settings, 'foxhole.assets.filter.faction': 'c', 'foxhole.assets.filter.tier': '3' } });
+    assert.ok(power.items.find(item => item.product.id === 'asset.powerline')?.product.components
+        .some(component => component.componentId === 'spline-connector'));
     assert.ok(items.some(item => item.product.id === 'asset.facilitypowerdiesel'));
     assert.equal(items.some(item => item.product.id === 'asset.crane'), Boolean(foxholeSceneV2Assets.crane?.model));
 });
