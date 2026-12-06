@@ -3,7 +3,10 @@ import test, { after, afterEach, beforeEach } from 'node:test';
 import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
 import JSZip from 'jszip';
+import * as Y from 'yjs';
 import { migrateProjectSnapshotToV3 } from '#nixie/utils/nixie-project-files.ts';
+import { NixieYjsProjectDocument } from '#nixie/utils/nixie-yjs-document.ts';
+import { prepareNixieImportedFileStorage } from '#nixie-server/utils/nixie-yjs-file-cutover.ts';
 
 // Fixture boundary captures heterogeneous UI/API arguments, including erased host contracts.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -44,8 +47,9 @@ const harness = {
         calls.push({ kind: 'picker', value });
         return cancel ? null : { target, name: 'Selected Name', enabledExtensionIds: ['other'] };
     },
-    create: async (value: unknown) => {
+    create: async (value: unknown, onImportToken?: (token: string) => void) => {
         calls.push({ kind: 'create', value });
+        onImportToken?.('prepared-import');
         return 'new-project-only';
     },
     navigate: async () => {
@@ -78,9 +82,13 @@ after(() => {
     delete (globalThis as Record<string, unknown>).__blueprintCopyHarness;
 });
 const hook = registerHooks({ resolve(specifier, context, next) {
+    if (specifier === './nixie-project-members.ts' && context.parentURL?.endsWith('/nixie-yjs-snapshot.ts')) {
+        return { url: 'data:text/javascript,export function loadNixieProjectAccessContext(){throw new Error("Unexpected request access")}', shortCircuit: true };
+    }
     return stubs.has(specifier) ? { url: stubUrl, shortCircuit: true } : next(specifier, context);
 } });
 const { importLegacyPlanFile } = await import('../../app/plugins/foxhole/legacy/plan-import-ui.ts');
+const { normalizeNixieYjsSnapshotDocument } = await import('#nixie-server/utils/nixie-yjs-snapshot.ts');
 hook.deregister();
 async function fixture(): Promise<File> {
     const archive = new JSZip();
@@ -96,12 +104,15 @@ function reset(): void {
     cancel = false;
     target = { kind: 'workspace', workspaceId: 'destination' };
 }
-test('copy forwards the selected target and stores pinned provenance with foxhole enabled', async () => {
+test('copy forwards the selected target and stores pinned provenance with foxhole enabled', async t => {
     reset();
     assert.equal(await importLegacyPlanFile(await fixture(), { provenance, initialName: 'Copy Suggestion' }), 'new-project-only');
     assert.deepEqual(calls.find(call => call.kind === 'create')!.value.target, target);
     assert.deepEqual(calls.find(call => call.kind === 'create')!.value.enabledExtensionIds, ['other', 'foxhole']);
-    const document = calls.find(call => call.kind === 'persist')!.value.body.document;
+    const request = calls.find(call => call.kind === 'persist')!.value;
+    assert.equal(request.url, '/api/nixie/projects/new-project-only/import-document');
+    assert.equal(request.headers['x-nixie-project-import'], 'prepared-import');
+    const document = request.body.document;
     assert.equal(document.settings.name, 'Selected Name');
     const pinned = JSON.parse(document.settings.legacyBlueprintSource);
     assert.match(pinned.assetManifestSha256, /^[a-f0-9]{64}$/);
@@ -119,6 +130,17 @@ test('copy forwards the selected target and stores pinned provenance with foxhol
     assert.ok(scene.roots.length);
     const reloaded = migrateProjectSnapshotToV3(JSON.parse(JSON.stringify(stored)), 'new-project-only', 3);
     assert.deepEqual(reloaded.assetContents, stored.assetContents);
+    const projectId = 'new-project-only';
+    const normalized = normalizeNixieYjsSnapshotDocument(document, 'Selected Name', projectId);
+    const { seeds } = prepareNixieImportedFileStorage(normalized, projectId, normalized.updatedAt);
+    assert.equal(seeds.length, 1);
+    const doc = new Y.Doc();
+    t.after(() => doc.destroy());
+    Y.applyUpdate(doc, Buffer.from(seeds[0]!.state, 'base64'));
+    const restored = new NixieYjsProjectDocument({ projectId, doc }).getAssetContents([seeds[0]!.assetId])[seeds[0]!.assetId];
+    assert.equal(restored?.type, 'scene');
+    assert.ok(restored.roots.length);
+    assert.ok(restored.roots.some(root => root.children.length > 0));
 });
 test('copy supports the new-workspace target without flattening its fields', async () => {
     reset();

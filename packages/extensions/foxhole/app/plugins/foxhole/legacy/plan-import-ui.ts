@@ -171,6 +171,7 @@ async function writeLegacyPlanRoots(options: {
     roots: BoardNodeSnapshot[];
     assets: NixieProjectAssetSummary[];
     offline: boolean;
+    importToken: string;
 }): Promise<void> {
     const updatedAt = new Date().toISOString();
     const settings: Record<string, unknown> = {
@@ -211,8 +212,9 @@ async function writeLegacyPlanRoots(options: {
         return;
     }
 
-    await $fetch(`/api/nixie/projects/${encodeURIComponent(options.projectId)}/yjs-snapshot`, {
+    await $fetch(`/api/nixie/projects/${encodeURIComponent(options.projectId)}/import-document`, {
         method: 'POST',
+        headers: { 'x-nixie-project-import': options.importToken },
         body: { document },
     });
 }
@@ -323,6 +325,7 @@ export async function importLegacyPlanFile(
     }
 
     let projectId = '';
+    let importToken = '';
     let persisted = false;
     try {
         if (target.kind === 'offline') {
@@ -332,7 +335,10 @@ export async function importLegacyPlanFile(
                 name,
                 target,
                 enabledExtensionIds: [...new Set([...creation.enabledExtensionIds, 'foxhole'])],
-            });
+            }, token => { importToken = token; });
+            if (!importToken) {
+                throw new Error('Unable to prepare the project import.');
+            }
         }
 
         const materializedImages = await materializeLegacyPlanImages({
@@ -363,6 +369,7 @@ export async function importLegacyPlanFile(
             ],
             assets: materializedImages.assets,
             offline,
+            importToken,
         });
 
         persisted = true;
