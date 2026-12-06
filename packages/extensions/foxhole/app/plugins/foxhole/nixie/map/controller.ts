@@ -34,6 +34,7 @@ import {
     getFoxholeRegionPosition,
 } from './constants.ts';
 import { buildFoxholePublishedMapFallbackCache, getFoxholeMapDataRevision } from './data.ts';
+import { isFoxholeRegionUnavailable, shouldSuppressFoxholeRegionWarData } from './region-availability.ts';
 import {
     clearFoxholeMapSearchCache,
     publishFoxholeMapSearchCache,
@@ -93,7 +94,8 @@ interface FoxholeMapWarCacheEntry {
     warNumber?: number;
     warStart?: number;
     conquestEndTime?: number | null;
-    resistanceStart?: number;
+    resistanceStart?: number | null;
+    availableMapKeys?: string[];
     scheduledConquestEndTime?: number | null;
     requiredVictoryTowns?: number;
     shortRequiredVictoryTowns?: number | null;
@@ -194,6 +196,7 @@ export class FoxholeMapViewportPlugin extends Plugin {
     private syncPending = false;
     private cacheLoadPromise: Promise<void> | null = null;
     private cachedMaps: Record<string, FoxholeMapCacheEntry> = {};
+    private publishedMapFallback: Record<string, FoxholeMapCacheEntry> = {};
     private warData: FoxholeMapWarCacheEntry | null = null;
     private apiSocket: ReturnType<ReturnType<typeof getFoxholeRealtimeSocket>['subscribeMaps']> | null = null;
     private lastRequestSignature = '';
@@ -537,11 +540,12 @@ export class FoxholeMapViewportPlugin extends Plugin {
         this.playbackPreviewWarData = null;
 
         if (!needsLiveData) {
-            this.disconnectLiveUpdates();
             this.renderer.clearLiveDisplayData();
+            this.renderer.sync();
             this.appliedLiveDataRevision = -1;
             this.refreshViewportConstraints(true);
             this.fitMapToBoundsIfPending(settings);
+            this.connectLiveUpdatesIfNeeded();
             return;
         }
 
@@ -619,7 +623,8 @@ export class FoxholeMapViewportPlugin extends Plugin {
     }
 
     private async loadCachedMaps(): Promise<void> {
-        const cachedMaps: Record<string, FoxholeMapCacheEntry> = buildFoxholePublishedMapFallbackCache();
+        const publishedMapFallback = buildFoxholePublishedMapFallbackCache();
+        const cachedMaps: Record<string, FoxholeMapCacheEntry> = { ...publishedMapFallback };
         let warData: FoxholeMapWarCacheEntry | null = null;
 
         await this.warAPIStorage.iterate((value: unknown, key: string) => {
@@ -637,9 +642,24 @@ export class FoxholeMapViewportPlugin extends Plugin {
         });
 
         if (this.isDestroyed) return;
+        this.publishedMapFallback = publishedMapFallback;
         this.cachedMaps = cachedMaps;
         this.warData = warData;
+        this.clearUnavailableRegionCache();
         this.liveDataRevision += 1;
+    }
+
+    private clearUnavailableRegionCache(): void {
+        for (const key of Object.keys(this.cachedMaps)) {
+            if (!isFoxholeRegionUnavailable(key, this.warData?.availableMapKeys)
+                || this.cachedMaps[key] === this.publishedMapFallback[key]) {
+                continue;
+            }
+            const fallback = this.publishedMapFallback[key];
+            if (fallback) this.cachedMaps[key] = fallback;
+            else delete this.cachedMaps[key];
+            void this.warAPIStorage.removeItem(key);
+        }
         publishFoxholeMapSearchCache(this.cachedMaps);
     }
 
@@ -658,6 +678,7 @@ export class FoxholeMapViewportPlugin extends Plugin {
             return;
         }
 
+        if (isFoxholeRegionUnavailable(key, this.warData?.availableMapKeys)) return;
         const previous = this.cachedMaps[key] ?? {};
         const nextValue = mergeFoxholeMapServerEntry(previous, value);
         this.cachedMaps[key] = nextValue;
@@ -715,7 +736,7 @@ export class FoxholeMapViewportPlugin extends Plugin {
     private connectLiveUpdatesIfNeeded(): void {
         if (this.isDestroyed || !this.pluginContext.session.sceneViewActive.value) return;
         const settings = this.readMapSettings();
-        if (!settings.enabled || !this.needsLiveData(settings) || this.getActivePlaybackPreview()) {
+        if (!settings.enabled || this.getActivePlaybackPreview()) {
             this.disconnectLiveUpdates();
             return;
         }
@@ -757,13 +778,19 @@ export class FoxholeMapViewportPlugin extends Plugin {
         let shouldApplyFullRenderer = false;
         const dirtyRegionKeys = new Set<string>();
 
+        const shardId = serverData.shardId ?? this.warData?.shardId;
+        const warId = serverData.warId ?? this.warData?.warId;
+        const sameWar = shardId === this.warData?.shardId && warId === this.warData?.warId;
         const nextWarData: FoxholeMapWarCacheEntry = {
-            shardId: serverData.shardId ?? this.warData?.shardId,
-            warId: serverData.warId ?? this.warData?.warId,
+            shardId,
+            warId,
             warNumber: serverData.warNumber ?? this.warData?.warNumber,
             warStart: serverData.warStart ?? this.warData?.warStart,
             conquestEndTime: serverData.conquestEndTime ?? this.warData?.conquestEndTime,
-            resistanceStart: serverData.resistanceStart ?? this.warData?.resistanceStart,
+            resistanceStart: serverData.resistanceStart === undefined
+                ? (sameWar ? this.warData?.resistanceStart : undefined)
+                : serverData.resistanceStart,
+            availableMapKeys: serverData.availableMapKeys ?? (sameWar ? this.warData?.availableMapKeys : undefined),
             scheduledConquestEndTime: serverData.scheduledConquestEndTime ?? this.warData?.scheduledConquestEndTime,
             requiredVictoryTowns: serverData.requiredVictoryTowns ?? this.warData?.requiredVictoryTowns,
             shortRequiredVictoryTowns: serverData.shortRequiredVictoryTowns ?? this.warData?.shortRequiredVictoryTowns,
@@ -772,6 +799,7 @@ export class FoxholeMapViewportPlugin extends Plugin {
         const warDataChanged = JSON.stringify(nextWarData) !== JSON.stringify(this.warData ?? {});
         if (warDataChanged) {
             this.updateCachedMap('war', nextWarData);
+            this.clearUnavailableRegionCache();
             shouldApplyRenderer = true;
             shouldApplyFullRenderer = true;
         }
@@ -799,6 +827,10 @@ export class FoxholeMapViewportPlugin extends Plugin {
         }
 
         if (shouldApplyRenderer && this.renderer?.hasInitialized) {
+            if (!this.needsLiveData(this.readMapSettings())) {
+                this.renderer.sync();
+                return;
+            }
             const didFullApply = shouldApplyFullRenderer || this.forceFullLiveRefreshOnNextPacket || dirtyRegionKeys.size === 0;
             if (didFullApply) {
                 await this.renderer.applyLiveData(this.cachedMaps);
@@ -825,17 +857,20 @@ export class FoxholeMapViewportPlugin extends Plugin {
         const icons = preview ? preview.icons?.[regionKey] : this.cachedMaps[regionKey]?.icons;
         const labels = preview ? preview.labels?.[regionKey] : this.cachedMaps[regionKey]?.labels;
         const war = this.playbackPreviewWarData ?? this.warData;
-        const inputs = [icons?.items, labels?.items, war?.warStart, war?.resistanceStart, preview?.capturedAt];
+        const suppressFaction = shouldSuppressFoxholeRegionWarData({
+            key: regionKey,
+            showForResistance: FOXHOLE_MAP_REGIONS.find(region => region.key === regionKey)?.showForResistance === true,
+        }, war);
+        const inputs = [icons?.items, labels?.items, war?.warStart, suppressFaction, preview?.capturedAt];
         const cached = this.spatialWarStates.get(regionKey);
         if (cached && inputs.every((value, i) => value === cached.inputs[i])) {
             return cached.state;
         }
         const referenceTimestamp = preview?.capturedAt ? Date.parse(preview.capturedAt) : undefined;
-        const resistance = Number.isFinite(Number(war?.resistanceStart)) && Number(war?.resistanceStart) >= Number(war?.warStart ?? -Infinity);
         const state = {
             items: icons?.items ?? [], labels: labels?.items ?? [], warStart: war?.warStart,
             referenceTimestamp: Number.isFinite(referenceTimestamp) ? referenceTimestamp : undefined,
-            suppressFaction: resistance && !FOXHOLE_MAP_REGIONS.find(region => region.key === regionKey)?.showForResistance,
+            suppressFaction,
         };
         this.spatialWarStates.set(regionKey, { inputs, state });
         return state;

@@ -9,7 +9,7 @@ test('zoom refreshes division strokes without rebuilding unchanged faction polyg
  const Renderer=runInNewContext(stripTypeScriptTypes(`class FoxholeMapRenderer { static FACTION_RENDER_BUCKET_MS=1000; ${methods} }; FoxholeMapRenderer;`));
  const renderer=new Renderer();
  renderer.context={getPlaybackTimestamp:()=>10000};
- renderer.shouldSuppressResistanceFactionColor=()=>false;
+ renderer.shouldSuppressRegionWarData=()=>false;
  renderer.resolveFactionFillColor=()=>0x245682;
  renderer.computeFactionAlpha=()=>0.3;
  renderer.drawPolyline=()=>{};

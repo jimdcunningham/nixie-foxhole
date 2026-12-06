@@ -27,6 +27,7 @@ import type { FoxholeMapRegionRecord } from './constants.ts';
 import { getFoxholeMapModStore } from './mod-store.ts';
 import { drawFoxholeMapHeatCircle } from './heat-geometry.ts';
 import { foxholeMapRegionAnnotationLabels } from './region-annotations.ts';
+import { isFoxholeRegionUnavailable, shouldSuppressFoxholeRegionWarData } from './region-availability.ts';
 
 type FoxholeMapSettingsSnapshot = ReturnType<FoxholeMapContext['readMapSettings']>;
 type FoxholeFrontlineFactionTeamId = 'COLONIALS' | 'WARDENS';
@@ -203,6 +204,7 @@ interface FoxholeMapRegionView {
     hasCasualtyLabelData: boolean;
     liveLabelsVersion: number | null;
     liveIconsVersion: number | null;
+    liveIconsBuildId: number;
 }
 
 interface FoxholeGridStickyLabel {
@@ -284,7 +286,7 @@ export class FoxholeMapRenderer {
     private readonly iconTextureCache = new Map<string, Promise<PIXI.Texture>>();
     private readonly regionTextureCache = new Map<string, Promise<PIXI.Texture>>();
     private readonly pendingOverlayRegionKeys = new Set<string>();
-    private readonly resistanceSuppressedFilter = new PIXI.ColorMatrixFilter();
+    private readonly unavailableRegionFilter = new PIXI.ColorMatrixFilter();
     private readonly regionPolygon = polygon([[
         [0, FOXHOLE_REGION_HEIGHT / 2],
         [FOXHOLE_REGION_WIDTH / 4, 0],
@@ -324,7 +326,7 @@ export class FoxholeMapRenderer {
     private mapModRevision = '';
 
     constructor(private readonly context: FoxholeMapContext) {
-        this.resistanceSuppressedFilter.matrix = [
+        this.unavailableRegionFilter.matrix = [
             0.16445, 0.32285, 0.0627, 0, 0,
             0.16445, 0.32285, 0.0627, 0, 0,
             0.16445, 0.32285, 0.0627, 0, 0,
@@ -693,23 +695,23 @@ export class FoxholeMapRenderer {
 
         for (const view of this.regionViews) {
             const regionVisible = selectedRegions.size === 0 || selectedRegions.has(view.region.key);
-            const canDisplayResistanceRegionData = this.canDisplayResistanceRegionData(view.region);
+            const canDisplayRegionWarData = this.canDisplayRegionWarData(view.region);
             this.syncRegionCasualtyLabel(view, this.liveData[view.region.key]?.reports, settings);
             view.container.visible = regionVisible;
             this.syncFlatRdz(view, settings, this.liveData[view.region.key]?.icons);
             view.border.visible = settings.borders && regionVisible;
             view.label.visible = settings.names && regionVisible;
-            view.victoryBaseBadge.visible = settings.victoryTownBadges && regionVisible && canDisplayResistanceRegionData && view.hasVictoryBaseBadge && !showIconsAndLabels;
-            view.casualtyLabel.visible = (settings.hourlyCasualties || settings.totalCasualties) && regionVisible && canDisplayResistanceRegionData && view.hasCasualtyLabelData;
+            view.victoryBaseBadge.visible = settings.victoryTownBadges && regionVisible && canDisplayRegionWarData && view.hasVictoryBaseBadge && !showIconsAndLabels;
+            view.casualtyLabel.visible = (settings.hourlyCasualties || settings.totalCasualties) && regionVisible && canDisplayRegionWarData && view.hasCasualtyLabelData;
             view.subregions.visible = (settings.voronoi || settings.faction || settings.hotspots) && regionVisible;
-            view.subregionHeatGraphics.visible = settings.hotspots && regionVisible && canDisplayResistanceRegionData && view.activityHeatIntensity > 0;
+            view.subregionHeatGraphics.visible = settings.hotspots && regionVisible && canDisplayRegionWarData && view.activityHeatIntensity > 0;
             if (!view.subregionHeatGraphics.visible) {
                 view.subregionHeatGraphics.alpha = 0;
             }
             view.liveIcons.visible = settings.icons && regionVisible && showIconsAndLabels;
             view.majorLabels.visible = settings.majorLabels && regionVisible && showIconsAndLabels;
             view.minorLabels.visible = settings.minorLabels && regionVisible && showIconsAndLabels;
-            this.updateRegionResistanceAppearance(view);
+            this.updateRegionAvailabilityAppearance(view);
             this.updateRegionIconVisibility(view, settings, showIconsAndLabels);
             void this.syncRegionTextureLayers(view, settings, textureSettingsSignature);
         }
@@ -808,7 +810,7 @@ export class FoxholeMapRenderer {
     clearLiveDisplayData(): void {
         this.clearFrontlines();
         for (const view of this.regionViews) {
-            view.liveIcons.removeChildren().forEach(child => child.destroy({ children: true }));
+            this.clearRegionIcons(view);
             view.majorLabels.removeChildren().forEach(child => child.destroy());
             view.minorLabels.removeChildren().forEach(child => child.destroy());
             view.victoryBaseBadgeSignature = '';
@@ -828,7 +830,6 @@ export class FoxholeMapRenderer {
             view.voronoiRenderSignature = '';
             view.subregionFillGraphics.clear();
             view.subregionLineGraphics.clear();
-            view.liveIconsVersion = null;
             view.liveLabelsVersion = null;
         }
     }
@@ -937,7 +938,7 @@ export class FoxholeMapRenderer {
         this.majorLabels.alpha = Math.max(0.15, majorLabelAlpha);
 
         for (const view of this.regionViews) {
-            const canDisplayResistanceRegionData = this.canDisplayResistanceRegionData(view.region);
+            const canDisplayRegionWarData = this.canDisplayRegionWarData(view.region);
             const borderLineThickness = 2 / safeZoom;
             if (view.container.visible && view.container.alpha < 1 && currentTime >= view.revealStartAt) {
                 view.container.alpha = Math.min(1, view.container.alpha + FoxholeMapRenderer.REGION_REVEAL_STEP);
@@ -945,7 +946,7 @@ export class FoxholeMapRenderer {
             if (view.label.visible && regionLabelScaleChanged) {
                 view.label.scale.set(regionLabelScale);
             }
-            view.victoryBaseBadge.visible = this.victoryBaseBadges.visible && view.container.visible && canDisplayResistanceRegionData && view.hasVictoryBaseBadge;
+            view.victoryBaseBadge.visible = this.victoryBaseBadges.visible && view.container.visible && canDisplayRegionWarData && view.hasVictoryBaseBadge;
             if (view.victoryBaseBadge.visible) {
                 const victoryBaseBadgeOffset = FOXHOLE_REGION_HEIGHT * 0.23;
                 view.victoryBaseBadge.position.set(view.container.x, view.container.y - victoryBaseBadgeOffset);
@@ -953,7 +954,7 @@ export class FoxholeMapRenderer {
                     view.victoryBaseBadge.scale.set(regionLabelScale * 1.6);
                 }
             }
-            view.casualtyLabel.visible = this.casualtyLabels.visible && view.container.visible && canDisplayResistanceRegionData && view.hasCasualtyLabelData;
+            view.casualtyLabel.visible = this.casualtyLabels.visible && view.container.visible && canDisplayRegionWarData && view.hasCasualtyLabelData;
             if (view.casualtyLabel.visible) {
                 const casualtyOffset = FOXHOLE_REGION_HEIGHT * 0.275;
                 view.casualtyLabel.position.set(view.container.x, view.container.y + casualtyOffset);
@@ -976,7 +977,7 @@ export class FoxholeMapRenderer {
             view.subregionLineGraphics.visible = !settings.spatialWorldData;
             const subregionsVisible = (settings.voronoi || settings.faction || settings.hotspots) && (view.container.visible ?? true);
             view.subregions.visible = subregionsVisible;
-            view.subregionHeatGraphics.visible = settings.hotspots && subregionsVisible && canDisplayResistanceRegionData && view.activityHeatIntensity > 0;
+            view.subregionHeatGraphics.visible = settings.hotspots && subregionsVisible && canDisplayRegionWarData && view.activityHeatIntensity > 0;
             view.subregionHeatGraphics.alpha = view.subregionHeatGraphics.visible
                 ? this.computeRegionHeatPulse(currentTime, view.activityHeatIntensity, view.revealOrder)
                 : 0;
@@ -1510,6 +1511,7 @@ export class FoxholeMapRenderer {
             hasCasualtyLabelData: false,
             liveLabelsVersion: null,
             liveIconsVersion: null,
+            liveIconsBuildId: 0,
         };
 
         this.regionViews.push(view);
@@ -2053,6 +2055,7 @@ export class FoxholeMapRenderer {
         }
 
         view.liveIconsVersion = null;
+        view.liveIconsBuildId += 1;
         view.liveIcons.removeChildren().forEach(child => child.destroy({ children: true }));
     }
 
@@ -2273,6 +2276,10 @@ export class FoxholeMapRenderer {
             flags?: number;
         }> | undefined,
     ): Promise<void> {
+        if (isFoxholeRegionUnavailable(view.region.key, this.context.getWarData()?.availableMapKeys)) {
+            this.clearRegionIcons(view);
+            return;
+        }
         if (!icons && view.liveIconsVersion !== null) {
             return;
         }
@@ -2282,6 +2289,7 @@ export class FoxholeMapRenderer {
         }
 
         view.liveIconsVersion = nextVersion;
+        const buildId = ++view.liveIconsBuildId;
         view.liveIcons.removeChildren().forEach(child => child.destroy({ children: true }));
 
         const settings = this.context.readMapSettings();
@@ -2296,6 +2304,9 @@ export class FoxholeMapRenderer {
             }
 
             const texture = await this.loadMapIconTexture(iconMeta.key);
+            if (view.liveIcons.destroyed || view.liveIconsBuildId !== buildId) {
+                return;
+            }
             const container = new PIXI.Container() as FoxholeLiveIconContainer;
             container.position.set(iconData.x * FOXHOLE_REGION_WIDTH, iconData.y * FOXHOLE_REGION_HEIGHT);
             container.label = `foxhole-map-icon:${view.region.key}:${iconMeta.key}`;
@@ -2499,32 +2510,17 @@ export class FoxholeMapRenderer {
         return null;
     }
 
-    private isResistancePhaseActive(): boolean {
-        const warData = this.context.getWarData();
-        const resistanceStart = Number(warData?.resistanceStart ?? Number.NaN);
-        if (!Number.isFinite(resistanceStart)) {
-            return false;
-        }
-
-        const warStart = Number(warData?.warStart ?? Number.NaN);
-        if (!Number.isFinite(warStart)) {
-            return true;
-        }
-
-        return resistanceStart >= warStart;
+    private shouldSuppressRegionWarData(region: Pick<FoxholeMapRegionRecord, 'key' | 'showForResistance'>): boolean {
+        return shouldSuppressFoxholeRegionWarData(region, this.context.getWarData());
     }
 
-    private shouldSuppressResistanceFactionColor(region: Pick<FoxholeMapRegionRecord, 'showForResistance'>): boolean {
-        return !region.showForResistance && this.isResistancePhaseActive();
+    private canDisplayRegionWarData(region: Pick<FoxholeMapRegionRecord, 'key' | 'showForResistance'>): boolean {
+        return !this.shouldSuppressRegionWarData(region);
     }
 
-    private canDisplayResistanceRegionData(region: Pick<FoxholeMapRegionRecord, 'showForResistance'>): boolean {
-        return !this.shouldSuppressResistanceFactionColor(region);
-    }
-
-    private updateRegionResistanceAppearance(view: FoxholeMapRegionView): void {
-        const suppressFactionColor = this.shouldSuppressResistanceFactionColor(view.region);
-        const grayscaleFilters = suppressFactionColor ? [this.resistanceSuppressedFilter] : null;
+    private updateRegionAvailabilityAppearance(view: FoxholeMapRegionView): void {
+        const suppressFactionColor = this.shouldSuppressRegionWarData(view.region);
+        const grayscaleFilters = suppressFactionColor ? [this.unavailableRegionFilter] : null;
 
         view.container.filters = grayscaleFilters;
         view.majorLabels.filters = grayscaleFilters;
@@ -2777,7 +2773,7 @@ export class FoxholeMapRenderer {
             return [];
         }
 
-        const suppressFactionColor = this.shouldSuppressResistanceFactionColor(view.region);
+        const suppressFactionColor = this.shouldSuppressRegionWarData(view.region);
         return this.buildGlobalFrontlineOverlay(cells.map(cell => ({
             key: `${view.region.key}:${cell.key}`,
             regionKey: view.region.key,
@@ -2952,7 +2948,7 @@ export class FoxholeMapRenderer {
             lineThickness: Number(lineThickness.toFixed(3)),
             showVoronoi,
             showFaction,
-            suppressFactionColor: this.shouldSuppressResistanceFactionColor(view.region),
+            suppressFactionColor: this.shouldSuppressRegionWarData(view.region),
             factionTimeBucket: showFaction
                 ? Math.floor((this.context.getPlaybackTimestamp() ?? Date.now()) / FoxholeMapRenderer.FACTION_RENDER_BUCKET_MS)
                 : null,
@@ -2987,7 +2983,7 @@ export class FoxholeMapRenderer {
     ): void {
         const fillGraphics = view.subregionFillGraphics;
         const lineGraphics = view.subregionLineGraphics;
-        const suppressFactionColor = this.shouldSuppressResistanceFactionColor(view.region);
+        const suppressFactionColor = this.shouldSuppressRegionWarData(view.region);
         if (redrawFill) fillGraphics.clear();
         lineGraphics.clear();
         lineGraphics.alpha = showVoronoi ? 0.15 : 1;
@@ -3306,7 +3302,7 @@ export class FoxholeMapRenderer {
             visibleRegionKeys.push(view.region.key);
             const casualtyIntensity = this.computeRegionHeatIntensity(view.region.key, this.liveData[view.region.key]?.reports);
 
-            const suppressFactionColor = this.shouldSuppressResistanceFactionColor(view.region);
+            const suppressFactionColor = this.shouldSuppressRegionWarData(view.region);
             for (const cell of view.voronoiCells) {
                 if (!cell.points.length) {
                     continue;
@@ -4257,7 +4253,7 @@ export class FoxholeMapRenderer {
         settings: ReturnType<FoxholeMapContext['readMapSettings']>,
         showIconsAndLabels: boolean,
     ): void {
-        const suppressFactionColor = this.shouldSuppressResistanceFactionColor(view.region);
+        const suppressFactionColor = this.shouldSuppressRegionWarData(view.region);
         for (const child of view.liveIcons.children) {
             const iconContainer = child as FoxholeLiveIconContainer;
             const iconKey = String(iconContainer.data?.iconType ?? '');

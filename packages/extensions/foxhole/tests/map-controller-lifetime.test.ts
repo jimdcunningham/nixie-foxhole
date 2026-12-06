@@ -3,9 +3,59 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { runInNewContext } from 'node:vm';
 import test from 'node:test';
+import { isFoxholeRegionUnavailable } from '../app/plugins/foxhole/nixie/map/region-availability.ts';
 
 const controller = readFileSync(new URL('../app/plugins/foxhole/nixie/map/controller.ts', import.meta.url), 'utf8');
 const renderer = readFileSync(new URL('../app/plugins/foxhole/nixie/map/renderer.ts', import.meta.url), 'utf8');
+
+test('an availability update evicts stale combat data while retaining published region labels', () => {
+    const method = controller.match(/    private clearUnavailableRegionCache\([\s\S]*?\n    \}/)![0];
+    const clear = runInNewContext(stripTypeScriptTypes(method.replace('private clearUnavailableRegionCache', 'function clearUnavailableRegionCache') + '\nclearUnavailableRegionCache;'), {
+        isFoxholeRegionUnavailable,
+        publishFoxholeMapSearchCache() {},
+    });
+    const labels = { items: [{ text: 'Blackwatch' }] };
+    const activeData = { icons: { items: [{ iconType: 1 }] } };
+    const removed: string[] = [];
+    const state = {
+        warData: { availableMapKeys: ['DeadLandsHex'] },
+        publishedMapFallback: { GodcroftsHex: { labels } },
+        cachedMaps: { DeadLandsHex: activeData, GodcroftsHex: { ...activeData, reports: { version: 2 } } },
+        warAPIStorage: { removeItem: (key: string) => removed.push(key) },
+    };
+    clear.call(state);
+    assert.equal(state.cachedMaps.DeadLandsHex, activeData);
+    assert.equal(state.cachedMaps.GodcroftsHex, state.publishedMapFallback.GodcroftsHex);
+    assert.deepEqual(removed, ['GodcroftsHex']);
+});
+
+test('an icon texture that finishes after its region closes cannot restore stale icons', async () => {
+    const methods = [
+        renderer.match(/    private async syncRegionIcons\([\s\S]*?\n    \}/)![0].replace('private async syncRegionIcons', 'async function syncRegionIcons'),
+        renderer.match(/    private clearRegionIcons\([\s\S]*?\n    \}/)![0].replace('private clearRegionIcons', 'function clearRegionIcons'),
+    ];
+    const { syncRegionIcons, clearRegionIcons } = runInNewContext(stripTypeScriptTypes([...methods, '({ syncRegionIcons, clearRegionIcons });'].join('\n')), {
+        isFoxholeRegionUnavailable,
+        FOXHOLE_MAP_ICONS: { 1: { key: 'base' } },
+    });
+    let finishTexture!: () => void;
+    const texture = new Promise<void>(resolve => { finishTexture = resolve; });
+    const war = { availableMapKeys: ['GodcroftsHex'] };
+    const state = { context: { getWarData: () => war, readMapSettings: () => ({}) }, loadMapIconTexture: () => texture, clearRegionIcons };
+    const view = {
+        region: { key: 'GodcroftsHex', staticIcons: [] },
+        liveIconsVersion: null,
+        liveIconsBuildId: 0,
+        liveIcons: { children: [], removeChildren: () => [] },
+    };
+    const pending = syncRegionIcons.call(state, view, { version: 1, items: [{ iconType: 1 }] });
+    war.availableMapKeys = [];
+    await syncRegionIcons.call(state, view, undefined);
+    finishTexture();
+    await pending;
+    assert.equal(view.liveIconsVersion, null);
+    assert.equal(view.liveIconsBuildId, 2);
+});
 
 test('a cache load completing after canvas teardown cannot resume the retired renderer', async () => {
     const method = controller.match(/    private async syncRenderer\([\s\S]*?\n    \}/)![0];

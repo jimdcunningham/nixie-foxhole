@@ -94,6 +94,7 @@ interface FoxholeWarReportResponse extends FoxholeWarReport {
 interface FoxholeShardState extends FoxholeShardLike {
     name: string;
     url: string;
+    availableMapKeys?: string[];
     etags: {
         dynamic: Record<string, string>;
         report: Record<string, string>;
@@ -111,6 +112,7 @@ interface FoxholeConnectionState {
     id: string;
     peer: FoxholePeer;
     request?: FoxholeValidatedClientRequest;
+    rawRequest?: FoxholeRawClientRequest;
     eventShardId?: string;
     mapPeers?: Map<string, FoxholePeer>;
     virtual?: boolean;
@@ -124,6 +126,7 @@ interface SerializedFoxholeMapState {
 
 interface SerializedFoxholeShardState {
     warData?: FoxholeWarData;
+    availableMapKeys?: string[];
     mapList?: Record<string, SerializedFoxholeMapState>;
 }
 
@@ -148,6 +151,7 @@ interface FoxholeUpdatePayload {
     requiredVictoryTowns?: number;
     shortRequiredVictoryTowns?: number | null;
     winner?: string | null;
+    availableMapKeys?: string[];
     reports?: Record<string, any>;
     labels?: Record<string, FoxholeMapCacheLayerEntry>;
     icons?: Record<string, FoxholeMapCacheLayerEntry>;
@@ -291,6 +295,7 @@ function serializeRuntimeState(runtime: FoxholeRuntimeState): Record<string, Ser
         shard.id,
         {
             warData: shard.warData,
+            availableMapKeys: shard.availableMapKeys,
             mapList: Object.fromEntries(Object.entries(shard.mapList).map(([mapKey, mapState]) => [
                 mapKey,
                 {
@@ -399,6 +404,7 @@ async function hydrateRuntimeFromCache(runtime: FoxholeRuntimeState): Promise<vo
         }
 
         shard.warData = shardData.warData;
+        shard.availableMapKeys = shardData.availableMapKeys;
         for (const [mapKey, mapData] of Object.entries(shardData.mapList ?? {})) {
             shard.mapList[mapKey] = {
                 static: mapData.static,
@@ -497,9 +503,10 @@ function buildSnapshotPayload(
         requiredVictoryTowns: shard.warData?.requiredVictoryTowns,
         shortRequiredVictoryTowns: shard.warData?.shortRequiredVictoryTowns ?? null,
         winner: normalizeString(shard.warData?.winner) || null,
-        reports: reports ?? shard.mapCache.reports,
-        labels: labels ?? shard.mapCache.labels,
-        icons: icons ?? shard.mapCache.icons,
+        availableMapKeys: shard.availableMapKeys,
+        reports: request.layers.reports ? reports ?? shard.mapCache.reports : undefined,
+        labels: request.layers.labels ? labels ?? shard.mapCache.labels : undefined,
+        icons: request.layers.icons ? icons ?? shard.mapCache.icons : undefined,
     };
 }
 
@@ -523,7 +530,8 @@ function sendSnapshot(runtime: FoxholeRuntimeState, connectionId: string, reques
 function broadcastUpdate(runtime: FoxholeRuntimeState, connectionIds: Iterable<string>, payload: FoxholeUpdatePayload): void {
     for (const connectionId of connectionIds) {
         const connection = runtime.connections.get(connectionId);
-        if (!connection) {
+        const layers = connection?.request?.layers;
+        if (!connection || (layers && !layers.labels && !layers.icons && !layers.reports)) {
             continue;
         }
 
@@ -1094,16 +1102,21 @@ async function capturePlaybackSnapshotForShard(
     }
 }
 
-async function fetchShardMaps(shard: FoxholeShardState): Promise<void> {
-    const mapKeys = await $fetch<string[]>(`${shard.url}/worldconquest/maps`);
+async function fetchShardMaps(shard: FoxholeShardState, mapKeys: string[], refreshStatic: boolean): Promise<void> {
     const results = await Promise.all(mapKeys.map(async mapKey => ({
         id: mapKey,
-        static: await $fetch<FoxholeStaticMapData>(`${shard.url}/worldconquest/maps/${mapKey}/static`),
+        static: (!refreshStatic && shard.mapList[mapKey]?.static)
+            || await $fetch<FoxholeStaticMapData>(`${shard.url}/worldconquest/maps/${mapKey}/static`),
     })));
 
     const voronoi = new Voronoi();
     const nextMapList: Record<string, FoxholeMapState> = {};
     for (const result of results) {
+        const previous = shard.mapList[result.id];
+        if (previous && result.static === previous.static) {
+            nextMapList[result.id] = { ...previous, updateConnections: new Set<string>() };
+            continue;
+        }
         const majorRegions = [];
         for (const mapLabel of result.static.mapTextItems) {
             if (mapLabel.mapMarkerType === 'Major') {
@@ -1120,12 +1133,18 @@ async function fetchShardMaps(shard: FoxholeShardState): Promise<void> {
             dynamic: shard.mapList[result.id]?.dynamic,
             report: shard.mapList[result.id]?.report,
             voronoi: voronoi.compute(majorRegions, { xl: 0, xr: REGION_WIDTH, yt: 0, yb: REGION_HEIGHT }),
-            updateConnections: shard.mapList[result.id]?.updateConnections ?? new Set<string>(),
+            updateConnections: new Set<string>(),
         };
-        hydrateMapCache({ ...shard, mapList: nextMapList } as FoxholeShardState, result.id);
     }
 
+    for (const mapKey of Object.keys(shard.mapList)) {
+        if (!Object.hasOwn(nextMapList, mapKey)) {
+            delete shard.etags.dynamic[mapKey];
+            delete shard.etags.report[mapKey];
+        }
+    }
     shard.mapList = nextMapList;
+    shard.mapCache = { reports: {}, labels: {}, icons: {} };
     for (const mapKey of Object.keys(shard.mapList)) {
         hydrateMapCache(shard, mapKey);
     }
@@ -1149,8 +1168,15 @@ async function updateWarData(runtime: FoxholeRuntimeState): Promise<void> {
             }
 
             const previousWarData = shard.warData;
-            const needsRefresh = !previousWarData
-                || !Object.keys(shard.mapList).length
+            const mapKeys = await $fetch<string[]>(`${shard.url}/worldconquest/maps`);
+            if (!Array.isArray(mapKeys) || !mapKeys.every(key => typeof key === 'string' && key.length > 0)) {
+                throw new Error('Invalid map list from WarAPI.');
+            }
+            const availableMapKeys = [...new Set(mapKeys)].sort();
+            const previousMapKeys = shard.availableMapKeys ?? Object.keys(shard.mapList).sort();
+            const mapsChanged = availableMapKeys.length !== previousMapKeys.length
+                || availableMapKeys.some((key, index) => key !== previousMapKeys[index]);
+            const warChanged = !previousWarData
                 || (previousWarData.warId !== response.warId && response.conquestStartTime !== null)
                 || previousWarData.conquestStartTime !== response.conquestStartTime
                 || previousWarData.conquestEndTime !== response.conquestEndTime
@@ -1160,26 +1186,29 @@ async function updateWarData(runtime: FoxholeRuntimeState): Promise<void> {
                 || previousWarData.shortRequiredVictoryTowns !== response.shortRequiredVictoryTowns
                 || normalizeString(previousWarData.winner) !== normalizeString(response.winner);
 
-            if (!needsRefresh) {
+            if (!warChanged && !mapsChanged && shard.availableMapKeys) {
                 continue;
             }
 
-            runtime.shards[shardId] = createShardState(
+            const refreshedShard = createShardState(
                 shardAccessPoints.find(accessPoint => accessPoint.id === shardId)!,
                 shard,
             );
-            runtime.shards[shardId].live = true;
-            runtime.shards[shardId].warData = response;
+            refreshedShard.warData = response;
             const observedAt = Date.now();
-            const refreshedShard = runtime.shards[shardId];
-            await fetchShardMaps(refreshedShard);
-            for (const connectionId of refreshedShard.updateConnections) {
-                const connection = runtime.connections.get(connectionId);
-                if (!connection?.request || connection.request.shardId !== refreshedShard.id) {
+            await fetchShardMaps(refreshedShard, availableMapKeys, warChanged);
+            refreshedShard.availableMapKeys = availableMapKeys;
+            refreshedShard.updateConnections = new Set();
+            runtime.shards[shardId] = refreshedShard;
+            for (const [connectionId, connection] of runtime.connections) {
+                if (!connection.request?.updates || connection.request.shardId !== shardId || !connection.rawRequest) {
                     continue;
                 }
 
-                sendSnapshot(runtime, connectionId, connection.request);
+                const request = validateFoxholeClientRequest({ ...connection.rawRequest, shardId }, runtime.shards);
+                connection.request = request;
+                addConnectionSubscriptions(runtime, request, connectionId);
+                sendSnapshot(runtime, connectionId, request);
             }
             const changedMaps = Object.keys(refreshedShard.mapList);
             const playbackEvents = buildWarLifecycleEvents(shard, response, observedAt);
@@ -1224,6 +1253,7 @@ async function updateWarReport(runtime: FoxholeRuntimeState, force: boolean): Pr
             };
 
             const responses = await Promise.all(requests);
+            if (runtime.shards[shard.id] !== shard) continue;
             for (const [index, response] of responses.entries()) {
                 const mapKey = mapKeys[index];
                 const mapState = mapKey ? shard.mapList[mapKey] : undefined;
@@ -1311,6 +1341,7 @@ async function updateDynamicMapData(runtime: FoxholeRuntimeState, force: boolean
                     'If-None-Match': shard.etags.dynamic[mapKey] ?? '',
                 },
             })));
+            if (runtime.shards[shard.id] !== shard) continue;
 
             for (const [index, response] of responses.entries()) {
                 const mapKey = mapKeys[index];
@@ -1661,6 +1692,7 @@ export function handleFoxholeRealtimeMessage(peer: FoxholePeer, text: string): v
     }
 
     connection.request = nextRequest;
+    connection.rawRequest = request;
     if (!previousRequest || shouldResetFoxholeSubscription(previousRequest, nextRequest) || !previousRequest.updates) {
         addConnectionSubscriptions(runtime, nextRequest, connectionId);
     }

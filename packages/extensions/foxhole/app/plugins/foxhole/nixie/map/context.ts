@@ -19,7 +19,8 @@ export interface FoxholeMapContext {
         warNumber?: number;
         warStart?: number;
         conquestEndTime?: number | null;
-        resistanceStart?: number;
+        resistanceStart?: number | null;
+        availableMapKeys?: readonly string[];
         scheduledConquestEndTime?: number | null;
         requiredVictoryTowns?: number;
         shortRequiredVictoryTowns?: number | null;
