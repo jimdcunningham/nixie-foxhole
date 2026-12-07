@@ -3,6 +3,7 @@ import test from 'node:test';
 import { parseNixieExtensionRenderPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { NixieComponentEntitySnapshotV1 } from '@nixiejs/extension-sdk/scene-v2';
 import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
+import { FOXHOLE_TRENCH_RENDER_LANES } from '../src/render-lanes.ts';
 
 test('Scene V2 opens each emplacement wall independently and retains its floor and corner posts', () => {
     for (const tier of [1, 2, 3]) {
@@ -28,7 +29,7 @@ test('Scene V2 opens each emplacement wall independently and retains its floor a
                 if (node.kind === 'mesh') {
                     assert.ok(node.uvs.every(uv => uv >= -1e-6 && uv <= 1 + 1e-6), 'The cut must sample only its own texture');
                     if (/^structure-layer-corner\d+$/.test(node.id)) {
-                        assert.equal(node.laneId, 'foxhole:structure:corners');
+                        assert.equal(node.laneId, FOXHOLE_TRENCH_RENDER_LANES.corners.laneId);
                     }
                 }
             }

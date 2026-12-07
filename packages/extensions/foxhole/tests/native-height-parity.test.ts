@@ -22,7 +22,7 @@ const Renderer = new Function(...Object.keys(lanes), `${executable}; return Rend
 
 test('Native physical pieces use the same height policy as the portable renderer without ranges changing picks', () => {
     for (const id of ['foundation012x2t3', 'facilityrefinery1', 'weatherstation', 'truckc', 'shippingcontainer',
-        'facilitycatwalkplatform', 'powerpole', 'playerc', 'crane', 'largecrane']) {
+        'facilitycatwalkplatform', 'powerpole', 'playerc', 'crane', 'largecrane', 'trencht1', 'trenchintt2', 'trenchempt3']) {
         for (const layered of [false, true]) {
             const node: any = new Renderer();
             Object.assign(node, {
@@ -46,8 +46,9 @@ test('Native physical pieces use the same height policy as the portable renderer
             node.rangeOverlay = painted();
             const participants = node.getBoardRenderParticipants();
             const rank = getBoardPickRenderRank(participants);
-            const expected = lanes.resolveFoxholeAssetHeightLane(id)
-                ?? (layered ? lanes.FOXHOLE_STRUCTURE_RENDER_LANES.corners : lanes.FOXHOLE_STRUCTURE_RENDER_LANES.base);
+            const expected = layered && id.startsWith('trench') ? lanes.FOXHOLE_TRENCH_RENDER_LANES.corners
+                : lanes.resolveFoxholeAssetHeightLane(id) ?? (layered ? lanes.FOXHOLE_STRUCTURE_RENDER_LANES.corners
+                    : lanes.resolveFoxholeStructurePrimaryRenderLane(id));
             assert.equal(rank.laneOrder, expected.laneOrder, `${id}, layered=${layered}`);
             assert.equal(participants.find((entry: any) => entry.id === 'structure-ranges').affectsPickRank, false);
             for (const entry of participants) {

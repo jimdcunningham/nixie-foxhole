@@ -20,6 +20,27 @@ export const NIXIE_DEFAULT_RENDER_LANE = {
     label: 'Default board nodes',
 } as const satisfies FoxholeBoardRenderLaneDefinition;
 
+// Keep neighboring trench joins above their own walls and below bunker roofs.
+export const FOXHOLE_TRENCH_RENDER_LANES = {
+    walls: { laneId: 'foxhole:trench:walls', laneOrder: 26, label: 'Trench walls' },
+    corners: { laneId: 'foxhole:trench:corners', laneOrder: 27, label: 'Trench corner trim' },
+    concreteDetail: { laneId: 'foxhole:trench:concrete-detail', laneOrder: 28, label: 'Concrete trench details' },
+    concreteSeam: { laneId: 'foxhole:trench:concrete-seam', laneOrder: 29, label: 'Concrete trench seams' },
+} as const satisfies Record<string, FoxholeBoardRenderLaneDefinition>;
+
+function isFoxholeTrenchStructure(assetId: string | null | undefined): boolean {
+    return /^trench(?:int|emp)?t\d+$/i.test(assetId?.trim() ?? '');
+}
+
+export function resolveFoxholeTrenchShellLane(
+    assetId: string | null | undefined, fallback: FoxholeBoardRenderLaneDefinition,
+): FoxholeBoardRenderLaneDefinition {
+    if (!isFoxholeTrenchStructure(assetId)) return fallback;
+    if (fallback === FOXHOLE_STRUCTURE_RENDER_LANES.base) return FOXHOLE_TRENCH_RENDER_LANES.walls;
+    if (fallback === FOXHOLE_STRUCTURE_RENDER_LANES.corners) return FOXHOLE_TRENCH_RENDER_LANES.corners;
+    return fallback;
+}
+
 export const FOXHOLE_STRUCTURE_RENDER_LANES = {
     bunkerDirt: {
         laneId: 'foxhole:structure:bunker-dirt',
@@ -201,6 +222,8 @@ export function resolveFoxholeAssetHeightLane(assetId: string | null | undefined
 }
 
 export function resolveFoxholeAssetComponentLane(assetId: string | null | undefined, fallback: FoxholeBoardRenderLaneDefinition): FoxholeBoardRenderLaneDefinition {
+    const shell = resolveFoxholeTrenchShellLane(assetId, fallback);
+    if (shell !== fallback) return shell;
     if (fallback === FOXHOLE_STRUCTURE_RENDER_LANES.hitboxDebug || fallback === FOXHOLE_STRUCTURE_RENDER_LANES.spotlight) {
         return fallback;
     }
@@ -223,6 +246,7 @@ export function resolveFoxholeStructurePrimaryRenderLane(
     if (height) {
         return height;
     }
+    if (isFoxholeTrenchStructure(foxholeKey)) return FOXHOLE_TRENCH_RENDER_LANES.walls;
     switch (String(foxholeKey ?? '').trim().toLowerCase()) {
         case 'largecrane': return FOXHOLE_STRUCTURE_RENDER_LANES.skyHauler;
         case 'crane':
@@ -239,6 +263,7 @@ export function resolveFoxholeConnectorRenderLane(
     if (height) {
         return height;
     }
+    if (/^trenchconnectort\d+$/i.test(foxholeKey?.trim() ?? '')) return FOXHOLE_TRENCH_RENDER_LANES.walls;
     switch (String(foxholeKey ?? '').trim().toLowerCase()) {
         case 'powerline': return FOXHOLE_POWERLINE_RENDER_LANE;
         case 'facilitypipeoverhead': return FOXHOLE_OVERHEAD_PIPE_RENDER_LANE;
@@ -332,6 +357,7 @@ export const FOXHOLE_BOARD_RENDER_LANE_STACK = [
     FOXHOLE_STRUCTURE_RENDER_LANES.hitboxDebug,
     FOXHOLE_RANGE_RENDER_LANE,
     ...Object.values(FOXHOLE_HEIGHT_RENDER_LANES),
+    ...Object.values(FOXHOLE_TRENCH_RENDER_LANES),
 ]
     .filter((lane, index, lanes) => lanes.findIndex(candidate => candidate.laneId === lane.laneId) === index)
     .sort((a, b) => a.laneOrder - b.laneOrder || a.laneId.localeCompare(b.laneId)) satisfies readonly FoxholeBoardRenderLaneDefinition[];

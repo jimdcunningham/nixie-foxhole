@@ -5,7 +5,7 @@ import { foxholeSceneV2ConnectorEndpoints } from './scene-v2-connector-path.ts';
 import { buildTrenchBuildSiteMesh, isTrenchConnectorBuildSite, isTrenchConnectorViable, trenchConnectorCorners } from './trench-connector.ts';
 import { centeredPolygonUvs, polygonCentroid, trenchFloorPolygon } from './trench-connector-pieces.ts';
 import { sceneV2TrenchLayers, sceneV2TrenchPieces, trenchConnectedEnds } from './scene-v2-trench-pieces.ts';
-import { FOXHOLE_HEIGHT_RENDER_LANES, FOXHOLE_STRUCTURE_RENDER_LANES, foxholeRenderLane } from './render-lanes.ts';
+import { FOXHOLE_HEIGHT_RENDER_LANES, FOXHOLE_STRUCTURE_RENDER_LANES, FOXHOLE_TRENCH_RENDER_LANES, foxholeRenderLane } from './render-lanes.ts';
 import { foxholePlanarBrightness } from './scene-v2-brightness.ts';
 import { foxholeBakedTint } from './scene-v2-tint.ts';
 
@@ -31,9 +31,9 @@ export function renderPlanarTrench(
     const layers = sceneV2TrenchLayers(asset);
     const { back, front } = trenchConnectedEnds(data);
     const pieces = sceneV2TrenchPieces(entity, data, asset, layers, start, end, settings);
+    const concrete = data.foxholeKey === 'trenchconnectort3';
     if (floor && settings['foxhole.structure.hideFloors'] !== true) {
         const polygon = trenchFloorPolygon(start, end, layers, back, front);
-        const concrete = data.foxholeKey === 'trenchconnectort3';
         const heading = Math.atan2(end.y - start.y, end.x - start.x);
         pieces.unshift({
             id: 'floor', textureUrl: 'floor', alpha: 1,
@@ -45,9 +45,11 @@ export function renderPlanarTrench(
     return pieces.filter(piece => piece.positions.length >= 6).map(piece => {
         const lane = piece.id === 'floor' ? FOXHOLE_STRUCTURE_RENDER_LANES.floor
             : piece.id.startsWith('floorcover') ? FOXHOLE_STRUCTURE_RENDER_LANES.floorDetail
+            : concrete && piece.id.startsWith('cap:dirtcorner') ? FOXHOLE_TRENCH_RENDER_LANES.concreteSeam
             : piece.id.startsWith('dirt:') || piece.id.startsWith('cap:dirt') ? FOXHOLE_STRUCTURE_RENDER_LANES.bunkerDirt
+            : /^(?:detail:|cap:corner)/.test(piece.id) ? (concrete ? FOXHOLE_TRENCH_RENDER_LANES.concreteDetail : FOXHOLE_TRENCH_RENDER_LANES.corners)
             : piece.id.startsWith('mod:') ? FOXHOLE_STRUCTURE_RENDER_LANES.trenchDefense
-            : FOXHOLE_STRUCTURE_RENDER_LANES.base;
+            : FOXHOLE_TRENCH_RENDER_LANES.walls;
         return {
             id: `trench-${piece.id}`, kind: 'mesh', resourceId: (piece.id === 'floor' ? floor! : asset.renderLayers[piece.textureUrl]!).resourceId,
             ...foxholeRenderLane(lane),

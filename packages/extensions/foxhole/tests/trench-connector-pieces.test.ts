@@ -5,6 +5,7 @@ import { getFoxholeStructureCatalog } from '../app/plugins/foxhole/nixie/catalog
 import { trenchLayerQuad } from '../app/plugins/foxhole/nixie/trench-connector.ts';
 import { trenchConnectorCorners } from '../app/plugins/foxhole/nixie/trench-connector.ts';
 import { TrenchConnectorVisual } from '../app/plugins/foxhole/nixie/trench-connector-visual.ts';
+import { FOXHOLE_STRUCTURE_RENDER_LANES, FOXHOLE_TRENCH_RENDER_LANES } from '../app/plugins/foxhole/nixie/render-lanes.ts';
 
 const frame = { id: 'piece', textureUrl: '/piece', width: 100, height: 40, offsetX: 0, offsetY: 0, anchorX: 0.5, anchorY: 0.5 };
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-5, `${a} != ${b}`);
@@ -41,10 +42,11 @@ test('trench wall details use the shared corner lane and roofs stay above them',
     const elevated = visual.getElevatedRenderPieces();
     const details = elevated.filter(piece => piece.id.startsWith('detail:'));
     assert.ok(details.length > 0);
-    assert.ok(details.every(piece => piece.mesh.visible && piece.lane.laneOrder > 50));
+    assert.ok(details.every(piece => piece.mesh.visible && piece.lane === FOXHOLE_TRENCH_RENDER_LANES.concreteDetail));
     const seamBlocks = elevated.filter(piece => piece.id.startsWith('dirtcorner'));
     assert.equal(seamBlocks.length, 4);
     assert.ok(seamBlocks.every(piece => piece.mesh.visible && piece.lane.laneOrder > details[0]!.lane.laneOrder));
+    assert.ok(seamBlocks.every(piece => piece.lane.laneOrder < FOXHOLE_STRUCTURE_RENDER_LANES.roof.laneOrder));
     assert.ok(!elevated.some(piece => piece.id.startsWith('wall:') || piece.id.startsWith('dirt:')));
     assert.ok(elevated.find(piece => piece.id.includes('trenchroof'))!.lane.laneOrder > details[0]!.lane.laneOrder);
     assert.ok(elevated.filter(piece => piece.id.startsWith('cornerback')).every(piece => !piece.mesh.visible));

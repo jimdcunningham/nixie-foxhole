@@ -282,9 +282,11 @@ import type { FoxholeStructureSelectionGeometry } from '#foxhole/plugins/nixie/b
 import {
     FOXHOLE_STRUCTURE_LANE_IDS,
     FOXHOLE_STRUCTURE_LANE_ORDER,
+    FOXHOLE_STRUCTURE_RENDER_LANES,
     resolveFoxholeStructureDirtRenderLane,
     resolveFoxholeStructurePrimaryRenderLane,
     resolveFoxholeAssetHeightLane,
+    resolveFoxholeTrenchShellLane,
     FOXHOLE_RANGE_RENDER_LANE,
 } from '#foxhole/plugins/foxhole/nixie/render-lanes.ts';
 import {
@@ -1139,6 +1141,10 @@ export class FoxholeStructureNode extends BoardSpriteNode implements BoardNodeSe
         const primaryLaneOrder = primaryLane.laneOrder;
 
         if (this.isUsingStructureRenderLayers()) {
+            const defaultWallLane = FOXHOLE_STRUCTURE_RENDER_LANES.base;
+            const trenchWallLane = resolveFoxholeTrenchShellLane(this.boardState.foxholeKey, defaultWallLane);
+            const wallLane = trenchWallLane === defaultWallLane ? primaryLane : trenchWallLane;
+            const cornerLane = resolveFoxholeTrenchShellLane(this.boardState.foxholeKey, FOXHOLE_STRUCTURE_RENDER_LANES.corners);
             participants.push(
                 this.createSharedLaneParticipant(
                     'structure-floor',
@@ -1173,8 +1179,8 @@ export class FoxholeStructureNode extends BoardSpriteNode implements BoardNodeSe
                 this.createSharedLaneParticipant(
                     'structure-walls',
                     this.structureWallTextureOverlay,
-                    primaryLaneId,
-                    primaryLaneOrder,
+                    wallLane.laneId,
+                    wallLane.laneOrder,
                     localOrder,
                     2,
                 ),
@@ -1217,8 +1223,8 @@ export class FoxholeStructureNode extends BoardSpriteNode implements BoardNodeSe
                 this.createSharedLaneParticipant(
                     'structure-corners',
                     this.structureCornerTextureOverlay,
-                    FOXHOLE_STRUCTURE_LANE_IDS.corners,
-                    FOXHOLE_STRUCTURE_LANE_ORDER.corners,
+                    cornerLane.laneId,
+                    cornerLane.laneOrder,
                     localOrder,
                     6,
                 ),

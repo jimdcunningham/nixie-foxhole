@@ -3,7 +3,7 @@ import test from 'node:test';
 import { parseNixieExtensionRenderPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { NixieComponentEntitySnapshotV1 } from '@nixiejs/extension-sdk/scene-v2';
 import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
-import { FOXHOLE_STRUCTURE_RENDER_LANES } from '../src/render-lanes.ts';
+import { FOXHOLE_STRUCTURE_RENDER_LANES, FOXHOLE_TRENCH_RENDER_LANES } from '../src/render-lanes.ts';
 import { renderFoxholeSceneV2TacticalLine } from '../src/scene-v2-tactical-lines.ts';
 import { renderFoxholeSceneV2Range } from '../src/scene-v2-ranges.ts';
 import { renderFoxholeSceneV2BinocularLine } from '../src/scene-v2-binocular-lines.ts';
@@ -73,7 +73,7 @@ test('intersection socket sides render approach pieces and retain concrete corne
             assert.equal(layers.some(node => node.id === `structure-layer-${side.toLowerCase()}wall`), false);
             for (const corner of layers.filter(node => node.id.includes('corner'))) {
                 if (tier !== 3) assert.equal(corner.id.includes(side.toLowerCase()), false);
-                assert.equal(corner.laneId, FOXHOLE_STRUCTURE_RENDER_LANES.corners.laneId);
+                assert.equal(corner.laneId, FOXHOLE_TRENCH_RENDER_LANES.corners.laneId);
             }
             assert.equal(layers.length, 8);
             if (tier === 3) assert.equal(layers.filter(node => node.id.includes('corner')).length, 4);
@@ -282,7 +282,7 @@ test('trench berms and barbed wire render above other trench visuals in Scene V2
         ] };
         const plan = renderFoxholeSceneV2Entity(subject);
         const defense = surfaceNodes(plan).find(node => node.id.startsWith('modification-'));
-        const walls = plan.root.children.find(node => node.laneId === 'foxhole:structure:base');
+        const walls = plan.root.children.find(node => node.laneId === FOXHOLE_TRENCH_RENDER_LANES.walls.laneId);
         assert.ok(defense && walls, variantId);
         assert.equal(defense.laneId, 'foxhole:structure:trench-defense');
         assert.ok(defense.laneOrder! > walls.laneOrder!);

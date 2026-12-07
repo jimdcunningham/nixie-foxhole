@@ -4,6 +4,7 @@ import { parseNixieExtensionRenderPlanV1 } from '@nixiejs/extension-sdk/scene-v2
 import { listFoxholeSceneV2Products } from '../src/scene-v2-products.ts';
 import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
 import { finalizeFoxholeSceneV2Transform } from '../src/scene-v2-transform-finalizer.ts';
+import { FOXHOLE_STRUCTURE_RENDER_LANES, FOXHOLE_TRENCH_RENDER_LANES } from '../src/render-lanes.ts';
 
 const products = listFoxholeSceneV2Products({ contractVersion: 1, query: 'trench connector', offset: 0, limit: 100 }).items;
 
@@ -49,6 +50,9 @@ for (const key of ['trenchconnectort1', 'trenchconnectort2', 'trenchconnectort3'
             return node.positions;
         };
         assert.ok(before.spatial?.nodes.some(node => node.id === 'trench-floor'));
+        assert.equal(before.root.children.find(node => node.id === 'trench-cap:wallback')?.laneId, FOXHOLE_TRENCH_RENDER_LANES.walls.laneId);
+        assert.ok(before.root.children.filter(node => node.id.startsWith('trench-'))
+            .every(node => (node.laneOrder ?? 0) < FOXHOLE_STRUCTURE_RENDER_LANES.roof.laneOrder));
         connector.data.endRotation = -.2;
         const rotated = render();
         assert.deepEqual(mesh(before, 'trench-cap:wallback'), mesh(rotated, 'trench-cap:wallback'));

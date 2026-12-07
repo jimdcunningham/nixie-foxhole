@@ -6,22 +6,11 @@ import type { TrenchPiece } from './trench-connector-pieces.ts';
 import { loadFoxholeContactShadowProjection } from './contact-shadow.ts';
 import type { FoxholeContactShadowProjection } from './contact-shadow.ts';
 import { trenchContactShadow } from './trench-connector-shadow.ts';
-import { FOXHOLE_STRUCTURE_RENDER_LANES } from './render-lanes.ts';
+import { FOXHOLE_STRUCTURE_RENDER_LANES, FOXHOLE_TRENCH_RENDER_LANES } from './render-lanes.ts';
 import { trenchConcreteFloorInterior, TRENCH_CONCRETE_FLOOR_INSET } from './trench-floor-texture.ts';
 import { destroyedTrenchConnectorPieces } from '../../../../../../../extensions/foxhole-planner/src/destroyed-trench-connector.ts';
 
 interface TrenchRenderLayer extends TrenchLayerFrame { textureUrl: string; }
-
-const T3_CONNECTOR_DETAIL_LANE = {
-    laneId: 'foxhole:connector:concrete-wall-detail',
-    laneOrder: 55,
-    label: 'Concrete connector details above trench corner trim',
-};
-const T3_CONNECTOR_SEAM_LANE = {
-    laneId: 'foxhole:connector:concrete-seam',
-    laneOrder: 56,
-    label: 'Concrete seam blocks above wall details',
-};
 
 interface TrenchVisualOptions {
     start: TrenchEndpoint;
@@ -212,13 +201,13 @@ export class TrenchConnectorVisual extends Container {
     }
 
     getElevatedRenderPieces() {
-        const detailLane = pieceFrame(this.latestOptions?.layers ?? [], 'TrenchT3Short02')
-            ? T3_CONNECTOR_DETAIL_LANE : FOXHOLE_STRUCTURE_RENDER_LANES.corners;
+        const concrete = Boolean(pieceFrame(this.latestOptions?.layers ?? [], 'TrenchT3Short02'));
+        const detailLane = concrete ? FOXHOLE_TRENCH_RENDER_LANES.concreteDetail : FOXHOLE_TRENCH_RENDER_LANES.corners;
         return [...this.pieces].flatMap(([id, { mesh }]) => {
             const surfaceId = id.replace(/^shadow:/, '');
             const lane = /roof/i.test(surfaceId) ? FOXHOLE_STRUCTURE_RENDER_LANES.upperModification
                 // T3 dirtcorner assets are concrete seam blocks, not ground dirt.
-                : detailLane === T3_CONNECTOR_DETAIL_LANE && surfaceId.startsWith('dirtcorner') ? T3_CONNECTOR_SEAM_LANE
+                : concrete && surfaceId.startsWith('dirtcorner') ? FOXHOLE_TRENCH_RENDER_LANES.concreteSeam
                 : /^(?:detail:|corner)/.test(surfaceId) ? detailLane : null;
             return lane ? [{ id, mesh, lane }] : [];
         }).sort((a, b) => this.getChildIndex(a.mesh) - this.getChildIndex(b.mesh));

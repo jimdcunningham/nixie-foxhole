@@ -446,11 +446,7 @@ function renderFoxholeSceneV2Asset(
                 { op: 'fill-radial-gradient', center: { x: 0, y: 0 }, outerRadius: FOXHOLE_POWER_POLE_LAMP.radius,
                     colorStops: POWER_POLE_LAMP_STOPS }],
         }] : [];
-    const height = resolveFoxholeAssetHeightLane(assetId);
     const bodyLayers = layerNodes.map(node => {
-        if (!height) {
-            return node;
-        }
         const componentLane = Object.values(FOXHOLE_STRUCTURE_RENDER_LANES).find(lane => lane.laneId === node.laneId)
             ?? { laneId: node.laneId ?? 'default', laneOrder: node.laneOrder ?? 0, label: '' };
         return { ...node, ...foxholeRenderLane(resolveFoxholeAssetComponentLane(assetId, componentLane)) };

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
-import { resolveFoxholeAssetHeightLane, resolveFoxholeConnectorRenderLane, FOXHOLE_SPLINE_CONNECTOR_RENDER_LANE } from '../src/render-lanes.ts';
+import { resolveFoxholeAssetHeightLane, resolveFoxholeConnectorRenderLane, FOXHOLE_SPLINE_CONNECTOR_RENDER_LANE,
+    FOXHOLE_TRENCH_RENDER_LANES } from '../src/render-lanes.ts';
 
 test('legacy height categories produce a predictable construction stack', () => {
     const stack = ['facilityroad', 'trencht1', 'foundation012x2t3', 'railtracksplinefoundation',
@@ -37,4 +38,25 @@ test('all catwalk components remain overhead and rail forms stay below pipes', (
         assert.ok(resolveFoxholeConnectorRenderLane(id, FOXHOLE_SPLINE_CONNECTOR_RENDER_LANE).laneOrder < 35);
     }
     assert.equal(resolveFoxholeConnectorRenderLane('facilitycatwalkbridge', FOXHOLE_SPLINE_CONNECTOR_RENDER_LANE).laneOrder, 120);
+});
+
+test('trench walls and joins sort beneath actual bunker roof sprites in all three tiers', () => {
+    const render = (assetId: string) => renderFoxholeSceneV2Entity({
+        entityId: assetId, revision: 1, components: [{
+            ownerId: 'nixie.foxhole-planner', componentId: 'asset', version: 1, definitionAvailable: true,
+            data: { catalogId: 'foxhole.structures', assetId },
+        }],
+    }).root.children;
+    for (const tier of [1, 2, 3]) {
+        const roof = render(`fortt${tier}`).find(node => node.id === 'structure-layer-roof');
+        assert.ok(roof?.laneOrder, `Tier ${tier} bunker must draw a roof`);
+        for (const family of ['trench', 'trenchint', 'trenchemp']) {
+            const nodes = render(`${family}t${tier}`);
+            const walls = nodes.filter(node => node.laneId === FOXHOLE_TRENCH_RENDER_LANES.walls.laneId);
+            const corners = nodes.filter(node => node.laneId === FOXHOLE_TRENCH_RENDER_LANES.corners.laneId);
+            assert.ok(walls.length && corners.length, `${family} tier ${tier} must draw its walls and joins`);
+            assert.ok(walls.every(wall => corners.every(corner => wall.laneOrder! < corner.laneOrder!)));
+            assert.ok(corners.every(corner => corner.laneOrder! < roof.laneOrder!));
+        }
+    }
 });
