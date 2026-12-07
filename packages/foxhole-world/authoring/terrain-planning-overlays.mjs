@@ -17,6 +17,23 @@ vec4 planningTexel(ivec2 p,vec4 info,vec4 options){return ${glFetch};}
 float planningScalar(int i,vec4 info,vec4 options){int width=int(options.w);uvec4 b=uvec4(round(planningTexel(ivec2(i%width,i/width),info,options)*255.0));return uintBitsToFloat(b.x|(b.y<<8u)|(b.z<<16u)|(b.w<<24u));}
 vec4 planningMap(vec2 uv,vec4 info,vec4 options){ivec2 p=ivec2(clamp(uv,vec2(0.0),vec2(0.999999))*options.w);p.y+=int(max(1.0,ceil(info.z*4.0/options.w)));return planningTexel(p,info,options);}
 float planningDivision(vec2 uv,vec4 info,vec4 options){vec2 p=uv*options.w-vec2(0.5);vec2 cell=floor(p),f=fract(p);vec2 a=(cell+vec2(0.5))/options.w;vec4 tl=planningMap(a,info,options),tr=planningMap(a+vec2(1.0,0.0)/options.w,info,options),bl=planningMap(a+vec2(0.0,1.0)/options.w,info,options),br=planningMap(a+vec2(1.0,1.0)/options.w,info,options);vec4 d=vec4(tl.b,tr.b,bl.b,br.b)*64.0-vec4(32.0);if(tl.a==tr.a&&tl.a==bl.a&&tl.a==br.a){d=abs(d);}return abs(mix(mix(d.x,d.y,f.x),mix(d.z,d.w,f.x),f.y));}
+vec2 planningFaction(vec2 uv,vec4 info,vec4 options,float width){
+ vec4 center=planningMap(uv,info,options);
+ float packedCenter=round(center.r*255.0),depth=floor(packedCenter/4.0),team=packedCenter-depth*4.0;
+ if(depth*0.25>6.0+width)return vec2(team==1.0?center.g:0.0,team==2.0?center.g:0.0);
+ vec2 p=uv*options.w-0.5,f=fract(p),a=(floor(p)+0.5)/options.w;
+ vec2 dx=vec2(1.0,0.0)/options.w,dy=vec2(0.0,1.0)/options.w;
+ vec4 tl=planningMap(a,info,options),tr=planningMap(a+dx,info,options);
+ vec4 bl=planningMap(a+dy,info,options),br=planningMap(a+dx+dy,info,options);
+ vec4 codes=round(vec4(tl.r,tr.r,bl.r,br.r)*255.0),steps=floor(codes/4.0);
+ vec4 teams=codes-steps*4.0,distances=max(steps*0.25,vec4(0.125));
+ vec4 blend=vec4((1.0-f.x)*(1.0-f.y),f.x*(1.0-f.y),(1.0-f.x)*f.y,f.x*f.y);
+ vec4 opacity=vec4(tl.g,tr.g,bl.g,br.g);
+ vec4 green=vec4(equal(teams,vec4(1.0))),blue=vec4(equal(teams,vec4(2.0)));
+ vec2 coverage=smoothstep(vec2(-width),vec2(width),vec2(dot(blend,distances*(2.0*green-1.0)),dot(blend,distances*(2.0*blue-1.0))));
+ coverage/=max(1.0,coverage.x+coverage.y);
+ return coverage*vec2(dot(blend*green,opacity)/max(0.00001,dot(blend,green)),dot(blend*blue,opacity)/max(0.00001,dot(blend,blue)));
+}
 vec4 planningActivity(vec2 uv,float layer,vec4 info,vec4 options){vec2 p=uv*options.w-vec2(0.5);vec2 cell=floor(p),f=fract(p);ivec2 a=ivec2(clamp(cell,vec2(0.0),vec2(options.w-1.0)));ivec2 b=ivec2(clamp(cell+vec2(1.0),vec2(0.0),vec2(options.w-1.0)));int row=int(max(1.0,ceil(info.z*4.0/options.w))+options.w*layer);return mix(mix(planningTexel(ivec2(a.x,a.y+row),info,options),planningTexel(ivec2(b.x,a.y+row),info,options),f.x),mix(planningTexel(ivec2(a.x,b.y+row),info,options),planningTexel(ivec2(b.x,b.y+row),info,options),f.x),f.y);}
 float planningContour(float h,float interval,float width){float d=abs(fract(h/interval+0.5)-0.5)*interval;return (1.0-smoothstep(width*0.5,width*1.5,d))*(1.0-smoothstep(interval*0.2,interval*0.45,width));}
 `;
@@ -26,6 +43,33 @@ fn planningTexel(p:vec2<i32>,info:vec4<f32>,options:vec4<f32>)->vec4<f32>{return
 fn planningScalar(i:i32,info:vec4<f32>,options:vec4<f32>)->f32{let width=i32(options.w);let b=vec4<u32>(round(planningTexel(vec2<i32>(i%width,i/width),info,options)*255.0));return bitcast<f32>(b.x|(b.y<<8u)|(b.z<<16u)|(b.w<<24u));}
 fn planningMap(uv:vec2<f32>,info:vec4<f32>,options:vec4<f32>)->vec4<f32>{var p=vec2<i32>(clamp(uv,vec2<f32>(0.0),vec2<f32>(0.999999))*options.w);p.y+=i32(max(1.0,ceil(info.z*4.0/options.w)));return planningTexel(p,info,options);}
 fn planningDivision(uv:vec2<f32>,info:vec4<f32>,options:vec4<f32>)->f32{let p=uv*options.w-vec2<f32>(0.5);let cell=floor(p);let f=fract(p);let a=(cell+vec2<f32>(0.5))/options.w;let tl=planningMap(a,info,options);let tr=planningMap(a+vec2<f32>(1.0,0.0)/options.w,info,options);let bl=planningMap(a+vec2<f32>(0.0,1.0)/options.w,info,options);let br=planningMap(a+vec2<f32>(1.0,1.0)/options.w,info,options);var d=vec4<f32>(tl.b,tr.b,bl.b,br.b)*64.0-vec4<f32>(32.0);if(tl.a==tr.a&&tl.a==bl.a&&tl.a==br.a){d=abs(d);}return abs(mix(mix(d.x,d.y,f.x),mix(d.z,d.w,f.x),f.y));}
+fn planningFaction(uv:vec2<f32>,info:vec4<f32>,options:vec4<f32>,width:f32)->vec2<f32>{
+ let center=planningMap(uv,info,options);
+ let packedCenter=round(center.r*255.0);
+ let depth=floor(packedCenter/4.0);
+ let team=packedCenter-depth*4.0;
+ if(depth*0.25>6.0+width){return vec2<f32>(select(0.0,center.g,team==1.0),select(0.0,center.g,team==2.0));}
+ let p=uv*options.w-0.5;
+ let f=fract(p);
+ let a=(floor(p)+0.5)/options.w;
+ let dx=vec2<f32>(1.0,0.0)/options.w;
+ let dy=vec2<f32>(0.0,1.0)/options.w;
+ let tl=planningMap(a,info,options);
+ let tr=planningMap(a+dx,info,options);
+ let bl=planningMap(a+dy,info,options);
+ let br=planningMap(a+dx+dy,info,options);
+ let codes=round(vec4<f32>(tl.r,tr.r,bl.r,br.r)*255.0);
+ let steps=floor(codes/4.0);
+ let teams=codes-steps*4.0;
+ let distances=max(steps*0.25,vec4<f32>(0.125));
+ let blend=vec4<f32>((1.0-f.x)*(1.0-f.y),f.x*(1.0-f.y),(1.0-f.x)*f.y,f.x*f.y);
+ let opacity=vec4<f32>(tl.g,tr.g,bl.g,br.g);
+ let green=select(vec4<f32>(0.0),vec4<f32>(1.0),teams==vec4<f32>(1.0));
+ let blue=select(vec4<f32>(0.0),vec4<f32>(1.0),teams==vec4<f32>(2.0));
+ var coverage=smoothstep(vec2<f32>(-width),vec2<f32>(width),vec2<f32>(dot(blend,distances*(2.0*green-1.0)),dot(blend,distances*(2.0*blue-1.0))));
+ coverage/=max(1.0,coverage.x+coverage.y);
+ return coverage*vec2<f32>(dot(blend*green,opacity)/max(0.00001,dot(blend,green)),dot(blend*blue,opacity)/max(0.00001,dot(blend,blue)));
+}
 fn planningActivity(uv:vec2<f32>,layer:f32,info:vec4<f32>,options:vec4<f32>)->vec4<f32>{let p=uv*options.w-vec2<f32>(0.5);let cell=floor(p);let f=fract(p);let a=vec2<i32>(clamp(cell,vec2<f32>(0.0),vec2<f32>(options.w-1.0)));let b=vec2<i32>(clamp(cell+vec2<f32>(1.0),vec2<f32>(0.0),vec2<f32>(options.w-1.0)));let row=i32(max(1.0,ceil(info.z*4.0/options.w))+options.w*layer);return mix(mix(planningTexel(vec2<i32>(a.x,a.y+row),info,options),planningTexel(vec2<i32>(b.x,a.y+row),info,options),f.x),mix(planningTexel(vec2<i32>(a.x,b.y+row),info,options),planningTexel(vec2<i32>(b.x,b.y+row),info,options),f.x),f.y);}
 fn planningContour(h:f32,interval:f32,width:f32)->f32{let d=abs(fract(h/interval+0.5)-0.5)*interval;return (1.0-smoothstep(width*0.5,width*1.5,d))*(1.0-smoothstep(interval*0.2,interval*0.45,width));}
 `;
@@ -63,12 +107,14 @@ if(borderDistance>=0.0&&terrainGridOverlayInfo.x>0.5){
   finalColor=mix(finalColor,vec3(0.0),subLine*0.14);
  }
 }
+float factionWidth=clamp(length(fwidth(planningPoint.xz)),0.5,2.0);
 if(borderDistance>=0.0){
  if(terrainMapOverlayInfo.z>0.5||terrainMapOverlayInfo.y>0.5){
   vec2 territoryUv=vec2(planningPoint.x/2184.0+0.5,0.5-planningPoint.z/1890.0);
-  vec4 territory=planningMap(territoryUv,terrainOverlayInfo,terrainMapOverlayInfo);
-  float team=floor(territory.r*255.0+0.5);
-  if(terrainMapOverlayInfo.z>0.5&&team>0.5){vec3 tint=vec3(0.0,0.62745,0.0);if(team>1.5){tint=vec3(0.0,0.0,1.0);}finalColor=mix(finalColor,tint,territory.g);}
+  if(terrainMapOverlayInfo.z>0.5){
+   vec2 faction=planningFaction(territoryUv,terrainOverlayInfo,terrainMapOverlayInfo,factionWidth);
+   finalColor=finalColor*(1.0-faction.x-faction.y)+vec3(0.0,0.62745*faction.x,faction.y);
+  }
   if(terrainMapOverlayInfo.y>0.5){float divisionWidth=min(12.0,max(length(fwidth(planningPoint.xz)),1.0));float division=1.0-smoothstep(divisionWidth*0.5,divisionWidth*1.5,planningDivision(territoryUv,terrainOverlayInfo,terrainMapOverlayInfo));finalColor=mix(finalColor,vec3(0.0),division*0.15);}
  }
  if(terrainMapOverlayInfo.x>0.5){float border=1.0-smoothstep(borderAA*0.5,borderAA*1.5,borderDistance);finalColor=mix(finalColor,vec3(1.0),border*0.18);}

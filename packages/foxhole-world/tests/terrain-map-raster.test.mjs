@@ -6,10 +6,21 @@ const labels=[{x:.25,y:.5,mapMarkerType:'Major',teamId:'COLONIALS'},{x:.75,y:.5,
 test('territory field follows major labels and native metre distances on either side of a division',()=>{
  const sites=planningTerritories({labels}),data=rasterizePlanningTerritories(sites),size=MAP_OVERLAY_SIZE;
  const sample=(x,y)=>data.slice((y*size+x)*4,(y*size+x)*4+4);
- assert.equal(sample(100,256)[0],1);assert.equal(sample(400,256)[0],2);
+ assert.equal(sample(100,256)[0]&3,1);assert.equal(sample(400,256)[0]&3,2);
+ assert.equal(sample(100,256)[0]>>2,63);assert.equal(sample(255,256)[0]>>2,9);
  assert.ok(Math.abs(sample(255,256)[2]-127.5)<20);assert.equal(sample(100,256)[2],255);
  assert.equal(planningTerritories({labels:[...labels,{x:NaN,y:.5,mapMarkerType:'Major'},{x:.5,y:.5,mapMarkerType:'Minor'}]}).length,2);
  assert.equal(planningTerritories({labels,suppressFaction:true})[0][2],0);
+});
+test('the faction edge skips divisions between towns with the same owner',()=>{
+ const size=MAP_OVERLAY_SIZE;
+ const data=rasterizePlanningTerritories([[-100,0,1,38],[100,0,1,38],[300,0,0,38]]);
+ const at=x=>(256*size+x)*4;
+ assert.equal(data[at(255)]>>2,63);
+ assert.ok(Math.abs(data[at(255)+2]-127.5)<20);
+ const neutralBoundary=Math.ceil((200/2184+.5)*size);
+ assert.equal(data[at(neutralBoundary)]&3,0);
+ assert.ok((data[at(neutralBoundary)]>>2)<20);
 });
 test('capture tint fades like the 2D map and respects playback time',()=>{
  const label={...labels[0],capturedTimestamp:1000};
@@ -31,7 +42,7 @@ test('camera frames and toggles retain territory storage; ownership updates rebu
 });
 test('both shader backends share the packed texture without another water sampler',()=>{
  for(const water of [false,true]){
-  const bit=terrainPlanningOverlayBit({water});assert.ok(bit.gl.fragment.end.includes('terrainMapOverlayInfo'));assert.ok(bit.gpu.fragment.end.includes('planningMap('));
+  const bit=terrainPlanningOverlayBit({water});assert.ok(bit.gl.fragment.end.includes('planningFaction('));assert.ok(bit.gpu.fragment.end.includes('planningFaction('));
   assert.ok(!bit.gpu.fragment.end.includes('vec4 territory'));
   if(water)assert.ok(!JSON.stringify(bit.bindings).includes('texture_2d'));
  }
