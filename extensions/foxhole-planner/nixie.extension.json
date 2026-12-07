@@ -724,6 +724,17 @@
         "step": 1
       },
       {
+        "id": "nixie.foxhole-planner.foundation.snap-rotation",
+        "name": "Snap to Foundation Rotation",
+        "description": "Use the foundation's angle when placing or dragging a building. Hold Shift to temporarily invert this setting.",
+        "icon": "ph:arrow-clockwise",
+        "group": "general",
+        "settingsPageSectionId": "viewport",
+        "scope": "user",
+        "type": "boolean",
+        "defaultValue": false
+      },
+      {
         "id": "foxhole.viewport.socketSnapping",
         "name": "Socket Snapping",
         "description": "Snap compatible Foxhole structure and connector sockets together while editing.",
@@ -1293,7 +1304,7 @@
         "icon": "ph:plugs-connected",
         "tooltip": "Socket Snapping",
         "requiresEdit": true,
-        "action": {"type":"settings-menu","settingIds":["foxhole.viewport.socketSnapping","nixie.foxhole-planner.socket.minimum-capture","nixie.foxhole-planner.socket.maximum-capture","nixie.foxhole-planner.socket.release-buffer"],"separatorBefore":"nixie.foxhole-planner.socket.minimum-capture"}
+        "action": {"type":"settings-menu","settingIds":["nixie.foxhole-planner.foundation.snap-rotation","foxhole.viewport.socketSnapping","nixie.foxhole-planner.socket.minimum-capture","nixie.foxhole-planner.socket.maximum-capture","nixie.foxhole-planner.socket.release-buffer"],"separatorBefore":"nixie.foxhole-planner.socket.minimum-capture"}
       }
     ],
     "commands": [
@@ -2298,7 +2309,9 @@
         "contractVersion": 1,
         "id": "surface-placement",
         "systemId": "transforms.surface-placement",
+        "settingIds": ["nixie.foxhole-planner.foundation.snap-rotation"],
         "geometryGestures": true,
+        "previewAware": true,
         "match": {"ownerId":"nixie.foxhole-planner","componentId":"asset","data":{"catalogId":"foxhole.structures"}},
         "candidateQuery": {"worldRadius":4096,"maxCandidates":256,"includeReferencedEntities":true,"spatialCoreOnly":true,"match":{"ownerId":"nixie.foxhole-planner","componentId":"asset","data":{"catalogId":"foxhole.structures"}}}
       },

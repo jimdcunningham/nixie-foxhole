@@ -44,6 +44,106 @@ test('highest overlapping foundation surface includes elevation and scale', () =
     high.components[2]!.data.scaleZ = 2;
     assert.equal(run([building, low, high]).elevation, 80 + floor.foundationSurfaceZ! * 2);
 });
+test('placement uses the highest deck as its rotation origin and preserves fine adjustments', () => {
+    const parent = entity('parent', '');
+    parent.components[1]!.data.rotation = Math.PI / 6;
+    const subject = entity('building', 'facilitypowerdiesel', 0, 0, parent.entityId);
+    const low = entity('low', 'foundation012x2t1', 0, 16);
+    const high = entity('high', 'foundation012x2t1', 0, 24);
+    high.components[1]!.data.rotation = Math.PI / 4;
+    const request = {
+        contractVersion: 1 as const, interaction: 'placement' as const, entityId: subject.entityId,
+        transform: { x: 0, y: 0, rotation: Math.PI / 12, scaleX: 1, scaleY: 1 },
+        context: { contractVersion: 1 as const, entities: [subject, parent, low, high],
+            settings: { 'nixie.foxhole-planner.foundation.snap-rotation': true } },
+    };
+    const placed = finalizeFoxholeSurfacePlacement(request).transform;
+    assert.equal(placed.elevation, 24 + floor.foundationSurfaceZ!);
+    assert.ok(Math.abs(placed.rotation! - Math.PI / 6) < 1e-8);
+    const unrotated = finalizeFoxholeSurfacePlacement({ ...request, transform: { ...request.transform, rotation: 0 } }).transform;
+    assert.ok(Math.abs(unrotated.rotation! - Math.PI / 12) < 1e-8);
+    const bypassed = finalizeFoxholeSurfacePlacement({ ...request, snappingEnabled: false }).transform;
+    assert.equal(bypassed.rotation, undefined);
+    assert.equal(bypassed.elevation, placed.elevation);
+    assert.equal(finalizeFoxholeSurfacePlacement({ ...request, interaction: 'planar-translation' }).transform.rotation, undefined);
+    assert.equal(finalizeFoxholeSurfacePlacement({ ...request, context: { ...request.context, settings: {} } }).transform.rotation, undefined);
+    const enabledByShift = finalizeFoxholeSurfacePlacement({ ...request, snappingEnabled: false,
+        context: { ...request.context, settings: { 'nixie.foxhole-planner.foundation.snap-rotation': false } } }).transform;
+    assert.deepEqual(enabledByShift, placed);
+    assert.equal(finalizeFoxholeSurfacePlacement({ ...request, transform: { ...request.transform, x: 1000 } }).transform.rotation, undefined);
+    subject.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'socket-attachments', version: 1,
+        definitionAvailable: true, data: { attachments: [{ localSocketName: 'A', targetEntityId: high.entityId, targetSocketName: 'B' }] } });
+    assert.equal(finalizeFoxholeSurfacePlacement(request).transform.rotation, undefined);
+});
+test('dragging transfers a building’s angle between foundation frames without accumulating rotation', () => {
+    const start = entity('start', 'foundation012x2t1');
+    start.components[1]!.data.rotation = Math.PI / 6;
+    const end = entity('end', 'foundation012x2t1', 600, 16);
+    end.components[1]!.data.rotation = Math.PI / 3;
+    const subject = entity('building', 'facilitypowerdiesel', 0, floor.foundationSurfaceZ);
+    const rotation = Math.PI / 4;
+    subject.components[1]!.data.rotation = rotation;
+    const request = {
+        contractVersion: 1 as const, entityId: subject.entityId, interaction: 'planar-translation' as const,
+        transform: { x: 600, y: 0, rotation, scaleX: 1, scaleY: 1 },
+        geometryGesture: { phase: 'preview' as const, handleId: 'object-translation', worldPoint: { x: 600, y: 0 },
+            snappingEnabled: true, hoveredEntityIds: [] },
+        context: { contractVersion: 1 as const, entities: [subject, start, end],
+            settings: { 'nixie.foxhole-planner.foundation.snap-rotation': true,
+                'nixie.scene.dragStartPosition': `0,0,${floor.foundationSurfaceZ}` } },
+    };
+    const preview = finalizeFoxholeSurfacePlacement(request).transform;
+    assert.ok(Math.abs(preview.rotation! - (Math.PI / 3 + Math.PI / 12)) < 1e-8);
+    assert.equal(preview.elevation, 16 + floor.foundationSurfaceZ!);
+    assert.deepEqual(finalizeFoxholeSurfacePlacement({ ...request,
+        geometryGesture: { ...request.geometryGesture, phase: 'commit' } }).transform, preview);
+    assert.ok(Math.abs(finalizeFoxholeSurfacePlacement({ ...request,
+        transform: { ...request.transform, x: 25 } }).transform.rotation! - rotation) < 1e-8);
+    assert.equal(finalizeFoxholeSurfacePlacement({ ...request, snappingEnabled: false }).transform.rotation, undefined);
+    const disabled = { ...request,
+        context: { ...request.context, settings: { ...request.context.settings, 'nixie.foxhole-planner.foundation.snap-rotation': false } } };
+    assert.equal(finalizeFoxholeSurfacePlacement(disabled).transform.rotation, undefined);
+    assert.deepEqual(finalizeFoxholeSurfacePlacement({ ...disabled, snappingEnabled: false }).transform, preview);
+    const reference = { ...request, interaction: 'transform' as const, geometryGesture: undefined,
+        context: { ...request.context, settings: { ...request.context.settings, 'nixie.scene.rotationReference': true } } };
+    assert.ok(Math.abs(finalizeFoxholeSurfacePlacement(reference).transform.rotation! - Math.PI / 6) < 1e-8);
+    assert.equal(finalizeFoxholeSurfacePlacement({ ...reference, snappingEnabled: false }).transform.rotation, undefined);
+});
+test('ground-to-foundation drags keep the nearest aligned heading and preserve deliberate rotation', () => {
+    const foundation = entity('foundation', 'foundation012x2t1');
+    const heading = Math.PI / 6;
+    foundation.components[1]!.data.rotation = heading;
+    const startRotation = heading - 12 * Math.PI;
+    const subject = entity('building', 'facilitypowerdiesel', 600);
+    subject.components[1]!.data.rotation = startRotation;
+    const request = {
+        contractVersion: 1 as const, entityId: subject.entityId, interaction: 'planar-translation' as const,
+        transform: { x: 0, y: 0, rotation: startRotation, scaleX: 1, scaleY: 1 },
+        geometryGesture: { phase: 'preview' as const, handleId: 'object-translation', worldPoint: { x: 0, y: 0 },
+            snappingEnabled: true, hoveredEntityIds: [] },
+        context: { contractVersion: 1 as const, entities: [subject, foundation],
+            settings: { 'nixie.foxhole-planner.foundation.snap-rotation': true,
+                'nixie.scene.dragStartPosition': '600,0,0', 'nixie.scene.dragStartRotation': String(startRotation) } },
+    };
+    const preview = finalizeFoxholeSurfacePlacement(request).transform;
+    assert.ok(Math.abs(preview.rotation! - heading) < 1e-8);
+    assert.equal(preview.elevation, floor.foundationSurfaceZ!);
+    assert.deepEqual(finalizeFoxholeSurfacePlacement({ ...request,
+        geometryGesture: { ...request.geometryGesture, phase: 'commit' } }).transform, preview);
+    const turned = finalizeFoxholeSurfacePlacement({ ...request,
+        transform: { ...request.transform, rotation: startRotation + Math.PI / 4 } }).transform;
+    assert.ok(Math.abs(turned.rotation! - (heading + Math.PI / 4)) < 1e-8);
+    assert.equal(finalizeFoxholeSurfacePlacement({ ...request, snappingEnabled: false }).transform.rotation, undefined);
+
+    for (const [startingDegrees, expectedDegrees] of [[74, 30], [76, 120], [-14, 30], [-16, -60]]) {
+        const rotation = startingDegrees * Math.PI / 180;
+        const snapped = finalizeFoxholeSurfacePlacement({ ...request,
+            transform: { ...request.transform, rotation },
+            context: { ...request.context,
+                settings: { ...request.context.settings, 'nixie.scene.dragStartRotation': String(rotation) } } }).transform.rotation;
+        assert.ok(Math.abs(snapped! * 180 / Math.PI - expectedDegrees) < 1e-8, `${startingDegrees}° should snap to ${expectedDegrees}°`);
+    }
+});
 test('surface queries respect rotated, translated parents and convert back to local height', () => {
     const parent = entity('layer', '', 500, 100);
     parent.components[1]!.data.rotation = Math.PI / 2;

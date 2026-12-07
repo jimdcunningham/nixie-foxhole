@@ -71,6 +71,43 @@ function sampleSupportSpan(points: FoxholeSpatialPoint[]): FoxholeSpatialPoint[]
 
 type FoundationSurface = NonNullable<ReturnType<typeof foundationSurfaceAt>>;
 
+function usableFoundation(entity: Entity): boolean {
+    const appearance = data(entity, planner, 'appearance');
+    return !appearance?.destroyed && !appearance?.packaged && !appearance?.blueprint;
+}
+
+function foundationHeading(foundation: Entity, parent: Entity | undefined,
+    projection: ReturnType<typeof createFoxholeSpatialProjection>): number | undefined {
+    const toParent = (point: FoxholeSpatialPoint) => {
+        const world = projection.toWorld(foundation, point);
+        return parent ? projection.toLocal(parent, world) : world;
+    };
+    const [x, y] = toParent([0, 0, 0]);
+    const [ax, ay] = toParent([1, 0, 0]);
+    if (Math.hypot(ax - x, ay - y) >= 1e-6) return Math.atan2(ay - y, ax - x);
+}
+
+function foundationAtDragStart(position: unknown, entities: readonly Entity[], moving: ReadonlySet<string>,
+    metadata: Record<string, FoxholeModelLayerMetadata>, projection: ReturnType<typeof createFoxholeSpatialProjection>): Entity | undefined {
+    if (typeof position !== 'string') return;
+    const coordinates = position.split(',').map(Number);
+    if (coordinates.length !== 3 || !coordinates.every(Number.isFinite)) return;
+    const start = coordinates as FoxholeSpatialPoint;
+    let nearest: Entity | undefined;
+    let closestDistance = 0.5;
+    for (const entity of entities) {
+        if (moving.has(entity.entityId) || !usableFoundation(entity)) continue;
+        const floor = metadata[String(data(entity, planner, 'asset')?.assetId)];
+        const elevation = floor && foundationSurfaceAt(entity, floor, projection)?.(start);
+        if (elevation === undefined) continue;
+        const distance = Math.abs(elevation - start[2]);
+        if (distance >= closestDistance) continue;
+        nearest = entity;
+        closestDistance = distance;
+    }
+    return nearest;
+}
+
 function closestFoundationHeight(point: FoxholeSpatialPoint, surfaces: readonly FoundationSurface[],
     rest: readonly FoxholeSpatialPoint[] = []): number | undefined {
     let target: number | undefined;
@@ -204,7 +241,9 @@ export function proposeFoxholeFoundationAlignment(request: Request, metadata = a
  */
 export function finalizeFoxholeSurfacePlacement(request: Request, metadata = assets as Record<string, FoxholeModelLayerMetadata>): Result {
     const result: Result = { contractVersion: 1, transform: { x: request.transform.x, y: request.transform.y } };
-    if (request.interaction !== 'placement' && request.interaction !== 'planar-translation') return result;
+    const settings = request.context.settings;
+    const rotationReference = request.interaction === 'transform' && settings?.['nixie.scene.rotationReference'] === true;
+    if (!rotationReference && request.interaction !== 'placement' && request.interaction !== 'planar-translation') return result;
     const original = request.context.entities.find(entity => entity.entityId === request.entityId);
     if (!original) return result;
     const asset = metadata[String(data(original, 'nixie.foxhole-planner', 'asset')?.assetId)];
@@ -212,6 +251,17 @@ export function finalizeFoxholeSurfacePlacement(request: Request, metadata = ass
     if (!asset || asset.isItem) return result;
     const spline = data(original, planner, 'spline-connector');
     const connector = spline ?? data(original, planner, 'connector');
+    // For this surface finalizer, Studio sends snappingEnabled: false while Shift is held.
+    const alignRotation = (settings?.['nixie.foxhole-planner.foundation.snap-rotation'] === true) !== (request.snappingEnabled === false);
+    if (rotationReference) {
+        if (!alignRotation || foundationSubject || asset.isVehicle || connector || asset.connector) return result;
+        const projection = createFoxholeSpatialProjection(request.context.entities);
+        const origin = projection.toWorld(original, [0, 0, 0]);
+        const floor = foundationAtDragStart(origin.join(','), request.context.entities, new Set([original.entityId]), metadata, projection);
+        const heading = floor && foundationHeading(floor, undefined, projection);
+        if (heading !== undefined) result.transform.rotation = heading;
+        return result;
+    }
     if (connector || asset.connector) {
         if (!connector || request.interaction !== 'placement' || (request.movingEntityIds?.length ?? 0) > 1
             || request.context.settings?.['nixie.scene.placeOnBuildings'] === false
@@ -249,7 +299,8 @@ export function finalizeFoxholeSurfacePlacement(request: Request, metadata = ass
         return { ...result, transform: { x, y, elevation } };
     }
     if ((asset.isVehicle || foundationSubject) && request.groundElevation === undefined) return result;
-    if (request.geometryGesture) return result;
+    const dragging = request.interaction === 'planar-translation' && request.geometryGesture?.handleId === 'object-translation';
+    if (request.geometryGesture && !dragging) return result;
     const moving = new Set(request.movingEntityIds ?? [original.entityId]);
     // Internal sockets retain the group's rigid pose. A stationary structure
     // connection owns XYZ; flexible connectors continue following their endpoints.
@@ -288,6 +339,7 @@ export function finalizeFoxholeSurfacePlacement(request: Request, metadata = ass
         const memberAsset = metadata[String(data(member, 'nixie.foxhole-planner', 'asset')?.assetId)];
         return memberAsset?.category !== 'foundation' && !/^Foundation/i.test(memberAsset?.codeName ?? '');
     }).map(member => projection.toWorld(member, [0, 0, 0]));
+    let supportingFoundation: Entity | undefined;
     for (const foundation of supportedOrigins.length ? entities : []) {
         if (moving.has(foundation.entityId)) continue;
         const floor = metadata[String(data(foundation, 'nixie.foxhole-planner', 'asset')?.assetId)];
@@ -295,7 +347,10 @@ export function finalizeFoxholeSurfacePlacement(request: Request, metadata = ass
         if (!heightAt) continue;
         for (const memberOrigin of supportedOrigins) {
             const height = heightAt(memberOrigin, surface - origin[2] + memberOrigin[2]);
-            if (height !== undefined) surface = origin[2] + height - memberOrigin[2];
+            if (height !== undefined) {
+                surface = origin[2] + height - memberOrigin[2];
+                supportingFoundation = foundation;
+            }
         }
     }
     const parentId = data(subject, 'nixie.core', 'hierarchy')?.parentId;
@@ -309,5 +364,29 @@ export function finalizeFoxholeSurfacePlacement(request: Request, metadata = ass
     }
     const local = parent ? projection.toLocal(parent, placement) : placement;
     result.transform = { x: local[0]!, y: local[1]!, elevation: local[2]! };
+    if (supportingFoundation && moving.size === 1 && (request.interaction === 'placement' || dragging) && !asset.isVehicle
+        && alignRotation && settings?.['nixie.scene.placeOnBuildings'] !== false && usableFoundation(supportingFoundation)) {
+        const heading = foundationHeading(supportingFoundation, parent, projection);
+        if (heading !== undefined) {
+            const startFoundation = dragging && foundationAtDragStart(settings?.['nixie.scene.dragStartPosition'], entities, moving, metadata, projection);
+            // Older hosts don't supply the starting point. Keep their drag rotation unchanged.
+            if (dragging && typeof settings?.['nixie.scene.dragStartPosition'] !== 'string') return result;
+            if (dragging && !startFoundation) {
+                const savedRotation = settings?.['nixie.scene.dragStartRotation'];
+                const initial = typeof savedRotation === 'string' ? Number(savedRotation) : NaN;
+                const startRotation = Number.isFinite(initial) ? initial : request.transform.rotation;
+                // Enter along the nearest pad edge, then apply any deliberate turn made during the drag.
+                const quarterTurn = Math.PI / 2;
+                const relative = startRotation - heading;
+                const edge = Math.round(relative / quarterTurn) * quarterTurn;
+                const angle = heading + edge + (request.transform.rotation - startRotation);
+                result.transform.rotation = Math.atan2(Math.sin(angle), Math.cos(angle));
+                return result;
+            }
+            const startHeading = startFoundation ? foundationHeading(startFoundation, parent, projection) ?? 0 : 0;
+            const delta = heading - startHeading;
+            result.transform.rotation = request.transform.rotation + Math.atan2(Math.sin(delta), Math.cos(delta));
+        }
+    }
     return result;
 }
