@@ -6,6 +6,7 @@ import { runInNewContext } from 'node:vm';
 import {
     resolveFoxholeMapFitCamera,
     shouldFitFoxholeMapOnEnable,
+    shouldFitFoxholeSpatialRegion,
 } from '../app/plugins/foxhole/nixie/map/camera-fit.ts';
 
 const mapController = readFileSync(new URL('../app/plugins/foxhole/nixie/map/controller.ts', import.meta.url), 'utf8');
@@ -15,6 +16,19 @@ test('map enable requests an initial fit only for an empty scene', () => {
     assert.equal(shouldFitFoxholeMapOnEnable(false, true, 1), false);
     assert.equal(shouldFitFoxholeMapOnEnable(true, true, 0), false);
     assert.equal(shouldFitFoxholeMapOnEnable(true, false, 0), false);
+});
+
+test('spatial region selection keeps a populated scene camera inside any selected hex', () => {
+    const regions = [{ x: 0, y: 0 }, { x: 300, y: -80 }];
+    const fit = (count: number, center: { x: number; y: number; } | null) =>
+        shouldFitFoxholeSpatialRegion(count, center, regions, 200, 160);
+    assert.equal(fit(1, { x: -80, y: 10 }), false);
+    assert.equal(fit(1, { x: 300, y: -80 }), false);
+    assert.equal(fit(1, { x: 100, y: 0 }), false, 'hex edges are in bounds');
+    assert.equal(fit(1, { x: 80, y: 70 }), true, 'a bounding-box corner may be outside the hex');
+    assert.equal(fit(1, { x: 150, y: 0 }), true, 'space between selected regions is out of bounds');
+    assert.equal(fit(1, null), false, 'keep the camera if its position is unavailable');
+    assert.equal(fit(0, { x: 0, y: 0 }), true, 'empty scenes still frame the selected region');
 });
 
 test('initial map fit centers and scales the full active bounds with padding', () => {

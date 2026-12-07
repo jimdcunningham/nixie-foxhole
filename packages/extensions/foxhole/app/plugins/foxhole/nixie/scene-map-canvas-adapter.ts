@@ -4,7 +4,7 @@ import { dismissNxToast, showNxToast } from '#nixie/composables/useNxToast.ts';
 import { preserveViewpointRegionCamera, consumeViewpointRegionCamera } from './map/viewpoint-region-camera.mjs';
 import { createPlannerRoadTour } from './map/planner-road-tour.mjs';
 import { plannerRoadTourActions, plannerRoadTourOptions, plannerRoadTourStatus } from './map/road-tour-state.ts';
-import { resolveFoxholeMapFitCamera } from './map/camera-fit.ts';
+import { resolveFoxholeMapFitCamera, shouldFitFoxholeSpatialRegion } from './map/camera-fit.ts';
 import { foxholeWorldAssetDelivery, hasSelectedFoxholeSpatialRegion } from '#foxhole/utils/asset-delivery.ts';
 import { FOXHOLE_MAP_REGIONS, FOXHOLE_REGION_HEIGHT, FOXHOLE_REGION_WIDTH, getFoxholeRegionPosition } from './map/constants.ts';
 import { FoxholeRegionSceneController, regionIdForKey } from './map/region-scene-controller.mjs';
@@ -310,8 +310,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
         updateSpatialPresentation({ view, mode, deltaMS }) {
             if (destroyed) return;
             // Planning artwork and region bounds exist before remote world delivery.
-            // Fit once before either can be displayed; catalog readiness must not
-            // replace a camera the user already moved while the map was loading.
+            // Handle the region once, before world delivery can change the view.
             const settings = mapSettings.value;
             const regions = visibleSpatialRegions.value;
             const selection = spatialRegions.value.map(region => region.key).sort().join('|');
@@ -321,8 +320,15 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
                 if (viewpointCamera) {
                     lastSpatialRegion = selection;
                 } else if (viewport?.width >= 2 && viewport.height >= 2) {
-                    const camera = resolveFoxholeMapFitCamera(getFoxholeMapActiveBounds({ ...settings, background: false }), context.app.screen);
-                    context.cameraTo(camera.position, camera.scale);
+                    const orbitTarget = mode === '3d' ? context.cameraPose?.()?.target : null;
+                    const cameraCenter = mode === '3d'
+                        ? (orbitTarget ? { x: orbitTarget.x, y: -orbitTarget.y } : null)
+                        : context.viewport.center;
+                    if (shouldFitFoxholeSpatialRegion(context.nodeCount(), cameraCenter,
+                        spatialRegions.value.map(getFoxholeRegionPosition), FOXHOLE_REGION_WIDTH, FOXHOLE_REGION_HEIGHT)) {
+                        const camera = resolveFoxholeMapFitCamera(getFoxholeMapActiveBounds({ ...settings, background: false }), viewport);
+                        context.cameraTo(camera.position, camera.scale);
+                    }
                     lastSpatialRegion = selection;
                 }
             }

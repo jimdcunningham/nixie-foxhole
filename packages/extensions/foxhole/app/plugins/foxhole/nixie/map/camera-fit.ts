@@ -17,6 +17,26 @@ export function shouldFitFoxholeMapOnEnable(
     return !wasEnabled && enabled && sceneNodeCount === 0;
 }
 
+export function shouldFitFoxholeSpatialRegion(
+    sceneNodeCount: number,
+    cameraCenter: { x: number; y: number; } | null,
+    regionCenters: readonly { x: number; y: number; }[],
+    width: number,
+    height: number,
+): boolean {
+    if (sceneNodeCount === 0) {
+        return true;
+    }
+    if (!cameraCenter || !Number.isFinite(cameraCenter.x) || !Number.isFinite(cameraCenter.y)) {
+        return false;
+    }
+    return !regionCenters.some(center => {
+        const horizontal = Math.abs(cameraCenter.x - center.x) / (width / 2);
+        const vertical = Math.abs(cameraCenter.y - center.y) / (height / 2);
+        return vertical <= 1 && horizontal + vertical / 2 <= 1;
+    });
+}
+
 export function resolveFoxholeMapFitCamera(
     bounds: FoxholeMapFitBounds,
     viewport: { width: number; height: number; },
