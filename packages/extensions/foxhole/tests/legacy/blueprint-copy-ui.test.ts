@@ -120,6 +120,8 @@ test('copy forwards the selected target and stores pinned provenance with foxhol
     assert.deepEqual(pinned, provenance);
     assert.deepEqual(document.settings.enabledExtensionIds, ['other', 'foxhole']);
     assert.ok(document.roots.length);
+    assert.ok(document.roots.every((root: { type: string }) => root.type === 'layer'));
+    assert.equal(document.roots[0].key, 'Base Layer');
     assert.ok(Array.isArray(document.assets));
     assert.equal(calls.filter(call => call.kind === 'delete').length, 0);
     // Exercise the real durable schema conversion/reload seam, rather than only the UI payload.
@@ -140,6 +142,7 @@ test('copy forwards the selected target and stores pinned provenance with foxhol
     const restored = new NixieYjsProjectDocument({ projectId, doc }).getAssetContents([seeds[0]!.assetId])[seeds[0]!.assetId];
     assert.equal(restored?.type, 'scene');
     assert.ok(restored.roots.length);
+    assert.ok(restored.roots.every(root => root.type === 'layer' && root.key !== 'Recovered Nodes'));
     assert.ok(restored.roots.some(root => root.children.length > 0));
 });
 test('copy supports the new-workspace target without flattening its fields', async () => {

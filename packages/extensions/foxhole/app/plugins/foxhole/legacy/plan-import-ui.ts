@@ -32,6 +32,7 @@ import {
 import { mapLegacyPlanIdentitySettings } from '#foxhole/plugins/foxhole/legacy/plan-identity-settings.ts';
 import { mapLegacyPlanProjectSettings } from '#foxhole/plugins/foxhole/legacy/plan-project-settings.ts';
 import { LegacyPlanImporter } from '#foxhole/plugins/foxhole/legacy/plan-importer.ts';
+import { buildLegacyPlanLayerRoots } from '#foxhole/plugins/foxhole/legacy/plan-layer-roots.ts';
 import { getFoxholeManifest } from '#foxhole/plugins/foxhole/nixie/manifest.ts';
 
 type LegacyPlanImportResult = import('#foxhole/plugins/foxhole/legacy/plan-importer.ts').LegacyPlanImportResult;
@@ -363,10 +364,10 @@ export async function importLegacyPlanFile(
             projectSettings,
             provenance: options.provenance ? await pinLegacyBlueprintConversion(options.provenance) : undefined,
             enabledExtensionIds: [...new Set([...creation.enabledExtensionIds, 'foxhole'])],
-            roots: [
+            roots: buildLegacyPlanLayerRoots(result.upgradedSave, [
                 ...result.boardSnapshots,
                 ...materializedImages.snapshots,
-            ],
+            ]),
             assets: materializedImages.assets,
             offline,
             importToken,
