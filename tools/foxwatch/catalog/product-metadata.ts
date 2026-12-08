@@ -120,6 +120,7 @@ export interface FoxholeSceneV2ConnectorMetadata {
     maxBufferCm?: number;
     maxTargetAngleDeg?: number;
     maxArcAngleDeg?: number;
+    maxSlopeAngleDeg?: number;
 }
 
 /** Bound source polygons before forwarding them to extension renderers. */
@@ -205,6 +206,7 @@ export interface FoxholeSceneV2AssetMetadata {
     /** Static facility placement requires authored foundation coverage. */
     requiresFoundation?: boolean;
     bIsBuiltOnFoundation?: boolean;
+    minDistanceToSameStructureMetres?: number;
     selectionDestroyed?: { width: number; height: number; offsetX: number; offsetY: number; selectionPolygons?: Array<{ shape: number[]; }>; };
     selectionPackaged?: { width: number; height: number; offsetX: number; offsetY: number; };
     bunker?: FoxholeBunkerStatisticsMetadata;
@@ -326,6 +328,8 @@ interface PublishedFoxholeConnector {
     maxTargetAngle?: number;
     maxArcAngleDeg?: number;
     maxArc?: number;
+    maxSlopeAngleDeg?: number;
+    maxSlope?: number;
 }
 
 interface PublishedFoxholeTextureVariant {
@@ -933,6 +937,7 @@ export function createFoxholeSceneV2AssetMetadata(
                 maxBufferCm: asset.connector.maxBufferCm ?? asset.connector.buffer,
                 maxTargetAngleDeg: asset.connector.maxTargetAngleDeg ?? asset.connector.maxTargetAngle,
                 maxArcAngleDeg: asset.connector.maxArcAngleDeg ?? asset.connector.maxArc,
+                maxSlopeAngleDeg: asset.connector.maxSlopeAngleDeg ?? asset.connector.maxSlope,
                 ...(asset.connector.behavior ? { behavior: { ...asset.connector.behavior } } : {}),
                 enforceSplineModeCornerRadius: (asset.connector.enforceSplineModeCornerRadius ?? asset.connector.enforceRadius) === true,
                 meshConfigs: (asset.connector.meshConfigs ?? []).map(config => ({
@@ -989,6 +994,14 @@ export function createFoxholeSceneV2AssetMetadata(
             && asset.bIsBuiltOnFoundation !== false
             && ['facility', 'power', 'mining', 'liquids'].includes(asset.categoryId ?? '')
             && connector?.spline !== true;
+        const ranges = (asset.ranges ?? []).flatMap(range => {
+            const type = String(range.type ?? range.t ?? '').trim();
+            return type
+                ? [{ type, codeName: range.codeName ?? range.c, x: range.x, y: range.y, rotation: range.rotation ?? range.r,
+                    arc: range.arc ?? range.a, min: range.min ?? range.mn, max: range.max ?? range.mx, reach: range.reach, overlap: range.overlap ?? range.o, firingVolume: range.firingVolume ?? range.fv }]
+                : [];
+        });
+        const sameStructureDistance = ranges.find(range => range.type === 'overlap')?.overlap;
         return [asset.id, {
             selectionPolygons: asset.selectionPolygons ?? [],
             lineOfSightPolygons: normalizeFoxholeSceneV2LineOfSightPolygons(asset.lineOfSightPolygons),
@@ -998,6 +1011,8 @@ export function createFoxholeSceneV2AssetMetadata(
             footprintPolygons: asset.footprintPolygons ?? [],
             requiresFoundation,
             bIsBuiltOnFoundation: asset.bIsBuiltOnFoundation,
+            minDistanceToSameStructureMetres: typeof sameStructureDistance === 'number' && Number.isFinite(sameStructureDistance)
+                && sameStructureDistance > 0 ? sameStructureDistance : undefined,
             selectionDestroyed: relatedDestroyed?.sprite
                 ? { ...selectionAlternative(relatedDestroyed, relatedDestroyed.sprite)!, selectionPolygons: relatedDestroyed.selectionPolygons ?? [] }
                 : selectionAlternative(asset.destroyed),
@@ -1095,13 +1110,7 @@ export function createFoxholeSceneV2AssetMetadata(
                 legacyKey: asset.legacyKey, liquidCapacity: asset.liquidCapacity, powerDelta: asset.powerGridInfo?.powerDelta,
                 decays: asset.decays, decaySupplyDrain: asset.decaySupplyDrain, repairCost: asset.repairCost, inventorySlots: asset.inventorySlots,
                 fuelCapacity: (asset.fuelTanks ?? []).reduce((total, tank) => total + finiteNumber(tank.capacity), 0), structuralIntegrity: asset.structuralIntegrity },
-            ranges: (asset.ranges ?? []).flatMap(range => {
-                const type = String(range.type ?? range.t ?? '').trim();
-                return type
-                    ? [{ type, codeName: range.codeName ?? range.c, x: range.x, y: range.y, rotation: range.rotation ?? range.r,
-                        arc: range.arc ?? range.a, min: range.min ?? range.mn, max: range.max ?? range.mx, reach: range.reach, overlap: range.overlap ?? range.o, firingVolume: range.firingVolume ?? range.fv }]
-                    : [];
-            }),
+            ranges,
             overlaySockets: overlaySocketMetadata(asset.buildSockets),
             overlayRailCouplers: (asset.railCouplers ?? []).flatMap(value => {
                 if (!value || typeof value !== 'object' || Array.isArray(value)) {

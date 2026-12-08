@@ -189,6 +189,25 @@ test('published names retain code-name search aliases and production capability 
     assert.equal(metadata.supportsProduction, true);
 });
 
+test('placement metadata retains authored spacing and slope from compact and expanded manifests', () => {
+    const sprite = { width: 128, height: 128 };
+    const { assets } = createFoxholeSceneV2AssetMetadata({ assets: [
+        { id: 'facilityminewater', sprite, ranges: [{ t: 'overlap', o: 15 }] },
+        { id: 'facilitycrane', sprite, ranges: [{ type: 'overlap', overlap: 10 }] },
+        { id: 'facilitypipe', sprite, connector: { maxSlope: 30 } },
+        { id: 'smallrailtracksplinefoundation', sprite, connector: { maxSlopeAngleDeg: 0, maxSlope: 10 } },
+        { id: 'railtrackspline', sprite, connector: { maxLengthCm: 3000 }, ranges: [{ type: 'artillery', overlap: 40 }] },
+    ] });
+
+    assert.equal(assets.facilityminewater!.minDistanceToSameStructureMetres, 15);
+    assert.equal(assets.facilityminewater!.ranges?.[0]?.overlap, 15);
+    assert.equal(assets.facilitycrane!.minDistanceToSameStructureMetres, 10);
+    assert.equal(assets.facilitypipe!.connector?.maxSlopeAngleDeg, 30);
+    assert.equal(assets.smallrailtracksplinefoundation!.connector?.maxSlopeAngleDeg, 0);
+    assert.equal(assets.railtrackspline!.connector?.maxSlopeAngleDeg, undefined);
+    assert.equal(assets.railtrackspline!.minDistanceToSameStructureMetres, undefined);
+});
+
 test('upgrade filtering exposes owner-local modification products without duplicating recipe bodies', () => {
     const query = { contractVersion: 1 as const, query: 'tripod factory', offset: 0, limit: 50,
         settings: { 'foxhole.assets.filter.upgrades': true, 'foxhole.assets.filter.showPreviousTiers': true } };
