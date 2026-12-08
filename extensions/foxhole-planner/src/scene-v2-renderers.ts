@@ -997,10 +997,13 @@ function renderFoxholeSceneV2EntityPlan(
             if(selected)for(const id of part.replacesLayers)hiddenModelNodes.push(...structural.layers[id]??[]);
         }
     }
-    const placement = settings?.[FOXHOLE_PLACEMENT_WARNING_SETTING_ID] === true
+    const scenePlacementInvalid = settings['nixie.scene.invalidPlacement'];
+    const placement = settings[FOXHOLE_PLACEMENT_WARNING_SETTING_ID] === true && typeof scenePlacementInvalid !== 'boolean'
         ? resolveFoxholeStructurePlacement(entity, context, assetMetadataById)
         : undefined;
-    const invalidPlacement = Boolean(placement && (placement.overlapEntityIds.length || !placement.foundationSupported));
+    const invalidPlacement = settings[FOXHOLE_PLACEMENT_WARNING_SETTING_ID] === true
+        && (typeof scenePlacementInvalid === 'boolean' ? scenePlacementInvalid
+            : Boolean(placement && (placement.overlapEntityIds.length || !placement.foundationSupported)));
     const renderedNodes = applyFoxholeSceneV2Appearance(rendered, appearance, invalidPlacement);
     let placementSpatial: NixieSpatialPlanV1 | undefined;
     const breachIndicators = resolveBreachIndicators(entity, assetMetadata, context);

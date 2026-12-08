@@ -2,7 +2,7 @@ import type {
     NixieComponentEntitySnapshotV1,
     NixieEntityRendererContextV1,
 } from '@nixiejs/extension-sdk/scene-v2';
-import { resolveFoxholeSceneV2WorldMatrices } from './scene-v2-attachments.ts';
+import { resolveFoxholeSceneV2WorldMatrices, transformFoxholeSceneV2Point, type FoxholeSceneV2Matrix } from './scene-v2-attachments.ts';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import {
     foxholeFootprintPolygons,
@@ -13,6 +13,8 @@ import {
 import type { FoxholeSceneV2Point } from './scene-v2-footprints.ts';
 
 export const FOXHOLE_PLACEMENT_WARNING_SETTING_ID = 'nixie.foxhole-planner.debug.placementWarnings';
+const FOOTPRINT_CELL_SIZE = 320;
+const MAX_CELLS_PER_FOOTPRINT = 64;
 
 const FOUNDATION_SAMPLE_INTERVAL = 32;
 
@@ -29,10 +31,10 @@ function componentData(entity: NixieComponentEntitySnapshotV1, ownerId: string, 
 
 function entityAsset(
     entity: NixieComponentEntitySnapshotV1,
-    metadata: Record<string, FoxholeSceneV2AssetMetadata>,
+    lookup: (assetId: string) => FoxholeSceneV2AssetMetadata | undefined,
 ): FoxholeSceneV2AssetMetadata | undefined {
     const assetId = componentData(entity, 'nixie.foxhole-planner', 'asset')?.assetId;
-    return typeof assetId === 'string' ? metadata[assetId] : undefined;
+    return typeof assetId === 'string' ? lookup(assetId) : undefined;
 }
 
 function isSpline(entity: NixieComponentEntitySnapshotV1): boolean {
@@ -86,9 +88,14 @@ function largestPolygon(polygons: FoxholeSceneV2Point[][]): FoxholeSceneV2Point[
 interface FoxholePlacementSceneEntry {
     entity: NixieComponentEntitySnapshotV1;
     asset?: FoxholeSceneV2AssetMetadata;
-    footprints: FoxholeSceneV2Point[][];
-    foundationSurface?: FoxholeSceneV2Point[];
     spline: boolean;
+    bounds?: FoxholePlacementBounds;
+    world?: FoxholeSceneV2Matrix;
+    local?: ReturnType<typeof localFootprint>;
+    polygons?: FoxholeSceneV2Point[][];
+    foundationSurface?: FoxholeSceneV2Point[];
+    cellKeys: string[];
+    lastQuery?: number;
 }
 
 /** A recorded socket connection exempts only the two structures it joins. */
@@ -118,21 +125,41 @@ interface FoxholePlacementBounds {
     maxY: number;
 }
 
-const placementSceneCache = new WeakMap<Record<string, FoxholeSceneV2AssetMetadata>, {
-    key: string;
-    states: Map<string, FoxholeStructurePlacementState>;
+const localFootprintCache = new WeakMap<FoxholeSceneV2AssetMetadata, {
+    polygons: FoxholeSceneV2Point[][];
+    bounds?: FoxholePlacementBounds;
+    foundation?: FoxholeSceneV2Point[];
 }>();
 
-function placementBounds(polygons: readonly FoxholeSceneV2Point[][]): FoxholePlacementBounds | undefined {
+function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
+    const cached = localFootprintCache.get(asset);
+    if (cached) return cached;
+    const polygons = foxholeFootprintPolygons(asset);
     const points = polygons.flat();
-    return points.length
-        ? {
-            minX: Math.min(...points.map(point => point.x)),
-            minY: Math.min(...points.map(point => point.y)),
-            maxX: Math.max(...points.map(point => point.x)),
-            maxY: Math.max(...points.map(point => point.y)),
-        }
-        : undefined;
+    const bounds = points.length ? {
+        minX: Math.min(...points.map(point => point.x)), minY: Math.min(...points.map(point => point.y)),
+        maxX: Math.max(...points.map(point => point.x)), maxY: Math.max(...points.map(point => point.y)),
+    } : undefined;
+    const result = { polygons, bounds, foundation: asset.category === 'foundation' ? largestPolygon(polygons) : undefined };
+    localFootprintCache.set(asset, result);
+    return result;
+}
+
+function worldBounds(bounds: FoxholePlacementBounds, matrix: FoxholeSceneV2Matrix): FoxholePlacementBounds {
+    const halfWidth = (bounds.maxX - bounds.minX) / 2;
+    const halfHeight = (bounds.maxY - bounds.minY) / 2;
+    const center = transformFoxholeSceneV2Point(matrix, bounds.minX + halfWidth, bounds.minY + halfHeight);
+    const x = Math.abs(matrix.a) * halfWidth + Math.abs(matrix.c) * halfHeight;
+    const y = Math.abs(matrix.b) * halfWidth + Math.abs(matrix.d) * halfHeight;
+    return { minX: center.x - x, minY: center.y - y, maxX: center.x + x, maxY: center.y + y };
+}
+
+function worldPolygon(entry: FoxholePlacementSceneEntry, polygon: FoxholeSceneV2Point[]): FoxholeSceneV2Point[] {
+    return polygon.map(point => transformFoxholeSceneV2Point(entry.world!, point.x, point.y));
+}
+
+function worldFootprints(entry: FoxholePlacementSceneEntry): FoxholeSceneV2Point[][] {
+    return entry.polygons ??= entry.local?.polygons.map(polygon => worldPolygon(entry, polygon)) ?? [];
 }
 
 function boundsOverlap(left: FoxholePlacementBounds | undefined, right: FoxholePlacementBounds | undefined): boolean {
@@ -140,78 +167,116 @@ function boundsOverlap(left: FoxholePlacementBounds | undefined, right: FoxholeP
         && left.minY < right.maxY && left.maxY > right.minY);
 }
 
-function placementSceneKey(context: NixieEntityRendererContextV1): string {
-    return context.entities.map(entity => `${entity.entityId.length}:${entity.entityId}:${entity.revision}`).join('|');
+function footprintCells(bounds: FoxholePlacementBounds): string[] {
+    const left = Math.floor(bounds.minX / FOOTPRINT_CELL_SIZE);
+    const top = Math.floor(bounds.minY / FOOTPRINT_CELL_SIZE);
+    const right = Math.floor(bounds.maxX / FOOTPRINT_CELL_SIZE);
+    const bottom = Math.floor(bounds.maxY / FOOTPRINT_CELL_SIZE);
+    if (![left, top, right, bottom].every(Number.isSafeInteger)
+        || (right - left + 1) * (bottom - top + 1) > MAX_CELLS_PER_FOOTPRINT) return [];
+    const keys: string[] = [];
+    for (let x = left; x <= right; x++) {
+        for (let y = top; y <= bottom; y++) keys.push(`${x},${y}`);
+    }
+    return keys;
 }
 
-function resolvePlacementScene(
-    context: NixieEntityRendererContextV1,
-    metadata: Record<string, FoxholeSceneV2AssetMetadata>,
-): Map<string, FoxholeStructurePlacementState> {
-    const key = placementSceneKey(context);
-    const cached = placementSceneCache.get(metadata);
-    if (cached?.key === key) {
-        return cached.states;
-    }
-    const matrices = resolveFoxholeSceneV2WorldMatrices(context);
-    const entries: FoxholePlacementSceneEntry[] = context.entities.map(entity => {
-        const asset = entityAsset(entity, metadata);
+function preparePlacementScene(
+    entities: readonly NixieComponentEntitySnapshotV1[],
+    lookup: (assetId: string) => FoxholeSceneV2AssetMetadata | undefined,
+) {
+    const matrices = resolveFoxholeSceneV2WorldMatrices({ contractVersion: 1, entities: [...entities] });
+    const entries = new Map<string, FoxholePlacementSceneEntry>();
+    const cells = new Map<string, FoxholePlacementSceneEntry[]>();
+    const largeFootprints: FoxholePlacementSceneEntry[] = [];
+    for (const entity of entities) {
+        const asset = entityAsset(entity, lookup);
         const world = matrices.get(entity.entityId);
         const spline = isSpline(entity);
-        const footprints = asset && world && !asset.isVehicle && !asset.isItem && !spline
-            ? foxholeFootprintPolygons(asset, world)
-            : [];
-        return {
-            entity,
-            asset,
-            footprints,
-            spline,
-            foundationSurface: asset?.category === 'foundation' ? largestPolygon(footprints) : undefined,
-        };
-    });
-    const connected = connectedStructurePairs(context.entities);
-    const foundations = entries.flatMap(entry => entry.foundationSurface ? [entry.foundationSurface] : []);
-    const bounds = new Map(entries.map(entry => [entry.entity.entityId, placementBounds(entry.footprints)]));
-    const states = new Map(entries.map((entry): [string, FoxholeStructurePlacementState] => {
+        const local = asset && world && !asset.isVehicle && !asset.isItem && !spline ? localFootprint(asset) : undefined;
+        const bounds = local?.bounds && world ? worldBounds(local.bounds, world) : undefined;
+        const cellKeys = bounds ? footprintCells(bounds) : [];
+        const entry: FoxholePlacementSceneEntry = { entity, asset, spline, bounds, world, local, cellKeys };
+        entries.set(entity.entityId, entry);
+        if (!bounds) continue;
+        if (!cellKeys.length) largeFootprints.push(entry);
+        for (const key of cellKeys) {
+            const bucket = cells.get(key);
+            if (bucket) bucket.push(entry);
+            else cells.set(key, [entry]);
+        }
+    }
+    const connected = connectedStructurePairs(entities);
+    let queryId = 0;
+    function* nearby(subject: FoxholePlacementSceneEntry) {
+        if (!subject.cellKeys.length) {
+            yield* entries.values();
+            return;
+        }
+        const currentQuery = ++queryId;
+        for (const key of subject.cellKeys) {
+            for (const entry of cells.get(key)!) {
+                if (entry.lastQuery === currentQuery) continue;
+                entry.lastQuery = currentQuery;
+                yield entry;
+            }
+        }
+        yield* largeFootprints;
+    }
+
+    function state(entry: FoxholePlacementSceneEntry, firstOverlapOnly = false): FoxholeStructurePlacementState {
         const requiresFoundation = requiresFoundationSupport(entry.asset);
         if (!entry.asset || entry.asset.isVehicle || entry.asset.isItem || entry.spline) {
-            return [entry.entity.entityId,
-                { overlapEntityIds: [], requiresFoundation, foundationSupported: !requiresFoundation }];
+            return { overlapEntityIds: [], requiresFoundation, foundationSupported: !requiresFoundation };
         }
-        if (!entry.footprints.length) {
-            return [entry.entity.entityId,
-                { overlapEntityIds: [], requiresFoundation, foundationSupported: true }];
+        if (!entry.bounds) {
+            return { overlapEntityIds: [], requiresFoundation, foundationSupported: true };
         }
-        const entryIsFoundation = entry.asset.category === 'foundation';
-        const overlapEntityIds = entries.flatMap(candidate => {
-            if (candidate.entity.entityId === entry.entity.entityId || !candidate.asset
-                || entryIsFoundation !== (candidate.asset.category === 'foundation')
-                || connected.get(entry.entity.entityId)?.has(candidate.entity.entityId)
-                || !boundsOverlap(bounds.get(entry.entity.entityId), bounds.get(candidate.entity.entityId))) {
-                return [];
+        const isFoundation = entry.asset.category === 'foundation';
+        const attached = connected.get(entry.entity.entityId);
+        const overlapEntityIds: string[] = [];
+        const foundations: FoxholeSceneV2Point[][] = [];
+        for (const candidate of nearby(entry)) {
+            if (candidate === entry || !candidate.asset || !boundsOverlap(entry.bounds, candidate.bounds)) continue;
+            if (requiresFoundation && candidate.local?.foundation) {
+                foundations.push(candidate.foundationSurface ??= worldPolygon(candidate, candidate.local.foundation));
             }
-            const overlaps = entry.footprints.some(subject => candidate.footprints.some(candidatePolygon => (
-                foxholePolygonsOverlap(subject, candidatePolygon)
-            )));
-            return overlaps ? [candidate.entity.entityId] : [];
-        });
-        const foundationSupported = !requiresFoundation || entry.footprints.every(polygon => (
+            if (isFoundation !== (candidate.asset.category === 'foundation') || attached?.has(candidate.entity.entityId)) continue;
+            if (worldFootprints(entry).some(subject => worldFootprints(candidate).some(polygon => foxholePolygonsOverlap(subject, polygon)))) {
+                overlapEntityIds.push(candidate.entity.entityId);
+                if (firstOverlapOnly) return { overlapEntityIds, requiresFoundation, foundationSupported: !requiresFoundation };
+            }
+        }
+        const foundationSupported = !requiresFoundation || (foundations.length > 0 && worldFootprints(entry).every(polygon => (
             polygonSamples(polygon).every(point => foundations.some(foundation => foxholePointInPolygon(point, foundation)))
-        ));
-        return [entry.entity.entityId, { overlapEntityIds, requiresFoundation, foundationSupported }];
-    }));
-    placementSceneCache.set(metadata, { key, states });
-    return states;
+        )));
+        return { overlapEntityIds, requiresFoundation, foundationSupported };
+    }
+    return { entries, state };
 }
 
-/** Derive placement validity from authored build footprints without persisting planner-only state. */
+/** Evaluate warnings once per scene snapshot, using neighboring FoxWatch footprints. */
+export function collectFoxholeInvalidPlacements(entities: readonly NixieComponentEntitySnapshotV1[],
+    assets: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>): ReadonlySet<string> {
+    const { entries, state } = preparePlacementScene(entities, id => assets.get(id));
+    const invalid = new Set<string>();
+    for (const [id, entry] of entries) {
+        const placement = state(entry, true);
+        if (placement.overlapEntityIds.length || !placement.foundationSupported) invalid.add(id);
+    }
+    return invalid;
+}
+
+/** Derive placement validity without persisting planner-only state. */
 export function resolveFoxholeStructurePlacement(
     entity: NixieComponentEntitySnapshotV1,
     context: NixieEntityRendererContextV1,
     metadata: Record<string, FoxholeSceneV2AssetMetadata>,
 ): FoxholeStructurePlacementState {
-    const asset = entityAsset(entity, metadata);
-    const requiresFoundation = requiresFoundationSupport(asset);
-    return resolvePlacementScene(context, metadata).get(entity.entityId)
-        ?? { overlapEntityIds: [], requiresFoundation, foundationSupported: !requiresFoundation };
+    const lookup = (id: string) => metadata[id];
+    const { entries, state } = preparePlacementScene(context.entities, lookup);
+    const entry = entries.get(entity.entityId);
+    if (entry) return state(entry);
+    const requiresFoundation = requiresFoundationSupport(entityAsset(entity, lookup));
+    return { overlapEntityIds: [], requiresFoundation, foundationSupported: !requiresFoundation };
 }

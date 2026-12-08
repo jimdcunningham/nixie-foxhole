@@ -3,6 +3,7 @@ import test from 'node:test';
 import { parseNixieExtensionRenderPlanV1, SPLINE_PATH_INVALID_TINT } from '@nixiejs/extension-sdk/scene-v2';
 import type { NixieComponentEntitySnapshotV1 as Entity, NixieExtensionRenderNodeV1 } from '@nixiejs/extension-sdk/scene-v2';
 import {
+    collectFoxholeInvalidPlacements,
     FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
     resolveFoxholeStructurePlacement,
 } from '../src/structure-placement.ts';
@@ -89,6 +90,20 @@ test('any directly linked pair is exempt while other overlaps and foundation war
     assert.deepEqual(middleState.overlapEntityIds, []);
     assert.equal(middleState.foundationSupported, false);
     assert.deepEqual(resolveFoxholeStructurePlacement(right, context, assets).overlapEntityIds, ['left']);
+});
+
+test('the shared footprint pass colors both unconnected assets across grid cells', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const left = entity('left', 'fortt3', 290, 0, Math.PI / 6);
+    const right = entity('right', 'mgait3', 390, 0, 2 * Math.PI / 3);
+    const other = entity('other', 'fortt3', 1000);
+    const scene = [left, right, other];
+    assert.deepEqual(collectFoxholeInvalidPlacements(scene, assets), new Set(['left', 'right']));
+    attach(left, right, 'FrontFortSocket', 'BackFortSocket');
+    assert.deepEqual(collectFoxholeInvalidPlacements(scene, assets), new Set());
+    left.components.find(component => component.componentId === 'socket-attachments')!.data.attachments = [];
+    right.components.find(component => component.componentId === 'transform')!.data.x = 680;
+    assert.deepEqual(collectFoxholeInvalidPlacements(scene, assets), new Set());
 });
 test('foundation requirements accept full support across adjacent foundations and reject overhang', () => {
     const assets = {
@@ -193,4 +208,10 @@ test('placement feedback exempts water structures and retains diesel plant warni
     assert.equal(overlapping.spatial?.modelMaterial?.color, FOXHOLE_SPATIAL_INVALID_COLOR);
     assert.deepEqual(overlapping.spatial?.nodes, []);
     assert.deepEqual(new Set(assetTints(overlapping.root)), new Set([SPLINE_PATH_INVALID_TINT]));
+    const bounded = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(diesel,
+        { contractVersion: 1, entities: [diesel], settings: { ...settings, 'nixie.scene.invalidPlacement': false } }));
+    assert.equal(bounded.spatial?.modelMaterial, undefined);
+    const remoteOverlap = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(diesel,
+        { contractVersion: 1, entities: [diesel, foundation], settings: { ...settings, 'nixie.scene.invalidPlacement': true } }));
+    assert.equal(remoteOverlap.spatial?.modelMaterial?.color, FOXHOLE_SPATIAL_INVALID_COLOR);
 });
