@@ -2,7 +2,8 @@ import { foxholeLegacyEditingCapabilities } from './legacy-scene-editing.ts';
 import { foxholeRailPresentation } from './spatial-foxhole-rail-bed.ts';
 import { readFoxholeModelLightHints } from '../../../../../extensions/foxhole-planner/src/model-light-hints.ts';
 import { foxholePlanarBrightness } from '../../../../../extensions/foxhole-planner/src/scene-v2-brightness.ts';
-import { collectFoxholeInvalidPlacements, FOXHOLE_PLACEMENT_WARNING_SETTING_ID } from '../../../../../extensions/foxhole-planner/src/structure-placement.ts';
+import { collectFoxholeInvalidPlacements, FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID, FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
+    foxholeFoundationSupportPoseRole, prepareFoxholeFoundationSupportNeighbors } from '../../../../../extensions/foxhole-planner/src/structure-placement.ts';
 import { readFoxholePreviewAssetsVersion } from './scene-v2-preview-assets.ts';
 import { registerNixieInternalSceneV2Adapter } from '#nixie-internal/desktop-extensions/internal-scene-v2-adapters.ts';
 import type { NixieInternalSceneV2Adapter } from '#nixie-internal/desktop-extensions/internal-scene-v2-adapters.ts';
@@ -22,6 +23,11 @@ export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
             const assets = readFoxholePreviewAssetsVersion();
             return assets.size ? collectFoxholeInvalidPlacements(entities, assets) : undefined;
         },
+    },
+    rendererNeighbors: {
+        settingId: FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID,
+        prepare: entities => prepareFoxholeFoundationSupportNeighbors(entities, readFoxholePreviewAssetsVersion()),
+        poseRole: entity => foxholeFoundationSupportPoseRole(entity, readFoxholePreviewAssetsVersion()),
     },
     inspectorSpatialCandidateProjection(finalizerId, systemId) {
         if (finalizerId === 'align-to-foundation' && systemId === 'transforms.align-to-foundation') return foundationCandidateProjection;

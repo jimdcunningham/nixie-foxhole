@@ -2,7 +2,7 @@ import type {
     NixieComponentEntitySnapshotV1,
     NixieEntityRendererContextV1,
 } from '@nixiejs/extension-sdk/scene-v2';
-import { resolveFoxholeSceneV2WorldMatrices, transformFoxholeSceneV2Point, type FoxholeSceneV2Matrix } from './scene-v2-attachments.ts';
+import { invertFoxholeSceneV2Matrix, resolveFoxholeSceneV2WorldMatrices, transformFoxholeSceneV2Point, type FoxholeSceneV2Matrix } from './scene-v2-attachments.ts';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import {
     foxholeFootprintHelpers,
@@ -12,17 +12,40 @@ import {
 } from './scene-v2-footprints.ts';
 import type { FoxholeSceneV2Point } from './scene-v2-footprints.ts';
 import { foxholeFoundationBuildSurfaces } from './foundation-build-surfaces.ts';
+import { FOXHOLE_FOUNDATION_SEAM_WIDTH, foxholeFoundationSeams, projectFoxholeLevelFoundationDecks,
+    type FoxholeLevelFoundationDeck } from './foundation-support-seams.ts';
+import { sampleFoxholeSceneV2Connector } from './scene-v2-connector-path.ts';
+import { createFoxholeSpatialProjection } from './scene-v2-spatial-transforms.ts';
+import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
 
 export const FOXHOLE_PLACEMENT_WARNING_SETTING_ID = 'nixie.foxhole-planner.debug.placementWarnings';
+export const FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID = 'nixie.foxhole-planner.debug.foundationSupport';
+export const MAX_FOXHOLE_FOUNDATION_MARKERS = 96;
+const MAX_FOUNDATION_NEIGHBORS = 32;
 const FOOTPRINT_CELL_SIZE = 320;
 const MAX_CELLS_PER_FOOTPRINT = 64;
 
-const FOUNDATION_SAMPLE_INTERVAL = 32;
+const FOUNDATION_SAMPLE_INTERVAL = 24;
+const FOUNDATION_GRID_INTERVALS = 4;
+const unitScaleSupportSamples = new WeakMap<readonly FoxholeSceneV2Point[], FoxholeSceneV2Point[]>();
+const supportGrids = new WeakMap<readonly FoxholeSceneV2Point[], FoxholeSceneV2Point[]>();
 
 export interface FoxholeStructurePlacementState {
     overlapEntityIds: string[];
     requiresFoundation: boolean;
     foundationSupported: boolean;
+}
+
+export interface FoxholeFoundationSupportSample {
+    point: [number, number, number];
+    supported: boolean;
+    seam?: true;
+}
+
+type SupportSampleVisitor = (point: FoxholeSceneV2Point, supported: boolean, seam: boolean) => void;
+
+export function isFoxholeFoundationTrack(asset: FoxholeSceneV2AssetMetadata | undefined): boolean {
+    return /^(?:small)?railtracksplinefoundation$/i.test(asset?.codeName ?? '');
 }
 
 function componentData(entity: NixieComponentEntitySnapshotV1, ownerId: string, componentId: string) {
@@ -50,34 +73,83 @@ function requiresFoundationSupport(asset: FoxholeSceneV2AssetMetadata | undefine
     return codeName !== 'facilityminewater' && codeName !== 'facilityvehiclefactory3';
 }
 
-function polygonSamples(polygon: readonly FoxholeSceneV2Point[]): FoxholeSceneV2Point[] {
-    const samples = [...polygon];
-    for (let index = 0; index < polygon.length; index++) {
-        const start = polygon[index]!;
-        const end = polygon[(index + 1) % polygon.length]!;
-        const count = Math.ceil(Math.hypot(end.x - start.x, end.y - start.y) / FOUNDATION_SAMPLE_INTERVAL);
-        for (let step = 1; step < count; step++) {
-            const t = step / count;
-            samples.push({ x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t });
-        }
-    }
+export function foxholeFoundationSupportPoseRole(entity: NixieComponentEntitySnapshotV1,
+    assets: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>): 'subject' | 'neighbor' | undefined {
+    const asset = entityAsset(entity, id => assets.get(id));
+    if (!asset || asset.isDestroyed || asset.isBreached) return;
+    const appearance = componentData(entity, 'nixie.foxhole-planner', 'appearance');
+    if (appearance?.destroyed || appearance?.packaged) return;
+    if (isSpline(entity)) return isFoxholeFoundationTrack(asset) ? 'subject' : undefined;
+    if (foxholeFoundationBuildSurfaces(asset).length) return appearance?.blueprint ? undefined : 'neighbor';
+    return requiresFoundationSupport(asset) ? 'subject' : undefined;
+}
+
+function polygonSamples(polygon: readonly FoxholeSceneV2Point[], world: FoxholeSceneV2Matrix): FoxholeSceneV2Point[] {
+    const scaleX = Math.hypot(world.a, world.b);
+    const scaleY = Math.hypot(world.c, world.d);
+    const unitScale = Math.abs(scaleX - 1) < 1e-6 && Math.abs(scaleY - 1) < 1e-6;
+    const cached = unitScale ? unitScaleSupportSamples.get(polygon) : undefined;
+    if (cached) return cached;
     const minX = Math.min(...polygon.map(point => point.x));
     const maxX = Math.max(...polygon.map(point => point.x));
     const minY = Math.min(...polygon.map(point => point.y));
     const maxY = Math.max(...polygon.map(point => point.y));
-    for (let x = minX + FOUNDATION_SAMPLE_INTERVAL / 2; x < maxX; x += FOUNDATION_SAMPLE_INTERVAL) {
-        for (let y = minY + FOUNDATION_SAMPLE_INTERVAL / 2; y < maxY; y += FOUNDATION_SAMPLE_INTERVAL) {
-            const point = { x, y };
-            if (foxholePointInPolygon(point, polygon)) {
-                samples.push(point);
+    const centerX = polygon.reduce((sum, point) => sum + point.x, 0) / polygon.length;
+    const centerY = polygon.reduce((sum, point) => sum + point.y, 0) / polygon.length;
+    const ticks = (min: number, max: number, center: number, scale: number) => {
+        const count = Math.max(1, Math.ceil((max - min) * scale / FOUNDATION_SAMPLE_INTERVAL));
+        const step = (max - min) / count;
+        const axis = Array.from({ length: count }, (_, index) => min + (index + 0.5) * step);
+        if (!axis.some(value => Math.abs(value - center) < 1e-6)) axis.push(center);
+        return axis.sort((a, b) => a - b);
+    };
+    const columns = ticks(minX, maxX, centerX, unitScale ? 1 : scaleX);
+    const rows = ticks(minY, maxY, centerY, unitScale ? 1 : scaleY);
+    const samples = footprintGridPoints(polygon, columns, rows);
+    if (unitScale) unitScaleSupportSamples.set(polygon, samples);
+    return samples;
+}
+
+function footprintGridPoints(polygon: readonly FoxholeSceneV2Point[], columns: readonly number[], rows: readonly number[]) {
+    const samples: FoxholeSceneV2Point[] = [];
+    const seen = new Set<string>();
+    const add = (x: number, y: number) => {
+        const key = `${Math.round(x * 1e6)},${Math.round(y * 1e6)}`;
+        if (!seen.has(key)) {
+            seen.add(key);
+            samples.push({ x, y });
+        }
+    };
+    for (const { x, y } of polygon) add(x, y);
+    // Intersect the authored edges with the same local rows and columns used inside the footprint.
+    for (const [index, a] of polygon.entries()) {
+        const b = polygon[(index + 1) % polygon.length]!;
+        for (const x of columns) {
+            if (x > Math.min(a.x, b.x) && x < Math.max(a.x, b.x)) add(x, a.y + (x - a.x) * (b.y - a.y) / (b.x - a.x));
+        }
+        for (const y of rows) {
+            if (y > Math.min(a.y, b.y) && y < Math.max(a.y, b.y)) add(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y), y);
+        }
+    }
+    for (const x of columns) {
+        for (const y of rows) {
+            if (foxholePointInPolygon({ x, y }, polygon, false)) {
+                samples.push({ x, y });
             }
         }
     }
-    samples.push({
-        x: polygon.reduce((total, point) => total + point.x, 0) / polygon.length,
-        y: polygon.reduce((total, point) => total + point.y, 0) / polygon.length,
-    });
     return samples;
+}
+
+function foundationSupportGrid(polygon: readonly FoxholeSceneV2Point[]) {
+    const cached = supportGrids.get(polygon);
+    if (cached) return cached;
+    const { minX, maxX, minY, maxY } = pointBounds(polygon)!;
+    const ticks = (min: number, max: number) => Array.from({ length: FOUNDATION_GRID_INTERVALS + 1 },
+        (_, index) => min + (max - min) * index / FOUNDATION_GRID_INTERVALS);
+    const grid = footprintGridPoints(polygon, ticks(minX, maxX), ticks(minY, maxY));
+    supportGrids.set(polygon, grid);
+    return grid;
 }
 
 interface FoxholePlacementSceneEntry {
@@ -88,8 +160,8 @@ interface FoxholePlacementSceneEntry {
     world?: FoxholeSceneV2Matrix;
     local?: ReturnType<typeof localFootprint>;
     polygons?: FoxholeSceneV2Point[][];
-    supportPolygons?: FoxholeSceneV2Point[][];
     foundationSurfaces?: FoxholeSceneV2Point[][];
+    levelDecks?: FoxholeLevelFoundationDeck[];
     cellKeys: string[];
     lastQuery?: number;
 }
@@ -146,13 +218,17 @@ function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
     const polygons = obstruction.length ? obstruction : foundationSurfaces;
     const origin = needsSupport && !supportPolygons.length ? [{ x: 0, y: 0 }] : [];
     const points = [...polygons.flat(), ...supportPolygons.flat(), ...foundationSurfaces.flat(), ...origin];
-    const bounds = points.length ? {
-        minX: Math.min(...points.map(point => point.x)), minY: Math.min(...points.map(point => point.y)),
-        maxX: Math.max(...points.map(point => point.x)), maxY: Math.max(...points.map(point => point.y)),
-    } : undefined;
+    const bounds = pointBounds(points);
     const result = { polygons, supportPolygons, bounds, foundationSurfaces };
     localFootprintCache.set(asset, result);
     return result;
+}
+
+function pointBounds(points: readonly FoxholeSceneV2Point[]): FoxholePlacementBounds | undefined {
+    return points.length ? {
+        minX: Math.min(...points.map(point => point.x)), minY: Math.min(...points.map(point => point.y)),
+        maxX: Math.max(...points.map(point => point.x)), maxY: Math.max(...points.map(point => point.y)),
+    } : undefined;
 }
 
 function worldBounds(bounds: FoxholePlacementBounds, matrix: FoxholeSceneV2Matrix): FoxholePlacementBounds {
@@ -164,7 +240,7 @@ function worldBounds(bounds: FoxholePlacementBounds, matrix: FoxholeSceneV2Matri
     return { minX: center.x - x, minY: center.y - y, maxX: center.x + x, maxY: center.y + y };
 }
 
-function worldPolygon(entry: FoxholePlacementSceneEntry, polygon: FoxholeSceneV2Point[]): FoxholeSceneV2Point[] {
+function worldPolygon(entry: FoxholePlacementSceneEntry, polygon: readonly FoxholeSceneV2Point[]): FoxholeSceneV2Point[] {
     return polygon.map(point => transformFoxholeSceneV2Point(entry.world!, point.x, point.y));
 }
 
@@ -217,6 +293,7 @@ function preparePlacementScene(
         }
     }
     const connected = connectedStructurePairs(entities);
+    let spatialProjection: ReturnType<typeof createFoxholeSpatialProjection> | undefined;
     let queryId = 0;
     function* nearby(subject: FoxholePlacementSceneEntry) {
         if (!subject.cellKeys.length) {
@@ -225,7 +302,7 @@ function preparePlacementScene(
         }
         const currentQuery = ++queryId;
         for (const key of subject.cellKeys) {
-            for (const entry of cells.get(key)!) {
+            for (const entry of cells.get(key) ?? []) {
                 if (entry.lastQuery === currentQuery) continue;
                 entry.lastQuery = currentQuery;
                 yield entry;
@@ -234,7 +311,8 @@ function preparePlacementScene(
         yield* largeFootprints;
     }
 
-    function state(entry: FoxholePlacementSceneEntry, firstOverlapOnly = false): FoxholeStructurePlacementState {
+    function state(entry: FoxholePlacementSceneEntry, firstOverlapOnly = false,
+        diagnostics?: { sample: SupportSampleVisitor; grid: SupportSampleVisitor }): FoxholeStructurePlacementState {
         const requiresFoundation = requiresFoundationSupport(entry.asset);
         if (!entry.asset || entry.asset.isVehicle || entry.asset.isItem || entry.spline) {
             return { overlapEntityIds: [], requiresFoundation, foundationSupported: !requiresFoundation };
@@ -246,12 +324,14 @@ function preparePlacementScene(
         const attached = connected.get(entry.entity.entityId);
         const overlapEntityIds: string[] = [];
         const foundations: FoxholeSceneV2Point[][] = [];
+        const foundationEntries: FoxholePlacementSceneEntry[] = [];
         for (const candidate of nearby(entry)) {
             if (candidate === entry || !candidate.asset) continue;
             if (requiresFoundation && candidate.local?.foundationSurfaces.length) {
                 const appearance = componentData(candidate.entity, 'nixie.foxhole-planner', 'appearance');
                 if (!appearance?.destroyed && !appearance?.packaged && !appearance?.blueprint) {
                     foundations.push(...(candidate.foundationSurfaces ??= candidate.local.foundationSurfaces.map(polygon => worldPolygon(candidate, polygon))));
+                    if (boundsOverlap(entry.bounds, candidate.bounds)) foundationEntries.push(candidate);
                 }
             }
             if (!boundsOverlap(entry.bounds, candidate.bounds) || isFoundation !== (candidate.asset.category === 'foundation') || attached?.has(candidate.entity.entityId)) continue;
@@ -260,14 +340,111 @@ function preparePlacementScene(
                 if (firstOverlapOnly) return { overlapEntityIds, requiresFoundation, foundationSupported: !requiresFoundation };
             }
         }
-        const support = entry.supportPolygons ??= entry.local?.supportPolygons.map(polygon => worldPolygon(entry, polygon)) ?? [];
-        const touchesDeck = (point: FoxholeSceneV2Point) => foundations.some(foundation => foxholePointInPolygon(point, foundation));
-        const foundationSupported = !requiresFoundation || (support.length
-            ? support.every(polygon => polygonSamples(polygon).every(touchesDeck))
-            : Boolean(entry.world && touchesDeck(transformFoxholeSceneV2Point(entry.world, 0, 0))));
+        const support = entry.local?.supportPolygons ?? [];
+        const touchesDeck = (point: FoxholeSceneV2Point, touchesSeam?: (point: FoxholeSceneV2Point) => boolean,
+            visit?: SupportSampleVisitor) => {
+            const onDeck = foundations.some(foundation => foxholePointInPolygon(point, foundation));
+            const seam = !onDeck && touchesSeam?.(point) === true;
+            const supported = onDeck || seam;
+            visit?.(point, supported, seam);
+            return supported;
+        };
+        let foundationSupported = !requiresFoundation;
+        const world = entry.world;
+        if (requiresFoundation && world) {
+            foundationSupported = true;
+            for (const polygon of support) {
+                let seams: ReturnType<typeof foxholeFoundationSeams> | undefined;
+                const touchesSeam = (point: FoxholeSceneV2Point) => {
+                    if (!seams) {
+                        // A footprint has to reach both real decks before the strip between them can support it.
+                        const worldFootprint = worldPolygon(entry, polygon);
+                        spatialProjection ??= createFoxholeSpatialProjection(entities);
+                        const levels = foundationEntries.flatMap(candidate =>
+                            (candidate.levelDecks ??= projectFoxholeLevelFoundationDecks(candidate.entity, candidate.asset!, spatialProjection!))
+                                .filter(deck => foxholePolygonsOverlap(worldFootprint, deck.polygon)));
+                        seams = foxholeFoundationSeams(levels);
+                    }
+                    return seams.some(seam => foxholePointInPolygon(point, seam.polygon));
+                };
+                const seamQuery = foundationEntries.length > 1 ? touchesSeam : undefined;
+                for (const { x, y } of polygonSamples(polygon, world)) {
+                    if (!touchesDeck(transformFoxholeSceneV2Point(world, x, y), seamQuery, diagnostics?.sample)) {
+                        if (!diagnostics) return { overlapEntityIds, requiresFoundation, foundationSupported: false };
+                        foundationSupported = false;
+                    }
+                }
+                if (diagnostics) {
+                    // The displayed grid stays anchored to the footprint when support changes.
+                    for (const { x, y } of foundationSupportGrid(polygon)) {
+                        touchesDeck(transformFoxholeSceneV2Point(world, x, y), seamQuery, diagnostics.grid);
+                    }
+                }
+            }
+            if (!support.length) {
+                const origin = transformFoxholeSceneV2Point(world, 0, 0);
+                foundationSupported = touchesDeck(origin, undefined, diagnostics?.sample);
+                diagnostics?.grid(origin, foundationSupported, false);
+            }
+        }
         return { overlapEntityIds, requiresFoundation, foundationSupported };
     }
-    return { entries, state };
+    return { entries, nearby, state };
+}
+
+/** Project the validation samples and the display grid into entity-local overlay coordinates. */
+export function inspectFoxholeStructureFoundationSupport(entity: NixieComponentEntitySnapshotV1,
+    context: NixieEntityRendererContextV1, metadata: Record<string, FoxholeSceneV2AssetMetadata>) {
+    if (!requiresFoundationSupport(entityAsset(entity, id => metadata[id]))) return;
+    const { entries, state } = preparePlacementScene(context.entities, id => metadata[id]);
+    const entry = entries.get(entity.entityId);
+    const inverse = entry?.world && invertFoxholeSceneV2Matrix(entry.world);
+    if (!entry || !inverse) return;
+    const samples: FoxholeFoundationSupportSample[] = [];
+    const grid: FoxholeFoundationSupportSample[] = [];
+    const gridPositions = new Set<string>();
+    const localSample = (point: FoxholeSceneV2Point, supported: boolean, seam: boolean): FoxholeFoundationSupportSample => {
+        const local = transformFoxholeSceneV2Point(inverse, point.x, point.y);
+        return { point: [local.x, local.y, 0], supported, ...(seam ? { seam: true } : {}) };
+    };
+    state(entry, false, {
+        sample: (point, supported, seam) => samples.push(localSample(point, supported, seam)),
+        grid: (point, supported, seam) => {
+            if (grid.length === MAX_FOXHOLE_FOUNDATION_MARKERS) return;
+            const sample = localSample(point, supported, seam);
+            const [x, y] = sample.point;
+            const key = `${Math.round(x * 1e6)},${Math.round(y * 1e6)}`;
+            if (gridPositions.has(key)) return;
+            gridPositions.add(key);
+            grid.push(sample);
+        },
+    });
+    if (!samples.length) return;
+    return { polygons: entry.local?.supportPolygons ?? [], samples, grid };
+}
+
+/** Supply the trusted renderer with only foundations near the support checks. */
+export function prepareFoxholeFoundationSupportNeighbors(entities: readonly NixieComponentEntitySnapshotV1[],
+    assets: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>): (entityId: string) => readonly string[] {
+    const { entries, nearby } = preparePlacementScene(entities, id => assets.get(id));
+    return (id) => {
+        const entry = entries.get(id);
+        if (!entry?.world) return [];
+        let bounds = entry.bounds;
+        if (entry.spline && isFoxholeFoundationTrack(entry.asset)) {
+            const data = componentData(entry.entity, 'nixie.foxhole-planner', 'spline-connector') as unknown as FoxholeSceneV2SplineConnectorData;
+            const points = sampleFoxholeSceneV2Connector(data, entry.asset).points;
+            if (!points.every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y))) return [];
+            bounds = pointBounds(worldPolygon(entry, points));
+        } else if (entry.spline || !requiresFoundationSupport(entry.asset)) return [];
+        if (!bounds) return [];
+        const margin = FOXHOLE_FOUNDATION_SEAM_WIDTH;
+        const search = { minX: bounds.minX - margin, minY: bounds.minY - margin, maxX: bounds.maxX + margin, maxY: bounds.maxY + margin };
+        return [...nearby({ ...entry, cellKeys: footprintCells(search) })]
+            .filter(candidate => candidate !== entry && candidate.local?.foundationSurfaces.length && boundsOverlap(search, candidate.bounds))
+            .slice(0, MAX_FOUNDATION_NEIGHBORS)
+            .map(candidate => candidate.entity.entityId);
+    };
 }
 
 /** Evaluate warnings once per scene snapshot, using neighboring FoxWatch footprints. */

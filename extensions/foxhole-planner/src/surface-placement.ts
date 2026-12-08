@@ -5,6 +5,8 @@ import type { FoxholeModelLayerMetadata } from './model-layer-nodes.ts';
 import { createFoxholeSpatialProjection, type FoxholeSpatialPoint } from './scene-v2-spatial-transforms.ts';
 import { foxholePointInPolygon } from './scene-v2-footprints.ts';
 import { foxholeFoundationBuildSurfaces } from './foundation-build-surfaces.ts';
+import { FOXHOLE_FOUNDATION_SEAM_HEIGHT_TOLERANCE, FOXHOLE_FOUNDATION_SEAM_WIDTH, foxholeFoundationSeams,
+    projectFoxholeLevelFoundationDecks } from './foundation-support-seams.ts';
 import { foxholeAquaticWaterline } from './aquatic-placement.ts';
 import { withFoxholeSceneV2TransformProposal } from './scene-v2-core-transforms.ts';
 import { sampleFoxholeSceneV2Connector } from './scene-v2-connector-path.ts';
@@ -13,6 +15,7 @@ import { isTrenchConnector } from './trench-connector.ts';
 import { resolveConnectorBehavior } from './connector-behavior.ts';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import { normalizeFoxholeBuildSocketName } from './bunker-statistics-sockets.ts';
+import { isFoxholeFoundationTrack, type FoxholeFoundationSupportSample } from './structure-placement.ts';
 
 const data = (entity: Entity, owner: string, id: string) => entity.components.find(component =>
     component.ownerId === owner && component.componentId === id && component.definitionAvailable)?.data;
@@ -77,6 +80,82 @@ function sampleSupportSpan(points: FoxholeSpatialPoint[]): FoxholeSpatialPoint[]
 }
 
 type FoundationSurface = NonNullable<ReturnType<typeof foundationSurfaceAt>>;
+
+function connectorDeckSampleSupported(surface: FoundationSurface, point: FoxholeSpatialPoint, deck: number, originZ: number): boolean {
+    return Math.abs((surface(point) ?? Infinity) - deck) < 0.001 && Math.abs(point[2] - originZ) < 0.001;
+}
+
+function foundationTrackSupport(subject: Entity, worldPoints: readonly FoxholeSpatialPoint[], originZ: number,
+    entities: readonly Entity[], metadata: Record<string, FoxholeSceneV2AssetMetadata>,
+    projection: ReturnType<typeof createFoxholeSpatialProjection>, mixed: boolean, minimum?: number) {
+    type Sample = 'deck' | 'seam' | 'unsupported';
+    let best = { count: 0, elevation: originZ, samples: worldPoints.map((): Sample => 'unsupported') };
+    const consider = (elevation: number, samples: Sample[]) => {
+        const count = samples.filter(sample => sample !== 'unsupported').length;
+        const preferred = minimum === undefined ? Math.abs(elevation - originZ) < Math.abs(best.elevation - originZ)
+            : elevation > best.elevation;
+        if (count > best.count || (count === best.count && preferred)) best = { count, elevation, samples };
+    };
+    if (!mixed && worldPoints.some(point => Math.abs(point[2] - originZ) >= 0.001)) return best;
+    const decks: { entity: Entity; asset: FoxholeSceneV2AssetMetadata }[] = [];
+    for (const entity of entities) {
+        if (entity.entityId === subject.entityId) continue;
+        const asset = metadata[String(data(entity, planner, 'asset')?.assetId)];
+        const surface = asset && foundationSurfaceAt(entity, asset, projection);
+        if (!surface) continue;
+        decks.push({ entity, asset });
+        const firstHeight = surface(worldPoints[0]!, minimum);
+        const elevation = firstHeight ?? (minimum === undefined
+            ? worldPoints.slice(1).map(point => surface(point)).find(height => height !== undefined) : undefined);
+        if (elevation === undefined) continue;
+        consider(elevation, worldPoints.map(point => mixed || connectorDeckSampleSupported(surface, point, elevation, originZ)
+            ? 'deck' : 'unsupported'));
+    }
+    if (mixed || decks.length < 2 || best.count === worldPoints.length) return best;
+
+    // An unbound foundation track can share the flat deck plane across a narrow gap.
+    // Either end may reach the strip, but part of the track must reach a real slab.
+    const margin = FOXHOLE_FOUNDATION_SEAM_WIDTH;
+    const points = worldPoints.map(([x, y]) => ({ x, y }));
+    const minX = Math.min(...points.map(point => point.x)) - margin;
+    const maxX = Math.max(...points.map(point => point.x)) + margin;
+    const minY = Math.min(...points.map(point => point.y)) - margin;
+    const maxY = Math.max(...points.map(point => point.y)) + margin;
+    const levels = decks.flatMap(({ entity, asset }) => projectFoxholeLevelFoundationDecks(entity, asset, projection))
+        .filter(({ polygon, elevation }) => (minimum === undefined || elevation > minimum)
+            && polygon.some(point => point.x >= minX) && polygon.some(point => point.x <= maxX)
+            && polygon.some(point => point.y >= minY) && polygon.some(point => point.y <= maxY));
+    for (const height of new Set(levels.map(deck => deck.elevation))) {
+        const level = levels.filter(deck => Math.abs(deck.elevation - height) <= FOXHOLE_FOUNDATION_SEAM_HEIGHT_TOLERANCE);
+        const direct = points.map(point => level.some(deck => foxholePointInPolygon(point, deck.polygon)));
+        if (!direct.some(Boolean)) continue;
+        const seams = direct.every(Boolean) ? [] : foxholeFoundationSeams(level);
+        consider(height, points.map((point, index) => direct[index] ? 'deck'
+            : seams.some(seam => foxholePointInPolygon(point, seam.polygon)) ? 'seam' : 'unsupported'));
+    }
+    return best;
+}
+
+/** Inspect the same deck query and path samples used when a rail preview is raised onto a foundation. */
+export function inspectFoxholeRailFoundationSupport(subject: Entity, spline: FoxholeSceneV2SplineConnectorData,
+    asset: FoxholeSceneV2AssetMetadata, entities: readonly Entity[], metadata: Record<string, FoxholeSceneV2AssetMetadata>) {
+    const startBound = connectorEndpointIsBound(spline, 'start');
+    const endBound = connectorEndpointIsBound(spline, 'end');
+    const mixed = startBound || endBound;
+    const path = sampleFoxholeSceneV2Connector(spline, asset).points;
+    const points = mixed ? [{ x: startBound ? spline.endX : spline.startX, y: startBound ? spline.endY : spline.startY }] : path;
+    if (!points.length || !points.every(point => Number.isFinite(point.x) && Number.isFinite(point.y))) return;
+    if (startBound && endBound) return { path, samples: [], summary: 'Both Ends Attached' };
+    const projection = createFoxholeSpatialProjection(entities);
+    const originZ = projection.toWorld(subject, [0, 0, 0])[2];
+    const worldPoints = points.map(point => projection.toWorld(subject, [point.x, point.y, 0]));
+    const best = foundationTrackSupport(subject, worldPoints, originZ, entities, metadata, projection, mixed);
+    const samples: FoxholeFoundationSupportSample[] = worldPoints.map(([x, y], index) => ({
+        point: projection.toLocal(subject, [x, y, best.elevation]), supported: best.samples[index] !== 'unsupported',
+        ...(best.samples[index] === 'seam' ? { seam: true } : {}),
+    }));
+    return { path, samples, summary: mixed ? 'Free End Deck Support' : 'Rail Deck Support' };
+}
 
 function usableFoundation(entity: Entity): boolean {
     const appearance = data(entity, planner, 'appearance');
@@ -285,14 +364,17 @@ export function finalizeFoxholeSurfacePlacement(request: Request, metadata = ass
         const worldPoints = points.map(point => projection.toWorld(subject, [point.x, point.y, 0]));
         const minimum = mixed ? -Infinity : Math.max(origin[2], request.groundElevation ?? -Infinity);
         let height = minimum;
-        for (const foundation of request.context.entities) {
-            const floor = metadata[String(data(foundation, planner, 'asset')?.assetId)];
-            const appearance = data(foundation, planner, 'appearance');
-            if (!floor || foundation === original || appearance?.destroyed || appearance?.packaged || appearance?.blueprint) continue;
-            const heightAt = foundationSurfaceAt(foundation, floor, projection);
-            const deck = heightAt?.(worldPoints[0]!, height);
-            if (deck !== undefined && (mixed || worldPoints.every(point => Math.abs((heightAt?.(point) ?? Infinity) - deck) < 0.001
-                && Math.abs(point[2] - origin[2]) < 0.001))) height = deck;
+        if (spline && isFoxholeFoundationTrack(asset)) {
+            const support = foundationTrackSupport(subject, worldPoints, origin[2], request.context.entities, metadata, projection, mixed, minimum);
+            if (support.count === worldPoints.length) height = support.elevation;
+        } else {
+            for (const foundation of request.context.entities) {
+                const floor = metadata[String(data(foundation, planner, 'asset')?.assetId)];
+                if (!floor || foundation === original) continue;
+                const heightAt = foundationSurfaceAt(foundation, floor, projection);
+                const deck = heightAt?.(worldPoints[0]!, height);
+                if (heightAt && deck !== undefined && (mixed || worldPoints.every(point => connectorDeckSampleSupported(heightAt, point, deck, origin[2])))) height = deck;
+            }
         }
         if (height <= minimum) return result;
         const parentId = data(subject, 'nixie.core', 'hierarchy')?.parentId;

@@ -7,6 +7,7 @@ import { renderFoxholeContactShadows } from './scene-v2-contact-shadows.ts';
 import { renderFoxholeHitboxOverlays } from './scene-v2-hitbox-overlays.ts';
 import { renderFoxholeVehicleSeatOverlays } from './scene-v2-vehicle-seat-overlays.ts';
 import { renderFoxholeSplineVolumeOverlays } from './scene-v2-spline-volume-overlays.ts';
+import { renderFoxholeFoundationSupportOverlay } from './scene-v2-foundation-support-overlay.ts';
 import { renderFoxholeSpatialStructureVolumeOverlays, renderFoxholeStructureVolumeOverlays } from './scene-v2-structure-volume-overlays.ts';
 import { renderFoxholeDebugSpotlightOverlays } from './scene-v2-spotlight-overlays.ts';
 import { renderFoxholeModificationSlotOverlays } from './scene-v2-modification-overlays.ts';
@@ -31,6 +32,7 @@ import { foxholeBlackBoltEffects, foxholeRailLinkages, foxholeRailRollingEffect,
 import { FOXHOLE_BOARD_UNITS_PER_METRE } from './scene-v2-footprints.ts';
 import { findFoxholePowerlineObstructions } from './powerline-clearance.ts';
 import {
+    FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID,
     FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
     resolveFoxholeStructurePlacement,
 } from './structure-placement.ts';
@@ -746,6 +748,19 @@ export function renderFoxholeSceneV2Entity(
     }
     if (plan.spatial && context.settings?.['nixie.foxhole-planner.debug.terrainClipping'] === false) {
         delete plan.spatial.groundCutouts;
+    }
+    if (metadata && plan.root.kind === 'group' && !previewInterior
+        && context.settings?.[FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID] === true) {
+        const data = spline?.data as unknown as (FoxholeSceneV2SplineConnectorData & Record<string, unknown>) | undefined;
+        const resolved = data && resolveFoxholeSceneV2SplineAttachments(entity, data, context, assetMetadataById);
+        const spatialNodeBudget = 64 - (plan.spatial?.nodes.length ?? 0);
+        const overlay = renderFoxholeFoundationSupportOverlay(entity, context, metadata, assetMetadataById, appearance, resolved, spatialNodeBudget);
+        if (overlay) {
+            plan.root.children.push(overlay.planar);
+            const spatial = plan.spatial ??= { contractVersion: 1, supplementModel: true, nodes: [] };
+            spatial.nodes.push(...overlay.nodes.slice(0, spatialNodeBudget));
+            spatial.markers = [...overlay.markers, ...(spatial.markers ?? [])].slice(0, 128);
+        }
     }
     return plan;
 }
