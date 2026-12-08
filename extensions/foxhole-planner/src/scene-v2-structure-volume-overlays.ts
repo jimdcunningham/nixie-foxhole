@@ -29,7 +29,7 @@ export function renderFoxholeStructureVolumeOverlays(asset: FoxholeSceneV2AssetM
             rotation: volume.rotation * Math.PI / 180, children: [
                 { id: `structure-volume-${index}-shape`, kind: 'graphics', commands: [
                     { op: 'rect', x: -width, y: -height, width: width * 2, height: height * 2 },
-                    { op: 'fill', color: color.fill, alpha: 0.16 }, { op: 'stroke', color: color.stroke, alpha: 0.95, width: 3 },
+                    { op: 'fill', color: color.fill, alpha: 0.16 }, { op: 'stroke', color: color.stroke, alpha: 0.95, width: 1, join: 'bevel' },
                 ] },
                 { id: `structure-volume-${index}-label`, kind: 'text', text: volume.label.slice(0, 128), x: -width + 6, y: -height + 6,
                     style: { fontFamily: 'monospace', fontSize: 11, fontWeight: '700', fill: color.stroke } },

@@ -115,20 +115,23 @@ export function renderFoxholeSplineVolumeOverlays(data: FoxholeSceneV2SplineConn
     const footprintNodes: NixieExtensionRenderNodeV1[] = [];
     for (const [index, outline] of outlines.entries()) {
         const { points, halfHeight, spine, capsuleRadius } = outline;
-        if (spatial.length + (spine ? 4 : 1) > 64) break;
+        const cylinderHalfHeight = capsuleRadius === undefined ? undefined : Math.max(0, halfHeight - capsuleRadius);
+        const nodeCount = spine ? cylinderHalfHeight === 0 ? 3 : 4 : 1;
+        if (spatial.length + nodeCount > 64) break;
         const id = 'spline-footprint-' + index;
         footprintNodes.push({ id, kind: 'graphics', commands: [
             { op: 'polygon', points: points.map(({ x, y }) => ({ x, y })), close: true },
-            { op: 'fill', color, alpha: 0.16 }, { op: 'stroke', color, alpha: 0.95, width: 3 },
+            { op: 'fill', color, alpha: 0.16 }, { op: 'stroke', color, alpha: 0.95, width: 1, join: 'bevel' },
         ] });
         const ring = (points: Point[], height: number) => points.flatMap(({ x, y, z }) => [x, y, z + height]);
-        if (spine && capsuleRadius !== undefined) {
-            // The widest section and the axial limits are independent authored dimensions.
-            const cylinderHalfHeight = Math.max(0, halfHeight - capsuleRadius);
-            for (const [suffix, sign] of [['base', -1], ['top', 1]] as const) {
-                spatial.push({ id: id + '-' + suffix, kind: 'line', color, closed: true, points: ring(points, sign * cylinderHalfHeight) },
-                    { id: id + '-spine-' + suffix, kind: 'line', color, points: ring(spine, sign * halfHeight) });
+        if (spine && cylinderHalfHeight !== undefined) {
+            // When the widest section collapses to one ring, draw that ring once.
+            spatial.push({ id: id + '-base', kind: 'line', color, closed: true, points: ring(points, -cylinderHalfHeight) });
+            if (cylinderHalfHeight > 0) {
+                spatial.push({ id: id + '-top', kind: 'line', color, closed: true, points: ring(points, cylinderHalfHeight) });
             }
+            spatial.push({ id: id + '-spine-base', kind: 'line', color, points: ring(spine, -halfHeight) },
+                { id: id + '-spine-top', kind: 'line', color, points: ring(spine, halfHeight) });
         } else {
             const closed = [...points, points[0]!];
             spatial.push({ id, kind: 'line', color, closed: true, points: [...ring(closed, -halfHeight), ...ring(closed, halfHeight)] });
