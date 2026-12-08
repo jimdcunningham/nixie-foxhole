@@ -290,6 +290,18 @@ export class FoxholeRegionSceneController {
   }
   return Number.isFinite(highest)?highest:undefined;
  }
+ groundHeightRange(minX, minY, maxX, maxY) {
+  let min = Infinity, max = -Infinity;
+  for (const { scene } of this.records.values()) {
+   if (!scene) continue;
+   const range = scene.groundHeightRange?.(minX, minY, maxX, maxY, this.layers?.terrain !== false, this.layers?.water !== false);
+   if (range === undefined) return undefined;
+   if (!range) continue;
+   min = Math.min(min, range.min);
+   max = Math.max(max, range.max);
+  }
+  return min <= max ? { min, max } : null;
+ }
  get groundRevision(){
   const revisions=[this.layers?.terrain!==false,this.layers?.water!==false];
   for(const [id,{scene}] of this.records){

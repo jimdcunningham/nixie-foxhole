@@ -108,6 +108,24 @@ test('ground skips only water samplers that cannot exceed the known terrain heig
  assert.equal(controller.sampleWater(0, 0), 20);
 });
 
+test('ground ranges cover every active region and keep unknown samplers on the exact path', t => {
+ const controller = new FoxholeRegionSceneController({ baseUrl: 'https://world.test/', loadRegion: async () => null });
+ t.after(() => {
+  controller.records.clear();
+  controller.destroy();
+ });
+ controller.layers = { water: false };
+ controller.records.set('a', { scene: { groundHeightRange: (...args) => {
+  assert.deepEqual(args, [1, 2, 3, 4, true, false]);
+  return { min: -10, max: 30 };
+ } } });
+ controller.records.set('b', { scene: { groundHeightRange: () => ({ min: -3, max: 55 }) } });
+ controller.records.set('empty', { scene: { groundHeightRange: () => null } });
+ assert.deepEqual(controller.groundHeightRange(1, 2, 3, 4), { min: -10, max: 55 });
+ controller.records.set('missing', { scene: {} });
+ assert.equal(controller.groundHeightRange(1, 2, 3, 4), undefined);
+});
+
 test('preferences changed during import apply before attachment and survive region switches without reloading on toggle',async()=>{
  const pending=[],applied=[],attached=[],view={passes:[],height:600,width:800,camera:{position:{x:0,y:0,z:100},mode:'perspective',fov:45},root:{addChild:root=>attached.push(root.id)}};
  const controller=new FoxholeRegionSceneController({baseUrl:'https://world.test/',fetcher:async()=>new Response(JSON.stringify({version:1,regions:{deadlands:{id:'deadlands'},farranaccoast:{id:'farranaccoast'}}})),loadRegion:options=>new Promise(resolve=>pending.push({id:options.entry.id,resolve}))});

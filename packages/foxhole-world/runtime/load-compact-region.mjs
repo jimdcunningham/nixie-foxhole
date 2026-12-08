@@ -177,6 +177,19 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
    // The triangle samplers accept small barycentric roundoff at mesh edges.
    return Number.isFinite(highest)?(highest+0.01)*(frame?.scale||1):undefined;
   },
+  groundHeightRange(minX, minY, maxX, maxY, terrainEnabled = true, waterEnabled = true) {
+   if (disposed) return null;
+   const scale = frame?.scale ?? 1;
+   if (!(scale > 0) || !Number.isFinite(scale)) return undefined;
+   const x0 = frame ? (minX - frame.x) / scale : minX, x1 = frame ? (maxX - frame.x) / scale : maxX;
+   const z0 = frame ? -(maxY - frame.y) / scale : minY, z1 = frame ? -(minY - frame.y) / scale : maxY;
+   const terrain = terrainEnabled && terrainLoaded ? sample.heightRange?.(x0, z0, x1, z1) : null;
+   const water = waterEnabled && sampleWater && layerFlags.water !== false ? sampleWater.heightRange?.(x0, z0, x1, z1) : null;
+   if (terrain === undefined || water === undefined) return undefined;
+   if (!terrain && !water) return null;
+   return { min: Math.min(terrain?.min ?? Infinity, water?.min ?? Infinity) * scale,
+    max: Math.max(terrain?.max ?? -Infinity, water?.max ?? -Infinity) * scale };
+  },
   get groundRevision(){if(disposed)return '0:0';return groundSampleId(terrainLoaded?sample:null)+':'+groundSampleId(layerFlags.water!==false?sampleWater:null);},
   mapAssetsAt(x,y){if(disposed)return [];const nx=frame?(x-frame.x)/frame.scale:x,nz=frame?-(y-frame.y)/frame.scale:y;return [...new Set([...modelGroups.values()].flatMap(group=>group.world?catalogMapAssetsAt(group.world.catalogPlacements||[],warState,nx,nz,group.world.actorVisible):[]))];},
   sampleGround(x,y){if(disposed||!terrainLoaded)return null;const nx=frame?(x-frame.x)/frame.scale:x,nz=frame?-(y-frame.y)/frame.scale:y;if(Math.abs(nz)>945||Math.abs(nx)+Math.abs(nz)*.577777778>1092)return null;const height=sample(nx,nz);return height===null?null:height*(frame?.scale||1);},
@@ -302,7 +315,9 @@ async function loadRoads(seamsReady,ctx){
     mapPreview=terrainGeometry(parsed);
     if(deferTerrainDetail){
      let previewSampler;
-     sample=(x,z)=>(previewSampler??=waterSurfaceSampler(parsed.view(0),parsed.view(2)))(x,z);
+     const prepareSampler = () => previewSampler ??= waterSurfaceSampler(parsed.view(0),parsed.view(2));
+     sample = (x, z) => prepareSampler()(x, z);
+     sample.heightRange = (x0, z0, x1, z1) => prepareSampler().heightRange(x0, z0, x1, z1);
      sourceMaxHeight=parsed.json.accessors[0].max[1];
      terrainLoaded=true;
     }

@@ -1,8 +1,10 @@
+import { heightRangeInBins } from '../runtime/height-range.mjs';
+
 // Query the actual landscape triangles, including offset/scaled components and
 // overlapping landscapes. Rounding every vertex onto one metre grid loses both
 // the component origin and which surface is visible at a given position.
 export function terrainSurfaceSampler(meta, source) {
- const bins = new Map(), cellSize = 64;
+ const bins = new Map(), heightBins = new Map(), cellSize = 64;
  for (const component of meta.components) {
   const {size, offset} = component;
   if (size < 2) continue;
@@ -16,8 +18,14 @@ export function terrainSurfaceSampler(meta, source) {
   if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-12) throw Error('Degenerate landscape component: ' + component.name);
   const descriptor = {size, start, last, ox, oz, ux, uz, vx, vz, determinant};
   let minX=Infinity,minZ=Infinity,maxX=-Infinity,maxZ=-Infinity,warped=false;
+  let minHeight = Infinity, maxHeight = -Infinity;
   for(let y=0;y<size;y++)for(let x=0;x<size;x++){
    const at=start+(y*size+x)*3,px=source[at],pz=source[at+2];
+   const height = source[at + 1];
+   if (Number.isFinite(height)) {
+    minHeight = Math.min(minHeight, height);
+    maxHeight = Math.max(maxHeight, height);
+   }
    minX=Math.min(minX,px);maxX=Math.max(maxX,px);minZ=Math.min(minZ,pz);maxZ=Math.max(maxZ,pz);
    if(Math.abs(px-(ox+ux*x+vx*y))>0.00025||Math.abs(pz-(oz+uz*x+vz*y))>0.00025)warped=true;
   }
@@ -34,14 +42,20 @@ export function terrainSurfaceSampler(meta, source) {
     }
    }
   }
+  // Warped triangles tolerate slightly negative barycentric weights at edges.
+  const pad = minHeight <= maxHeight ? (maxHeight - minHeight) * 4e-7 + 1e-6 : 0;
   for (let z = Math.floor(minZ / cellSize); z <= Math.floor(maxZ / cellSize); z++) {
    for (let x = Math.floor(minX / cellSize); x <= Math.floor(maxX / cellSize); x++) {
     const key = x + z * 65536, bucket = bins.get(key);
     if (bucket) bucket.push(descriptor); else bins.set(key, [descriptor]);
+    const heightBin = heightBins.get(key) ?? { min: Infinity, max: -Infinity };
+    heightBin.min = Math.min(heightBin.min, minHeight - pad);
+    heightBin.max = Math.max(heightBin.max, maxHeight + pad);
+    heightBins.set(key, heightBin);
    }
   }
  }
- return (x, z) => {
+ const sample = (x, z) => {
   if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
   const candidates = bins.get(Math.floor(x / cellSize) + Math.floor(z / cellSize) * 65536);
   let highest = -Infinity;
@@ -69,6 +83,9 @@ export function terrainSurfaceSampler(meta, source) {
   }
   return Number.isFinite(highest) ? highest : null;
  };
+ sample.heightRange = (minX, minZ, maxX, maxZ) => heightRangeInBins(minX, minZ, maxX, maxZ, cellSize,
+  (x, z) => heightBins.get(x + z * 65536));
+ return sample;
 }
 
 function triangleHeight(source,a,b,c,x,z){

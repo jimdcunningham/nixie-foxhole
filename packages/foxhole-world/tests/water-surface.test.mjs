@@ -26,6 +26,18 @@ test('water keeps shared edges and highest hits across signed bin boundaries',()
  assert.equal(sample(64,160),null,'an empty row stays dry');
 });
 
+test('water ranges cover interpolated and overlapping heights across bins', () => {
+ const points = new Float32Array([63, -3, -65, 65, 17, -65, 63, 4, -63, 64, 22, -64, 65, 24, -64, 65, 28, -63]);
+ const sample = waterSurfaceSampler(points, new Uint32Array([0, 1, 2, 3, 4, 5]));
+ const range = sample.heightRange(63, -65, 65, -63);
+ assert.ok(range.min <= -3 && range.max >= 28);
+ for (let x = 63; x <= 65; x += 0.125) for (let z = -65; z <= -63; z += 0.125) {
+  const height = sample(x, z);
+  assert.ok(height === null || (height >= range.min && height <= range.max));
+ }
+ assert.equal(sample.heightRange(0, 0, 4, 4), null);
+});
+
 
 test('regional water samples follow the board frame, layer visibility and disposal',()=>{
  const source=readFileSync(new URL('../runtime/load-compact-region.mjs',import.meta.url),'utf8');

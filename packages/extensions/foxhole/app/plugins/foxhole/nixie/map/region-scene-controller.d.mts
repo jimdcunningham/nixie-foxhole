@@ -12,6 +12,7 @@ export class FoxholeRegionSceneController {
     tourRegions(): { id: string; position: { x: number; y: number; }; scene: import('@nixiejs/foxhole-world').BakedRegion; }[];
     mapAssetAt(x: number, y: number): string | null;
     sampleGround(x: number, y: number): number | null;
+    groundHeightRange(minX: number, minY: number, maxX: number, maxY: number): { min: number; max: number; } | null | undefined;
     sampleWater(x: number, y: number): number | null;
     setWaterStencils(triangles: readonly (readonly (readonly number[])[])[]): void;
     setGroundCutouts(volumes: readonly (readonly (readonly number[])[])[]): void;

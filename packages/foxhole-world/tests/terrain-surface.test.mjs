@@ -40,3 +40,16 @@ test('pitched landscapes query the real projected triangles rather than an affin
  assert.equal(sample(1.3,1.3),null);
 });
 
+test('height ranges include rotated, overlapping terrain across bin boundaries', () => {
+ const sample = fixture([{ origin: [62, -65], u: [4, 1], v: [-1, 4], heights: [-18, 0, -9, 25] },
+  { origin: [64, -64], u: [2, 0], v: [0, 2], heights: [55, 52, 63, 65] }]);
+ const range = sample.heightRange(60, -66, 68, -59);
+ assert.ok(range.min <= -18 && range.max >= 65);
+ for (let x = 60; x <= 68; x += 0.25) for (let z = -66; z <= -59; z += 0.25) {
+  const height = sample(x, z);
+  assert.ok(height === null || (height >= range.min && height <= range.max));
+ }
+ assert.equal(sample.heightRange(0, 0, 4, 4), null);
+ assert.equal(sample.heightRange(0, 0, 4096, 4096), undefined);
+});
+

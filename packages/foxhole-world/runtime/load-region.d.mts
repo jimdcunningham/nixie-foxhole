@@ -39,6 +39,8 @@ export interface BakedRegion {
     mapAssetsAt?(x: number, y: number): string[];
     sampleGround?(x: number, y: number): number | null;
     sampleWater?(x: number, y: number): number | null;
+    groundHeightRange?(minX: number, minY: number, maxX: number, maxY: number, terrainEnabled?: boolean, waterEnabled?: boolean):
+        { min: number; max: number; } | null | undefined;
     setWaterStencils?(triangles: readonly (readonly (readonly number[])[])[]): void;
     setGroundCutouts?(volumes: readonly (readonly (readonly number[])[])[]): void;
     prepareFirstFrame?(renderer: Renderer): void;

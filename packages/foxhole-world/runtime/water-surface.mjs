@@ -1,26 +1,37 @@
+import { heightRangeInBins } from './height-range.mjs';
+
 /** Exact heights on the rendered water triangles, indexed in native metre/XZ space. */
 export function waterSurfaceSampler(positions, indices) {
- const bins=new Map(),cellSize=64;
+ const bins=new Map(), cellSize=64;
  for(let i=0;i<indices.length;i+=3){
   const a=indices[i]*3,b=indices[i+1]*3,c=indices[i+2]*3;
   const ax=positions[a],az=positions[a+2],ux=positions[b]-ax,uz=positions[b+2]-az,vx=positions[c]-ax,vz=positions[c+2]-az;
   const determinant=ux*vz-uz*vx;if(!Number.isFinite(determinant)||Math.abs(determinant)<1e-12)continue;
   const triangle={a,b,c,ax,az,ux,uz,vx,vz,determinant};
+  const minHeight = Math.min(positions[a + 1], positions[b + 1], positions[c + 1]);
+  const maxHeight = Math.max(positions[a + 1], positions[b + 1], positions[c + 1]);
+  const pad = (maxHeight - minHeight) * 4e-7 + 1e-6;
   const minX=Math.floor(Math.min(ax,positions[b],positions[c])/cellSize),maxX=Math.floor(Math.max(ax,positions[b],positions[c])/cellSize);
   const minZ=Math.floor(Math.min(az,positions[b+2],positions[c+2])/cellSize),maxZ=Math.floor(Math.max(az,positions[b+2],positions[c+2])/cellSize);
   for(let z=minZ;z<=maxZ;z++){
    let row=bins.get(z);if(!row)bins.set(z,row=new Map());
    for(let x=minX;x<=maxX;x++){
-    const bucket=row.get(x);if(bucket)bucket.push(triangle);else row.set(x,[triangle]);
+    let bucket = row.get(x);
+    if (!bucket) row.set(x, bucket = { triangles: [], min: Infinity, max: -Infinity });
+    bucket.triangles.push(triangle);
+    if (Number.isFinite(pad)) {
+     bucket.min = Math.min(bucket.min, minHeight - pad);
+     bucket.max = Math.max(bucket.max, maxHeight + pad);
+    }
    }
   }
  }
- return(x,z)=>{
+ const sample = (x,z)=>{
   if(!Number.isFinite(x)||!Number.isFinite(z))return null;
   const bucket=bins.get(Math.floor(z/cellSize))?.get(Math.floor(x/cellSize));
   if(!bucket)return null;
   let highest=-Infinity;
-  for(const t of bucket){
+  for(const t of bucket.triangles){
    const dx=x-t.ax,dz=z-t.az,u=(dx*t.vz-dz*t.vx)/t.determinant;
    // Skip the second division if even the smallest permitted v puts u+v outside.
    if(!(u>=-1e-7)||u-1e-7>1+1e-7)continue;
@@ -29,4 +40,7 @@ export function waterSurfaceSampler(positions, indices) {
   }
   return Number.isFinite(highest)?highest:null;
  };
+ sample.heightRange = (minX, minZ, maxX, maxZ) => heightRangeInBins(minX, minZ, maxX, maxZ, cellSize,
+  (x, z) => bins.get(z)?.get(x));
+ return sample;
 }
