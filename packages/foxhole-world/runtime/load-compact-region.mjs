@@ -188,6 +188,21 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
    const worldHeight=height===null?null:height*scale;
    return worldHeight!==null&&worldHeight>minimum?worldHeight:null;
   },
+  sampleTopSurface(x, y, terrainEnabled, waterEnabled) {
+   if (disposed) return null;
+   const scale = frame?.scale ?? 1;
+   if (!(scale > 0) || !Number.isFinite(scale)) return undefined;
+   const nx = frame ? (x - frame.x) / scale : x, nz = frame ? -(y - frame.y) / scale : y;
+   if (Math.abs(nz) > 945 || Math.abs(nx) + Math.abs(nz) * 0.577777778 > 1092) return null;
+   const terrain = terrainEnabled && terrainLoaded ? sample(nx, nz) : null;
+   const floor = terrain !== null && Number.isFinite(terrain * scale) ? terrain : -Infinity;
+   if (waterEnabled && sampleWater && layerFlags.water !== false && !(sourceWaterMaxHeight + 0.01 <= floor)) {
+    const pad = Number.isFinite(floor) ? 8 * Number.EPSILON * Math.max(1, Math.abs(floor)) : 0;
+    const water = sampleWater(nx, nz, floor - pad);
+    if (water !== null && Number.isFinite(water * scale) && water > floor) return water * scale;
+   }
+   return floor === -Infinity ? null : floor * scale;
+  },
   get waterMaximum() {
    if (disposed || !sampleWater || layerFlags.water === false) return -Infinity;
    // The triangle sampler tolerates small roundoff outside triangle edges.

@@ -108,6 +108,23 @@ test('ground skips only water samplers that cannot exceed the known terrain heig
  assert.equal(controller.sampleWater(0, 0), 20);
 });
 
+test('a single attached region can sample terrain and water together', t => {
+ const controller = new FoxholeRegionSceneController({ baseUrl: 'https://world.test/', loadRegion: async () => null });
+ t.after(() => {
+  controller.records.clear();
+  controller.destroy();
+ });
+ const queries = [];
+ const scene = { sampleTopSurface: (...args) => { queries.push(args); return 24; }, sampleGround: () => 12, sampleWater: () => 18 };
+ controller.records.set('main', { scene });
+ controller.layers = { terrain: false, water: true };
+ assert.equal(controller.sampleGround(7, -11), 24);
+ assert.deepEqual(queries, [[7, -11, false, true]]);
+ controller.records.set('neighbor', { scene: { sampleWater: () => 33 } });
+ assert.equal(controller.sampleGround(7, -11), 33);
+ assert.equal(queries.length, 1);
+});
+
 test('ground ranges cover every active region and keep unknown samplers on the exact path', t => {
  const controller = new FoxholeRegionSceneController({ baseUrl: 'https://world.test/', loadRegion: async () => null });
  t.after(() => {

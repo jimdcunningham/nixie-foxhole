@@ -370,6 +370,13 @@ test('deferred terrain retains its geometry while Water and Rocks load or hide',
  assert.ok(scene.waterMaximum>=scene.sampleWater(0.25*32,-0.25*32));
  const waterRange = scene.groundHeightRange(...probe, false, true);
  assert.ok(waterRange.min <= scene.sampleWater(...point) && waterRange.max >= scene.sampleWater(...point));
+ for (const [x, y] of [point, [0, 0], [160, -160], [40000, 0]]) {
+  for (const terrainEnabled of [false, true]) for (const waterEnabled of [false, true]) {
+   const landHeight = terrainEnabled ? scene.sampleGround(x, y) : null;
+   const waterHeight = waterEnabled ? scene.sampleWater(x, y, landHeight ?? -Infinity) : null;
+   assert.equal(scene.sampleTopSurface(x, y, terrainEnabled, waterEnabled), waterHeight ?? landHeight);
+  }
+ }
  assert.notEqual(scene.groundRevision,terrainRevision,'loaded water changes ground support');
  scene.setLayers(layers);
  assert.equal(water.visible,false);
@@ -377,6 +384,7 @@ test('deferred terrain retains its geometry while Water and Rocks load or hide',
  assert.equal(scene.waterMaximum,-Infinity);
  assert.deepEqual(scene.groundHeightRange(...probe), terrainRange);
  assert.equal(scene.groundHeightRange(...probe, false, true), null);
+ assert.equal(scene.sampleTopSurface(...point, false, true), null);
  assert.equal(scene.groundRevision,terrainRevision,'hiding water restores the same terrain samples');
  scene.setLayers({...layers,rocks:true});
  await scene.whenLayersReady();
