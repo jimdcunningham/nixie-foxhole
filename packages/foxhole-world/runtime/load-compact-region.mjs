@@ -71,8 +71,8 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
  if(homeRegion){layers=availableLayers(layers);adaptiveTextures=false;}
  if(homePreview)solidMap=true;
  if(solidMap)terrainSurface='plain';
- const provider=await createCompactProvider({baseUrl,entry,solidMap,signal,onProgress,scheduleModelTask,retainCompactAssets,deferTerrainDetail}),{json,binary,zipped,texture}=provider,region=entry.id,root=new Container3D({label:'Foxhole Region '+entry.id,eventMode:'none'}),ownedGeometry=new Set(),ownedMaterial=new Set(),excavationMask=createTerrainExcavationMask({stableVolumes:Boolean(frame)}),waterMask=createTerrainExcavationMask({openTop:false});let weatherMaterials=[];const containedWater=new Set(),fireMaterials=new Set();const shellWalls=[];let shellEdgeFlags=[];
- const nativeGroundCutouts=new WeakMap();
+ const provider=await createCompactProvider({baseUrl,entry,solidMap,signal,onProgress,scheduleModelTask,retainCompactAssets,deferTerrainDetail}),{json,binary,zipped,texture}=provider,region=entry.id,root=new Container3D({label:'Foxhole Region '+entry.id,eventMode:'none'}),ownedGeometry=new Set(),ownedMaterial=new Set(),excavationMask=createTerrainExcavationMask({stableVolumes:Boolean(frame)}),waterMask=createTerrainExcavationMask({openTop:false,stableVolumes:Boolean(frame)});let weatherMaterials=[];const containedWater=new Set(),fireMaterials=new Set();const shellWalls=[];let shellEdgeFlags=[];
+ const nativeGroundCutouts=new WeakMap(),nativeWaterStencils=new WeakMap();
  // Map assets own their authored LOD; host placed-object simplification must not replace it.
  Object.defineProperty(root,Symbol.for('nixie.spatial.full-detail-root'),{value:true});
  let roads,roadTransitions,waterMat,weatherTextures={},packedWeather,disposed=false,cleaned=false,loading=true,terrainLoaded=false,terrainPreview,terrainChunks,sourceMaxHeight=256,environment,warState=null,sharedActorVisibility,layerFlags=layers,revealedBatches=0;
@@ -168,9 +168,13 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
   },
   setWaterStencils(triangles){
    const volumes=triangles.map(triangle=>{
+    const previous=nativeWaterStencils.get(triangle);
+    if(previous)return previous;
     const points=triangle.map(([x,y,z])=>frame?[(x-frame.x)/frame.scale,z/frame.scale,(y+frame.y)/frame.scale]:[x,z,y]);
     // Match the native map water stencil depth interval.
-    return [-2,.1].flatMap(offset=>points.map(([x,y,z])=>[x,y+offset,z]));
+    const volume=[-2,.1].flatMap(offset=>points.map(([x,y,z])=>[x,y+offset,z]));
+    if(frame)nativeWaterStencils.set(triangle,volume);
+    return volume;
    });
    waterMask.set(volumes,0);
   },

@@ -54,6 +54,23 @@ test('immutable excavation snapshots reuse stationary prisms while moved and rem
  }
 });
 
+test('immutable water stencil snapshots keep closed depths when one triangle moves',t=>{
+ const mask=createTerrainExcavationMask({openTop:false,stableVolumes:true});
+ t.after(()=>mask.destroy());
+ const stencil=x=>[-2,.1].flatMap(y=>[[x,y,0],[x+3,y,0],[x,y,3]]);
+ const stationary=stencil(-200);
+ for(const x of [200,205]){
+  const volumes=[stationary,stencil(x)];
+  mask.set(volumes,0);
+  const expected=buildExcavationGrid(volumes,0,new Map(),false);
+  const actual=new Float32Array(mask.source.resource.buffer);
+  assert.deepEqual(actual.slice(0,expected.length),expected);
+  assert.equal(excavationGridContains(actual,[-199,0,1]),true);
+  assert.equal(excavationGridContains(actual,[x+1,0,1]),true);
+  assert.equal(excavationGridContains(actual,[x+1,1,1]),false);
+ }
+});
+
 test('weather packing retains every snow RGB and roughness byte without changing dimensions or mip sampling',()=>{
  const snow=new Uint8Array([32,64,128,255,17,79,113,255]),mask=new Uint8Array([1,77,3,255,9,199,8,255]);
  const packed=packWeatherSurfacePixels(snow,mask);
