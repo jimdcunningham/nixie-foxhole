@@ -405,8 +405,17 @@ public sealed class FoxWatchManifestStructure
     }
 }
 
+public sealed class FoxWatchManifestSplineFootprint
+{
+    public string ComponentName { get; set; } = string.Empty;
+    public string? Shape { get; set; }
+    public Dictionary<string, double> DimensionsCm { get; set; } = [];
+}
+
 public sealed class FoxWatchManifestConnector
 {
+    public List<FoxWatchManifestSplineFootprint>? Footprints { get; set; }
+
     public string? Kind { get; set; }
 
     public bool? IsConnector { get; set; }
@@ -876,6 +885,8 @@ public sealed class FoxWatchManifestBuildFootprintBox
 
 public sealed class FoxWatchManifestStructureVolume
 {
+    public string? SplineAnchor { get; set; }
+
     public string Name { get; set; } = string.Empty;
 
     public string Label { get; set; } = string.Empty;

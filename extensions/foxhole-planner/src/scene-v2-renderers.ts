@@ -6,6 +6,7 @@ import { readFoxholeSceneV2CoreTransform } from './scene-v2-core-transforms.ts';
 import { renderFoxholeContactShadows } from './scene-v2-contact-shadows.ts';
 import { renderFoxholeHitboxOverlays } from './scene-v2-hitbox-overlays.ts';
 import { renderFoxholeVehicleSeatOverlays } from './scene-v2-vehicle-seat-overlays.ts';
+import { renderFoxholeSplineVolumeOverlays } from './scene-v2-spline-volume-overlays.ts';
 import { renderFoxholeSpatialStructureVolumeOverlays, renderFoxholeStructureVolumeOverlays } from './scene-v2-structure-volume-overlays.ts';
 import { renderFoxholeDebugSpotlightOverlays } from './scene-v2-spotlight-overlays.ts';
 import { renderFoxholeModificationSlotOverlays } from './scene-v2-modification-overlays.ts';
@@ -825,7 +826,16 @@ function renderFoxholeSceneV2EntityPlan(
         const invalid = overstretched || (trench ? !isTrenchConnectorViable(start, end)
             : resolved.foxholeKey !== 'powerline' && isFoxholeSplineConnectorInvalid(resolved, splineAsset));
         const spatialResolved = resolveFoxholeSpatialSplineAttachments(entity, rendered, context, assetMetadataById);
-        const spatial = !appearance.destroyed ? renderFoxholeSpatialConnector(entity, spatialResolved, splineAsset, settings ?? {}, context.entities, overstretched) : undefined;
+        const volumes = overstretched ? undefined : renderFoxholeSplineVolumeOverlays(spatialResolved, splineAsset, settings ?? {}, appearance);
+        const planarVolumes = volumes?.planar.length && (['startX', 'startY', 'startRotation', 'endX', 'endY', 'endRotation'] as const)
+            .some(key => resolved[key] !== spatialResolved[key])
+            ? renderFoxholeSplineVolumeOverlays(resolved, splineAsset, settings ?? {}, appearance).planar
+            : volumes?.planar;
+        let spatial = !appearance.destroyed ? renderFoxholeSpatialConnector(entity, spatialResolved, splineAsset, settings ?? {}, context.entities, overstretched) : undefined;
+        if (volumes?.spatial.length) {
+            spatial ??= { contractVersion: 1, supplementModel: true, nodes: [] };
+            spatial.nodes.push(...volumes.spatial.slice(0, 64 - spatial.nodes.length));
+        }
         if (spatial) {
             if (invalid && spatial.nodes.some(node => node.kind === 'model-path')) {
                 spatial.modelMaterial = { color: FOXHOLE_SPATIAL_INVALID_COLOR, roughness: 0.6, metallic: 0 };
@@ -853,7 +863,7 @@ function renderFoxholeSceneV2EntityPlan(
                 ...(localOutline ? { localOutline } : {}),
                 ...(wheel ? { geometryWheelControl: wheel } : {}) },
             ...(spatial ? { spatial: spatial } : {}),
-            root: { id: 'root', kind: 'group', children: [...content, ...renderFoxholeConnectorGuides(resolved,
+            root: { id: 'root', kind: 'group', children: [...content, ...(planarVolumes ?? []), ...renderFoxholeConnectorGuides(resolved,
                 splineAsset, geometryHandles), ...renderFoxholeConnectorSocketOverlays(resolved,
                 assetMetadataById[String(splineConnector.data.foxholeKey ?? '')], attachments, settings ?? {})] },
         };

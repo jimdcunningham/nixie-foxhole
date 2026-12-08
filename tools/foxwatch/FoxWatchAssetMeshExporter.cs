@@ -2255,6 +2255,12 @@ public sealed partial class FoxWatchAssetMeshExporter
         ];
     }
 
+    private static readonly string[] SplineFootprintDimensionFields =
+    [
+        "CapsuleRadius", "CapsuleHalfHeight", "Width", "Length", "Height", "VerticalOffset",
+        "StartOffset", "EndOffset", "DualBoxOffset", "BoxEndVerticalOffset", "BoxEndLengthOverride", "BoxEndHeightOverride",
+    ];
+
     private void ApplySplineConnectorMetadata(FoxWatchBlueprintComponentReference targetReference, UObject export)
     {
         if (!targetReference.ComponentType.Contains("SplineConnectorComponent", StringComparison.OrdinalIgnoreCase) &&
@@ -2283,6 +2289,18 @@ public sealed partial class FoxWatchAssetMeshExporter
         targetReference.SplineMaxArcAngleDegrees = export.GetOrDefault<float?>("MaxArcAngle");
         targetReference.SplineMaxTargetAngleDegrees = export.GetOrDefault<float?>("MaxTargetAngle");
         targetReference.SplineMaxSlopeAngleDegrees = export.GetOrDefault<float?>("MaxSlopeAngle");
+        if (export.Properties.Any(property => property.Name.Text == "BuildFootprintShapeType"))
+        {
+            targetReference.SplineFootprintShape = export.GetOrDefault<string>("BuildFootprintShapeType")
+                ?? export.GetOrDefault<FName>("BuildFootprintShapeType").Text;
+        }
+        foreach (var field in SplineFootprintDimensionFields)
+        {
+            if (export.GetOrDefault<float?>("BuildFootprint" + field) is { } value && float.IsFinite(value))
+            {
+                targetReference.SplineFootprintDimensionsCm[field] = value;
+            }
+        }
 
         targetReference.SplineConnectorMeshConfigs =
         [
@@ -3203,6 +3221,8 @@ public sealed partial class FoxWatchAssetMeshExporter
             SplineMaxArcAngleDegrees = reference.SplineMaxArcAngleDegrees,
             SplineMaxTargetAngleDegrees = reference.SplineMaxTargetAngleDegrees,
             SplineMaxSlopeAngleDegrees = reference.SplineMaxSlopeAngleDegrees,
+            SplineFootprintShape = reference.SplineFootprintShape,
+            SplineFootprintDimensionsCm = new(reference.SplineFootprintDimensionsCm),
             StaticMeshOverrides = [.. reference.StaticMeshOverrides.Select(overrideReference => new FoxWatchStaticMeshOverrideReference
             {
                 TargetMeshPath = overrideReference.TargetMeshPath,
@@ -3360,6 +3380,11 @@ public sealed partial class FoxWatchAssetMeshExporter
         targetReference.SplineMaxArcAngleDegrees ??= fallbackReference.SplineMaxArcAngleDegrees;
         targetReference.SplineMaxTargetAngleDegrees ??= fallbackReference.SplineMaxTargetAngleDegrees;
         targetReference.SplineMaxSlopeAngleDegrees ??= fallbackReference.SplineMaxSlopeAngleDegrees;
+        targetReference.SplineFootprintShape ??= fallbackReference.SplineFootprintShape;
+        foreach (var (field, value) in fallbackReference.SplineFootprintDimensionsCm)
+        {
+            targetReference.SplineFootprintDimensionsCm.TryAdd(field, value);
+        }
 
         if (targetReference.StaticMeshOverrides.Count == 0 &&
             fallbackReference.StaticMeshOverrides.Count > 0)
@@ -3913,7 +3938,7 @@ public sealed partial class FoxWatchAssetMeshExporter
 
     private sealed class FoxWatchPackageInspectionSnapshot
     {
-        public const int CurrentSchemaVersion = 4;
+        public const int CurrentSchemaVersion = 5;
 
         public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 
@@ -4028,6 +4053,8 @@ public sealed class FoxWatchBlueprintComponentReference
     public double? SplineMaxArcAngleDegrees { get; set; }
     public double? SplineMaxTargetAngleDegrees { get; set; }
     public double? SplineMaxSlopeAngleDegrees { get; set; }
+    public string? SplineFootprintShape { get; set; }
+    public Dictionary<string, double> SplineFootprintDimensionsCm { get; set; } = [];
     public List<FoxWatchStaticMeshOverrideReference> StaticMeshOverrides { get; set; } = [];
     public List<FoxWatchSplineConnectorMeshConfigReference> SplineConnectorMeshConfigs { get; set; } = [];
     public List<FoxWatchSplineConnectorComponentConfigReference> SplineComponentConfigs { get; set; } = [];

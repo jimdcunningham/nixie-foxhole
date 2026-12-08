@@ -104,7 +104,33 @@ export interface FoxholeSceneV2ConnectorMeshMetadata {
     materialScale?: number[];
 }
 
+const SPLINE_FOOTPRINT_DIMENSIONS = ['CapsuleRadius', 'CapsuleHalfHeight', 'Width', 'Length', 'Height', 'VerticalOffset',
+    'StartOffset', 'EndOffset', 'DualBoxOffset', 'BoxEndVerticalOffset', 'BoxEndLengthOverride', 'BoxEndHeightOverride'] as const;
+
+export interface FoxholeSceneV2SplineFootprint {
+    componentName: string;
+    shape?: string;
+    dimensionsCm: Partial<Record<(typeof SPLINE_FOOTPRINT_DIMENSIONS)[number], number>>;
+}
+
+export function normalizeFoxholeSplineFootprints(value: unknown): FoxholeSceneV2SplineFootprint[] {
+    if (!Array.isArray(value)) return [];
+    return value.slice(0, 8).flatMap(entry => {
+        if (typeof entry?.componentName !== 'string' || !entry.componentName.trim()) return [];
+        const dimensionsCm: FoxholeSceneV2SplineFootprint['dimensionsCm'] = {};
+        for (const field of SPLINE_FOOTPRINT_DIMENSIONS) {
+            const dimension = entry.dimensionsCm?.[field];
+            if (typeof dimension === 'number' && Number.isFinite(dimension) && Math.abs(dimension) <= 1_000_000) {
+                dimensionsCm[field] = dimension;
+            }
+        }
+        const shape = typeof entry.shape === 'string' ? entry.shape.trim().slice(0, 48) : '';
+        return [{ componentName: entry.componentName.trim().slice(0, 128), ...(shape ? { shape } : {}), dimensionsCm }];
+    });
+}
+
 export interface FoxholeSceneV2ConnectorMetadata {
+    footprints?: FoxholeSceneV2SplineFootprint[];
     pathStyle: string;
     behavior?: import('../../../extensions/foxhole-planner/src/connector-behavior.ts').FoxholeConnectorBehaviorManifest;
     enforceSplineModeCornerRadius?: boolean;
@@ -137,6 +163,8 @@ export function normalizeFoxholeSceneV2LineOfSightPolygons(value: unknown): Arra
 }
 
 export interface FoxholeSceneV2StructureVolume {
+    splineAnchor?: 'center';
+    splinePlacement?: { distance: number; x: number; y: number; z: number; rotation: number; };
     category: string;
     label: string;
     x: number;
@@ -149,8 +177,22 @@ export interface FoxholeSceneV2StructureVolume {
 }
 
 /** Normalize compact FoxWatch volume records once while building the catalog. */
-export function normalizeFoxholeSceneV2StructureVolumes(value: unknown): FoxholeSceneV2StructureVolume[] {
+export function normalizeFoxholeSceneV2StructureVolumes(value: unknown, componentConfigs?: unknown): FoxholeSceneV2StructureVolume[] {
     if (!Array.isArray(value)) return [];
+    const splinePlacements = new Map<string, NonNullable<FoxholeSceneV2StructureVolume['splinePlacement']>>();
+    const componentName = (name: string) => name.replace(/_GEN_VARIABLE$/i, '').toLowerCase();
+    if (Array.isArray(componentConfigs)) {
+        for (const config of componentConfigs.slice(0, 128)) {
+            const name = config?.componentName ?? config?.n;
+            const distance = config?.distance ?? config?.d;
+            const location = config?.relativeLocation ?? config?.loc;
+            const rotation = (config?.relativeRotation ?? config?.rot)?.[1];
+            if (typeof name !== 'string' || typeof distance !== 'number' || !(distance >= 0 && distance <= 1)
+                || !Array.isArray(location) || location.length !== 3
+                || ![...location, rotation].every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1_000_000)) continue;
+            splinePlacements.set(componentName(name), { distance, x: location[0], y: location[1], z: location[2], rotation });
+        }
+    }
     const categories = new Set(['footprint', 'useArea', 'seatTrigger', 'killVolume', 'garageFootprint', 'parkingSpot', 'loadingArea',
         'interiorArea', 'noBuild', 'docking', 'temperature', 'passenger', 'iceBlocker', 'other']);
     return value.slice(0, 128).flatMap(entry => {
@@ -165,7 +207,11 @@ export function normalizeFoxholeSceneV2StructureVolumes(value: unknown): Foxhole
         const category = typeof (raw.category ?? raw.g) === 'string' ? String(raw.category ?? raw.g) : 'other';
         if (category.startsWith('landscapeHole')) return [];
         const label = typeof (raw.label ?? raw.l) === 'string' ? String(raw.label ?? raw.l).trim().slice(0, 128) : '';
+        const name = raw.name ?? raw.n;
+        const splinePlacement = typeof name === 'string' ? splinePlacements.get(componentName(name)) : undefined;
         return [{ category: categories.has(category) ? category : 'other', label: label || 'Volume',
+            ...(raw.splineAnchor === 'center' ? { splineAnchor: 'center' as const } : {}),
+            ...(splinePlacement ? { splinePlacement } : {}),
             x: x as number, y: y as number, width: width as number, length: length as number, rotation: rotation as number,
             ...(typeof z === 'number' && Number.isFinite(z) && Math.abs(z) <= 1_000_000 ? { z } : {}),
             ...(typeof height === 'number' && height > 0 && height <= 1_000_000 ? { height } : {}) }];
@@ -312,6 +358,9 @@ interface PublishedFoxholeConnectorMesh {
 }
 
 interface PublishedFoxholeConnector {
+    footprints?: unknown;
+    configs?: unknown;
+    componentConfigs?: unknown;
     pathStyle?: string;
     behavior?: import('../../../extensions/foxhole-planner/src/connector-behavior.ts').FoxholeConnectorBehaviorManifest;
     enforceSplineModeCornerRadius?: boolean;
@@ -927,6 +976,7 @@ export function createFoxholeSceneV2AssetMetadata(
             productionRecipesById[recipeId] = createFoxholeStatisticsRecipe(recipeId, asset.id, entry);
         });
         const cargo = createCargoMetadata(asset);
+        const footprints = normalizeFoxholeSplineFootprints(asset.connector?.footprints);
         const connector = asset.connector
             ? {
                 pathStyle: resolveConnectorVisualPathStyle(asset.connector.pathStyle, asset.id) ?? '',
@@ -935,6 +985,7 @@ export function createFoxholeSceneV2AssetMetadata(
                     || resolveConnectorBehavior(asset.id, asset.connector).trimSpan
                     || resolveConnectorBehavior(asset.id, asset.connector).mineSpline,
                 ...resolveConnectorEndpointSocketNames(asset.id, asset.connector),
+                ...(footprints.length ? { footprints } : {}),
                 minLengthCm: asset.connector.minLengthCm,
                 maxLengthCm: asset.connector.maxLengthCm,
                 minRadiusCm: asset.connector.minRadiusCm ?? asset.connector.minR,
@@ -1011,7 +1062,7 @@ export function createFoxholeSceneV2AssetMetadata(
         return [asset.id, {
             selectionPolygons: asset.selectionPolygons ?? [],
             lineOfSightPolygons: normalizeFoxholeSceneV2LineOfSightPolygons(asset.lineOfSightPolygons),
-            structureVolumes: normalizeFoxholeSceneV2StructureVolumes(asset.structureVolumes),
+            structureVolumes: normalizeFoxholeSceneV2StructureVolumes(asset.structureVolumes, asset.connector?.configs ?? asset.connector?.componentConfigs),
             ...(landscapeHoles.length ? { landscapeHoles } : {}),
             ...(waterStencils.length ? { waterStencils } : {}),
             footprintPolygons: asset.footprintPolygons ?? [],

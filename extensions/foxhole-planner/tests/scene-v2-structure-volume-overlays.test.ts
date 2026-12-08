@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseNixieExtensionRenderPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
-import { createFoxholeSceneV2AssetMetadata, normalizeFoxholeSceneV2StructureVolumes } from '../src/scene-v2-asset-metadata.ts';
+import { createFoxholeSceneV2AssetMetadata, normalizeFoxholeSceneV2StructureVolumes, normalizeFoxholeSplineFootprints } from '../src/scene-v2-asset-metadata.ts';
 import { FOXHOLE_STRUCTURE_VOLUME_SETTING_IDS, renderFoxholeSpatialStructureVolumeOverlays, renderFoxholeStructureVolumeOverlays } from '../src/scene-v2-structure-volume-overlays.ts';
+import { renderFoxholeSplineVolumeOverlays } from '../src/scene-v2-spline-volume-overlays.ts';
+import type { FoxholeSceneV2SplineConnectorData } from '../src/scene-v2-spline-connectors.ts';
 import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
 import { listFoxholeSceneV2Products } from '../src/scene-v2-products.ts';
 
@@ -89,4 +91,83 @@ test('seat entry triggers survive catalog preparation and use an independent tog
     assert.equal(label.text, 'Seat Trigger');
     assert.deepEqual(renderFoxholeStructureVolumeOverlays(asset, { [id]: true }, { destroyed: false, packaged: true }), []);
     assert.doesNotThrow(() => parseNixieExtensionRenderPlanV1({ schemaVersion: 1, root: { id: 'root', kind: 'group', children: nodes } }));
+});
+
+test('authored spline footprints follow the path and elevation without filling in missing profiles', () => {
+    const footprints = normalizeFoxholeSplineFootprints([
+        { componentName: 'SplineConnector', shape: 'CapsuleWithBoxEnds', dimensionsCm: {
+            CapsuleRadius: 45, CapsuleHalfHeight: 75, VerticalOffset: 880, StartOffset: 225, EndOffset: 225,
+            BoxEndVerticalOffset: 480, BoxEndLengthOverride: 220, BoxEndHeightOverride: 960,
+        } },
+        { componentName: 'Unresolved', dimensionsCm: { CapsuleRadius: 50, CapsuleHalfHeight: 100 } },
+        { componentName: 'Disabled', shape: 'None', dimensionsCm: { Width: 150 } },
+    ]);
+    assert.deepEqual(footprints[1]?.dimensionsCm, { CapsuleRadius: 50, CapsuleHalfHeight: 100 });
+    const asset = { ...fixture, structureVolumes: [], connector: { pathStyle: 'spline', meshConfigs: [], footprints } };
+    const data = { foxholeKey: 'facilitypipeoverhead', startX: 0, startY: 0, startZ: 20, endX: 500, endY: 160,
+        endZ: 90, startRotation: 0, endRotation: Math.PI, minLength: 0, maxLength: 1000, minRadius: 0, maxRadius: 0,
+        maxBuffer: 250, curveT: 1 } as FoxholeSceneV2SplineConnectorData;
+    const settings = { 'foxhole.debug.structure.volume.footprint': true };
+    const appearance = { destroyed: false, packaged: false };
+    const overlay = renderFoxholeSplineVolumeOverlays(data, asset, settings, appearance);
+    const root = overlay.planar[0];
+    assert.ok(root?.kind === 'group' && root.children.length === 1);
+    const shape = root.children[0];
+    assert.ok(shape?.kind === 'graphics' && shape.commands[0]?.op === 'polygon');
+    const base = overlay.spatial.find(node => node.id === 'spline-footprint-0-base');
+    assert.ok(base?.kind === 'line');
+    assert.deepEqual(base.points.filter((_, index) => index % 3 !== 2),
+        shape.commands[0].points.flatMap(point => [point.x, point.y]));
+    const top = overlay.spatial.find(node => node.id === 'spline-footprint-0-spine-top');
+    assert.ok(top?.kind === 'line');
+    assert.ok(top.points.length > 6, 'the curved path retains intermediate sampled points');
+    assert.ok(top.points[2]! > 20 + (880 + 75) * 0.32, 'authored elevation follows the rising span');
+    const moved = renderFoxholeSplineVolumeOverlays({ ...data, endY: -200, endZ: 180 }, asset, settings, appearance);
+    assert.notDeepEqual(moved.planar, overlay.planar);
+    assert.notDeepEqual(moved.spatial, overlay.spatial);
+    assert.deepEqual(renderFoxholeSplineVolumeOverlays(data, asset, {}, appearance), { planar: [], spatial: [] });
+    assert.doesNotThrow(() => parseNixieExtensionRenderPlanV1({ schemaVersion: 1, root: { id: 'root', kind: 'group', children: overlay.planar },
+        spatial: { contractVersion: 1, nodes: overlay.spatial } }));
+});
+
+test('trench template volumes keep their authored bounds at the graded connector midpoint', () => {
+    const volumes = normalizeFoxholeSceneV2StructureVolumes([
+        { name: 'BoatHull', label: 'Boat Hull', splineAnchor: 'center', x: 0, y: 0, z: -155, width: 180, length: 150, height: 220 },
+        { name: 'VehicleBlocker', label: 'Vehicle Blocker', splineAnchor: 'center', x: 0, y: 0, z: 300, width: 200, length: 150, height: 400 },
+    ]);
+    const data = { foxholeKey: 'trenchconnectort1', startX: 100, startY: 200, startZ: 20, endX: 100, endY: 600,
+        endZ: 70, startRotation: Math.PI / 2, endRotation: Math.PI / 2 } as FoxholeSceneV2SplineConnectorData;
+    const overlays = renderFoxholeSplineVolumeOverlays(data, { ...fixture, structureVolumes: volumes },
+        { 'foxhole.debug.structure.volume.other': true }, { destroyed: false, packaged: false });
+    const group = overlays.planar[0];
+    assert.ok(group?.kind === 'group' && group.children.length === 2);
+    for (const box of group.children) {
+        assert.ok(box.kind === 'group');
+        assert.ok(Math.abs(box.x! - 100) < 1e-8);
+        assert.ok(Math.abs(box.y! - 400) < 1e-8);
+    }
+    const blocker = overlays.spatial[1];
+    assert.ok(blocker?.kind === 'line');
+    const elevations = blocker.points.filter((_, index) => index % 3 === 2);
+    assert.ok(Math.abs(Math.min(...elevations) - (45 - 100 * 0.32)) < 1e-8);
+    assert.ok(Math.abs(Math.max(...elevations) - (45 + 700 * 0.32)) < 1e-8);
+});
+
+test('the rail switch volume uses the authored spline component transform', () => {
+    const [volume] = normalizeFoxholeSceneV2StructureVolumes([
+        { n: 'FrontSwitch', g: 'useArea', w: 100, d: 100, h: 200 },
+    ], [{ n: 'FrontSwitch', d: 1, loc: [0, -300, 110], rot: [0, 0, 0] }]);
+    assert.deepEqual(volume?.splinePlacement, { distance: 1, x: 0, y: -300, z: 110, rotation: 0 });
+    const data = { foxholeKey: 'railtrackspline', startX: 0, startY: 0, startZ: 0, endX: 500, endY: 0,
+        endZ: 100, startRotation: 0, endRotation: 0, railPathMode: 'arc' } as FoxholeSceneV2SplineConnectorData;
+    const result = renderFoxholeSplineVolumeOverlays(data, { ...fixture, structureVolumes: [volume!] },
+        { 'foxhole.debug.structure.volume.useArea': true }, { destroyed: false, packaged: false });
+    const group = result.planar[0];
+    const box = group?.kind === 'group' ? group.children[0] : undefined;
+    assert.ok(box?.kind === 'group');
+    assert.equal(box.x, 500);
+    assert.equal(box.y, -96);
+    const line = result.spatial[0];
+    assert.ok(line?.kind === 'line');
+    assert.ok(Math.abs(line.points[2]! - (100 + (110 - 200) * 0.32)) < 1e-8);
 });

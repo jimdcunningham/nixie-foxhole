@@ -938,6 +938,7 @@ function compactBuildSocket(value) {
         y: compactJsonValue(value.y),
         z: compactJsonValue(value.z),
         r: compactJsonValue(value.rotation),
+        splineAnchor: value.splineAnchor,
     }, {
         n: null,
         c: null,
@@ -1341,6 +1342,7 @@ function compactConnector(value) {
         maxSlope: value.maxSlopeAngleDeg,
         pathStyle: value.pathStyle,
         behavior: compactConnectorBehavior(value.behavior),
+        footprints: compactJsonValue(value.footprints),
         meshConfigs: Array.isArray(value.meshConfigs)
             ? value.meshConfigs.map(compactConnectorMeshConfig)
             : [],

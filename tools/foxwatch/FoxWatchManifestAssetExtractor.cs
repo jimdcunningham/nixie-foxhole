@@ -4128,6 +4128,7 @@ public partial class FoxWatchManifestAssetExtractor
                 Label = entry.Label,
                 Category = entry.Category,
                 ComponentType = entry.ComponentType,
+                SplineAnchor = entry.SplineAnchor,
                 X = entry.X,
                 Y = entry.Y,
                 Z = entry.Z,
@@ -4159,6 +4160,7 @@ public partial class FoxWatchManifestAssetExtractor
                     Label = volume.Label,
                     Category = volume.Category,
                     ComponentType = volume.ComponentType,
+                    SplineAnchor = volume.SplineAnchor,
                     X = volume.X,
                     Y = volume.Y,
                     Z = volume.Z,
@@ -4440,7 +4442,9 @@ public partial class FoxWatchManifestAssetExtractor
             var minWidthCm = ExtractDouble(inheritedProperty("ConnectorMinWidth"))
                 ?? ExtractDouble(inheritedProperty("MinWidth"));
             var pathMode = NullIfWhiteSpace(NormalizeEnumValue(inheritedProperty("PathMode")));
-            var componentReference = ResolveConnectorComponentReference(blueprint);
+            var componentReferences = ResolveConnectorComponentReferences(blueprint);
+            var componentReference = ResolveConnectorComponentReference(componentReferences);
+            var footprints = ExtractSplineFootprints(componentReferences);
             pathMode ??= NullIfWhiteSpace(NormalizeEnumValue(componentReference?.SplinePathMode));
             List<double>? defaultTarget = componentReference?.SplineDefaultTargetUnrealLocationCentimeters is { Count: > 0 } target
                 ? [.. target]
@@ -4460,7 +4464,7 @@ public partial class FoxWatchManifestAssetExtractor
                 maxLengthCm == null &&
                 minWidthCm == null &&
                 string.IsNullOrWhiteSpace(pathMode) &&
-                componentReference == null)
+                componentReference == null && footprints.Count == 0)
             {
                 return null;
             }
@@ -4494,6 +4498,7 @@ public partial class FoxWatchManifestAssetExtractor
                     meshConfigs),
                 MeshConfigs = meshConfigs,
                 ComponentConfigs = componentConfigs,
+                Footprints = footprints.Count > 0 ? footprints : null,
             };
         }
 
@@ -4542,32 +4547,34 @@ public partial class FoxWatchManifestAssetExtractor
             return meshConfigs.Count > 0 ? "interval" : null;
         }
 
-        private FoxWatchBlueprintComponentReference? ResolveConnectorComponentReference(UBlueprintGeneratedClass blueprint)
+        private IReadOnlyList<FoxWatchBlueprintComponentReference> ResolveConnectorComponentReferences(UBlueprintGeneratedClass blueprint)
         {
-            if (_meshAssetExporter == null)
-            {
-                return null;
-            }
-
             try
             {
-                var componentReferences = _meshAssetExporter
-                    .InspectBlueprintComponentsAsync(GetPackagePath(blueprint))
-                    .GetAwaiter()
-                    .GetResult();
-
-                return componentReferences.FirstOrDefault(reference =>
-                           reference.SplineConnectorMeshConfigs.Count > 0 ||
-                           reference.SplineDefaultTargetUnrealLocationCentimeters is { Count: >= 3 })
-                    ?? componentReferences.FirstOrDefault(reference =>
-                        reference.ComponentType.Contains("Spline", StringComparison.OrdinalIgnoreCase) &&
-                        reference.ComponentName.Contains("Spline", StringComparison.OrdinalIgnoreCase));
+                return _meshAssetExporter?.InspectBlueprintComponentsAsync(GetPackagePath(blueprint)).GetAwaiter().GetResult() ?? [];
             }
             catch
             {
-                return null;
+                return [];
             }
         }
+
+        private static FoxWatchBlueprintComponentReference? ResolveConnectorComponentReference(
+            IReadOnlyList<FoxWatchBlueprintComponentReference> references) =>
+            references.FirstOrDefault(reference => reference.SplineConnectorMeshConfigs.Count > 0 ||
+                reference.SplineDefaultTargetUnrealLocationCentimeters is { Count: >= 3 })
+            ?? references.FirstOrDefault(reference => reference.ComponentType.Contains("Spline", StringComparison.OrdinalIgnoreCase) &&
+                reference.ComponentName.Contains("Spline", StringComparison.OrdinalIgnoreCase));
+
+        private static List<FoxWatchManifestSplineFootprint> ExtractSplineFootprints(
+            IEnumerable<FoxWatchBlueprintComponentReference> references) =>
+            references.Where(reference => reference.SplineFootprintShape != null || reference.SplineFootprintDimensionsCm.Count > 0)
+                .Select(reference => new FoxWatchManifestSplineFootprint
+                {
+                    ComponentName = reference.ComponentName,
+                    Shape = NullIfWhiteSpace(NormalizeEnumValue(reference.SplineFootprintShape)),
+                    DimensionsCm = new(reference.SplineFootprintDimensionsCm),
+                }).ToList();
 
         private static FoxWatchManifestConnectorMeshConfig CreateConnectorMeshConfig(
             FoxWatchSplineConnectorMeshConfigReference config)
@@ -7865,14 +7872,17 @@ public partial class FoxWatchManifestAssetExtractor
             foreach (var reference in references)
             {
                 var category = ResolveLandscapeHoleCategory(reference.ComponentTags);
-                if (category == null) continue;
+                var splineAnchor = SplineVolumeAnchor(reference.ComponentTags);
+                // Connector templates carry authored center volumes alongside landscape holes.
+                if (category == null && splineAnchor == null) continue;
                 var name = NormalizeComponentReferenceName(reference.ComponentName);
                 var existing = volumes.FirstOrDefault(volume =>
                     string.Equals(NormalizeComponentReferenceName(volume.Name).Replace("_GEN_VARIABLE", "", StringComparison.OrdinalIgnoreCase),
                         name, StringComparison.OrdinalIgnoreCase));
                 if (existing != null)
                 {
-                    existing.Category = category;
+                    if (category != null) existing.Category = category;
+                    existing.SplineAnchor ??= splineAnchor;
                     continue;
                 }
 
@@ -7883,9 +7893,10 @@ public partial class FoxWatchManifestAssetExtractor
                 volumes.Add(new FoxWatchManifestStructureVolume
                 {
                     Name = reference.ComponentName,
-                    Label = "Landscape Hole",
+                    Label = category != null ? "Landscape Hole" : HumanizeStructureVolumeLabel(reference.ComponentName.Split(':').Last(), reference.ComponentType),
                     ComponentType = reference.ComponentType,
-                    Category = category,
+                    Category = category ?? ClassifyStructureVolumeCategory(reference.ComponentName.Split(':').Last(), reference.ComponentType),
+                    SplineAnchor = splineAnchor,
                     X = transform.X,
                     Y = transform.Y,
                     Z = transform.Z,
@@ -7897,6 +7908,9 @@ public partial class FoxWatchManifestAssetExtractor
             }
             return volumes;
         }
+
+        private static string? SplineVolumeAnchor(IEnumerable<string> tags) =>
+            tags.Contains("ConnectorCentre", StringComparer.OrdinalIgnoreCase) ? "center" : null;
 
         private static string? ResolveLandscapeHoleCategory(List<string> tags)
         {
@@ -9143,6 +9157,8 @@ public partial class FoxWatchManifestAssetExtractor
                 Category = string.Equals(ExtractText(GetNamedValue(GetNamedValue(component, "BodyInstance"), "CollisionProfileName")),
                     "LandscapeHole", StringComparison.OrdinalIgnoreCase) ? "landscapeHoleBox" : ClassifyStructureVolumeCategory(rawName, GetObjectTypeName(component)),
                 ComponentType = GetObjectTypeName(component),
+                SplineAnchor = SplineVolumeAnchor(
+                    AsEnumerable(GetNamedValue(component, "ComponentTags")).Select(tag => ExtractText(tag) ?? "")),
                 X = transform.X,
                 Y = transform.Y,
                 Z = transform.Z,
