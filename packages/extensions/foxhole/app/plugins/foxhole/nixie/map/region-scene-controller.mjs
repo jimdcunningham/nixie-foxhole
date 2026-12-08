@@ -265,9 +265,21 @@ export class FoxholeRegionSceneController {
  terrainStats(){const stats={chunks:0,visible:0,detail:0,draws:0,triangles:0,bytes:0,pending:0,errors:0};for(const r of this.records.values()){const g=r.scene?.metrics?.terrainGeometry;if(!g)continue;stats.chunks+=g.chunks||0;stats.visible+=g.visibleChunks||0;stats.detail+=g.detailChunks||0;stats.draws+=g.draws||0;stats.triangles+=g.triangles||0;stats.bytes+=g.bytes||0;stats.pending+=g.pending?1:0;stats.errors+=g.error?1:0;}return stats;}
  tourRegions(){return [...this.records.values()].filter(r=>r.scene?.createRoadTour&&!r.retired).map(r=>({id:r.id,position:r.position,scene:r.scene}));}
  mapAssetAt(x,y){const assets=new Set();for(const r of this.records.values())if(!r.retired)for(const asset of r.scene?.mapAssetsAt?.(x,y)||[])assets.add(asset);return assets.size===1?[...assets][0]:null;}
- sampleWater(x,y){if(this.layers?.water===false)return null;let highest=null;for(const r of this.records.values()){const value=r.scene?.sampleWater?.(x,y);if(value!=null&&Number.isFinite(value))highest=highest===null?value:Math.max(highest,value);}return highest;}
+ sampleWater(x, y, minimum = -Infinity) {
+  if (this.layers?.water === false) return null;
+  let highest = null;
+  for (const {scene} of this.records.values()) {
+   if (!scene || scene.waterMaximum <= (highest ?? minimum)) continue;
+   const height = scene.sampleWater?.(x, y);
+   if (height != null && Number.isFinite(height) && height > (highest ?? minimum)) highest = height;
+  }
+  return highest;
+ }
  sampleTerrain(x,y){let highest=null;if(this.layers?.terrain!==false)for(const r of this.records.values()){const value=r.scene?.sampleGround?.(x,y);if(value!=null&&Number.isFinite(value))highest=highest===null?value:Math.max(highest,value);}return highest;}
- sampleGround(x,y){const terrain=this.sampleTerrain(x,y),water=this.sampleWater(x,y);return terrain===null?water:water===null?terrain:Math.max(terrain,water);}
+ sampleGround(x, y) {
+  const terrain = this.sampleTerrain(x, y);
+  return this.sampleWater(x, y, terrain ?? -Infinity) ?? terrain;
+ }
  get groundMaximum(){
   let highest=-Infinity;
   for(const {scene} of this.records.values()){

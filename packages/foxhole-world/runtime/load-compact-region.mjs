@@ -164,6 +164,11 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
    waterMask.set(volumes,0);
   },
   sampleWater(x,y){if(disposed||!sampleWater||layerFlags.water===false)return null;const nx=frame?(x-frame.x)/frame.scale:x,nz=frame?-(y-frame.y)/frame.scale:y;if(Math.abs(nz)>945||Math.abs(nx)+Math.abs(nz)*.577777778>1092)return null;const height=sampleWater(nx,nz);return height===null?null:height*(frame?.scale||1);},
+  get waterMaximum() {
+   if (disposed || !sampleWater || layerFlags.water === false) return -Infinity;
+   // The triangle sampler tolerates small roundoff outside triangle edges.
+   return Number.isFinite(sourceWaterMaxHeight) ? (sourceWaterMaxHeight + 0.01) * (frame?.scale || 1) : undefined;
+  },
   get groundMaximum(){
    if(disposed)return undefined;
    const terrain=terrainLoaded&&layerFlags.terrain!==false,water=sampleWater&&layerFlags.water!==false;
