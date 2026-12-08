@@ -3,7 +3,7 @@ import type {
     NixieEntityRendererContextV1,
 } from '@nixiejs/extension-sdk/scene-v2';
 import { resolveFoxholeSceneV2WorldMatrices, transformFoxholeSceneV2Point, type FoxholeSceneV2Matrix } from './scene-v2-attachments.ts';
-import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
+import type { FoxholeFootprintPolygon, FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import {
     foxholeFootprintPolygons,
     foxholePointInPolygon,
@@ -93,6 +93,7 @@ interface FoxholePlacementSceneEntry {
     world?: FoxholeSceneV2Matrix;
     local?: ReturnType<typeof localFootprint>;
     polygons?: FoxholeSceneV2Point[][];
+    supportPolygons?: FoxholeSceneV2Point[][];
     foundationSurface?: FoxholeSceneV2Point[];
     cellKeys: string[];
     lastQuery?: number;
@@ -125,8 +126,29 @@ interface FoxholePlacementBounds {
     maxY: number;
 }
 
+const HELPER_VOLUME_CATEGORIES = new Set(['useArea', 'killVolume', 'parkingSpot', 'garageFootprint']);
+
+/** Older catalogs carry the copied geometry but lack the FoxWatch source field. */
+function isHelperFootprint(polygon: FoxholeFootprintPolygon, asset: FoxholeSceneV2AssetMetadata): boolean {
+    if (polygon.source) return polygon.source === 'helper';
+    if (polygon.shape.length !== 8) return false;
+    const corners = Array.from({ length: 4 }, (_, index) => [polygon.shape[index * 2]!, polygon.shape[index * 2 + 1]!]);
+    return asset.structureVolumes?.some(volume => {
+        if (!HELPER_VOLUME_CATEGORIES.has(volume.category)) return false;
+        const angle = volume.rotation * Math.PI / 180;
+        const cos = Math.cos(angle), sin = Math.sin(angle);
+        return [-1, 1].every(sx => [-1, 1].every(sy => {
+            const x = (volume.x + sx * volume.width * cos - sy * volume.length * sin) / 100;
+            const y = (volume.y + sx * volume.width * sin + sy * volume.length * cos) / 100;
+            // The raw manifest rounds polygon vertices to a millimetre.
+            return corners.some(([px, py]) => Math.hypot(px! - x, py! - y) <= 0.0015);
+        }));
+    }) ?? false;
+}
+
 const localFootprintCache = new WeakMap<FoxholeSceneV2AssetMetadata, {
     polygons: FoxholeSceneV2Point[][];
+    supportPolygons: FoxholeSceneV2Point[][];
     bounds?: FoxholePlacementBounds;
     foundation?: FoxholeSceneV2Point[];
 }>();
@@ -134,13 +156,22 @@ const localFootprintCache = new WeakMap<FoxholeSceneV2AssetMetadata, {
 function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
     const cached = localFootprintCache.get(asset);
     if (cached) return cached;
-    const polygons = foxholeFootprintPolygons(asset);
-    const points = polygons.flat();
+    const authored = (asset.footprintPolygons ?? []).filter(polygon => !isHelperFootprint(polygon, asset));
+    // Native mask bits have no verified mapping to Planner structures. Keep masked
+    // footprints out of generic obstruction warnings until their targets are known.
+    const polygons = foxholeFootprintPolygons({ footprintPolygons: authored.filter(polygon =>
+        polygon.bCheckForObstructions !== false && !polygon.ignoreMask) });
+    const landscape = authored.filter(polygon => polygon.bCheckForLandscape === true);
+    const supportPolygons = requiresFoundationSupport(asset)
+        ? foxholeFootprintPolygons({ footprintPolygons: landscape.length ? landscape
+            : authored.filter(polygon => polygon.bCheckForLandscape !== false) }) : [];
+    const foundation = asset.category === 'foundation' ? largestPolygon(foxholeFootprintPolygons(asset)) : undefined;
+    const points = [...polygons.flat(), ...supportPolygons.flat(), ...(foundation ?? [])];
     const bounds = points.length ? {
         minX: Math.min(...points.map(point => point.x)), minY: Math.min(...points.map(point => point.y)),
         maxX: Math.max(...points.map(point => point.x)), maxY: Math.max(...points.map(point => point.y)),
     } : undefined;
-    const result = { polygons, bounds, foundation: asset.category === 'foundation' ? largestPolygon(polygons) : undefined };
+    const result = { polygons, supportPolygons, bounds, foundation };
     localFootprintCache.set(asset, result);
     return result;
 }
@@ -247,7 +278,8 @@ function preparePlacementScene(
                 if (firstOverlapOnly) return { overlapEntityIds, requiresFoundation, foundationSupported: !requiresFoundation };
             }
         }
-        const foundationSupported = !requiresFoundation || (foundations.length > 0 && worldFootprints(entry).every(polygon => (
+        const support = entry.supportPolygons ??= entry.local?.supportPolygons.map(polygon => worldPolygon(entry, polygon)) ?? [];
+        const foundationSupported = !requiresFoundation || (foundations.length > 0 && support.every(polygon => (
             polygonSamples(polygon).every(point => foundations.some(foundation => foxholePointInPolygon(point, foundation)))
         )));
         return { overlapEntityIds, requiresFoundation, foundationSupported };

@@ -56,25 +56,32 @@ test('structure overlap uses transformed authored footprints but permits shared 
         { contractVersion: 1, entities: [subject, adjacent] }, assets).overlapEntityIds, []);
 });
 
-test('diagonally snapped bunker corners can share a wall without overlapping', () => {
+test('the legacy diagonal bunker boxes remain visible but do not issue obstruction warnings', () => {
     const assets = foxholeSceneV2Assets;
     const left = entity('left', 'fortcornert3', 9653.403853040392, 3581.2833972259505, Math.PI / 6);
     const right = entity('right', 'fortcornert3', 9670.556799050828, 3645.299063236387, -5 * Math.PI / 6);
     const entities = [left, right];
     const context = { contractVersion: 1 as const, entities };
-    assert.deepEqual(resolveFoxholeStructurePlacement(left, context, assets).overlapEntityIds, ['right']);
-    const socket = 'FortCornerCommonSockets:AngleFortSocket';
-    for (const [source, target] of [[left, right], [right, left]] as const) {
-        attach(source, target, socket, socket);
-    }
-    for (const corner of entities) {
-        assert.deepEqual(resolveFoxholeStructurePlacement(corner, context, assets).overlapEntityIds, []);
-    }
-    for (const corner of entities) {
-        corner.components.find(component => component.componentId === 'socket-attachments')!.data.attachments = [];
-        corner.revision++;
-    }
-    assert.deepEqual(resolveFoxholeStructurePlacement(left, context, assets).overlapEntityIds, ['right']);
+    assert.ok(assets.fortcornert3!.footprintPolygons!.length > 0);
+    assert.deepEqual(resolveFoxholeStructurePlacement(left, context, assets).overlapEntityIds, []);
+});
+
+test('placement warnings respect authored provenance and check flags', () => {
+    const assets = {
+        building: metadata('facility', square),
+        checked: { ...metadata('facility', square), footprintPolygons: [{ shape: square, source: 'dedicated' as const,
+            bCheckForLandscape: true, bCheckForObstructions: true }] },
+        groundOnly: { ...metadata('facility', square), footprintPolygons: [{ shape: square, source: 'dedicated' as const,
+            bCheckForLandscape: true, bCheckForObstructions: false }] },
+        masked: { ...metadata('facility', square), footprintPolygons: [{ shape: square, source: 'dedicated' as const,
+            ignoreMask: 8 }] },
+        helper: { ...metadata('facility', square), footprintPolygons: [{ shape: square, source: 'helper' as const }] },
+    };
+    const subject = entity('subject', 'building');
+    const entities = [subject, ...Object.keys(assets).slice(1).map(id => entity(id, id))];
+    const context = { contractVersion: 1 as const, entities };
+    assert.deepEqual(resolveFoxholeStructurePlacement(subject, context, assets).overlapEntityIds, ['checked']);
+    assert.deepEqual(collectFoxholeInvalidPlacements(entities, new Map(Object.entries(assets))), new Set(['subject', 'checked']));
 });
 
 test('any directly linked pair is exempt while other overlaps and foundation warnings still apply', () => {
@@ -93,10 +100,11 @@ test('any directly linked pair is exempt while other overlaps and foundation war
 });
 
 test('the shared footprint pass colors both unconnected assets across grid cells', () => {
-    const assets = new Map(Object.entries(foxholeSceneV2Assets));
-    const left = entity('left', 'fortt3', 290, 0, Math.PI / 6);
-    const right = entity('right', 'mgait3', 390, 0, 2 * Math.PI / 3);
-    const other = entity('other', 'fortt3', 1000);
+    const diesel = { ...foxholeSceneV2Assets.facilitypowerdiesel!, requiresFoundation: false };
+    const assets = new Map([['facilitypowerdiesel', diesel]]);
+    const left = entity('left', 'facilitypowerdiesel', 290, 0, Math.PI / 6);
+    const right = entity('right', 'facilitypowerdiesel', 390, 0, 2 * Math.PI / 3);
+    const other = entity('other', 'facilitypowerdiesel', 1000);
     const scene = [left, right, other];
     assert.deepEqual(collectFoxholeInvalidPlacements(scene, assets), new Set(['left', 'right']));
     attach(left, right, 'FrontFortSocket', 'BackFortSocket');

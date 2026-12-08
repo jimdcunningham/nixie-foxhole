@@ -162,6 +162,14 @@ export function normalizeFoxholeSceneV2LineOfSightPolygons(value: unknown): Arra
     });
 }
 
+export interface FoxholeFootprintPolygon {
+    shape: number[];
+    source?: 'helper' | 'dedicated';
+    bCheckForLandscape?: boolean;
+    bCheckForObstructions?: boolean;
+    ignoreMask?: number;
+}
+
 export interface FoxholeSceneV2StructureVolume {
     splineAnchor?: 'center';
     splinePlacement?: { distance: number; x: number; y: number; z: number; rotation: number; };
@@ -254,7 +262,7 @@ export interface FoxholeSceneV2AssetMetadata {
     waterStencils?: number[][];
     landscapeHoles?: Array<{ shape: 'ellipse' | 'octagon' | 'box'; x: number; y: number; z: number; width: number; length: number; height: number; rotation: number }>;
     /** Authored Foxhole build footprint polygons in metres from the asset origin. */
-    footprintPolygons?: Array<{ shape: number[]; }>;
+    footprintPolygons?: FoxholeFootprintPolygon[];
     /** Static facility placement requires authored foundation coverage. */
     requiresFoundation?: boolean;
     bIsBuiltOnFoundation?: boolean;
@@ -558,7 +566,7 @@ export interface PublishedFoxholeAssetForSceneV2 {
     railCouplers?: unknown[];
     selectionPolygons?: Array<{ shape: number[]; }>;
     lineOfSightPolygons?: Array<{ shape: number[]; }>;
-    footprintPolygons?: Array<{ shape: number[]; }>;
+    footprintPolygons?: FoxholeFootprintPolygon[];
     categoryId?: string;
     isItem?: boolean;
     icons?: { default?: string; rendered?: string; };

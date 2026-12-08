@@ -4191,6 +4191,10 @@ public partial class FoxWatchManifestAssetExtractor
             return new FoxWatchManifestHitPolygon
             {
                 Shape = [.. value.Shape],
+                Source = value.Source,
+                bCheckForLandscape = value.bCheckForLandscape,
+                bCheckForObstructions = value.bCheckForObstructions,
+                IgnoreMask = value.IgnoreMask,
             };
         }
 
@@ -8734,6 +8738,8 @@ public partial class FoxWatchManifestAssetExtractor
             return string.Join(
                 "|",
                 box.bCheckForLandscape?.ToString() ?? string.Empty,
+                box.bCheckForObstructions?.ToString() ?? string.Empty,
+                box.IgnoreMask?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
                 box.X?.ToString("0.###", CultureInfo.InvariantCulture) ?? string.Empty,
                 box.Y?.ToString("0.###", CultureInfo.InvariantCulture) ?? string.Empty,
                 box.Z?.ToString("0.###", CultureInfo.InvariantCulture) ?? string.Empty,
@@ -9068,10 +9074,13 @@ public partial class FoxWatchManifestAssetExtractor
             }
 
             var transform = ResolveComponentTransform(component, componentLookup);
+            var info = GetNamedValue(component, "Info");
 
             return new FoxWatchManifestBuildFootprintBox
             {
-                bCheckForLandscape = ExtractBoolValue(GetNamedValue(GetNamedValue(component, "Info"), "bCheckForLandscape")),
+                bCheckForLandscape = ExtractBoolValue(GetNamedValue(info, "bCheckForLandscape")),
+                bCheckForObstructions = ExtractBoolValue(GetNamedValue(info, "bCheckForObstructions")),
+                IgnoreMask = GetNamedValue(info, "IgnoreMask") is { } mask ? ExtractInt(mask) : null,
                 X = transform.X,
                 Y = transform.Y,
                 Z = transform.Z,
@@ -9095,10 +9104,14 @@ public partial class FoxWatchManifestAssetExtractor
             }
 
             var transform = ResolveCorrectedComponentTransform(rootObjects, blueprint, component, componentLookup);
+            var info = GetNamedValue(component, "Info");
 
             return new FoxWatchManifestBuildFootprintBox
             {
-                bCheckForLandscape = ExtractBoolValue(GetNamedValue(GetNamedValue(component, "Info"), "bCheckForLandscape")),
+                IsHelper = !GetObjectTypeName(component).Contains("BuildFootprintBoxComponent", StringComparison.OrdinalIgnoreCase),
+                bCheckForLandscape = ExtractBoolValue(GetNamedValue(info, "bCheckForLandscape")),
+                bCheckForObstructions = ExtractBoolValue(GetNamedValue(info, "bCheckForObstructions")),
+                IgnoreMask = GetNamedValue(info, "IgnoreMask") is { } mask ? ExtractInt(mask) : null,
                 X = transform.X,
                 Y = transform.Y,
                 Z = transform.Z,
@@ -9339,6 +9352,10 @@ public partial class FoxWatchManifestAssetExtractor
                 polygons.Add(new FoxWatchManifestHitPolygon
                 {
                     Shape = shape,
+                    Source = box.IsHelper ? "helper" : "dedicated",
+                    bCheckForLandscape = box.bCheckForLandscape,
+                    bCheckForObstructions = box.bCheckForObstructions,
+                    IgnoreMask = box.IgnoreMask,
                 });
             }
 

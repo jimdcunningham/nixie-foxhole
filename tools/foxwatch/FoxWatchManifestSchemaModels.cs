@@ -866,6 +866,10 @@ public sealed class FoxWatchManifestRepeatCropPixels
 
 public sealed class FoxWatchManifestBuildFootprintBox
 {
+    public bool IsHelper { get; set; }
+    public bool? bCheckForObstructions { get; set; }
+    public int? IgnoreMask { get; set; }
+
     public bool? bCheckForLandscape { get; set; }
 
     public double? X { get; set; }
@@ -912,6 +916,11 @@ public sealed class FoxWatchManifestStructureVolume
 
 public sealed class FoxWatchManifestHitPolygon
 {
+    public string? Source { get; set; }
+    public bool? bCheckForLandscape { get; set; }
+    public bool? bCheckForObstructions { get; set; }
+    public int? IgnoreMask { get; set; }
+
     public List<double> Shape { get; set; } = [];
 }
 
