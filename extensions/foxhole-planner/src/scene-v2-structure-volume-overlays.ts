@@ -40,9 +40,18 @@ export function renderFoxholeStructureVolumeOverlays(asset: FoxholeSceneV2AssetM
         presentation: { contractVersion: 1, excludeFromBounds: true }, children }] : [];
 }
 
-// One line draws both rings and all four vertical edges, with retraced edges
-// between them. This reserves one of the SDK's 64 spatial nodes per volume.
-const BOX_EDGE_PATH = [0, 1, 2, 3, 0, 4, 5, 6, 7, 4, 5, 1, 2, 6, 7, 3];
+/** Pack both rings and their four uprights into one spatial line. Studio removes retraced edges. */
+export function packFoxholeVolumeWireframe(lower: readonly number[][], upper: readonly number[][],
+    corners: readonly number[]): number[] {
+    const points = lower.flat();
+    points.push(...lower[0]!);
+    for (const [index, point] of upper.entries()) {
+        points.push(...point);
+        if (index !== 0 && corners.includes(index)) points.push(...lower[index]!, ...point);
+    }
+    points.push(...upper[0]!);
+    return points;
+}
 
 export function renderFoxholeSpatialStructureVolumeOverlays(asset: FoxholeSceneV2AssetMetadata,
     settings: Readonly<Record<string, boolean>>, appearance: { destroyed: boolean; packaged: boolean; }): NixieSpatialNodeV1[] {
@@ -61,8 +70,7 @@ export function renderFoxholeSpatialStructureVolumeOverlays(asset: FoxholeSceneV
         const ring = (elevation: number) => corners.map(([dx, dy]) =>
             [x + dx * cos - dy * sin, y + dx * sin + dy * cos, elevation].map(value => value * BOARD_UNITS_PER_CENTIMETRE));
         const lower = ring(z - height);
-        const vertices = height > 0 ? [...lower, ...ring(z + height)] : lower;
-        const points = height > 0 ? BOX_EDGE_PATH.flatMap(vertex => vertices[vertex]!) : lower.flat();
+        const points = height > 0 ? packFoxholeVolumeWireframe(lower, ring(z + height), [0, 1, 2, 3]) : lower.flat();
         nodes.push({ id: `structure-volume-${index}`, kind: 'line', points,
             color: (VOLUME_COLORS[volume.category] ?? VOLUME_COLORS.other!).stroke,
             ...(height === 0 ? { closed: true } : {}) });

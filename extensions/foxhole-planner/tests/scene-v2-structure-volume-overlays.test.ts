@@ -171,3 +171,30 @@ test('the rail switch volume uses the authored spline component transform', () =
     assert.ok(line?.kind === 'line');
     assert.ok(Math.abs(line.points[2]! - (100 + (110 - 200) * 0.32)) < 1e-8);
 });
+
+test('the mine spline box has two rings joined at all four corners', () => {
+    const asset = { ...fixture, structureVolumes: [], connector: { pathStyle: 'interval', meshConfigs: [],
+        footprints: normalizeFoxholeSplineFootprints([{ componentName: 'Spline', shape: 'Box',
+            dimensionsCm: { Width: 380, Length: 100, Height: 200, StartOffset: -50, EndOffset: -50 } }]) } };
+    const data = { foxholeKey: 'minespline', startX: 0, startY: 0, startZ: 10, endX: 90, endY: 0, endZ: 40,
+        startRotation: 0, endRotation: 0 } as FoxholeSceneV2SplineConnectorData;
+    const result = renderFoxholeSplineVolumeOverlays(data, asset, { 'foxhole.debug.structure.volume.footprint': true },
+        { destroyed: false, packaged: false });
+    const [outline] = result.spatial;
+    assert.equal(result.spatial.length, 1);
+    assert.ok(outline?.kind === 'line');
+    const edges = new Set<string>();
+    const uprights = new Set<string>();
+    for (let i = 3; i < outline.points.length; i += 3) {
+        const from = outline.points.slice(i - 3, i), to = outline.points.slice(i, i + 3);
+        edges.add([from.join(','), to.join(',')].sort().join('|'));
+        if (from[0] === to[0] && from[1] === to[1]) {
+            assert.equal(Math.abs(to[2]! - from[2]!), 64);
+            uprights.add(from.slice(0, 2).map(value => Math.round(value * 10) / 10).join(','));
+        }
+    }
+    // The graded span adds a break in each long edge at the ends of the flat overhangs.
+    assert.equal(edges.size, 20);
+    assert.deepEqual(uprights, new Set(['-32,-60.8', '122,-60.8',
+        '122,60.8', '-32,60.8']));
+});

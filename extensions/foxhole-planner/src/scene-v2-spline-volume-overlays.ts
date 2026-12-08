@@ -3,7 +3,7 @@ import type { FoxholeSceneV2AssetMetadata, FoxholeSceneV2SplineFootprint } from 
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
 import { sampleFoxholeSceneV2Connector } from './scene-v2-connector-path.ts';
 import { FOXHOLE_BOARD_UNITS_PER_METRE } from './scene-v2-footprints.ts';
-import { renderFoxholeSpatialStructureVolumeOverlays, renderFoxholeStructureVolumeOverlays } from './scene-v2-structure-volume-overlays.ts';
+import { packFoxholeVolumeWireframe, renderFoxholeSpatialStructureVolumeOverlays, renderFoxholeStructureVolumeOverlays } from './scene-v2-structure-volume-overlays.ts';
 import { FOXHOLE_STRUCTURE_RENDER_LANES, foxholeRenderLane } from './render-lanes.ts';
 import { samplePolylineArcLengthPoint } from './spline-ribbon-mesh.ts';
 
@@ -133,8 +133,12 @@ export function renderFoxholeSplineVolumeOverlays(data: FoxholeSceneV2SplineConn
             spatial.push({ id: id + '-spine-base', kind: 'line', color, points: ring(spine, -halfHeight) },
                 { id: id + '-spine-top', kind: 'line', color, points: ring(spine, halfHeight) });
         } else {
-            const closed = [...points, points[0]!];
-            spatial.push({ id, kind: 'line', color, closed: true, points: [...ring(closed, -halfHeight), ...ring(closed, halfHeight)] });
+            // Box footprints list one side forward and the opposite side backward.
+            // The joins between the sides mark the two ends of the swept box.
+            const sideLength = points.length / 2;
+            const corners = [0, sideLength - 1, sideLength, points.length - 1];
+            const face = (height: number) => points.map(({ x, y, z }) => [x, y, z + height]);
+            spatial.push({ id, kind: 'line', color, points: packFoxholeVolumeWireframe(face(-halfHeight), face(halfHeight), corners) });
         }
     }
     if (footprintNodes.length) {
