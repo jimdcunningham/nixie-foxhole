@@ -3,7 +3,8 @@ import type { NixieComponentEntitySnapshotV1 as Entity, NixieComponentJsonObject
 import assets from '#foxhole-scene-v2-assets';
 import type { FoxholeModelLayerMetadata } from './model-layer-nodes.ts';
 import { createFoxholeSpatialProjection, type FoxholeSpatialPoint } from './scene-v2-spatial-transforms.ts';
-import { foxholeFootprintPolygons, foxholePointInPolygon } from './scene-v2-footprints.ts';
+import { foxholePointInPolygon } from './scene-v2-footprints.ts';
+import { foxholeFoundationBuildSurfaces } from './foundation-build-surfaces.ts';
 import { foxholeAquaticWaterline } from './aquatic-placement.ts';
 import { withFoxholeSceneV2TransformProposal } from './scene-v2-core-transforms.ts';
 import { sampleFoxholeSceneV2Connector } from './scene-v2-connector-path.ts';
@@ -20,22 +21,28 @@ const foundationAsset = (asset: FoxholeModelLayerMetadata) => asset.category ===
 
 function foundationSurfaceAt(foundation: Entity, floor: FoxholeModelLayerMetadata,
     projection: ReturnType<typeof createFoxholeSpatialProjection>) {
-    const height = floor.foundationSurfaceZ;
-    if (height === undefined || !Number.isFinite(height)) return;
-    const a = projection.toWorld(foundation, [0, 0, height]);
-    const b = projection.toWorld(foundation, [1, 0, height]);
-    const c = projection.toWorld(foundation, [0, 1, height]);
-    const u = b.map((value, axis) => value - a[axis]!);
-    const v = c.map((value, axis) => value - a[axis]!);
-    const normal = [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!];
+    const authored = foxholeFoundationBuildSurfaces(floor);
+    if (!authored.length || !usableFoundation(foundation)) return;
+    const u = projection.toWorld(foundation, [1, 0, 0]);
+    const v = projection.toWorld(foundation, [0, 1, 0]);
+    const origin = projection.toWorld(foundation, [0, 0, 0]);
+    const normal = [
+        (u[1] - origin[1]) * (v[2] - origin[2]) - (u[2] - origin[2]) * (v[1] - origin[1]),
+        (u[2] - origin[2]) * (v[0] - origin[0]) - (u[0] - origin[0]) * (v[2] - origin[2]),
+        (u[0] - origin[0]) * (v[1] - origin[1]) - (u[1] - origin[1]) * (v[0] - origin[0]),
+    ];
     if (Math.abs(normal[2]!) < 1e-6) return;
-    let polygons: ReturnType<typeof foxholeFootprintPolygons> | undefined;
-    return ([x, y]: FoxholeSpatialPoint, above = -Infinity): number | undefined => {
-        const z = a[2] - (normal[0]! * (x - a[0]) + normal[1]! * (y - a[1])) / normal[2]!;
-        if (!Number.isFinite(z) || z <= above) return;
-        const local = projection.toLocal(foundation, [x, y, z]);
-        polygons ??= foxholeFootprintPolygons(floor);
-        return polygons.some(polygon => foxholePointInPolygon({ x: local[0], y: local[1] }, polygon)) ? z : undefined;
+    const surfaces = authored.map(surface => ({ polygon: surface.polygon,
+        point: projection.toWorld(foundation, [0, 0, surface.elevation]) }));
+    return ([x, y]: FoxholeSpatialPoint, minimum = -Infinity): number | undefined => {
+        let found: number | undefined;
+        for (const { point: a, polygon } of surfaces) {
+            const z = a[2] - (normal[0]! * (x - a[0]) + normal[1]! * (y - a[1])) / normal[2]!;
+            if (!Number.isFinite(z) || z <= (found ?? minimum)) continue;
+            const local = projection.toLocal(foundation, [x, y, z]);
+            if (foxholePointInPolygon({ x: local[0], y: local[1] }, polygon)) found = z;
+        }
+        return found;
     };
 }
 
@@ -196,7 +203,7 @@ export function proposeFoxholeFoundationAlignment(request: Request, metadata = a
     const spline = data(subject, planner, 'spline-connector');
     const connector = spline ?? data(subject, planner, 'connector');
     // Rail-bed splines are cataloged as foundations, but lack a foundation floor of their own.
-    if (foundationAsset(asset) && (!connector || asset.foundationSurfaceZ !== undefined)) return result;
+    if (foundationAsset(asset) && (!connector || foxholeFoundationBuildSurfaces(asset).length)) return result;
     const surfaces = entities.flatMap(entity => {
         const floor = assetFor(entity);
         const appearance = data(entity, planner, 'appearance');
@@ -236,9 +243,7 @@ export function proposeFoxholeFoundationAlignment(request: Request, metadata = a
     return { contractVersion: 1, transform: { x, y, elevation } };
 }
 
-/** Vertical surface query against authored foundation footprints and their packed floor mesh.
- * Borders, underground bases, vehicles and connector geometry are not support surfaces.
- */
+/** Vertical query against the authored BuildSurface collider. */
 export function finalizeFoxholeSurfacePlacement(request: Request, metadata = assets as Record<string, FoxholeModelLayerMetadata>): Result {
     const result: Result = { contractVersion: 1, transform: { x: request.transform.x, y: request.transform.y } };
     const settings = request.context.settings;

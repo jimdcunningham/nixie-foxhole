@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFoxholeGeneratedModel } from './generated-models.ts';
 import type { NixieComponentEntitySnapshotV1 as Entity } from '@nixiejs/extension-sdk/scene-v2';
 import assets from '../src/scene-v2-assets-node.ts';
-import { bindFoxholeModelLayerNodes } from '../src/model-layer-nodes.ts';
-import type { FoxholeModelLayerMetadata } from '../src/model-layer-nodes.ts';
+import { foxholeFoundationBuildSurfaces } from '../src/foundation-build-surfaces.ts';
 import { finalizeFoxholeSurfacePlacement, proposeFoxholeFoundationAlignment } from '../src/surface-placement.ts';
 import { createFoxholeSceneV2SplineProductData } from '../src/scene-v2-connector-products.ts';
 import { resolveFoxholeSpatialSplineAttachments } from '../src/scene-v2-spatial-attachments.ts';
@@ -14,8 +12,7 @@ import { createFoxholeSpatialProjection } from '../src/scene-v2-spatial-transfor
 import { withFoxholeSceneV2TransformProposal } from '../src/scene-v2-core-transforms.ts';
 import type { FoxholeSceneV2SplineConnectorData } from '../src/scene-v2-spline-connectors.ts';
 
-const floor = assets.foundation012x2t1 as FoxholeModelLayerMetadata;
-bindFoxholeModelLayerNodes(floor, readFoxholeGeneratedModel('foundation012x2t1'));
+const floorHeight = foxholeFoundationBuildSurfaces(assets.foundation012x2t1!)[0]!.elevation;
 function entity(id: string, assetId: string, x = 0, elevation = 0, parentId?: string): Entity {
     return { entityId: id, revision: 0, components: [
         { ownerId: 'nixie.foxhole-planner', componentId: 'asset', version: 1, definitionAvailable: true, data: { assetId, catalogId: 'foxhole.structures' } },
@@ -29,12 +26,12 @@ function run(entities: Entity[], x = 0, interaction: 'placement' | 'planar-trans
     return finalizeFoxholeSurfacePlacement({ contractVersion: 1, entityId: id, interaction,
         transform: { x, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, context: { contractVersion: 1, entities } }).transform;
 }
-test('ground height uses the packed floor rather than raised borders or buried base', () => {
-    assert.ok(Math.abs(floor.foundationSurfaceZ! - 12.8) < 0.01);
+test('ground height follows the authored BuildSurface collider', () => {
+    assert.ok(Math.abs(floorHeight - 12.8) < 0.01);
     const foundation = entity('floor', 'foundation012x2t1');
     const before = structuredClone([building, foundation]);
-    assert.equal(run([building, foundation], 0, 'placement').elevation, floor.foundationSurfaceZ);
-    assert.equal(run([building, foundation]).elevation, floor.foundationSurfaceZ);
+    assert.equal(run([building, foundation], 0, 'placement').elevation, floorHeight);
+    assert.equal(run([building, foundation]).elevation, floorHeight);
     assert.equal(run([building, foundation], 1000).elevation, 0);
     assert.deepEqual([building, foundation], before);
 });
@@ -42,7 +39,7 @@ test('highest overlapping foundation surface includes elevation and scale', () =
     const low = entity('low', 'foundation012x2t1', 0, 32);
     const high = entity('high', 'foundation012x2t1', 0, 80);
     high.components[2]!.data.scaleZ = 2;
-    assert.equal(run([building, low, high]).elevation, 80 + floor.foundationSurfaceZ! * 2);
+    assert.equal(run([building, low, high]).elevation, 80 + floorHeight * 2);
 });
 test('placement uses the highest deck as its rotation origin and preserves fine adjustments', () => {
     const parent = entity('parent', '');
@@ -58,7 +55,7 @@ test('placement uses the highest deck as its rotation origin and preserves fine 
             settings: { 'nixie.foxhole-planner.foundation.snap-rotation': true } },
     };
     const placed = finalizeFoxholeSurfacePlacement(request).transform;
-    assert.equal(placed.elevation, 24 + floor.foundationSurfaceZ!);
+    assert.equal(placed.elevation, 24 + floorHeight);
     assert.ok(Math.abs(placed.rotation! - Math.PI / 6) < 1e-8);
     const unrotated = finalizeFoxholeSurfacePlacement({ ...request, transform: { ...request.transform, rotation: 0 } }).transform;
     assert.ok(Math.abs(unrotated.rotation! - Math.PI / 12) < 1e-8);
@@ -80,7 +77,7 @@ test('dragging transfers a building’s angle between foundation frames without 
     start.components[1]!.data.rotation = Math.PI / 6;
     const end = entity('end', 'foundation012x2t1', 600, 16);
     end.components[1]!.data.rotation = Math.PI / 3;
-    const subject = entity('building', 'facilitypowerdiesel', 0, floor.foundationSurfaceZ);
+    const subject = entity('building', 'facilitypowerdiesel', 0, floorHeight);
     const rotation = Math.PI / 4;
     subject.components[1]!.data.rotation = rotation;
     const request = {
@@ -90,11 +87,11 @@ test('dragging transfers a building’s angle between foundation frames without 
             snappingEnabled: true, hoveredEntityIds: [] },
         context: { contractVersion: 1 as const, entities: [subject, start, end],
             settings: { 'nixie.foxhole-planner.foundation.snap-rotation': true,
-                'nixie.scene.dragStartPosition': `0,0,${floor.foundationSurfaceZ}` } },
+                'nixie.scene.dragStartPosition': `0,0,${floorHeight}` } },
     };
     const preview = finalizeFoxholeSurfacePlacement(request).transform;
     assert.ok(Math.abs(preview.rotation! - (Math.PI / 3 + Math.PI / 12)) < 1e-8);
-    assert.equal(preview.elevation, 16 + floor.foundationSurfaceZ!);
+    assert.equal(preview.elevation, 16 + floorHeight);
     assert.deepEqual(finalizeFoxholeSurfacePlacement({ ...request,
         geometryGesture: { ...request.geometryGesture, phase: 'commit' } }).transform, preview);
     assert.ok(Math.abs(finalizeFoxholeSurfacePlacement({ ...request,
@@ -127,7 +124,7 @@ test('ground-to-foundation drags keep the nearest aligned heading and preserve d
     };
     const preview = finalizeFoxholeSurfacePlacement(request).transform;
     assert.ok(Math.abs(preview.rotation! - heading) < 1e-8);
-    assert.equal(preview.elevation, floor.foundationSurfaceZ!);
+    assert.equal(preview.elevation, floorHeight);
     assert.deepEqual(finalizeFoxholeSurfacePlacement({ ...request,
         geometryGesture: { ...request.geometryGesture, phase: 'commit' } }).transform, preview);
     const turned = finalizeFoxholeSurfacePlacement({ ...request,
@@ -149,7 +146,7 @@ test('surface queries respect rotated, translated parents and convert back to lo
     parent.components[1]!.data.rotation = Math.PI / 2;
     const nested = entity('building', 'facilitypowerdiesel', 0, 0, 'layer');
     const foundation = entity('floor', 'foundation012x2t1', 500, 128);
-    assert.ok(Math.abs(run([nested, parent, foundation]).elevation! - (28 + floor.foundationSurfaceZ!)) < 1e-8);
+    assert.ok(Math.abs(run([nested, parent, foundation]).elevation! - (28 + floorHeight)) < 1e-8);
 });
 test('explicit height edits, foundations and connector moves do not auto-ground', () => {
     const foundation = entity('floor', 'foundation012x2t1');
@@ -167,7 +164,7 @@ test('placement lifts a free rail supported by one level deck and preserves unsu
     const deck = entity('floor', 'foundation012x2t1', 0, 16);
     const request = { contractVersion: 1 as const, entityId: 'rail', interaction: 'placement' as const,
         transform: { x: -24, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, context: { contractVersion: 1 as const, entities: [rail, deck] } };
-    assert.equal(finalizeFoxholeSurfacePlacement(request).transform.elevation, 16 + floor.foundationSurfaceZ!);
+    assert.equal(finalizeFoxholeSurfacePlacement(request).transform.elevation, 16 + floorHeight);
     assert.equal(finalizeFoxholeSurfacePlacement({ ...request, transform: { ...request.transform, x: 150 } }).transform.elevation, undefined);
     assert.equal(finalizeFoxholeSurfacePlacement({ ...request, context: { ...request.context,
         settings: { 'nixie.scene.placeOnBuildings': false } } }).transform.elevation, undefined);
@@ -193,7 +190,7 @@ test('mixed rail placement uses deck elevation only for the free end', () => {
     const context = { contractVersion: 1 as const, entities: [rail, anchor, deck] };
     const request = { contractVersion: 1 as const, entityId: rail.entityId, interaction: 'placement' as const, transform, context };
     const result = finalizeFoxholeSurfacePlacement(request);
-    assert.equal(result.transform.elevation, floor.foundationSurfaceZ);
+    assert.equal(result.transform.elevation, floorHeight);
     const placed = withFoxholeSceneV2TransformProposal(rail, { ...transform, ...result.transform }, result.transform.elevation);
     const entities = [placed, anchor, deck];
     const projection = createFoxholeSpatialProjection(entities);
@@ -202,7 +199,7 @@ test('mixed rail placement uses deck elevation only for the free end', () => {
     assert.equal(geometry.endpointBindings.start?.entityId, anchor.entityId);
     assert.equal(projection.toWorld(placed, [geometry.startX, geometry.startY, geometry.startZ])[2],
         projection.toWorld(anchor, geometry.endpointBindings.start!.point)[2]);
-    assert.equal(projection.toWorld(placed, [geometry.endX, geometry.endY, geometry.endZ])[2], floor.foundationSurfaceZ);
+    assert.equal(projection.toWorld(placed, [geometry.endX, geometry.endY, geometry.endZ])[2], floorHeight);
     assert.equal(finalizeFoxholeSurfacePlacement({ ...request, transform: { ...transform, x: -500 } }).transform.elevation, undefined);
 });
 
@@ -210,7 +207,7 @@ test('visible terrain replaces zero ground, retains negative elevation, and high
  const request={contractVersion:1 as const,entityId:building.entityId,interaction:'planar-translation' as const,transform:{x:0,y:0,rotation:0,scaleX:1,scaleY:1},context:{contractVersion:1 as const,entities:[building]}};
  assert.equal(finalizeFoxholeSurfacePlacement({...request,groundElevation:160}).transform.elevation,160);
  assert.equal(finalizeFoxholeSurfacePlacement({...request,groundElevation:-64}).transform.elevation,-64);
- assert.equal(finalizeFoxholeSurfacePlacement({...request,groundElevation:-64,context:{contractVersion:1,entities:[building,entity('floor','foundation012x2t1')]}}).transform.elevation,floor.foundationSurfaceZ);
+ assert.equal(finalizeFoxholeSurfacePlacement({...request,groundElevation:-64,context:{contractVersion:1,entities:[building,entity('floor','foundation012x2t1')]}}).transform.elevation,floorHeight);
  const foundation=entity('foundation','foundation012x2t1');assert.equal(finalizeFoxholeSurfacePlacement({...request,entityId:'foundation',groundElevation:48,context:{contractVersion:1,entities:[foundation]}}).transform.elevation,48);
  const snapped=structuredClone(building);snapped.components.push({ownerId:'nixie.foxhole-planner',componentId:'socket-attachments',version:1,definitionAvailable:true,data:{attachments:[{localSocketName:'A',targetEntityId:'floor',targetSocketName:'B'}]}});
  assert.equal(finalizeFoxholeSurfacePlacement({...request,groundElevation:999,context:{contractVersion:1,entities:[snapped]}}).transform.elevation,undefined);
@@ -235,7 +232,7 @@ test('a stationary foundation beneath another group member supports the entire r
  const a=entity('building','facilitypowerdiesel',0,10),b=entity('other','facilitypowerdiesel',1000,30),foundation=entity('floor','foundation012x2t1',1000,128);
  const result=finalizeFoxholeSurfacePlacement({contractVersion:1,entityId:a.entityId,interaction:'planar-translation',movingEntityIds:[a.entityId,b.entityId],groundElevation:0,
   transform:{x:0,y:0,rotation:0,scaleX:1,scaleY:1},context:{contractVersion:1,entities:[a,b,foundation]}});
- assert.ok(Math.abs(result.transform.elevation!-(128+floor.foundationSurfaceZ!-20))<1e-6);
+ assert.ok(Math.abs(result.transform.elevation!-(128+floorHeight-20))<1e-6);
 });
 
 function proposeAlignment(subject: Entity, ...context: Entity[]) {
@@ -249,7 +246,7 @@ function align(subject: Entity, ...context: Entity[]) {
 }
 
 test('explicit foundation alignment picks the closest overlapping floor with a lower-floor tie break', () => {
-    const height = floor.foundationSurfaceZ!;
+    const height = floorHeight;
     const low = entity('low', 'foundation012x2t1', 0, 32);
     const high = entity('high', 'foundation012x2t1', 0, 96);
     assert.equal(align(entity('near-low', 'facilitypowerdiesel', 0, 45), high, low).elevation, 32 + height);
@@ -268,7 +265,7 @@ test('explicit foundation alignment samples the pitched floor and proposes trans
     assert.equal(result.x, 16);
     assert.equal(result.y, 0);
     assert.equal(result.rotation, undefined);
-    assert.ok(Math.abs(result.elevation! - (floor.foundationSurfaceZ! / Math.cos(0.2) - 16 * Math.tan(0.2))) < 1e-8);
+    assert.ok(Math.abs(result.elevation! - (floorHeight / Math.cos(0.2) - 16 * Math.tan(0.2))) < 1e-8);
     foundation.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'appearance', version: 1,
         definitionAvailable: true, data: { blueprint: true } });
     assert.equal(align(subject, foundation).elevation, undefined);
@@ -282,7 +279,7 @@ test('explicit foundation alignment lifts a pipe-connected building and retains 
     station.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'socket-attachments', version: 1,
         definitionAvailable: true, data: { attachments: [attachment] } });
     const before = structuredClone(station);
-    assert.equal(align(station, deck, pipe).elevation, floor.foundationSurfaceZ);
+    assert.equal(align(station, deck, pipe).elevation, floorHeight);
     assert.deepEqual(station, before);
     assert.equal(align(station, deck).elevation, undefined);
     const building = entity('other', 'facilitytransferliquid');
@@ -307,11 +304,11 @@ test('explicit foundation alignment raises and lowers the two ends of an unbound
     assert.equal(patch.entityId, rail.entityId);
     assert.equal(patch.componentId, 'spline-connector');
     assert.deepEqual(result.transform, { x: -240, y: 0 });
-    assert.deepEqual(patch.set, { startZ: floor.foundationSurfaceZ! - 48, endZ: floor.foundationSurfaceZ! + 16 });
+    assert.deepEqual(patch.set, { startZ: floorHeight - 48, endZ: floorHeight + 16 });
     assert.deepEqual([rail, first, second], before);
     const single = proposeAlignment(rail, first).transaction?.operations[0];
     assert.ok(single?.op === 'patch');
-    assert.deepEqual(single.set, { startZ: floor.foundationSurfaceZ! - 48 });
+    assert.deepEqual(single.set, { startZ: floorHeight - 48 });
     Object.assign(spline, patch.set);
     const entities = [rail, first, second];
     const projection = createFoxholeSpatialProjection(entities);
@@ -321,8 +318,8 @@ test('explicit foundation alignment raises and lowers the two ends of an unbound
     const end = projection.toWorld(rail, [geometry.endX, geometry.endY, geometry.endZ]);
     assert.deepEqual(start.slice(0, 2), [-240, 0]);
     assert.deepEqual(end.slice(0, 2), [240, 0]);
-    assert.ok(Math.abs(start[2] - floor.foundationSurfaceZ!) < 1e-8);
-    assert.ok(Math.abs(end[2] - (64 + floor.foundationSurfaceZ!)) < 1e-8);
+    assert.ok(Math.abs(start[2] - floorHeight) < 1e-8);
+    assert.ok(Math.abs(end[2] - (64 + floorHeight)) < 1e-8);
     const sockets = resolveFoxholeEntityAttachmentSockets(rail, assets[key]);
     assert.equal(sockets.find(socket => socket.name === spline.startSocketName)?.z, geometry.startZ);
     assert.equal(sockets.find(socket => socket.name === spline.endSocketName)?.z, geometry.endZ);
@@ -338,7 +335,7 @@ test('explicit foundation alignment lifts a polyline connector as one span', () 
     connector.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'connector', version: 1,
         definitionAvailable: true, data: { points: [0, 0, 50, 100, 100, 0] } });
     const deck = entity('deck', 'foundation012x2t1');
-    assert.equal(align(connector, deck).elevation, floor.foundationSurfaceZ);
+    assert.equal(align(connector, deck).elevation, floorHeight);
 });
 
 test('explicit foundation alignment moves connected rail joints without breaking reciprocal sockets', () => {
@@ -374,8 +371,8 @@ test('explicit foundation alignment moves connected rail joints without breaking
         return [projection.toWorld(track, [resolved.startX, resolved.startY, resolved.startZ])[2],
             projection.toWorld(track, [resolved.endX, resolved.endY, resolved.endZ])[2]];
     });
-    assert.ok(Math.abs(ends[0]![0]! - floor.foundationSurfaceZ!) < 1e-8);
-    assert.ok(Math.abs(ends[0]![1]! - (32 + floor.foundationSurfaceZ!)) < 1e-8);
+    assert.ok(Math.abs(ends[0]![0]! - floorHeight) < 1e-8);
+    assert.ok(Math.abs(ends[0]![1]! - (32 + floorHeight)) < 1e-8);
     assert.equal(ends[1]![0], ends[0]![0]);
     assert.equal(ends[2]![0], ends[0]![1]);
     assert.equal(ends[1]![1], 20);
@@ -399,7 +396,7 @@ test('explicit foundation alignment moves only the free spline end', () => {
     const result = proposeAlignment(rail, anchor, deck);
     const patch = result.transaction?.operations[0];
     assert.ok(patch?.op === 'patch');
-    assert.deepEqual(patch.set, { endZ: floor.foundationSurfaceZ! + 20 });
+    assert.deepEqual(patch.set, { endZ: floorHeight + 20 });
     Object.assign(spline, patch.set);
     const entities = [rail, anchor, deck];
     const projection = createFoxholeSpatialProjection(entities);
@@ -407,7 +404,40 @@ test('explicit foundation alignment moves only the free spline end', () => {
         { contractVersion: 1, entities }, assets, projection);
     assert.equal(geometry.endpointBindings.start?.entityId, anchor.entityId);
     assert.equal(projection.toWorld(rail, [geometry.startX, geometry.startY, geometry.startZ])[2], 32);
-    assert.ok(Math.abs(projection.toWorld(rail, [geometry.endX, geometry.endY, geometry.endZ])[2] - floor.foundationSurfaceZ!) < 1e-8);
+    assert.ok(Math.abs(projection.toWorld(rail, [geometry.endX, geometry.endY, geometry.endZ])[2] - floorHeight) < 1e-8);
     spline.endAttachmentNodeId = 'other-track';
     assert.equal(proposeAlignment(rail, anchor, deck).transaction, undefined);
+});
+
+test('buildings and track spans use the cut-out collider on both corner foundation tiers', () => {
+    const scale = 32;
+    const spec = { rotation: 0, scaleX: 1, scaleY: 1 };
+    const key = 'smallrailtracksplinefoundation';
+    const rail = entity('rail', key);
+    const spline = createFoxholeSceneV2SplineProductData(key, assets[key]!.connector!);
+    Object.assign(spline, { endX: 2 * scale, endY: 0 });
+    rail.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1,
+        definitionAvailable: true, data: spline });
+    for (const id of ['foundation02t1', 'foundation02t3']) {
+        const deck = entity('deck', id);
+        const check = (subject: Entity, x: number, y: number) => finalizeFoxholeSurfacePlacement({
+            contractVersion: 1, entityId: subject.entityId, interaction: 'placement', groundElevation: 0,
+            transform: { ...spec, x: x * scale, y: y * scale }, context: { contractVersion: 1, entities: [subject, deck] },
+        }).transform.elevation;
+        const height = foxholeFoundationBuildSurfaces(assets[id]!)[0]!.elevation;
+        assert.ok(Math.abs(height / scale - 0.4) < 0.001);
+        assert.equal(check(building, -2, -2), height);
+        assert.equal(check(building, 2, 2), 0);
+        assert.equal(check(rail, -2, -2), height);
+        assert.equal(check(rail, -1, 2), undefined, 'one end crosses into the unsupported cutout');
+        assert.equal(check(rail, 1, 2), undefined, 'the entire span is inside the visual cutout');
+        const raised = withFoxholeSceneV2TransformProposal(rail, { ...spec, x: -scale, y: 2 * scale });
+        const aligned = proposeFoxholeFoundationAlignment({
+            contractVersion: 1, entityId: rail.entityId, interaction: 'transform',
+            transform: { ...spec, x: -scale, y: 2 * scale }, context: { contractVersion: 1, entities: [raised, deck] },
+        });
+        const [patch] = aligned.transaction?.operations ?? [];
+        assert.ok(patch?.op === 'patch');
+        assert.deepEqual(patch.set, { startZ: height });
+    }
 });

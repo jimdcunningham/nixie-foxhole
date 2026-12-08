@@ -1081,6 +1081,7 @@ public partial class FoxWatchManifestAssetExtractor
                 BuildSockets = buildSockets,
                 CraneSpawns = craneSpawns,
                 FootprintPolygons = BuildFootprintPolygons(buildFootprintBoxes),
+                FoundationBuildSurfaces = categoryId == "foundation" ? ExtractFoundationBuildSurfaces(objects, blueprint) : null,
                 StructureVolumes = structureVolumes,
                 WaterStencils = ExtractWaterStencils(blueprint),
                 VehicleSeats = vehicleSeats,
@@ -4446,7 +4447,7 @@ public partial class FoxWatchManifestAssetExtractor
             var minWidthCm = ExtractDouble(inheritedProperty("ConnectorMinWidth"))
                 ?? ExtractDouble(inheritedProperty("MinWidth"));
             var pathMode = NullIfWhiteSpace(NormalizeEnumValue(inheritedProperty("PathMode")));
-            var componentReferences = ResolveConnectorComponentReferences(blueprint);
+            var componentReferences = InspectStructureComponentReferences(blueprint);
             var componentReference = ResolveConnectorComponentReference(componentReferences);
             var footprints = ExtractSplineFootprints(componentReferences);
             pathMode ??= NullIfWhiteSpace(NormalizeEnumValue(componentReference?.SplinePathMode));
@@ -4551,7 +4552,7 @@ public partial class FoxWatchManifestAssetExtractor
             return meshConfigs.Count > 0 ? "interval" : null;
         }
 
-        private IReadOnlyList<FoxWatchBlueprintComponentReference> ResolveConnectorComponentReferences(UBlueprintGeneratedClass blueprint)
+        private IReadOnlyList<FoxWatchBlueprintComponentReference> InspectStructureComponentReferences(UBlueprintGeneratedClass blueprint)
         {
             try
             {
@@ -7911,6 +7912,90 @@ public partial class FoxWatchManifestAssetExtractor
                 });
             }
             return volumes;
+        }
+
+        private List<FoxWatchManifestBuildSurface> ExtractFoundationBuildSurfaces(
+            IEnumerable<dynamic> objects, UBlueprintGeneratedClass blueprint)
+        {
+            if (_meshAssetExporter == null) return [];
+            static string ComponentName(string? name) =>
+                NormalizeComponentReferenceName(name).Replace("_GEN_VARIABLE", "", StringComparison.OrdinalIgnoreCase);
+
+            var responses = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var scope in EnumerateBlueprintComponentScopes(objects, blueprint))
+            {
+                foreach (object component in scope.Objects)
+                {
+                    if (!IsObjectOwnedByBlueprintScope(component, scope.BlueprintName, scope.DefaultObjectName)) continue;
+                    var body = GetNamedValue(component, "BodyInstance");
+                    var channels = AsEnumerable(GetNamedValue(GetNamedValue(body, "CollisionResponses"), "ResponseArray"));
+                    foreach (var channel in channels)
+                    {
+                        if (!string.Equals(ExtractText(GetNamedValue(channel, "Channel")), "BuildSurface", StringComparison.OrdinalIgnoreCase)) continue;
+                        var name = ComponentName(ExtractText(GetNamedValue(component, "Name")));
+                        responses.TryAdd(name, NormalizeEnumValue(GetNamedValue(channel, "Response")) ?? "");
+                    }
+                }
+            }
+
+            var surfaces = new List<FoxWatchManifestBuildSurface>();
+            var references = InspectStructureComponentReferences(blueprint);
+            foreach (var reference in references)
+            {
+                if (string.IsNullOrEmpty(reference.MeshPath)
+                    || !responses.TryGetValue(ComponentName(reference.ComponentName), out var response)
+                    || response is not ("ECR_Overlap" or "ECR_Block" or "Overlap" or "Block")) continue;
+                var transform = ResolveComponentReferenceTransform(reference, references);
+                var authoredScale = string.IsNullOrWhiteSpace(reference.AbsoluteScale) ? reference.RelativeScale : reference.AbsoluteScale;
+                var scale = new Vector3((float)(ParseVectorValue(authoredScale, "x") ?? 1),
+                    (float)(ParseVectorValue(authoredScale, "y") ?? 1), (float)(ParseVectorValue(authoredScale, "z") ?? 1));
+                var offset = new Vector3((float)transform.X, (float)transform.Y, (float)transform.Z);
+                foreach (var vertices in _meshAssetExporter.ReadStaticMeshCollisionParts(reference.MeshPath))
+                {
+                    if (vertices.Length < 3) continue;
+                    var points = vertices.Select(vertex => Vector3.Transform(new Vector3(vertex.X, vertex.Y, vertex.Z) * scale,
+                        transform.Rotation) + offset).ToArray();
+                    var surface = FoundationColliderTop(points);
+                    if (surface != null) surfaces.Add(surface);
+                }
+            }
+            return surfaces;
+        }
+
+        private static FoxWatchManifestBuildSurface? FoundationColliderTop(Vector3[] vertices)
+        {
+            // The platform decks are planar. Allow only sub-millimetre cook noise
+            // in the face vertices, and preserve distinct collider pieces.
+            var top = vertices.Max(vertex => vertex.Z);
+            var face = vertices.Where(vertex => top - vertex.Z <= 0.1f)
+                .Select(vertex => new Vector2(vertex.X, vertex.Y)).Distinct()
+                .OrderBy(vertex => vertex.X).ThenBy(vertex => vertex.Y).ToArray();
+            if (face.Length < 3) return null;
+            static List<Vector2> HullSide(IEnumerable<Vector2> points)
+            {
+                var hull = new List<Vector2>();
+                foreach (var point in points)
+                {
+                    while (hull.Count >= 2)
+                    {
+                        var a = hull[^1] - hull[^2];
+                        var b = point - hull[^1];
+                        if (a.X * b.Y - a.Y * b.X > 0.0001f) break;
+                        hull.RemoveAt(hull.Count - 1);
+                    }
+                    hull.Add(point);
+                }
+                return hull;
+            }
+            var lower = HullSide(face);
+            var upper = HullSide(face.Reverse());
+            var hull = lower.Take(lower.Count - 1).Concat(upper.Take(upper.Count - 1)).ToArray();
+            if (hull.Length < 3) return null;
+            return new FoxWatchManifestBuildSurface
+            {
+                Shape = hull.SelectMany(point => new[] { point.X / UnrealUnitsPerMeter, point.Y / UnrealUnitsPerMeter }).ToList(),
+                ElevationMetres = top / UnrealUnitsPerMeter,
+            };
         }
 
         private static string? SplineVolumeAnchor(IEnumerable<string> tags) =>

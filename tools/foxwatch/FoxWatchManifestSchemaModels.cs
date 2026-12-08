@@ -354,6 +354,8 @@ public sealed class FoxWatchManifestStructure
 
     public List<FoxWatchManifestHitPolygon> FootprintPolygons { get; set; } = [];
 
+    public List<FoxWatchManifestBuildSurface>? FoundationBuildSurfaces { get; set; }
+
     /// <summary>Authored top-down occlusion polygons for planner line-of-sight.</summary>
     public List<FoxWatchManifestHitPolygon> LineOfSightPolygons { get; set; } = [];
 
@@ -912,6 +914,12 @@ public sealed class FoxWatchManifestStructureVolume
     public double? Height { get; set; }
 
     public double? Rotation { get; set; }
+}
+
+public sealed class FoxWatchManifestBuildSurface
+{
+    public List<double> Shape { get; set; } = [];
+    public double ElevationMetres { get; set; }
 }
 
 public sealed class FoxWatchManifestHitPolygon

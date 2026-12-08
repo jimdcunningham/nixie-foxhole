@@ -21,6 +21,7 @@ using CUE4Parse.UE4.Objects.Core.Misc;
 using CUE4Parse.UE4.Objects.Core.Math;
 using CUE4Parse.UE4.Objects.UObject;
 using CUE4Parse.UE4.Objects.Engine;
+using CUE4Parse.UE4.Objects.PhysicsEngine;
 using CUE4Parse.UE4.Versions;
 using CUE4Parse_Conversion;
 using CUE4Parse_Conversion.Animations;
@@ -2078,6 +2079,28 @@ public sealed partial class FoxWatchAssetMeshExporter
         return double.TryParse(value, NumberStyles.Any, CultureInfo.InvariantCulture, out var parsed)
             ? parsed
             : 0;
+    }
+
+    internal IReadOnlyList<FVector[]> ReadStaticMeshCollisionParts(string meshPath)
+    {
+        var packagePath = ResolvePackagePath(meshPath);
+        if (packagePath == null) return [];
+        var mesh = FileProvider.LoadPackage(packagePath).GetExports().OfType<UStaticMesh>().FirstOrDefault();
+        if (mesh == null || !mesh.BodySetup.TryLoad<UBodySetup>(out var body) || body?.AggGeom is not { } geometry)
+        {
+            return [];
+        }
+
+        var pieces = geometry.ConvexElems.Select(convex => convex.VertexData.Select(convex.Transform.TransformPosition).ToArray()).ToList();
+        foreach (var box in geometry.BoxElems)
+        {
+            if (box.X <= 0 || box.Y <= 0 || box.Z <= 0) continue;
+            var rotation = box.Rotation.Quaternion();
+            var signs = new[] { -0.5f, 0.5f };
+            pieces.Add((from x in signs from y in signs from z in signs
+                select box.Center + rotation.RotateVector(new FVector(box.X * x, box.Y * y, box.Z * z))).ToArray());
+        }
+        return pieces;
     }
 
     private static bool HasRenderRelevantTransformlessComponentData(UObject export)

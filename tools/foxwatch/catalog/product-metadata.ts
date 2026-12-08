@@ -162,6 +162,20 @@ export function normalizeFoxholeSceneV2LineOfSightPolygons(value: unknown): Arra
     });
 }
 
+export interface FoxholeFoundationBuildSurface {
+    shape: number[];
+    elevationMetres: number;
+}
+
+function normalizeFoundationBuildSurfaces(value: unknown): FoxholeFoundationBuildSurface[] | undefined {
+    if (!Array.isArray(value)) return undefined;
+    return value.slice(0, 32).flatMap(entry => {
+        if (!Array.isArray(entry?.shape) || entry.shape.length < 6 || entry.shape.length > 128 || entry.shape.length % 2
+            || ![...entry.shape, entry.elevationMetres].every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1000)) return [];
+        return [{ shape: [...entry.shape], elevationMetres: entry.elevationMetres }];
+    });
+}
+
 export interface FoxholeFootprintPolygon {
     shape: number[];
     source?: 'helper' | 'dedicated';
@@ -263,6 +277,7 @@ export interface FoxholeSceneV2AssetMetadata {
     landscapeHoles?: Array<{ shape: 'ellipse' | 'octagon' | 'box'; x: number; y: number; z: number; width: number; length: number; height: number; rotation: number }>;
     /** Authored Foxhole build footprint polygons in metres from the asset origin. */
     footprintPolygons?: FoxholeFootprintPolygon[];
+    foundationBuildSurfaces?: FoxholeFoundationBuildSurface[];
     /** Static facility placement requires authored foundation coverage. */
     requiresFoundation?: boolean;
     bIsBuiltOnFoundation?: boolean;
@@ -567,6 +582,7 @@ export interface PublishedFoxholeAssetForSceneV2 {
     selectionPolygons?: Array<{ shape: number[]; }>;
     lineOfSightPolygons?: Array<{ shape: number[]; }>;
     footprintPolygons?: FoxholeFootprintPolygon[];
+    foundationBuildSurfaces?: unknown;
     categoryId?: string;
     isItem?: boolean;
     icons?: { default?: string; rendered?: string; };
@@ -1074,6 +1090,7 @@ export function createFoxholeSceneV2AssetMetadata(
             ...(landscapeHoles.length ? { landscapeHoles } : {}),
             ...(waterStencils.length ? { waterStencils } : {}),
             footprintPolygons: asset.footprintPolygons ?? [],
+            foundationBuildSurfaces: normalizeFoundationBuildSurfaces(asset.foundationBuildSurfaces),
             requiresFoundation,
             bIsBuiltOnFoundation: asset.bIsBuiltOnFoundation,
             minDistanceToSameStructureMetres: typeof sameStructureDistance === 'number' && Number.isFinite(sameStructureDistance)

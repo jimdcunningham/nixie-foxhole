@@ -7,10 +7,10 @@ import type { FoxholeFootprintPolygon, FoxholeSceneV2AssetMetadata } from './sce
 import {
     foxholeFootprintPolygons,
     foxholePointInPolygon,
-    foxholePolygonArea,
     foxholePolygonsOverlap,
 } from './scene-v2-footprints.ts';
 import type { FoxholeSceneV2Point } from './scene-v2-footprints.ts';
+import { foxholeFoundationBuildSurfaces } from './foundation-build-surfaces.ts';
 
 export const FOXHOLE_PLACEMENT_WARNING_SETTING_ID = 'nixie.foxhole-planner.debug.placementWarnings';
 const FOOTPRINT_CELL_SIZE = 320;
@@ -79,12 +79,6 @@ function polygonSamples(polygon: readonly FoxholeSceneV2Point[]): FoxholeSceneV2
     return samples;
 }
 
-function largestPolygon(polygons: FoxholeSceneV2Point[][]): FoxholeSceneV2Point[] | undefined {
-    return polygons.reduce<FoxholeSceneV2Point[] | undefined>((largest, polygon) => (
-        !largest || foxholePolygonArea(polygon) > foxholePolygonArea(largest) ? polygon : largest
-    ), undefined);
-}
-
 interface FoxholePlacementSceneEntry {
     entity: NixieComponentEntitySnapshotV1;
     asset?: FoxholeSceneV2AssetMetadata;
@@ -94,7 +88,7 @@ interface FoxholePlacementSceneEntry {
     local?: ReturnType<typeof localFootprint>;
     polygons?: FoxholeSceneV2Point[][];
     supportPolygons?: FoxholeSceneV2Point[][];
-    foundationSurface?: FoxholeSceneV2Point[];
+    foundationSurfaces?: FoxholeSceneV2Point[][];
     cellKeys: string[];
     lastQuery?: number;
 }
@@ -150,7 +144,7 @@ const localFootprintCache = new WeakMap<FoxholeSceneV2AssetMetadata, {
     polygons: FoxholeSceneV2Point[][];
     supportPolygons: FoxholeSceneV2Point[][];
     bounds?: FoxholePlacementBounds;
-    foundation?: FoxholeSceneV2Point[];
+    foundationSurfaces: FoxholeSceneV2Point[][];
 }>();
 
 function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
@@ -159,19 +153,22 @@ function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
     const authored = (asset.footprintPolygons ?? []).filter(polygon => !isHelperFootprint(polygon, asset));
     // Native mask bits have no verified mapping to Planner structures. Keep masked
     // footprints out of generic obstruction warnings until their targets are known.
-    const polygons = foxholeFootprintPolygons({ footprintPolygons: authored.filter(polygon =>
+    const obstruction = foxholeFootprintPolygons({ footprintPolygons: authored.filter(polygon =>
         polygon.bCheckForObstructions !== false && !polygon.ignoreMask) });
     const landscape = authored.filter(polygon => polygon.bCheckForLandscape === true);
-    const supportPolygons = requiresFoundationSupport(asset)
+    const needsSupport = requiresFoundationSupport(asset);
+    const supportPolygons = needsSupport
         ? foxholeFootprintPolygons({ footprintPolygons: landscape.length ? landscape
             : authored.filter(polygon => polygon.bCheckForLandscape !== false) }) : [];
-    const foundation = asset.category === 'foundation' ? largestPolygon(foxholeFootprintPolygons(asset)) : undefined;
-    const points = [...polygons.flat(), ...supportPolygons.flat(), ...(foundation ?? [])];
+    const foundationSurfaces = foxholeFoundationBuildSurfaces(asset).map(surface => surface.polygon);
+    const polygons = obstruction.length ? obstruction : foundationSurfaces;
+    const origin = needsSupport && !supportPolygons.length ? [{ x: 0, y: 0 }] : [];
+    const points = [...polygons.flat(), ...supportPolygons.flat(), ...foundationSurfaces.flat(), ...origin];
     const bounds = points.length ? {
         minX: Math.min(...points.map(point => point.x)), minY: Math.min(...points.map(point => point.y)),
         maxX: Math.max(...points.map(point => point.x)), maxY: Math.max(...points.map(point => point.y)),
     } : undefined;
-    const result = { polygons, supportPolygons, bounds, foundation };
+    const result = { polygons, supportPolygons, bounds, foundationSurfaces };
     localFootprintCache.set(asset, result);
     return result;
 }
@@ -268,20 +265,24 @@ function preparePlacementScene(
         const overlapEntityIds: string[] = [];
         const foundations: FoxholeSceneV2Point[][] = [];
         for (const candidate of nearby(entry)) {
-            if (candidate === entry || !candidate.asset || !boundsOverlap(entry.bounds, candidate.bounds)) continue;
-            if (requiresFoundation && candidate.local?.foundation) {
-                foundations.push(candidate.foundationSurface ??= worldPolygon(candidate, candidate.local.foundation));
+            if (candidate === entry || !candidate.asset) continue;
+            if (requiresFoundation && candidate.local?.foundationSurfaces.length) {
+                const appearance = componentData(candidate.entity, 'nixie.foxhole-planner', 'appearance');
+                if (!appearance?.destroyed && !appearance?.packaged && !appearance?.blueprint) {
+                    foundations.push(...(candidate.foundationSurfaces ??= candidate.local.foundationSurfaces.map(polygon => worldPolygon(candidate, polygon))));
+                }
             }
-            if (isFoundation !== (candidate.asset.category === 'foundation') || attached?.has(candidate.entity.entityId)) continue;
+            if (!boundsOverlap(entry.bounds, candidate.bounds) || isFoundation !== (candidate.asset.category === 'foundation') || attached?.has(candidate.entity.entityId)) continue;
             if (worldFootprints(entry).some(subject => worldFootprints(candidate).some(polygon => foxholePolygonsOverlap(subject, polygon)))) {
                 overlapEntityIds.push(candidate.entity.entityId);
                 if (firstOverlapOnly) return { overlapEntityIds, requiresFoundation, foundationSupported: !requiresFoundation };
             }
         }
         const support = entry.supportPolygons ??= entry.local?.supportPolygons.map(polygon => worldPolygon(entry, polygon)) ?? [];
-        const foundationSupported = !requiresFoundation || (foundations.length > 0 && support.every(polygon => (
-            polygonSamples(polygon).every(point => foundations.some(foundation => foxholePointInPolygon(point, foundation)))
-        )));
+        const touchesDeck = (point: FoxholeSceneV2Point) => foundations.some(foundation => foxholePointInPolygon(point, foundation));
+        const foundationSupported = !requiresFoundation || (support.length
+            ? support.every(polygon => polygonSamples(polygon).every(touchesDeck))
+            : Boolean(entry.world && touchesDeck(transformFoxholeSceneV2Point(entry.world, 0, 0))));
         return { overlapEntityIds, requiresFoundation, foundationSupported };
     }
     return { entries, state };

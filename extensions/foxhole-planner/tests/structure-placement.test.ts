@@ -31,6 +31,7 @@ const entity = (entityId: string, assetId: string, x = 0, y = 0, rotation = 0, m
 const metadata = (category: string, shape: number[], requiresFoundation = false) => ({
     category,
     footprintPolygons: [{ shape }],
+    ...(category === 'foundation' ? { foundationBuildSurfaces: [{ shape, elevationMetres: 0 }] } : {}),
     requiresFoundation,
     isItem: false,
     isVehicle: false,
@@ -222,4 +223,17 @@ test('placement feedback exempts water structures and retains diesel plant warni
     const remoteOverlap = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(diesel,
         { contractVersion: 1, entities: [diesel, foundation], settings: { ...settings, 'nixie.scene.invalidPlacement': true } }));
     assert.equal(remoteOverlap.spatial?.modelMaterial?.color, FOXHOLE_SPATIAL_INVALID_COLOR);
+});
+
+test('foundation warnings use the corner collider instead of the square helper bounds', () => {
+    const compactBuilding = metadata('facility', square.map(coordinate => coordinate / 4), true);
+    for (const code of ['foundation02t1', 'foundation02t3']) {
+        const assets = { [code]: foxholeSceneV2Assets[code]!, compactBuilding };
+        const deck = entity('deck', code);
+        const onDeck = entity('on-deck', 'compactBuilding', -64, -64);
+        const overCutout = entity('over-cutout', 'compactBuilding', 64, 64);
+        const context = { contractVersion: 1 as const, entities: [deck, onDeck, overCutout] };
+        assert.equal(resolveFoxholeStructurePlacement(onDeck, context, assets).foundationSupported, true);
+        assert.equal(resolveFoxholeStructurePlacement(overCutout, context, assets).foundationSupported, false);
+    }
 });
