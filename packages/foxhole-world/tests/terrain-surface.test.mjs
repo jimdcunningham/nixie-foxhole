@@ -53,3 +53,23 @@ test('height ranges include rotated, overlapping terrain across bin boundaries',
  assert.equal(sample.heightRange(0, 0, 4096, 4096), undefined);
 });
 
+test('local height bounds exclude a distant hill in the same landscape component', () => {
+ const size = 33, source = [];
+ const origin = [7.25, -37.5], u = [1, 0.5], v = [0.25, -1];
+ for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+  source.push(origin[0] + x * u[0] + y * v[0], x >= 29 && y >= 29 ? 1000 : 20 + x * 0.75 - y * 0.25,
+   origin[1] + x * u[1] + y * v[1]);
+ }
+ const sample = terrainSurfaceSampler({ components: [{ name: 'Reflect and shear', size, offset: 0 }] }, new Float32Array(source));
+ const near = sample.heightRange(7, -39, 12, -34);
+ assert.ok(near.max < 50);
+ const wide = sample.heightRange(0, -140, 140, 50);
+ assert.ok(wide.max >= 1000, 'large queries retain a conservative coarse bound');
+ for (let x = 7; x <= 50; x += 0.34) for (let z = -72; z <= -19; z += 0.37) {
+  const height = sample(x, z);
+  if (height === null) continue;
+  const bounds = sample.heightRange(x, z, x, z);
+  assert.ok(bounds && height >= bounds.min && height <= bounds.max, `point ${x},${z} must fit its bin`);
+ }
+});
+

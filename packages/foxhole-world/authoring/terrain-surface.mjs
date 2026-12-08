@@ -1,10 +1,57 @@
 import { heightRangeInBins } from '../runtime/height-range.mjs';
 
+const heightRangeCellSize = 16;
+const heightRangeTileCells = 8;
+
+function addHeightBins(bins, cellSize, minX, minZ, maxX, maxZ, min, max) {
+ for (let z = Math.floor(minZ / cellSize); z <= Math.floor(maxZ / cellSize); z++) {
+  for (let x = Math.floor(minX / cellSize); x <= Math.floor(maxX / cellSize); x++) {
+   const key = x + z * 65536;
+   const bin = bins.get(key);
+   if (bin) {
+    bin.min = Math.min(bin.min, min);
+    bin.max = Math.max(bin.max, max);
+   } else {
+    bins.set(key, { min, max });
+   }
+  }
+ }
+}
+
+function addAffineHeightTiles(bins, source, { size, start, last, ox, oz, ux, uz, vx, vz }) {
+ // Shared boundary vertices belong to both tiles because both can sample them.
+ // Include the small expansion accepted by the affine component sampler.
+ const padding = 0.001;
+ for (let y = 0; y < last; y += heightRangeTileCells) {
+  const endY = Math.min(y + heightRangeTileCells, last);
+  for (let x = 0; x < last; x += heightRangeTileCells) {
+   const endX = Math.min(x + heightRangeTileCells, last);
+   let low = Infinity, high = -Infinity;
+   for (let row = y; row <= endY; row++) {
+    for (let column = x; column <= endX; column++) {
+     const height = source[start + (row * size + column) * 3 + 1];
+     if (Number.isFinite(height)) {
+      low = Math.min(low, height);
+      high = Math.max(high, height);
+     }
+    }
+   }
+   if (low > high) continue;
+   const x0 = x - padding, y0 = y - padding, x1 = endX + padding, y1 = endY + padding;
+   const minX = ox + ux * (ux < 0 ? x1 : x0) + vx * (vx < 0 ? y1 : y0);
+   const maxX = ox + ux * (ux < 0 ? x0 : x1) + vx * (vx < 0 ? y0 : y1);
+   const minZ = oz + uz * (uz < 0 ? x1 : x0) + vz * (vz < 0 ? y1 : y0);
+   const maxZ = oz + uz * (uz < 0 ? x0 : x1) + vz * (vz < 0 ? y0 : y1);
+   addHeightBins(bins, heightRangeCellSize, minX, minZ, maxX, maxZ, low - 1e-6, high + 1e-6);
+  }
+ }
+}
+
 // Query the actual landscape triangles, including offset/scaled components and
 // overlapping landscapes. Rounding every vertex onto one metre grid loses both
 // the component origin and which surface is visible at a given position.
 export function terrainSurfaceSampler(meta, source) {
- const bins = new Map(), heightBins = new Map(), cellSize = 64;
+ const bins = new Map(), heightBins = new Map(), localHeightBins = new Map(), cellSize = 64;
  for (const component of meta.components) {
   const {size, offset} = component;
   if (size < 2) continue;
@@ -44,14 +91,18 @@ export function terrainSurfaceSampler(meta, source) {
   }
   // Warped triangles tolerate slightly negative barycentric weights at edges.
   const pad = minHeight <= maxHeight ? (maxHeight - minHeight) * 4e-7 + 1e-6 : 0;
+  addHeightBins(heightBins, cellSize, minX, minZ, maxX, maxZ, minHeight - pad, maxHeight + pad);
+  if (warped) {
+   // The warped sampler admits triangle-edge roundoff inside each 4 m bin.
+   addHeightBins(localHeightBins, heightRangeCellSize, Math.floor(minX / 4) * 4, Math.floor(minZ / 4) * 4,
+    Math.floor(maxX / 4) * 4 + 4, Math.floor(maxZ / 4) * 4 + 4, minHeight - pad, maxHeight + pad);
+  } else {
+   addAffineHeightTiles(localHeightBins, source, descriptor);
+  }
   for (let z = Math.floor(minZ / cellSize); z <= Math.floor(maxZ / cellSize); z++) {
    for (let x = Math.floor(minX / cellSize); x <= Math.floor(maxX / cellSize); x++) {
     const key = x + z * 65536, bucket = bins.get(key);
     if (bucket) bucket.push(descriptor); else bins.set(key, [descriptor]);
-    const heightBin = heightBins.get(key) ?? { min: Infinity, max: -Infinity };
-    heightBin.min = Math.min(heightBin.min, minHeight - pad);
-    heightBin.max = Math.max(heightBin.max, maxHeight + pad);
-    heightBins.set(key, heightBin);
    }
   }
  }
@@ -83,8 +134,12 @@ export function terrainSurfaceSampler(meta, source) {
   }
   return Number.isFinite(highest) ? highest : null;
  };
- sample.heightRange = (minX, minZ, maxX, maxZ) => heightRangeInBins(minX, minZ, maxX, maxZ, cellSize,
-  (x, z) => heightBins.get(x + z * 65536));
+ const readLocalHeightBin = (x, z) => localHeightBins.get(x + z * 65536);
+ const readHeightBin = (x, z) => heightBins.get(x + z * 65536);
+ sample.heightRange = (minX, minZ, maxX, maxZ) => {
+  const local = heightRangeInBins(minX, minZ, maxX, maxZ, heightRangeCellSize, readLocalHeightBin);
+  return local === undefined ? heightRangeInBins(minX, minZ, maxX, maxZ, cellSize, readHeightBin) : local;
+ };
  return sample;
 }
 
