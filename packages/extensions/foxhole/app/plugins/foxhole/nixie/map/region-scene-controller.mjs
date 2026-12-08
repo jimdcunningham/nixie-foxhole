@@ -268,6 +268,16 @@ export class FoxholeRegionSceneController {
  sampleWater(x,y){if(this.layers?.water===false)return null;let highest=null;for(const r of this.records.values()){const value=r.scene?.sampleWater?.(x,y);if(value!=null&&Number.isFinite(value))highest=highest===null?value:Math.max(highest,value);}return highest;}
  sampleTerrain(x,y){let highest=null;if(this.layers?.terrain!==false)for(const r of this.records.values()){const value=r.scene?.sampleGround?.(x,y);if(value!=null&&Number.isFinite(value))highest=highest===null?value:Math.max(highest,value);}return highest;}
  sampleGround(x,y){const terrain=this.sampleTerrain(x,y),water=this.sampleWater(x,y);return terrain===null?water:water===null?terrain:Math.max(terrain,water);}
+ get groundMaximum(){
+  let highest=-Infinity;
+  for(const {scene} of this.records.values()){
+   if(!scene)continue;
+   const maximum=scene.groundMaximum;
+   if(!Number.isFinite(maximum))return undefined;
+   highest=Math.max(highest,maximum);
+  }
+  return Number.isFinite(highest)?highest:undefined;
+ }
  get groundRevision(){
   const revisions=[this.layers?.terrain!==false,this.layers?.water!==false];
   for(const [id,{scene}] of this.records){

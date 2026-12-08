@@ -68,6 +68,20 @@ test('ground revision follows attached region samplers and support layer setting
  controller.destroy();
 });
 
+test('ground maximum covers every attached region or defers to unbounded sampling',()=>{
+ const controller=new FoxholeRegionSceneController({baseUrl:'https://world.test/',loadRegion:async()=>null});
+ assert.equal(controller.groundMaximum,undefined);
+ controller.records.set('main',{scene:{groundMaximum:54}});
+ controller.records.set('neighbor',{scene:{groundMaximum:90}});
+ assert.equal(controller.groundMaximum,90);
+ controller.records.set('neighbor',{scene:{}});
+ assert.equal(controller.groundMaximum,undefined);
+ controller.records.delete('neighbor');
+ assert.equal(controller.groundMaximum,54);
+ controller.records.clear();
+ controller.destroy();
+});
+
 test('preferences changed during import apply before attachment and survive region switches without reloading on toggle',async()=>{
  const pending=[],applied=[],attached=[],view={passes:[],height:600,width:800,camera:{position:{x:0,y:0,z:100},mode:'perspective',fov:45},root:{addChild:root=>attached.push(root.id)}};
  const controller=new FoxholeRegionSceneController({baseUrl:'https://world.test/',fetcher:async()=>new Response(JSON.stringify({version:1,regions:{deadlands:{id:'deadlands'},farranaccoast:{id:'farranaccoast'}}})),loadRegion:options=>new Promise(resolve=>pending.push({id:options.entry.id,resolve}))});

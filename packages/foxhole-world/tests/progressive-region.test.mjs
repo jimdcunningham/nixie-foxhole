@@ -354,13 +354,17 @@ test('deferred terrain retains its geometry while Water and Rocks load or hide',
  const scene=await f.pending;
  const terrain=f.terrainPass.current.geometry;
  const terrainRevision=scene.groundRevision;
+ const terrainMaximum=scene.groundMaximum;
+ assert.ok(Number.isFinite(terrainMaximum));
  scene.setLayers({...layers,water:true});
  await scene.whenLayersReady();
  const water=scene.root.children.find(child=>child.label==='Water')?.children.find(child=>child.label==='Native Water');
  assert.equal(water?.visible,true);
+ assert.ok(scene.groundMaximum>=scene.sampleWater(0.25*32,-0.25*32));
  assert.notEqual(scene.groundRevision,terrainRevision,'loaded water changes ground support');
  scene.setLayers(layers);
  assert.equal(water.visible,false);
+ assert.equal(scene.groundMaximum,terrainMaximum);
  assert.equal(scene.groundRevision,terrainRevision,'hiding water restores the same terrain samples');
  scene.setLayers({...layers,rocks:true});
  await scene.whenLayersReady();
