@@ -12,6 +12,7 @@ import { createNixieSurfaceRoutedSdkUi } from '#nixie-internal/desktop-extension
 import { createFoxholeRetainedSceneV2Ui } from '#foxhole/plugins/foxhole/nixie/scene-v2-retained-ui.ts';
 import { FOXHOLE_NIXIE_CONTRIBUTION_SOURCE_IDS as sources, FOXHOLE_TOGGLE_BLUEPRINT_COMMAND_ID } from '#foxhole/plugins/foxhole/nixie/contribution-source-ids.ts';
 import blueprintContribution from '#foxhole/plugins/nixie/contributions/foxhole/blueprint.contrib.ts';
+import sceneFactionContribution from '#foxhole/plugins/nixie/contributions/foxhole/scene-faction.contrib.ts';
 import { foxholeMapSettings } from '#foxhole/plugins/foxhole/nixie/map-settings.ts';
 import { foxholeStatsUserSettings } from '#foxhole/plugins/foxhole/nixie/stats-settings.ts';
 import { foxholeSceneMapRendererSetting } from '#foxhole/plugins/foxhole/nixie/scene-map-renderer-setting.ts';
@@ -30,6 +31,7 @@ test('Planner SDK UI retains the bundled War map controls and Blueprint shortcut
     const mapControls = [...foxholeMapSettings, foxholeSceneMapRendererSetting];
     registry.registerMany([
         { sourceId: sources.blueprint, contribution: blueprintContribution },
+        { sourceId: sources.sceneFaction, contribution: sceneFactionContribution },
         { sourceId: sources.toolbar, contribution: {
             settings: [{ id: socketId, name: 'Private Socket Snapping', scope: 'user', type: 'boolean', group: 'general', defaultValue: true, validate: trap }],
             primaryToolbarItems: [{ id: socketItemId, group: 'nixie.primary-toolbar.snapping', label: 'Private Socket Snapping', run: trap }],
@@ -90,10 +92,14 @@ test('Planner SDK UI retains the bundled War map controls and Blueprint shortcut
             values.set(id, !values.get(id));
             return values.get(id)!;
         } } as NixiePrimaryToolbarContext;
-    await toolbar.run(toolbarContext);
+    const socketToggle = toolbar.menu?.(toolbarContext).find(item => item.type === 'checkbox' && item.label === 'Socket Snapping');
+    assert.ok(socketToggle?.type === 'checkbox');
+    await socketToggle.onClick({} as MouseEvent);
     assert.equal(values.get(socketId), false);
     const plannerMenu = registry.getMenuItems('overlays').find(item => item.type === 'submenu' && item.label === 'Foxhole Planner');
     assert.ok(plannerMenu?.type === 'submenu' && plannerMenu.menu);
+    const flags = registry.getMenuItems(plannerMenu.menu).filter(item => item.id && ['foxhole.scene.showFlags', 'foxhole.scene.animateFlags'].includes(item.id));
+    assert.deepEqual(flags.map(item => item.type === 'checkbox' && item.label), ['Show Flags', 'Animate Flags']);
     const experimental = registry.getMenuItems(plannerMenu.menu).find(item => item.type === 'submenu' && item.label === 'Experimental');
     assert.ok(experimental?.type === 'submenu' && experimental.menu);
     assert.equal(experimental.accessibleInDev, true);

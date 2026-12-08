@@ -10,16 +10,40 @@ export default defineContribution({
         icon: 'ph:flag', group: 'general', defaultValue: 'asset-default', viewpoint: true,
         options: [...FOXHOLE_SCENE_FACTION_OPTIONS],
     }],
-    menus: [{
-        menu: NIXIE_OVERLAYS_STRUCTURES_MENU_ID, order: -709,
-        item: {
-            type: 'submenu', label: 'Faction', icon: 'ph:flag',
-            availableWhen: { surfaces: ['scene-v2'] },
-            children: FOXHOLE_SCENE_FACTION_OPTIONS.map(option => ({
-                type: 'checkbox' as const, label: option.label,
-                checked: () => normalizeFoxholeSceneFaction(useNixieSettingsStore().getValueOr(FOXHOLE_SCENE_FACTION_SETTING_ID, undefined)) === option.value,
-                onClick: () => useNixieSettingsStore().setValue(FOXHOLE_SCENE_FACTION_SETTING_ID, option.value),
-            })),
+    menus: [
+        {
+            menu: NIXIE_OVERLAYS_STRUCTURES_MENU_ID, order: -709,
+            item: {
+                type: 'submenu', label: 'Faction', icon: 'ph:flag',
+                availableWhen: { surfaces: ['scene-v2'] },
+                children: FOXHOLE_SCENE_FACTION_OPTIONS.map(option => ({
+                    type: 'checkbox' as const, label: option.label,
+                    checked: () => normalizeFoxholeSceneFaction(useNixieSettingsStore().getValueOr(FOXHOLE_SCENE_FACTION_SETTING_ID, undefined)) === option.value,
+                    onClick: () => useNixieSettingsStore().setValue(FOXHOLE_SCENE_FACTION_SETTING_ID, option.value),
+                })),
+            },
         },
-    }],
+        // The bundled UI can expose host settings in the Planner's SDK submenu.
+        ...[
+            { key: 'showFlags', label: 'Show Flags', icon: 'ph:flag' },
+            { key: 'animateFlags', label: 'Animate Flags', icon: 'ph:wind' },
+        ].map(({ key, label, icon }, index) => {
+            const settingId = `nixie.scene.${key}`;
+            return {
+                menu: 'sdk-menu:nixie.foxhole-planner:nixie.foxhole-planner.overlays',
+                order: 21 + index,
+                item: {
+                    id: `foxhole.scene.${key}`,
+                    type: 'checkbox' as const,
+                    label,
+                    icon,
+                    availableWhen: { surfaces: ['scene-v2' as const] },
+                    visible: () => typeof useNixieSettingsStore().getValueOr(settingId, undefined) === 'boolean',
+                    checked: () => useNixieSettingsStore().getValueOr(settingId, undefined) === true,
+                    closeOnClick: false,
+                    onClick: () => { useNixieSettingsStore().toggle(settingId); },
+                },
+            };
+        }),
+    ],
 });

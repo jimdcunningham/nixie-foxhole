@@ -3,7 +3,7 @@ import { FOXHOLE_NIXIE_CONTRIBUTION_SOURCE_IDS, FOXHOLE_TOGGLE_BLUEPRINT_COMMAND
 import { foxholeMapSettings } from './map-settings.ts';
 import { foxholeSceneMapRendererSetting } from './scene-map-renderer-setting.ts';
 
-/** Bundled War map controls and selection shortcuts without an SDK declaration. */
+/** Bundled controls and shortcuts without an SDK declaration. */
 export function createFoxholeRetainedSceneV2Ui(development: boolean): RetainedInternalExtensionUi[] {
     return [{
         sourceId: FOXHOLE_NIXIE_CONTRIBUTION_SOURCE_IDS.map,
@@ -14,5 +14,8 @@ export function createFoxholeRetainedSceneV2Ui(development: boolean): RetainedIn
     }, {
         sourceId: FOXHOLE_NIXIE_CONTRIBUTION_SOURCE_IDS.blueprint,
         commands: [FOXHOLE_TOGGLE_BLUEPRINT_COMMAND_ID],
+    }, {
+        sourceId: FOXHOLE_NIXIE_CONTRIBUTION_SOURCE_IDS.sceneFaction,
+        menus: ['foxhole.scene.showFlags', 'foxhole.scene.animateFlags'],
     }];
 }
