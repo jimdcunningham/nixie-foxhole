@@ -70,25 +70,18 @@ export function createFoxholeStructureFloorMaskPoints(
     }
     // Fixed floor footprints are baked into their FoxWatch textures. Only an
     // occupied angled corner still needs a scene-dependent tighter cut.
-    if (occupiedSocketTags.has('angle')) {
-        const corner = createFoxholeConnectedCornerFootprint(id, footprintSize);
-        if (corner.length) return corner;
+    if (/^fortcornert[123]$/.test(id) && occupiedSocketTags.has('angle')) {
+        const half = footprintSize / 2;
+        const diagonalEnd = half - footprintSize / Math.SQRT2;
+        return [
+            { x: -half, y: -half }, { x: half, y: -half },
+            { x: half, y: diagonalEnd }, { x: diagonalEnd, y: half },
+            { x: -half, y: half },
+        ];
     }
     return isFoxholeTrenchEmplacementCodeName(id)
         ? createFoxholeTrenchEmplacementMaskPoints(id, floor, footprintSize, 'floor', occupiedSocketTags)
         : [];
-}
-
-export function createFoxholeConnectedCornerFootprint(codeName: string, footprintSize: number,
-    diagonal = footprintSize * (1 - 1 / Math.SQRT2)): FoxholeStructureFloorMaskPoint[] {
-    if (!/^fortcornert[123]$/i.test(codeName)) return [];
-    const half = footprintSize / 2;
-    const diagonalEnd = diagonal - half;
-    return [
-        { x: -half, y: -half }, { x: half, y: -half },
-        { x: half, y: diagonalEnd }, { x: diagonalEnd, y: half },
-        { x: -half, y: half },
-    ];
 }
 
 /** Clip baked emplacement parts to the authored wall faces, in root coordinates. */

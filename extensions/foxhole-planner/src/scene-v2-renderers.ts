@@ -31,8 +31,6 @@ import { FOXHOLE_BOARD_UNITS_PER_METRE } from './scene-v2-footprints.ts';
 import { findFoxholePowerlineObstructions } from './powerline-clearance.ts';
 import {
     FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
-    renderFoxholeStructurePlacementOverlay,
-    renderFoxholeStructurePlacementSpatialOverlay,
     resolveFoxholeStructurePlacement,
 } from './structure-placement.ts';
 import { createFoxholeBarbedWireSplineGeometry, createFoxholeSandbagSplineGeometry } from './modification-spline.ts';
@@ -43,7 +41,7 @@ import { createFoxholeSpotlightBeamGraphics } from './spotlight-beam.ts';
 import { renderFoxholeConnectorGuides } from './scene-v2-connector-guides.ts';
 import { renderFoxholeConnectorSocketOverlays, renderFoxholeConnectorSpatialMarkers } from './scene-v2-connector-socket-overlays.ts';
 import { renderFoxholeStructureSocketOverlays, renderFoxholeSpatialSocketMarkers, resolveFoxholeSocketDisplayKind, resolveOccupiedSockets } from './scene-v2-socket-overlays.ts';
-import { parseNixieSpatialPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
+import { parseNixieSpatialPlanV1, SPLINE_PATH_INVALID_TINT, type NixieSpatialPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
 import { FOXHOLE_SPATIAL_BLUEPRINT_COLOR, FOXHOLE_SPATIAL_BLUEPRINT_SPRITE_TINT, FOXHOLE_SPATIAL_INVALID_COLOR } from './scene-v2-tint.ts';
 import { foxholePlanarBrightness, readFoxholeBrightness } from './scene-v2-brightness.ts';
 import { foxholeBakedTint } from './scene-v2-tint.ts';
@@ -251,8 +249,10 @@ function resolveFoxholeSceneV2Visual(
 function applyFoxholeSceneV2Appearance(
     nodes: NixieExtensionRenderNodeV1[],
     appearance: FoxholeSceneV2Appearance,
+    invalidPlacement = false,
 ): NixieExtensionRenderNodeV1[] {
-    const tint = appearance.blueprint ? 0x335CFF : foxholeBakedTint(appearance.tint);
+    const tint = invalidPlacement ? SPLINE_PATH_INVALID_TINT
+        : appearance.blueprint ? 0x335CFF : foxholeBakedTint(appearance.tint);
     const brightness = foxholePlanarBrightness(appearance.brightness, appearance.blueprint);
     if (tint === undefined && brightness.brightness === undefined) return nodes;
     const style = (node: NixieExtensionRenderNodeV1): NixieExtensionRenderNodeV1 => {
@@ -997,12 +997,12 @@ function renderFoxholeSceneV2EntityPlan(
             if(selected)for(const id of part.replacesLayers)hiddenModelNodes.push(...structural.layers[id]??[]);
         }
     }
-    const renderedNodes = applyFoxholeSceneV2Appearance(rendered, appearance);
     const placement = settings?.[FOXHOLE_PLACEMENT_WARNING_SETTING_ID] === true
         ? resolveFoxholeStructurePlacement(entity, context, assetMetadataById)
-        : null;
-    let placementSpatial = placement ? renderFoxholeStructurePlacementSpatialOverlay(entity, assetMetadata, placement) : undefined;
-    if (placement) renderedNodes.push(...renderFoxholeStructurePlacementOverlay(assetMetadata, placement));
+        : undefined;
+    const invalidPlacement = Boolean(placement && (placement.overlapEntityIds.length || !placement.foundationSupported));
+    const renderedNodes = applyFoxholeSceneV2Appearance(rendered, appearance, invalidPlacement);
+    let placementSpatial: NixieSpatialPlanV1 | undefined;
     const breachIndicators = resolveBreachIndicators(entity, assetMetadata, context);
     renderedNodes.push(...breachIndicators.map(renderPlanarBreachIndicator));
     renderedNodes.push(...renderFoxholeStructureRangeOverlays(assetMetadata, settings ?? {}, appearance, entity.components.find(component =>
@@ -1013,11 +1013,11 @@ function renderFoxholeSceneV2EntityPlan(
         selectedFoxholeSceneV2Modifications(entity, assetMetadata).map(entry => entry.variant), socketAttachments, settings ?? {}, appearance);
     const markers = [...breachIndicators, ...socketMarkers].slice(0, 128);
     if (markers.length) {
-        placementSpatial = { contractVersion: 1, supplementModel: true, nodes: [], ...placementSpatial, markers };
+        placementSpatial = { contractVersion: 1, supplementModel: true, nodes: [], markers };
     }
     if (hiddenModelNodes.length) {
-        placementSpatial = { contractVersion: 1, supplementModel: true, nodes: placementSpatial?.nodes ?? [],
-            ...(placementSpatial?.markers ? { markers: placementSpatial.markers } : {}), hiddenModelNodes: [...new Set(hiddenModelNodes)] };
+        placementSpatial = { contractVersion: 1, supplementModel: true, nodes: [], ...placementSpatial,
+            hiddenModelNodes: [...new Set(hiddenModelNodes)] };
     }
     if (settings['nixie.scene.modelNodeTransforms'] === true && railPose) {
         placementSpatial = { contractVersion: 1, supplementModel: true, nodes: [], ...placementSpatial, modelNodeTransforms: railPose };
@@ -1055,6 +1055,10 @@ function renderFoxholeSceneV2EntityPlan(
     const firingVolumes = renderFoxholeStructureFiringVolumes(assetMetadata, settings ?? {}, appearance);
     if (firingVolumes.length) {
         placementSpatial = { contractVersion: 1, supplementModel: true, nodes: [], ...placementSpatial, volumes: firingVolumes };
+    }
+    if (invalidPlacement && (placementSpatial?.model === undefined ? boundModel : placementSpatial.model)) {
+        placementSpatial = { contractVersion: 1, supplementModel: true, nodes: [], ...placementSpatial,
+            modelMaterial: { color: FOXHOLE_SPATIAL_INVALID_COLOR, roughness: 0.6, metallic: 0 } };
     }
     renderedNodes.push(...renderFoxholeModificationSlotOverlays(assetMetadata, settings ?? {}, appearance));
     renderedNodes.push(...renderFoxholeStructureVolumeOverlays(assetMetadata, settings ?? {}, appearance));

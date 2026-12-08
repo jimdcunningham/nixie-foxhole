@@ -1,18 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseNixieExtensionRenderPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
-import type { NixieComponentEntitySnapshotV1 as Entity } from '@nixiejs/extension-sdk/scene-v2';
+import { parseNixieExtensionRenderPlanV1, SPLINE_PATH_INVALID_TINT } from '@nixiejs/extension-sdk/scene-v2';
+import type { NixieComponentEntitySnapshotV1 as Entity, NixieExtensionRenderNodeV1 } from '@nixiejs/extension-sdk/scene-v2';
 import {
     FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
-    FOXHOLE_PLACEMENT_FOUNDATION_COLOR,
-    FOXHOLE_PLACEMENT_OVERLAP_COLOR,
-    renderFoxholeStructurePlacementOverlay,
-    renderFoxholeStructurePlacementSpatialOverlay,
     resolveFoxholeStructurePlacement,
 } from '../src/structure-placement.ts';
 import { createFoxholeSceneV2AssetMetadata, type FoxholeSceneV2AssetMetadata } from '../src/scene-v2-asset-metadata.ts';
 import { listFoxholeSceneV2Products } from '../src/scene-v2-products.ts';
 import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
+import { FOXHOLE_SPATIAL_INVALID_COLOR } from '../src/scene-v2-tint.ts';
 import foxholeSceneV2Assets from '#foxhole-scene-v2-assets';
 
 const transform = (x = 0, y = 0, rotation = 0) => ({ ownerId: 'nixie.core', componentId: 'transform', version: 1,
@@ -39,6 +36,14 @@ const metadata = (category: string, shape: number[], requiresFoundation = false)
 } as FoxholeSceneV2AssetMetadata);
 const square = [-1, -1, 1, -1, 1, 1, -1, 1];
 
+function attach(source: Entity, target: Entity, localSocketName: string, targetSocketName: string) {
+    source.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'socket-attachments',
+        version: 1, definitionAvailable: true, data: {
+            attachments: [{ localSocketName, targetSocketName, targetEntityId: target.entityId }],
+        } });
+    source.revision++;
+}
+
 test('structure overlap uses transformed authored footprints but permits shared edges', () => {
     const assets = { building: metadata('facility', square) };
     const subject = entity('subject', 'building');
@@ -57,22 +62,34 @@ test('diagonally snapped bunker corners can share a wall without overlapping', (
     const entities = [left, right];
     const context = { contractVersion: 1 as const, entities };
     assert.deepEqual(resolveFoxholeStructurePlacement(left, context, assets).overlapEntityIds, ['right']);
+    const socket = 'FortCornerCommonSockets:AngleFortSocket';
     for (const [source, target] of [[left, right], [right, left]] as const) {
-        const socket = 'FortCornerCommonSockets:AngleFortSocket';
-        source.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'socket-attachments',
-            version: 1, definitionAvailable: true, data: {
-                attachments: [{ localSocketName: socket, targetSocketName: socket, targetEntityId: target.entityId }],
-            } });
-        source.revision++;
+        attach(source, target, socket, socket);
     }
     for (const corner of entities) {
         assert.deepEqual(resolveFoxholeStructurePlacement(corner, context, assets).overlapEntityIds, []);
     }
-    right.components.find(component => component.componentId === 'transform')!.data.y = 3640;
-    right.revision++;
+    for (const corner of entities) {
+        corner.components.find(component => component.componentId === 'socket-attachments')!.data.attachments = [];
+        corner.revision++;
+    }
     assert.deepEqual(resolveFoxholeStructurePlacement(left, context, assets).overlapEntityIds, ['right']);
 });
 
+test('any directly linked pair is exempt while other overlaps and foundation warnings still apply', () => {
+    const assets = { building: metadata('facility', square, true) };
+    const left = entity('left', 'building');
+    const middle = entity('middle', 'building', 16, 0);
+    const right = entity('right', 'building', 32, 0);
+    attach(left, middle, 'FirstSocket', 'SecondSocket');
+    attach(middle, right, 'ThirdSocket', 'FourthSocket');
+    const context = { contractVersion: 1 as const, entities: [left, middle, right] };
+    assert.deepEqual(resolveFoxholeStructurePlacement(left, context, assets).overlapEntityIds, ['right']);
+    const middleState = resolveFoxholeStructurePlacement(middle, context, assets);
+    assert.deepEqual(middleState.overlapEntityIds, []);
+    assert.equal(middleState.foundationSupported, false);
+    assert.deepEqual(resolveFoxholeStructurePlacement(right, context, assets).overlapEntityIds, ['left']);
+});
 test('foundation requirements accept full support across adjacent foundations and reject overhang', () => {
     const assets = {
         building: metadata('facility', [-2, -1, 2, -1, 2, 1, -2, 1], true),
@@ -107,22 +124,11 @@ test('structures may occupy foundations while foundations cannot overlap each ot
         { contractVersion: 1, entities: [first, structure, second] }, assets).overlapEntityIds, ['second']);
 });
 
-test('invalid placement produces matching planar and model-supplement overlays', () => {
-    const asset = metadata('facility', square, true);
-    const subject = entity('subject', 'building', 0, 0, 0, true);
-    const unsupported = { overlapEntityIds: [], requiresFoundation: true, foundationSupported: false };
-    const planar = renderFoxholeStructurePlacementOverlay(asset, unsupported);
-    const spatial = renderFoxholeStructurePlacementSpatialOverlay(subject, asset, unsupported);
-    assert.equal(planar[0]?.kind, 'graphics');
-    assert.equal(planar[0]?.kind === 'graphics'
-        && planar[0].commands.find(command => command.op === 'stroke')?.color, FOXHOLE_PLACEMENT_FOUNDATION_COLOR);
-    assert.equal(spatial?.supplementModel, true);
-    assert.equal(spatial?.nodes[0]?.kind === 'line' && spatial.nodes[0].color, FOXHOLE_PLACEMENT_FOUNDATION_COLOR);
-    assert.equal(spatial?.nodes[0]?.kind === 'line' && spatial.nodes[0].closed, true);
-    const overlap = { ...unsupported, overlapEntityIds: ['other'], foundationSupported: true };
-    const overlapSpatial = renderFoxholeStructurePlacementSpatialOverlay(subject, asset, overlap);
-    assert.equal(overlapSpatial?.nodes[0]?.kind === 'line' && overlapSpatial.nodes[0].color, FOXHOLE_PLACEMENT_OVERLAP_COLOR);
-});
+function assetTints(node: NixieExtensionRenderNodeV1): Array<number | undefined> {
+    if (node.kind === 'group') return node.children.flatMap(assetTints);
+    if (node.id.endsWith('-contact-shadow')) return [];
+    return node.kind === 'sprite' || node.kind === 'mesh' ? [node.tint] : [];
+}
 
 test('catalog foundation warnings respect explicit exemptions and retain inferred requirements', () => {
     const facility = { categoryId: 'facility', isFacility: true, bIsBuiltOnLandscape: false,
@@ -157,23 +163,26 @@ test('placement feedback exempts water structures and retains diesel plant warni
             contractVersion: 1, entities: [diesel],
             ...(enabled === undefined ? {} : { settings: { [FOXHOLE_PLACEMENT_WARNING_SETTING_ID]: enabled } }),
         }));
-        assert.equal(plan.root.children.some(node => node.id.startsWith('placement-invalid-')), false);
-        assert.equal(plan.spatial?.nodes.some(node => node.id.startsWith('placement-')) ?? false, false);
+        assert.equal(assetTints(plan.root).includes(SPLINE_PATH_INVALID_TINT), false);
+        assert.equal(plan.spatial?.modelMaterial, undefined);
     }
     const settings = { [FOXHOLE_PLACEMENT_WARNING_SETTING_ID]: true };
     for (const id of ['facilityminewater', 'facilityvehiclefactory3']) {
         const structure = product(id);
         const plan = renderFoxholeSceneV2Entity(structure, { contractVersion: 1, entities: [structure], settings });
-        assert.equal(plan.root.children.some(node => node.id.startsWith('placement-invalid-')), false, id);
-        assert.equal(plan.spatial?.nodes.some(node => node.id.startsWith('placement-')) ?? false, false, id);
+        assert.equal(assetTints(plan.root).includes(SPLINE_PATH_INVALID_TINT), false, id);
+        assert.equal(plan.spatial?.modelMaterial, undefined, id);
     }
     const unsupported = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(diesel,
         { contractVersion: 1, entities: [diesel], settings }));
     assert.equal(unsupported.spatial?.supplementModel, true);
-    assert.equal(unsupported.spatial?.nodes[0]?.kind === 'line'
-        && unsupported.spatial.nodes[0].color, FOXHOLE_PLACEMENT_FOUNDATION_COLOR);
+    assert.equal(unsupported.spatial?.modelMaterial?.color, FOXHOLE_SPATIAL_INVALID_COLOR);
+    assert.deepEqual(unsupported.spatial?.nodes, []);
+    assert.deepEqual(new Set(assetTints(unsupported.root)), new Set([SPLINE_PATH_INVALID_TINT]));
     const supported = renderFoxholeSceneV2Entity(diesel, { contractVersion: 1, entities: [diesel, foundation], settings });
     assert.deepEqual(supported.spatial?.nodes, []);
+    assert.equal(supported.spatial?.modelMaterial, undefined);
+    assert.equal(assetTints(supported.root).includes(SPLINE_PATH_INVALID_TINT), false);
     assert.ok(supported.spatial?.markers?.some(marker => marker.label === 'Power Connection'));
     const neighbor = product('facilitypowerdiesel');
     neighbor.entityId = 'neighbor';
@@ -181,6 +190,7 @@ test('placement feedback exempts water structures and retains diesel plant warni
     const overlapping = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(diesel,
         { contractVersion: 1, entities: [diesel, foundation, neighbor], settings }));
     assert.equal(overlapping.spatial?.supplementModel, true);
-    assert.equal(overlapping.spatial?.nodes[0]?.kind === 'line'
-        && overlapping.spatial.nodes[0].color, FOXHOLE_PLACEMENT_OVERLAP_COLOR);
+    assert.equal(overlapping.spatial?.modelMaterial?.color, FOXHOLE_SPATIAL_INVALID_COLOR);
+    assert.deepEqual(overlapping.spatial?.nodes, []);
+    assert.deepEqual(new Set(assetTints(overlapping.root)), new Set([SPLINE_PATH_INVALID_TINT]));
 });

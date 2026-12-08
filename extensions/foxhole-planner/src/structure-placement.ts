@@ -1,26 +1,19 @@
 import type {
     NixieComponentEntitySnapshotV1,
     NixieEntityRendererContextV1,
-    NixieSpatialPlanV1,
-    NixieExtensionRenderNodeV1,
 } from '@nixiejs/extension-sdk/scene-v2';
-import { resolveFoxholeSceneV2WorldMatrices, transformFoxholeSceneV2Point } from './scene-v2-attachments.ts';
+import { resolveFoxholeSceneV2WorldMatrices } from './scene-v2-attachments.ts';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import {
-    FOXHOLE_BOARD_UNITS_PER_METRE,
     foxholeFootprintPolygons,
     foxholePointInPolygon,
     foxholePolygonArea,
     foxholePolygonsOverlap,
 } from './scene-v2-footprints.ts';
 import type { FoxholeSceneV2Point } from './scene-v2-footprints.ts';
-import { FOXHOLE_STRUCTURE_RENDER_LANES, foxholeRenderLane } from './render-lanes.ts';
-import { createFoxholeConnectedCornerFootprint } from './structure-floor-mask.ts';
 
 export const FOXHOLE_PLACEMENT_WARNING_SETTING_ID = 'nixie.foxhole-planner.debug.placementWarnings';
 
-export const FOXHOLE_PLACEMENT_OVERLAP_COLOR = 0xEF4444;
-export const FOXHOLE_PLACEMENT_FOUNDATION_COLOR = 0xF59E0B;
 const FOUNDATION_SAMPLE_INTERVAL = 32;
 
 export interface FoxholeStructurePlacementState {
@@ -44,17 +37,6 @@ function entityAsset(
 
 function isSpline(entity: NixieComponentEntitySnapshotV1): boolean {
     return Boolean(componentData(entity, 'nixie.foxhole-planner', 'spline-connector'));
-}
-
-const isCornerAngleSocket = (name: unknown) => typeof name === 'string' && /(?:^|:)AngleFortSocket$/i.test(name);
-
-function hasConnectedCorner(entity: NixieComponentEntitySnapshotV1, entityIds: ReadonlySet<string>): boolean {
-    const attachments = componentData(entity, 'nixie.foxhole-planner', 'socket-attachments')?.attachments;
-    return Array.isArray(attachments) && attachments.some(attachment =>
-        attachment && typeof attachment === 'object' && !Array.isArray(attachment)
-        && isCornerAngleSocket(attachment.localSocketName ?? attachment.socketName) && isCornerAngleSocket(attachment.targetSocketName)
-        && typeof attachment.targetEntityId === 'string' && attachment.targetEntityId !== entity.entityId
-        && entityIds.has(attachment.targetEntityId));
 }
 
 function requiresFoundationSupport(asset: FoxholeSceneV2AssetMetadata | undefined): boolean {
@@ -109,6 +91,26 @@ interface FoxholePlacementSceneEntry {
     spline: boolean;
 }
 
+/** A recorded socket connection exempts only the two structures it joins. */
+function connectedStructurePairs(entities: readonly NixieComponentEntitySnapshotV1[]): Map<string, Set<string>> {
+    const connected = new Map(entities.map(entity => [entity.entityId, new Set<string>()]));
+    for (const entity of entities) {
+        const attachments = componentData(entity, 'nixie.foxhole-planner', 'socket-attachments')?.attachments;
+        if (!Array.isArray(attachments)) continue;
+        for (const link of attachments) {
+            if (!link || typeof link !== 'object' || Array.isArray(link)
+                || typeof link.targetEntityId !== 'string' || link.targetEntityId === entity.entityId
+                || typeof (link.localSocketName ?? link.socketName) !== 'string'
+                || typeof link.targetSocketName !== 'string') continue;
+            const target = connected.get(link.targetEntityId);
+            if (!target) continue;
+            connected.get(entity.entityId)!.add(link.targetEntityId);
+            target.add(entity.entityId);
+        }
+    }
+    return connected;
+}
+
 interface FoxholePlacementBounds {
     minX: number;
     minY: number;
@@ -152,22 +154,13 @@ function resolvePlacementScene(
         return cached.states;
     }
     const matrices = resolveFoxholeSceneV2WorldMatrices(context);
-    const entityIds = new Set(context.entities.map(entity => entity.entityId));
     const entries: FoxholePlacementSceneEntry[] = context.entities.map(entity => {
         const asset = entityAsset(entity, metadata);
         const world = matrices.get(entity.entityId);
         const spline = isSpline(entity);
-        let footprints: FoxholeSceneV2Point[][] = [];
-        if (asset && world && !asset.isVehicle && !asset.isItem && !spline) {
-            // Snapped corners share a diagonal wall inside their square build footprints.
-            const angle = hasConnectedCorner(entity, entityIds) && asset.buildSockets?.find(socket => isCornerAngleSocket(socket.name));
-            const corner = angle
-                ? createFoxholeConnectedCornerFootprint(asset.codeName, 5 * FOXHOLE_BOARD_UNITS_PER_METRE, angle.x + angle.y)
-                : [];
-            footprints = corner.length
-                ? [corner.map(point => transformFoxholeSceneV2Point(world, point.x, point.y))]
-                : foxholeFootprintPolygons(asset, world);
-        }
+        const footprints = asset && world && !asset.isVehicle && !asset.isItem && !spline
+            ? foxholeFootprintPolygons(asset, world)
+            : [];
         return {
             entity,
             asset,
@@ -176,6 +169,7 @@ function resolvePlacementScene(
             foundationSurface: asset?.category === 'foundation' ? largestPolygon(footprints) : undefined,
         };
     });
+    const connected = connectedStructurePairs(context.entities);
     const foundations = entries.flatMap(entry => entry.foundationSurface ? [entry.foundationSurface] : []);
     const bounds = new Map(entries.map(entry => [entry.entity.entityId, placementBounds(entry.footprints)]));
     const states = new Map(entries.map((entry): [string, FoxholeStructurePlacementState] => {
@@ -192,6 +186,7 @@ function resolvePlacementScene(
         const overlapEntityIds = entries.flatMap(candidate => {
             if (candidate.entity.entityId === entry.entity.entityId || !candidate.asset
                 || entryIsFoundation !== (candidate.asset.category === 'foundation')
+                || connected.get(entry.entity.entityId)?.has(candidate.entity.entityId)
                 || !boundsOverlap(bounds.get(entry.entity.entityId), bounds.get(candidate.entity.entityId))) {
                 return [];
             }
@@ -219,47 +214,4 @@ export function resolveFoxholeStructurePlacement(
     const requiresFoundation = requiresFoundationSupport(asset);
     return resolvePlacementScene(context, metadata).get(entity.entityId)
         ?? { overlapEntityIds: [], requiresFoundation, foundationSupported: !requiresFoundation };
-}
-
-export function renderFoxholeStructurePlacementOverlay(
-    asset: FoxholeSceneV2AssetMetadata,
-    state: FoxholeStructurePlacementState,
-): NixieExtensionRenderNodeV1[] {
-    const invalid = state.overlapEntityIds.length > 0 || !state.foundationSupported;
-    if (!invalid) {
-        return [];
-    }
-    const color = state.overlapEntityIds.length ? FOXHOLE_PLACEMENT_OVERLAP_COLOR : FOXHOLE_PLACEMENT_FOUNDATION_COLOR;
-    return foxholeFootprintPolygons(asset).map((polygon, index) => ({
-        id: `placement-invalid-${index}`,
-        kind: 'graphics',
-        ...foxholeRenderLane(FOXHOLE_STRUCTURE_RENDER_LANES.hitboxDebug),
-        presentation: { contractVersion: 1, excludeFromBounds: true },
-        commands: [{ op: 'polygon', close: true, points: polygon },
-            { op: 'fill', color, alpha: 0.18 }, { op: 'stroke', color, alpha: 1, width: 4, join: 'round' }],
-    }));
-}
-
-export function renderFoxholeStructurePlacementSpatialOverlay(
-    entity: NixieComponentEntitySnapshotV1,
-    asset: FoxholeSceneV2AssetMetadata,
-    state: FoxholeStructurePlacementState,
-): NixieSpatialPlanV1 | undefined {
-    const hasModel = entity.components.some(component => component.ownerId === 'nixie.foxhole-planner'
-        && component.componentId === 'model' && component.definitionAvailable);
-    const invalid = state.overlapEntityIds.length > 0 || !state.foundationSupported;
-    if (!hasModel || !invalid) {
-        return undefined;
-    }
-    const color = state.overlapEntityIds.length ? FOXHOLE_PLACEMENT_OVERLAP_COLOR : FOXHOLE_PLACEMENT_FOUNDATION_COLOR;
-    const nodes = foxholeFootprintPolygons(asset).slice(0, 16).map((polygon, index) => ({
-        id: `placement-${index}`,
-        kind: 'line' as const,
-        points: polygon.flatMap(point => [point.x, point.y, 2]),
-        color,
-        closed: true as const,
-    }));
-    return nodes.length
-        ? { contractVersion: 1, supplementModel: true, nodes }
-        : undefined;
 }
