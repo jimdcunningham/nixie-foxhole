@@ -6,7 +6,7 @@ import { readFoxholeSceneV2CoreTransform } from './scene-v2-core-transforms.ts';
 import { renderFoxholeContactShadows } from './scene-v2-contact-shadows.ts';
 import { renderFoxholeHitboxOverlays } from './scene-v2-hitbox-overlays.ts';
 import { renderFoxholeVehicleSeatOverlays } from './scene-v2-vehicle-seat-overlays.ts';
-import { renderFoxholeStructureVolumeOverlays } from './scene-v2-structure-volume-overlays.ts';
+import { renderFoxholeSpatialStructureVolumeOverlays, renderFoxholeStructureVolumeOverlays } from './scene-v2-structure-volume-overlays.ts';
 import { renderFoxholeDebugSpotlightOverlays } from './scene-v2-spotlight-overlays.ts';
 import { renderFoxholeModificationSlotOverlays } from './scene-v2-modification-overlays.ts';
 import { foxholeConnectorGeometryHandles, foxholeConnectorGeometryWheel } from './connector-gesture-policy.ts';
@@ -1055,6 +1055,10 @@ function renderFoxholeSceneV2EntityPlan(
     const firingVolumes = renderFoxholeStructureFiringVolumes(assetMetadata, settings ?? {}, appearance);
     if (firingVolumes.length) {
         placementSpatial = { contractVersion: 1, supplementModel: true, nodes: [], ...placementSpatial, volumes: firingVolumes };
+    }
+    const structureVolumes = renderFoxholeSpatialStructureVolumeOverlays(assetMetadata, settings, appearance);
+    if (structureVolumes.length) {
+        placementSpatial = { contractVersion: 1, supplementModel: true, ...placementSpatial, nodes: structureVolumes };
     }
     if (invalidPlacement && (placementSpatial?.model === undefined ? boundModel : placementSpatial.model)) {
         placementSpatial = { contractVersion: 1, supplementModel: true, nodes: [], ...placementSpatial,

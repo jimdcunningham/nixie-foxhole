@@ -1,6 +1,7 @@
-import type { NixieExtensionRenderNodeV1 } from '@nixiejs/extension-sdk/scene-v2';
+import type { NixieExtensionRenderNodeV1, NixieSpatialNodeV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import { FOXHOLE_STRUCTURE_RENDER_LANES, foxholeRenderLane } from './render-lanes.ts';
+import { FOXHOLE_BOARD_UNITS_PER_METRE } from './scene-v2-footprints.ts';
 
 const VOLUME_COLORS: Record<string, { fill: number; stroke: number; }> = {
     footprint: { fill: 0x00e5a8, stroke: 0x6effe2 }, useArea: { fill: 0x1dd3b0, stroke: 0x6effe2 },
@@ -13,6 +14,7 @@ const VOLUME_COLORS: Record<string, { fill: number; stroke: number; }> = {
     other: { fill: 0xb8b8ff, stroke: 0xececff },
 };
 export const FOXHOLE_STRUCTURE_VOLUME_SETTING_IDS = Object.keys(VOLUME_COLORS).map(category => `foxhole.debug.structure.volume.${category}`);
+const BOARD_UNITS_PER_CENTIMETRE = FOXHOLE_BOARD_UNITS_PER_METRE / 100;
 
 /** Render authored component half-extents in the same 2D units and colors as V1. */
 export function renderFoxholeStructureVolumeOverlays(asset: FoxholeSceneV2AssetMetadata,
@@ -36,4 +38,35 @@ export function renderFoxholeStructureVolumeOverlays(asset: FoxholeSceneV2AssetM
     return children.length ? [{ id: 'structure-volume-overlays', kind: 'group',
         ...foxholeRenderLane(FOXHOLE_STRUCTURE_RENDER_LANES.hitboxDebug),
         presentation: { contractVersion: 1, excludeFromBounds: true }, children }] : [];
+}
+
+// One line draws both rings and all four vertical edges, with retraced edges
+// between them. This reserves one of the SDK's 64 spatial nodes per volume.
+const BOX_EDGE_PATH = [0, 1, 2, 3, 0, 4, 5, 6, 7, 4, 5, 1, 2, 6, 7, 3];
+
+export function renderFoxholeSpatialStructureVolumeOverlays(asset: FoxholeSceneV2AssetMetadata,
+    settings: Readonly<Record<string, boolean>>, appearance: { destroyed: boolean; packaged: boolean; }): NixieSpatialNodeV1[] {
+    if (appearance.destroyed || appearance.packaged) return [];
+    const nodes: NixieSpatialNodeV1[] = [];
+    for (const [index, volume] of (asset.structureVolumes ?? []).entries()) {
+        if (settings[`foxhole.debug.structure.volume.${volume.category}`] !== true) continue;
+        const { x, y, width, length, rotation } = volume;
+        const z = volume.z ?? 0;
+        const height = volume.height ?? 0;
+        if (![x, y, z, width, length, height, rotation].every(Number.isFinite)
+            || width <= 0 || length <= 0 || height < 0) continue;
+        const angle = rotation * Math.PI / 180;
+        const cos = Math.cos(angle), sin = Math.sin(angle);
+        const corners = [[-width, -length], [width, -length], [width, length], [-width, length]] as const;
+        const ring = (elevation: number) => corners.map(([dx, dy]) =>
+            [x + dx * cos - dy * sin, y + dx * sin + dy * cos, elevation].map(value => value * BOARD_UNITS_PER_CENTIMETRE));
+        const lower = ring(z - height);
+        const vertices = height > 0 ? [...lower, ...ring(z + height)] : lower;
+        const points = height > 0 ? BOX_EDGE_PATH.flatMap(vertex => vertices[vertex]!) : lower.flat();
+        nodes.push({ id: `structure-volume-${index}`, kind: 'line', points,
+            color: (VOLUME_COLORS[volume.category] ?? VOLUME_COLORS.other!).stroke,
+            ...(height === 0 ? { closed: true } : {}) });
+        if (nodes.length === 64) break;
+    }
+    return nodes;
 }

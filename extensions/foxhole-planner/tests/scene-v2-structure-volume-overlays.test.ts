@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseNixieExtensionRenderPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
 import { createFoxholeSceneV2AssetMetadata, normalizeFoxholeSceneV2StructureVolumes } from '../src/scene-v2-asset-metadata.ts';
-import { FOXHOLE_STRUCTURE_VOLUME_SETTING_IDS, renderFoxholeStructureVolumeOverlays } from '../src/scene-v2-structure-volume-overlays.ts';
+import { FOXHOLE_STRUCTURE_VOLUME_SETTING_IDS, renderFoxholeSpatialStructureVolumeOverlays, renderFoxholeStructureVolumeOverlays } from '../src/scene-v2-structure-volume-overlays.ts';
+import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
+import { listFoxholeSceneV2Products } from '../src/scene-v2-products.ts';
 
 const fixture = createFoxholeSceneV2AssetMetadata({ assets: [{ id: 'volume-fixture', sprite: { width: 128, height: 128 },
     structureVolumes: [
@@ -13,7 +15,8 @@ const fixture = createFoxholeSceneV2AssetMetadata({ assets: [{ id: 'volume-fixtu
 
 test('FoxWatch normalizes real compact volume fields and independent category toggles', () => {
     assert.equal(fixture.structureVolumes?.length, 3);
-    assert.deepEqual(fixture.structureVolumes?.[0], { category: 'killVolume', label: 'Kill Volume', x: -25, y: 0, width: 233.5, length: 250, rotation: 0 });
+    assert.deepEqual(fixture.structureVolumes?.[0], { category: 'killVolume', label: 'Kill Volume',
+        x: -25, y: 0, z: 159.5, width: 233.5, length: 250, height: 316, rotation: 0 });
     const off = renderFoxholeStructureVolumeOverlays(fixture, {}, { destroyed: false, packaged: false });
     assert.deepEqual(off, []);
     const on = renderFoxholeStructureVolumeOverlays(fixture, { 'foxhole.debug.structure.volume.footprint': true },
@@ -28,6 +31,33 @@ test('FoxWatch normalizes real compact volume fields and independent category to
         { destroyed: false, packaged: false })[0]?.kind, 'group');
     assert.deepEqual(renderFoxholeStructureVolumeOverlays(fixture, { 'foxhole.debug.structure.volume.footprint': true },
         { destroyed: true, packaged: false }), []);
+});
+
+test('spatial volumes draw native-height boxes and retain outlines for older catalogs', () => {
+    const appearance = { destroyed: false, packaged: false };
+    assert.deepEqual(renderFoxholeSpatialStructureVolumeOverlays(fixture, {}, appearance), []);
+    const settings = { 'foxhole.debug.structure.volume.killVolume': true, 'foxhole.debug.structure.volume.footprint': true };
+    const nodes = renderFoxholeSpatialStructureVolumeOverlays(fixture, settings, appearance);
+    assert.equal(nodes.length, 2);
+    const [box, outline] = nodes;
+    assert.equal(box?.kind, 'line');
+    assert.deepEqual(new Set(box?.points.filter((_, index) => index % 3 === 2)), new Set([-50.08, 152.16]));
+    assert.equal(outline?.kind === 'line' && outline.closed, true);
+    assert.deepEqual(outline?.points.slice(0, 3).map(value => Math.round(value * 100) / 100), [72, -74.72, 0]);
+    assert.deepEqual(renderFoxholeSpatialStructureVolumeOverlays(fixture, settings, { ...appearance, packaged: true }), []);
+});
+
+test('the entity render plan includes footprint volumes above spatial models', () => {
+    const product = listFoxholeSceneV2Products({ contractVersion: 1, query: 'fortcornert3', offset: 0, limit: 100 })
+        .items.find(item => item.product.id === 'asset.fortcornert3')!.product;
+    const entity = { entityId: 'corner', revision: 1, components: product.components.map(component =>
+        ({ ...component, definitionAvailable: true })) };
+    const plan = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(entity, {
+        contractVersion: 1, entities: [entity], settings: { 'foxhole.debug.structure.volume.footprint': true },
+    }));
+    assert.equal(plan.spatial?.supplementModel, true);
+    assert.equal(plan.spatial?.nodes.filter(node => node.kind === 'line' && node.id.startsWith('structure-volume-')).length, 2);
+    assert.ok(plan.root.children.find(node => node.id === 'structure-volume-overlays'));
 });
 
 test('invalid or oversized component values are excluded from bounded catalog metadata', () => {

@@ -141,8 +141,10 @@ export interface FoxholeSceneV2StructureVolume {
     label: string;
     x: number;
     y: number;
+    z?: number;
     width: number;
     length: number;
+    height?: number;
     rotation: number;
 }
 
@@ -156,13 +158,17 @@ export function normalizeFoxholeSceneV2StructureVolumes(value: unknown): Foxhole
         const raw = entry as Record<string, unknown>;
         const x = raw.x ?? 0, y = raw.y ?? 0, width = raw.width ?? raw.w, length = raw.length ?? raw.d;
         const rotation = raw.rotation ?? raw.r ?? 0;
+        const z = raw.z;
+        const height = raw.height ?? raw.h;
         if ([x, y, width, length, rotation].some(value => typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 1_000_000)
             || (width as number) <= 0 || (length as number) <= 0) return [];
         const category = typeof (raw.category ?? raw.g) === 'string' ? String(raw.category ?? raw.g) : 'other';
         if (category.startsWith('landscapeHole')) return [];
         const label = typeof (raw.label ?? raw.l) === 'string' ? String(raw.label ?? raw.l).trim().slice(0, 128) : '';
         return [{ category: categories.has(category) ? category : 'other', label: label || 'Volume',
-            x: x as number, y: y as number, width: width as number, length: length as number, rotation: rotation as number }];
+            x: x as number, y: y as number, width: width as number, length: length as number, rotation: rotation as number,
+            ...(typeof z === 'number' && Number.isFinite(z) && Math.abs(z) <= 1_000_000 ? { z } : {}),
+            ...(typeof height === 'number' && height > 0 && height <= 1_000_000 ? { height } : {}) }];
     });
 }
 
