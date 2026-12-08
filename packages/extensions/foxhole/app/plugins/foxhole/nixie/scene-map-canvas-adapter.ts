@@ -29,6 +29,26 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
     const settingsStore = useNixieSettingsStore();
     // Frame callbacks share one reactive snapshot; Pinia action reads allocate.
     const mapSettings = computed(() => readFoxholeMapSettings(context.runtime.projectStore.settings, id => settingsStore.getValueOr(id, undefined)));
+    const activeBounds = computed(() => {
+        const settings = mapSettings.value;
+        if (!settings.enabled) return null;
+        const bounds = getFoxholeMapActiveBounds(settings);
+        return { minX: bounds.left, minY: bounds.top, maxX: bounds.right, maxY: bounds.bottom };
+    });
+    const frameBounds = computed(() => {
+        const settings = mapSettings.value;
+        if (!settings.enabled || !settings.regionKeys.length || !settings.background) return activeBounds.value;
+        const bounds = getFoxholeMapActiveBounds({ ...settings, background: false });
+        return { minX: bounds.left, minY: bounds.top, maxX: bounds.right, maxY: bounds.bottom };
+    });
+    const flatWorldBounds = computed(() => {
+        const bounds = activeBounds.value;
+        const settings = mapSettings.value;
+        if (!bounds || !settings.background || !settings.regionKeys.length) return bounds;
+        const background = getFoxholeMapActiveBounds({ ...settings, regionKeys: [] });
+        return { minX: Math.min(bounds.minX, background.left), minY: Math.min(bounds.minY, background.top),
+            maxX: Math.max(bounds.maxX, background.right), maxY: Math.max(bounds.maxY, background.bottom) };
+    });
     const spatialRegions = computed(() => {
         const { regionKeys, devMultiRegion3d } = mapSettings.value;
         if (!regionKeys.length || (!devMultiRegion3d && regionKeys.length !== 1)) return [];
@@ -304,8 +324,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
         navigationBounds() {
             const settings = mapSettings.value;
             if (context.viewMode() === '3d' || !settings.enabled || !settings.background || !settings.lockCameraToMap) return null;
-            const bounds = getFoxholeMapActiveBounds(settings);
-            return { minX: bounds.left, minY: bounds.top, maxX: bounds.right, maxY: bounds.bottom };
+            return activeBounds.value;
         },
         updateSpatialPresentation({ view, mode, deltaMS }) {
             if (destroyed) return;
@@ -410,27 +429,8 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
                 billboardGroups: context.viewMode() !== 'flat' && summaries.has(content.label) ? getFoxholeMapRegionBillboardGroups(content) : undefined,
             }));
         },
-        frameBounds() {
-            const settings = mapSettings.value;
-            if (!settings.enabled) return null;
-            const bounds = getFoxholeMapActiveBounds(settings.regionKeys.length > 0 ? { ...settings, background: false } : settings);
-            return { minX: bounds.left, minY: bounds.top, maxX: bounds.right, maxY: bounds.bottom };
-        },
-        worldBounds() {
-            const settings = mapSettings.value;
-            if (!settings.enabled) return null;
-            const bounds = getFoxholeMapActiveBounds(context.viewMode() !== 'flat' && settings.regionKeys.length > 0 ? { ...settings, background: false } : settings);
-            if (context.viewMode() === 'flat' && settings.background && settings.regionKeys.length > 0) {
-                const background = getFoxholeMapActiveBounds({ ...settings, regionKeys: [] });
-                return {
-                    minX: Math.min(bounds.left, background.left),
-                    minY: Math.min(bounds.top, background.top),
-                    maxX: Math.max(bounds.right, background.right),
-                    maxY: Math.max(bounds.bottom, background.bottom),
-                };
-            }
-            return { minX: bounds.left, minY: bounds.top, maxX: bounds.right, maxY: bounds.bottom };
-        },
+        frameBounds: () => frameBounds.value,
+        worldBounds: () => context.viewMode() === 'flat' ? flatWorldBounds.value : frameBounds.value,
         diagnostics() {
             const cells = world.streamingStats(), terrain = world.terrainStats();
             return [

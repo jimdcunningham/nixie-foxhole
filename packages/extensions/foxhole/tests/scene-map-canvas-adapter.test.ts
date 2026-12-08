@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 import { selectedSpatialRegions, regionIdForKey } from '../app/plugins/foxhole/nixie/map/region-scene-controller.mjs';
+import { shouldFitFoxholeSpatialRegion } from '../app/plugins/foxhole/nixie/map/camera-fit.ts';
 import { computed, shallowRef, reactive } from 'vue';
 import { stripTypeScriptTypes } from 'node:module';
 
@@ -22,8 +23,9 @@ test('the War map adapter uses ECS counts, pointer, camera and lifetime instead 
     const mask = {}, terrain = { label: 'foxhole-map-regions' }, icons = { label: 'foxhole-map-live-icons' };
     const world = { sync(value: any) { spatialSyncs.push(value); }, active: false,
         records: new Map<string, { scene: object; }>(), sampleGround: () => null, setGroundCutouts() {}, destroy() {} };
-    let settingsReads = 0;
-    const settings = reactive({ solidMap: false, regionKeys: ['WestgateHex'], worldLayers: { terrain: true }, enabled: true, background: true, lockCameraToMap: true, cropEnabled: true, cropX: -20, cropY: -30, cropWidth: 40, cropHeight: 60 });
+    let settingsReads = 0, boundsReads = 0;
+    const settings = reactive({ solidMap: false, regionKeys: ['WestgateHex'], worldLayers: { terrain: true }, worldMapVisible: true,
+        enabled: true, background: true, lockCameraToMap: true, cropEnabled: true, cropX: -20, cropY: -30, cropWidth: 40, cropHeight: 60 });
     const root = { visible: true, destroyed: false, mask, children: [terrain, icons, background, summaries, borders, mask] }, runtime = { project: {}, projectStore: { settings: {} } };
     const factory = runInNewContext(stripTypeScriptTypes(source.replaceAll('import.meta.dev', 'false').replace(/^import .*;\r?\n/gm, '').replace('export function', 'function') + '\ncreateFoxholeSceneMapCanvas;'), {
         getFoxholeMapRegionBillboardGroups: (content: unknown) => {
@@ -43,12 +45,15 @@ test('the War map adapter uses ECS counts, pointer, camera and lifetime instead 
         preserveViewpointRegionCamera: () => {},
         consumeViewpointRegionCamera: () => false,
         resolveFoxholeMapFitCamera: () => ({ position: { x: 5, y: 6 }, scale: 0.01 }),
+        shouldFitFoxholeSpatialRegion,
         computed, shallowRef, useNixieSettingsStore: () => ({ getValueOr() {} }),
         readFoxholeMapSettings: () => { settingsReads++; return { ...settings }; },
-        getFoxholeMapActiveBounds: (settings: { background: boolean; regionKeys: string[] }) =>
-            settings.background && settings.regionKeys.length === 0
+        getFoxholeMapActiveBounds: (settings: { background: boolean; regionKeys: string[] }) => {
+            boundsReads++;
+            return settings.background && settings.regionKeys.length === 0
                 ? { left: -500, top: -500, right: 500, bottom: 500 }
-                : { left: -100, top: -200, right: 300, bottom: 400 },
+                : { left: -100, top: -200, right: 300, bottom: 400 };
+        },
         FoxholeMapViewportPlugin: class {
             presentationRoot = root;
             getSpatialWarState(key: string) { return {items:[key]}; }
@@ -64,6 +69,7 @@ test('the War map adapter uses ECS counts, pointer, camera and lifetime instead 
         cameraTo: (...args: unknown[]) => moves.push(args) });
     for (let i = 0; i < 1000; i++) { adapter.spatialGroundVisible(); adapter.navigationBounds(); adapter.worldBounds(); }
     assert.equal(settingsReads, 1, 'frame callbacks reuse settings until a reactive setting changes');
+    assert.equal(boundsReads, 2, 'unchanged terrain rays reuse the spatial region bounds');
     assert.equal(context.getSceneNodeCount(), 17);
     assert.equal(context.getZoom(), 0.025);
     assert.equal(context.manualPresentation, true);
@@ -198,7 +204,7 @@ test('mounted spatial worlds retire on catalog revision, clear on disable, and r
         dismissNxToast: (id: string) => {dismissed.push(id);},
         FOXHOLE_MAP_REGIONS: [{key: 'WestgateHex', name: 'Westgate'}], getFoxholeRegionPosition: () => ({x: 0, y: 0}),
         useNixieSettingsStore: () => ({getValueOr() {}}),
-        readFoxholeMapSettings: () => ({enabled: true, regionKeys: ['WestgateHex']}),
+        readFoxholeMapSettings: () => ({enabled: true, worldMapVisible: true, regionKeys: ['WestgateHex']}),
     });
     const adapter = factory({app: {}, viewport: {}, before: {}, runtime: {projectStore: {settings: {}}},
         viewMode: () => '3d', nodeCount: () => 0, zoom: () => 1, pointer: () => null,
@@ -287,7 +293,7 @@ test('mounted spatial worlds retire on catalog revision, clear on disable, and r
 
 test('initial region framing does not wait for catalog delivery or refit after delayed delivery',async()=>{
  let delivery:any=null;const moves:any[]=[],screen={width:1000,height:700};
- const settings=reactive({enabled:true,regionKeys:['WestgateHex']});
+ const settings=reactive({enabled:true,worldMapVisible:true,regionKeys:['WestgateHex']});
  const factory=runInNewContext(stripTypeScriptTypes(source.replaceAll('import.meta.dev','false').replace(/^import .*;\r?\n/gm,'').replace('export function','function')+'\ncreateFoxholeSceneMapCanvas;'),{
   FoxholeRegionSceneController:class{sync(){}destroy(){}whenDisposed(){return Promise.resolve();}},
   FoxholeMapViewportPlugin:class{destroy(){}getSpatialWarState(){return null;}},
@@ -299,6 +305,7 @@ test('initial region framing does not wait for catalog delivery or refit after d
   FOXHOLE_MAP_REGIONS:[{key:'WestgateHex'}],getFoxholeRegionPosition:()=>({x:10000,y:20000}),
   getFoxholeMapActiveBounds:()=>({left:9000,right:11000,top:19000,bottom:21000,width:2000,height:2000}),
   resolveFoxholeMapFitCamera:(_bounds:any,viewport:any)=>{assert.equal(viewport,screen);return{position:{x:10000,y:20000},scale:0.25};},
+  shouldFitFoxholeSpatialRegion, FOXHOLE_REGION_WIDTH: 20_000, FOXHOLE_REGION_HEIGHT: 20_000,
   useNixieSettingsStore:()=>({getValueOr(){}}),readFoxholeMapSettings:()=>({...settings}),
  });
  const adapter=factory({app:{screen},viewport:{},before:{},runtime:{projectStore:{settings:{}}},viewMode:()=>'2d',nodeCount:()=>0,zoom:()=>1,pointer:()=>null,interacting:()=>false,suppressGrid(){},cameraTo:(...args:any[])=>moves.push(args)});
@@ -314,7 +321,7 @@ test('switching a positioned region from 2D to spatial views preserves the camer
     let mode = 'flat', delivery: any = null;
     let camera = { x: 12345, y: 23456, scale: 2 };
     const moves: unknown[] = [];
-    const settings = reactive({ enabled: true, regionKeys: ['WestgateHex'] });
+    const settings = reactive({ enabled: true, worldMapVisible: true, regionKeys: ['WestgateHex'] });
     const factory = runInNewContext(stripTypeScriptTypes(source.replaceAll('import.meta.dev', 'false').replace(/^import .*;\r?\n/gm, '').replace('export function', 'function') + '\ncreateFoxholeSceneMapCanvas;'), {
         FoxholeRegionSceneController: class { sync() {} destroy() {} whenDisposed() { return Promise.resolve(); } },
         FoxholeMapViewportPlugin: class { destroy() {} getSpatialWarState() { return null; } },
@@ -324,14 +331,17 @@ test('switching a positioned region from 2D to spatial views preserves the camer
         foxholeWorldAssetDelivery: () => delivery,
         subscribeSceneViewpointRestore: () => () => {}, consumeViewpointRegionCamera: () => false,
         plannerRoadTourActions: shallowRef(null), plannerRoadTourStatus: shallowRef({}),
-        FOXHOLE_MAP_REGIONS: [{ key: 'WestgateHex' }, { key: 'OriginHex' }], getFoxholeRegionPosition: () => ({ x: 10000, y: 20000 }),
+        FOXHOLE_MAP_REGIONS: [{ key: 'WestgateHex' }, { key: 'OriginHex' }],
+        getFoxholeRegionPosition: (region: { key: string }) => ({ x: region.key === 'WestgateHex' ? 10000 : 50000, y: 20000 }),
+        shouldFitFoxholeSpatialRegion, FOXHOLE_REGION_WIDTH: 20_000, FOXHOLE_REGION_HEIGHT: 20_000,
         getFoxholeMapActiveBounds: () => ({ left: 9000, right: 11000, top: 19000, bottom: 21000, width: 2000, height: 2000 }),
         resolveFoxholeMapFitCamera: () => ({ position: { x: 10000, y: 20000 }, scale: 0.25 }),
         useNixieSettingsStore: () => ({ getValueOr() {} }), readFoxholeMapSettings: () => ({ ...settings }),
     });
-    const adapter = factory({ app: { screen: { width: 1000, height: 700 } }, viewport: {}, before: {},
+    const adapter = factory({ app: { screen: { width: 1000, height: 700 } }, viewport: { get center() { return camera; } }, before: {},
         runtime: { projectStore: { settings: {} } }, viewMode: () => mode, nodeCount: () => 17,
         zoom: () => camera.scale, pointer: () => null, interacting: () => false, suppressGrid() {},
+        cameraPose: () => ({ target: { x: camera.x, y: -camera.y } }),
         cameraTo: (position: { x: number; y: number }, scale: number) => {
             moves.push({ position, scale });
             camera = { ...position, scale };
