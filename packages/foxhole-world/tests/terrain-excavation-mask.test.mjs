@@ -40,6 +40,20 @@ test('repeated group movement reuses one small data texture within the eight-slo
  assert.equal(source.destroyed,true);
 });
 
+test('immutable excavation snapshots reuse stationary prisms while moved and removed volumes change the packed grid',t=>{
+ const mask=createTerrainExcavationMask({stableVolumes:true});
+ t.after(()=>mask.destroy());
+ const stationary=prism(-200,-200),outside=prism(2000,2000),first=prism(200,200),moved=prism(205,200);
+ for(const volumes of [[stationary,outside,first],[moved,stationary,outside],[moved],[]]){
+  assert.equal(mask.set(volumes,100),true);
+  const expected=buildExcavationGrid(volumes,100);
+  const actual=new Float32Array(mask.source.resource.buffer);
+  assert.deepEqual(actual.slice(0,expected.length),expected);
+  assert.ok(actual.subarray(expected.length).every(value=>value===0));
+  assert.equal(mask.set([...volumes],100),false);
+ }
+});
+
 test('weather packing retains every snow RGB and roughness byte without changing dimensions or mip sampling',()=>{
  const snow=new Uint8Array([32,64,128,255,17,79,113,255]),mask=new Uint8Array([1,77,3,255,9,199,8,255]);
  const packed=packWeatherSurfacePixels(snow,mask);

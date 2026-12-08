@@ -71,7 +71,8 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
  if(homeRegion){layers=availableLayers(layers);adaptiveTextures=false;}
  if(homePreview)solidMap=true;
  if(solidMap)terrainSurface='plain';
- const provider=await createCompactProvider({baseUrl,entry,solidMap,signal,onProgress,scheduleModelTask,retainCompactAssets,deferTerrainDetail}),{json,binary,zipped,texture}=provider,region=entry.id,root=new Container3D({label:'Foxhole Region '+entry.id,eventMode:'none'}),ownedGeometry=new Set(),ownedMaterial=new Set(),excavationMask=createTerrainExcavationMask(),waterMask=createTerrainExcavationMask({openTop:false});let weatherMaterials=[];const containedWater=new Set(),fireMaterials=new Set();const shellWalls=[];let shellEdgeFlags=[];
+ const provider=await createCompactProvider({baseUrl,entry,solidMap,signal,onProgress,scheduleModelTask,retainCompactAssets,deferTerrainDetail}),{json,binary,zipped,texture}=provider,region=entry.id,root=new Container3D({label:'Foxhole Region '+entry.id,eventMode:'none'}),ownedGeometry=new Set(),ownedMaterial=new Set(),excavationMask=createTerrainExcavationMask({stableVolumes:Boolean(frame)}),waterMask=createTerrainExcavationMask({openTop:false});let weatherMaterials=[];const containedWater=new Set(),fireMaterials=new Set();const shellWalls=[];let shellEdgeFlags=[];
+ const nativeGroundCutouts=new WeakMap();
  // Map assets own their authored LOD; host placed-object simplification must not replace it.
  Object.defineProperty(root,Symbol.for('nixie.spatial.full-detail-root'),{value:true});
  let roads,roadTransitions,waterMat,weatherTextures={},packedWeather,disposed=false,cleaned=false,loading=true,terrainLoaded=false,terrainPreview,terrainChunks,sourceMaxHeight=256,environment,warState=null,sharedActorVisibility,layerFlags=layers,revealedBatches=0;
@@ -154,7 +155,17 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
   setFrustumCulling(enabled){if(frustumCulling===enabled)return;frustumCulling=enabled;setRegionFrustumCulling(root,enabled);if(terrainChunks)terrainChunks.frustumCulling=enabled;scene.metrics.frustumCulling=enabled;},
   setLayers(layers={}){layers=availableLayers(layers);for(const key in layers)if(layers[key]!==layerFlags[key]){catalogLights.invalidate();break;}layerFlags=layers;applyLayers(layers);if(adaptiveStreaming)demand?.setLayers(layers);else if(progressive){let changed=false;for(const key in residentFlags)if(!residentFlags[key]&&layers[key]!==false){residentFlags[key]=true;changed=true;}if(changed)demand?.setLayers(residentFlags);}},
   async whenLayersReady(){await demand?.whenIdle();},
-  setGroundCutouts(volumes){const native=frame?volumes.map(v=>v.map(p=>[(p[0]-frame.x)/frame.scale,p[2]/frame.scale,(p[1]+frame.y)/frame.scale])):volumes;excavationMask.set(native,sourceMaxHeight);},
+  setGroundCutouts(volumes){
+   const native=frame?volumes.map(volume=>{
+    let transformed=nativeGroundCutouts.get(volume);
+    if(!transformed){
+     transformed=volume.map(([x,y,z])=>[(x-frame.x)/frame.scale,z/frame.scale,(y+frame.y)/frame.scale]);
+     nativeGroundCutouts.set(volume,transformed);
+    }
+    return transformed;
+   }):volumes;
+   excavationMask.set(native,sourceMaxHeight);
+  },
   setWaterStencils(triangles){
    const volumes=triangles.map(triangle=>{
     const points=triangle.map(([x,y,z])=>frame?[(x-frame.x)/frame.scale,z/frame.scale,(y+frame.y)/frame.scale]:[x,z,y]);

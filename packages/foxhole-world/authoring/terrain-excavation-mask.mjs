@@ -6,9 +6,7 @@ const GRID=[-1120,-960,32,70],ROWS=60,TEXTURE_WIDTH=256,MAX_TEXELS=131072;
 /** Vertical excavation reaches the surface, retaining the real floor and XY footprint.
  * Raising the structure above the soil still leaves the ground intact beneath it.
  */
-export function buildExcavationGrid(volumes,ceiling,shapes=new Map(),openTop=true){
- const cells=Array.from({length:GRID[3]*ROWS},()=>[]),rows=new Array(cells.length*4).fill(0);
- for(const points of volumes){
+function prepareExcavation(points,shapes,openTop){
   const anchor=points[0],relative=points.map(p=>p.map((v,k)=>v-anchor[k])),shapeKey=JSON.stringify(relative);
   let shape=shapes.get(shapeKey);
   if(!shape){const top=Math.max(...relative.map(p=>p[1]))+1;
@@ -19,16 +17,28 @@ export function buildExcavationGrid(volumes,ceiling,shapes=new Map(),openTop=tru
   }
   const volume={min:shape.min.map((v,k)=>v+anchor[k]),max:shape.max.map((v,k)=>v+anchor[k]),
    planes:shape.planes.map(p=>[p[0],p[1],p[2],p[3]-p[0]*anchor[0]-p[1]*anchor[1]-p[2]*anchor[2]])};
-  if(volume.planes.length<4||volume.max[0]<GRID[0]||volume.min[0]>=GRID[0]+GRID[2]*GRID[3]||volume.max[2]<GRID[1]||volume.min[2]>=GRID[1]+GRID[2]*ROWS)continue;
-  const offset=rows.length/4;
-  rows.push(volume.min[0],volume.min[2],volume.max[0],volume.max[2],volume.planes.length,0,0,0,...volume.planes.flat());
+  if(volume.planes.length<4||volume.max[0]<GRID[0]||volume.min[0]>=GRID[0]+GRID[2]*GRID[3]||volume.max[2]<GRID[1]||volume.min[2]>=GRID[1]+GRID[2]*ROWS)return null;
   const x0=Math.max(0,Math.floor((volume.min[0]-GRID[0])/GRID[2])),x1=Math.min(GRID[3]-1,Math.floor((volume.max[0]-GRID[0])/GRID[2]));
   const z0=Math.max(0,Math.floor((volume.min[2]-GRID[1])/GRID[2])),z1=Math.min(ROWS-1,Math.floor((volume.max[2]-GRID[1])/GRID[2]));
+  return {x0,x1,z0,z1,data:[volume.min[0],volume.min[2],volume.max[0],volume.max[2],volume.planes.length,0,0,0,...volume.planes.flat()]};
+}
+
+function packExcavationGrid(volumes,prepare){
+ const cells=Array.from({length:GRID[3]*ROWS},()=>[]),rows=new Array(cells.length*4).fill(0);
+ for(const points of volumes){
+  const prepared=prepare(points);
+  if(!prepared)continue;
+  const {x0,x1,z0,z1,data}=prepared,offset=rows.length/4;
+  rows.push(...data);
   for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)cells[z*GRID[3]+x].push(offset);
  }
  for(let cell=0;cell<cells.length;cell++){const list=cells[cell];if(!list.length)continue;rows[cell*4]=rows.length/4;rows[cell*4+1]=list.length;for(const offset of list)rows.push(offset,0,0,0);}
  if(rows.length/4>MAX_TEXELS)throw Error('The terrain excavation mask exceeds its storage budget.');
  return new Float32Array(rows);
+}
+
+export function buildExcavationGrid(volumes,ceiling,shapes=new Map(),openTop=true){
+ return packExcavationGrid(volumes,points=>prepareExcavation(points,shapes,openTop));
 }
 
 /** CPU oracle for the exact float32 grid and planes read by both shaders. */
@@ -100,9 +110,17 @@ export function terrainExcavationBit(group='material',textureSlot='groundExcavat
 }
 
 /** Exact float32 bytes in an ordinary RGBA8 slot keep both renderer backends compatible. */
-export function createTerrainExcavationMask({openTop=true}={}){
+export function createTerrainExcavationMask({openTop=true,stableVolumes=false}={}){
  const initialHeight=openTop?128:MAX_TEXELS/TEXTURE_WIDTH;
  let data=new Float32Array(TEXTURE_WIDTH*initialHeight),key='',disposed=false,used=0;const materials=new Set(),shapes=new Map(),info=new Float32Array([TEXTURE_WIDTH,initialHeight,0,0]);
+ const prepared=stableVolumes?new WeakMap():null;
+ let previousVolumes=[],previousCeiling;
+ const prepare=points=>{
+  if(!prepared)return prepareExcavation(points,shapes,openTop);
+  let volume=prepared.get(points);
+  if(volume===undefined){volume=prepareExcavation(points,shapes,openTop);prepared.set(points,volume);}
+  return volume;
+ };
  const source=new BufferImageSource({resource:new Uint8Array(data.buffer),width:TEXTURE_WIDTH,height:initialHeight,format:'rgba8unorm',alphaMode:'no-premultiply-alpha',autoGenerateMipmaps:false,scaleMode:'nearest'}),texture=new Texture({source});
  const uniforms=new UniformGroup({excavationInfo:{value:info,type:'vec4<f32>'}}),group=new BindGroup({0:uniforms,1:source});
  // Water2 computes its normals from wave textures, leaving the base PBR normal slot available.
@@ -110,12 +128,20 @@ export function createTerrainExcavationMask({openTop=true}={}){
  const bit=terrainExcavationBit('material',textureSlot);
  return {bit,nativeBit:terrainExcavationBit('excavation'),group,source,info,
   bind(material){if(openTop){materials.add(material);material.data.excavationInfo=info;}material.textures[textureSlot]=texture;},
-  set(volumes,ceiling){if(disposed)return false;const nextKey=JSON.stringify([volumes,ceiling]);if(key===nextKey)return false;
-   const packed=buildExcavationGrid(volumes,ceiling,shapes,openTop);let height=source.height;while(height*TEXTURE_WIDTH<packed.length)height*=2;
+  set(volumes,ceiling){
+   if(disposed)return false;
+   // Canvas snapshots replace only the moved prisms. Preserve the packed
+   // planes for stationary prisms, even when insertion changes their offsets.
+   if(stableVolumes&&ceiling===previousCeiling&&volumes.length===previousVolumes.length&&volumes.every((volume,i)=>volume===previousVolumes[i]))return false;
+   const nextKey=stableVolumes?'':JSON.stringify([volumes,ceiling]);
+   if(!stableVolumes&&key===nextKey)return false;
+   const packed=packExcavationGrid(volumes,prepare);let height=source.height;while(height*TEXTURE_WIDTH<packed.length)height*=2;
    if(height!==source.height){data=new Float32Array(TEXTURE_WIDTH*height);source.resource=new Uint8Array(data.buffer);source.resize(TEXTURE_WIDTH,height);info[1]=height;uniforms.update();for(const material of materials)material.data.excavationInfo=info;}
-   data.fill(0,0,used);data.set(packed);used=packed.length;source.update();key=nextKey;return true;
+   data.fill(0,0,used);data.set(packed);used=packed.length;source.update();key=nextKey;
+   if(stableVolumes){previousVolumes=volumes.slice();previousCeiling=ceiling;}
+   return true;
   },
   get bytes(){return data.byteLength;},
-  destroy(){if(disposed)return;disposed=true;materials.clear();shapes.clear();group.destroy();uniforms.buffer?.destroy();texture.destroy(true);data=null;}
+  destroy(){if(disposed)return;disposed=true;previousVolumes=[];materials.clear();shapes.clear();group.destroy();uniforms.buffer?.destroy();texture.destroy(true);data=null;}
  };
 }
