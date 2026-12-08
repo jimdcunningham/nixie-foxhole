@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { basename, dirname, resolve, relative, extname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { VisualOutputCache } from './visual-output-cache.mjs';
 import { writeJsonAtomic } from './pipeline-core.mjs';
+import runwayMarkings from '../blender/runway_markings.json' with {type: 'json'};
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 
@@ -44,6 +46,12 @@ export class SpatialDependencies {
     async scene(document) {
         const dependencies = {};
         const add = async (label, file) => { dependencies[label] = file ? [file, hash(await readFile(file))] : null; };
+        if (Object.hasOwn(runwayMarkings.surfaceMaterials, document.structure?.id)) {
+            await add('runway-markings', await this.asset(runwayMarkings.texture));
+            await add('runway-markings-source', fileURLToPath(new URL('../blender/runway_markings.py', import.meta.url)));
+            await add('runway-markings-config', fileURLToPath(new URL('../blender/runway_markings.json', import.meta.url)));
+            if (!dependencies['runway-markings']) throw new Error('Missing runway decal texture: ' + runwayMarkings.texture);
+        }
         const nodes = [...(document.scene?.roots ?? [])];
         for (const node of nodes) {
             if (node.visible === false) continue;

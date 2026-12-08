@@ -13,6 +13,12 @@ export const solidMapColors = Object.freeze({
 // Only map-owned model documents pass through here. Keep material names for
 // geometry grouping, but remove image references before scheduling any decode.
 export function stripMapTextures(document) {
+    // Suppress decal-only meshes when the map is deliberately rendered without textures.
+    for (const node of document.nodes ?? []) {
+        const primitives = document.meshes?.[node.mesh]?.primitives;
+        if (primitives?.length && primitives.every(primitive =>
+            document.materials?.[primitive.material]?.name === 'AirfieldRunway01 Roadlines')) delete node.mesh;
+    }
     delete document.images;
     delete document.textures;
     delete document.samplers;

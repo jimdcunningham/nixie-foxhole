@@ -2,6 +2,7 @@ import { runAssetPublicationCommand } from './scripts/asset-pack-publisher.mjs';
 import { worldRefreshArguments } from './scripts/world-refresh.mjs';
 import { runAssetGenerationStages } from './scripts/asset-generation-stages.mjs';
 import { spatialReferencePackages } from './scripts/spatial-reference-models.mjs';
+import runwayMarkings from './blender/runway_markings.json' with {type: 'json'};
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import nativeFs from 'node:fs';
@@ -342,6 +343,16 @@ if (command === 'refresh') {
         });
         await runDeepAssetCacheExport(assetExportRun, deepExtractionCache, parsedArgs, refreshExecution.onlyIds);
         await commitDeepExtractionCache(deepExtractionCache);
+    } else if (Object.keys(runwayMarkings.surfaceMaterials).some(id =>
+        refreshExecution.onlyIds === null || refreshExecution.onlyIds.includes(id))) {
+        const runwayTexture = path.join(foxwatchOutputRoot, runwayMarkings.texture);
+        if (!nativeFs.existsSync(runwayTexture)) {
+            await run('dotnet', [dllPath, 'extract-ui-assets',
+                ...(getNormalizedValues(parsedArgs, 'pak-path').flatMap(pak => ['--pak-path', pak])),
+                '--path-prefix', runwayMarkings.texture.slice(0, -4) + '.uasset',
+                '--output-dir', foxwatchOutputRoot]);
+            await fs.access(runwayTexture);
+        }
     }
     await runAssetGenerationStages({
         export3D: () => run('node', [path.join(repoRoot, 'tools/foxwatch/scripts/publish-spatial-models.mjs'),

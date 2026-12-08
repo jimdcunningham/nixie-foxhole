@@ -1,0 +1,20 @@
+{
+  "surfaceMaterials": {
+    "aircraftrunwayt1": "AirfieldRunwayT1",
+    "aircraftrunwayt2": "AirfieldRunwayT2"
+  },
+  "blueprint": "War/Content/Blueprints/Structures/Air/BPAircraftRunway",
+  "material": "War/Content/Materials/Decals/AirfieldRunway01",
+  "texture": "War/Content/Textures/Decal/AirfieldDecal01.png",
+  "maskChannel": 2,
+  "opacity": 0.05,
+  "color": [0.760417, 0.760417, 0.760417],
+  "receivers": {
+    "staticmesh": ["Roadlines01", "Roadlines02", "Roadlines03"],
+    "staticmesh1": ["Roadlines04", "Roadlines05", "Roadlines06"],
+    "staticmesh2": ["Roadlines07", "Roadlines08", "Roadlines09"]
+  },
+  "halfExtentsMetres": [1.28, 8.3979386, 10],
+  "localOffsetsCentimetres": [[0, 0, 0], [-0.0007324219, 1679.5863, 0.0004272461], [0.0007324219, -1679.5863, -0.0004272461]],
+  "localRotationsDegrees": [[90, 0, 0], [90, -25.239378, -25.23938], [90, -25.239378, -25.23938]]
+}

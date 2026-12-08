@@ -2,6 +2,30 @@ import {createCatalogLightBudget} from '../runtime/catalog-lights.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';
 import {Container3D,parseGltf,RenderPassBit} from '@pixi/3d';
 import {prepareCatalogWorld,catalogWorldPlacements,selectCatalogWorld,catalogFamilies,catalogBindingFor} from '../authoring/catalog-world-policy.mjs';
+import {stripMapTextures} from '../runtime/solid-map-materials.mjs';
+
+test('map runway follows the live tier and falls back to the authored state', () => {
+    const runwayCatalog = { assets: { aircraftrunwaydestroyed: {}, aircraftrunwayt1: {}, aircraftrunwayt2: {} } };
+    const matrix = [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+    const result = prepareCatalogWorld({ prototypes: [{ name: 'BPAircraftRunwayDestroyed_C/$Catalog',
+        category: 'infrastructure', catalogBinding: { kind: 'fixed', asset: 'aircraftrunwaydestroyed' },
+        placements: [{ actor: 'runway', matrix }] }] }, runwayCatalog);
+    assert.deepEqual(result.assets, ['aircraftrunwaydestroyed', 'aircraftrunwayt1', 'aircraftrunwayt2']);
+    const placements = catalogWorldPlacements(result.world, runwayCatalog);
+    assert.equal(selectCatalogWorld(placements, null).get(0), 'aircraftrunwaydestroyed');
+    assert.equal(selectCatalogWorld(placements, { items: [{ iconType: 92, x: .5, y: .5 }] }).get(0), 'aircraftrunwayt2');
+    assert.equal(selectCatalogWorld(placements, { items: [{ iconType: 92, x: .5, y: .5, flags: 4 }] }).get(0), 'aircraftrunwaydestroyed');
+    assert.equal(selectCatalogWorld(placements, { items: [{ iconType: 91, x: .5, y: .5 }] }).get(0), 'aircraftrunwayt1');
+    assert.equal(selectCatalogWorld(placements, { items: [{ iconType: 92, x: .6, y: .5 }] }).get(0), 'aircraftrunwaydestroyed');
+});
+
+test('solid map suppresses runway decal meshes without removing the runway surface', () => {
+    const model = { nodes: [{ mesh: 0 }, { mesh: 1 }], meshes: [
+        { primitives: [{ material: 0 }] }, { primitives: [{ material: 1 }] },
+    ], materials: [{ name: 'AirfieldRunwayT2' }, { name: 'AirfieldRunway01 Roadlines', alphaMode: 'BLEND' }] };
+    stripMapTextures(model);
+    assert.deepEqual(model.nodes, [{ mesh: 0 }, {}]);
+});
 import {loadRegionCatalog} from '../runtime/load-region-catalog.mjs';
 import {loadWorldModels} from '../authoring/world-models.mjs';
 import {applyRegionFrame} from '../runtime/spatial-frame.mjs';

@@ -5,6 +5,16 @@ import maps from '../src/scene-v2-map-data-node.ts';
 import { renderFoxholePlanningMapIcons } from '../src/scene-v2-map-icons.ts';
 import { renderFoxholePlanningMap } from '../src/scene-v2-map-renderer.ts';
 
+test('runway markers use the preview for their own tier', () => {
+    const region = maps.regions[0]!;
+    for (const [iconType, asset] of [['91', 'aircraftrunwayt1'], ['92', 'aircraftrunwayt2']] as const) {
+        const [node] = renderFoxholePlanningMapIcons(maps, [{
+            ...region, staticIcons: [{ iconType, x: 0.5, y: 0.5 }],
+        }], {}, 25);
+        assert.equal(node?.presentation?.tooltip?.previewResourceId, 'foxhole.map.preview-' + asset);
+    }
+});
+
 test('published static markers respect local categories/blacklists and settled zoom without changing source data', () => {
     const before = structuredClone(maps);
     const all = renderFoxholePlanningMapIcons(maps, maps.regions, {}, 25);

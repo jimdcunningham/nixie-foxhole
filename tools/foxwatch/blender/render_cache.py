@@ -5,6 +5,7 @@ import os
 import struct
 import tempfile
 from urllib.parse import unquote
+from pathlib import Path
 
 SCHEMA_VERSION = 1
 RENDER_SOURCE_FILES = (
@@ -12,7 +13,10 @@ RENDER_SOURCE_FILES = (
     "render_scene_graph.py", "render_scene_transforms.py", "script_bootstrap.py",
     "render_cache.py", "render_readability.py", "render_material_identity.py",
     "road_native_surface.py", "export_scene_rail_bogies.py",
+    "runway_markings.py", "runway_markings.json",
 )
+with Path(__file__).with_name("runway_markings.json").open(encoding="utf-8") as handle:
+    RUNWAY_MARKINGS = json.load(handle)
 
 def content_hash(file_path):
     digest = hashlib.sha256()
@@ -78,6 +82,10 @@ class RenderCache:
         dependencies = {}
         def add(label, file_path):
             dependencies[label] = [os.path.abspath(file_path) if file_path else None, self.hash_input(file_path)]
+
+        if (document.get("structure") or {}).get("id") in RUNWAY_MARKINGS["surfaceMaterials"]:
+            source = RUNWAY_MARKINGS["texture"]
+            add("runway-markings", self.resolve_asset(source))
 
         material_names = set()
         for mesh in (document.get("assets") or {}).get("meshes") or []:

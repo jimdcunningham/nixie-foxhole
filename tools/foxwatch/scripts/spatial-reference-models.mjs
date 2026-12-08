@@ -1,3 +1,5 @@
+import runwayMarkings from '../blender/runway_markings.json' with {type: 'json'};
+
 const referenceMeshes = {
     // These base pickups have no static mesh assigned to their extracted scene.
     // Use the native crate and fuel-can meshes used by their physical counterparts.
@@ -22,7 +24,8 @@ export function spatialReferencePackages(onlyIds) {
     return {
         meshPackagePaths: packages({ ...referenceMeshes, tankstopsplinet3: 'War/Content/Meshes/Pickups/TankStopT3_3.glb' })
             .concat(includes('tankstopsplinet3') ? ['War/Content/Meshes/Pickups/TankStopT3_4'] : []),
-        texturePackagePaths: packages({ ...referenceIcons, oilfield: oilDecalMask }),
+        texturePackagePaths: packages({ ...referenceIcons, oilfield: oilDecalMask })
+            .concat(Object.keys(runwayMarkings.surfaceMaterials).some(includes) ? [runwayMarkings.texture.slice(0, -4)] : []),
     };
 }
 

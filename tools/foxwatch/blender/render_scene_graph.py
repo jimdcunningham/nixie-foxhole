@@ -22,6 +22,7 @@ from render_scene_common import (
     set_scene_background_transparency,
 )
 from render_scene_transforms import node_transform, unreal_scene_location_centimeters_to_blender
+from runway_markings import add_runway_markings
 
 
 def compose_attachment_world_matrix(parent_object, parent_bone_name, local_transform):
@@ -389,6 +390,7 @@ def instantiate_node(node_document, collection, mesh_assets_by_id, search_roots,
                 material_sidecar_name_overrides=material_sidecar_name_overrides,
             )
             apply_pose_to_imported_objects(imported_objects, resolve_node_pose_document(node_document, scene_variant))
+            add_runway_markings(node_document["id"], node_object, imported_objects, collection, search_roots)
             imported_armature = next((obj for obj in imported_objects if obj.type == "ARMATURE"), None)
         else:
             print(
