@@ -13,6 +13,7 @@ import {
 import { createFoxholeSceneV2AssetMetadata, type FoxholeSceneV2AssetMetadata } from '../src/scene-v2-asset-metadata.ts';
 import { listFoxholeSceneV2Products } from '../src/scene-v2-products.ts';
 import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
+import foxholeSceneV2Assets from '#foxhole-scene-v2-assets';
 
 const transform = (x = 0, y = 0, rotation = 0) => ({ ownerId: 'nixie.core', componentId: 'transform', version: 1,
     definitionAvailable: true, data: { x, y, rotation, scaleX: 1, scaleY: 1 } });
@@ -47,6 +48,29 @@ test('structure overlap uses transformed authored footprints but permits shared 
         { contractVersion: 1, entities: [subject, overlapping] }, assets).overlapEntityIds, ['overlapping']);
     assert.deepEqual(resolveFoxholeStructurePlacement(subject,
         { contractVersion: 1, entities: [subject, adjacent] }, assets).overlapEntityIds, []);
+});
+
+test('diagonally snapped bunker corners can share a wall without overlapping', () => {
+    const assets = foxholeSceneV2Assets;
+    const left = entity('left', 'fortcornert3', 9653.403853040392, 3581.2833972259505, Math.PI / 6);
+    const right = entity('right', 'fortcornert3', 9670.556799050828, 3645.299063236387, -5 * Math.PI / 6);
+    const entities = [left, right];
+    const context = { contractVersion: 1 as const, entities };
+    assert.deepEqual(resolveFoxholeStructurePlacement(left, context, assets).overlapEntityIds, ['right']);
+    for (const [source, target] of [[left, right], [right, left]] as const) {
+        const socket = 'FortCornerCommonSockets:AngleFortSocket';
+        source.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'socket-attachments',
+            version: 1, definitionAvailable: true, data: {
+                attachments: [{ localSocketName: socket, targetSocketName: socket, targetEntityId: target.entityId }],
+            } });
+        source.revision++;
+    }
+    for (const corner of entities) {
+        assert.deepEqual(resolveFoxholeStructurePlacement(corner, context, assets).overlapEntityIds, []);
+    }
+    right.components.find(component => component.componentId === 'transform')!.data.y = 3640;
+    right.revision++;
+    assert.deepEqual(resolveFoxholeStructurePlacement(left, context, assets).overlapEntityIds, ['right']);
 });
 
 test('foundation requirements accept full support across adjacent foundations and reject overhang', () => {

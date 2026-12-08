@@ -4,9 +4,10 @@ import type {
     NixieSpatialPlanV1,
     NixieExtensionRenderNodeV1,
 } from '@nixiejs/extension-sdk/scene-v2';
-import { resolveFoxholeSceneV2WorldMatrices } from './scene-v2-attachments.ts';
+import { resolveFoxholeSceneV2WorldMatrices, transformFoxholeSceneV2Point } from './scene-v2-attachments.ts';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import {
+    FOXHOLE_BOARD_UNITS_PER_METRE,
     foxholeFootprintPolygons,
     foxholePointInPolygon,
     foxholePolygonArea,
@@ -14,6 +15,7 @@ import {
 } from './scene-v2-footprints.ts';
 import type { FoxholeSceneV2Point } from './scene-v2-footprints.ts';
 import { FOXHOLE_STRUCTURE_RENDER_LANES, foxholeRenderLane } from './render-lanes.ts';
+import { createFoxholeConnectedCornerFootprint } from './structure-floor-mask.ts';
 
 export const FOXHOLE_PLACEMENT_WARNING_SETTING_ID = 'nixie.foxhole-planner.debug.placementWarnings';
 
@@ -42,6 +44,17 @@ function entityAsset(
 
 function isSpline(entity: NixieComponentEntitySnapshotV1): boolean {
     return Boolean(componentData(entity, 'nixie.foxhole-planner', 'spline-connector'));
+}
+
+const isCornerAngleSocket = (name: unknown) => typeof name === 'string' && /(?:^|:)AngleFortSocket$/i.test(name);
+
+function hasConnectedCorner(entity: NixieComponentEntitySnapshotV1, entityIds: ReadonlySet<string>): boolean {
+    const attachments = componentData(entity, 'nixie.foxhole-planner', 'socket-attachments')?.attachments;
+    return Array.isArray(attachments) && attachments.some(attachment =>
+        attachment && typeof attachment === 'object' && !Array.isArray(attachment)
+        && isCornerAngleSocket(attachment.localSocketName ?? attachment.socketName) && isCornerAngleSocket(attachment.targetSocketName)
+        && typeof attachment.targetEntityId === 'string' && attachment.targetEntityId !== entity.entityId
+        && entityIds.has(attachment.targetEntityId));
 }
 
 function requiresFoundationSupport(asset: FoxholeSceneV2AssetMetadata | undefined): boolean {
@@ -139,13 +152,22 @@ function resolvePlacementScene(
         return cached.states;
     }
     const matrices = resolveFoxholeSceneV2WorldMatrices(context);
+    const entityIds = new Set(context.entities.map(entity => entity.entityId));
     const entries: FoxholePlacementSceneEntry[] = context.entities.map(entity => {
         const asset = entityAsset(entity, metadata);
         const world = matrices.get(entity.entityId);
         const spline = isSpline(entity);
-        const footprints = asset && world && !asset.isVehicle && !asset.isItem && !spline
-            ? foxholeFootprintPolygons(asset, world)
-            : [];
+        let footprints: FoxholeSceneV2Point[][] = [];
+        if (asset && world && !asset.isVehicle && !asset.isItem && !spline) {
+            // Snapped corners share a diagonal wall inside their square build footprints.
+            const angle = hasConnectedCorner(entity, entityIds) && asset.buildSockets?.find(socket => isCornerAngleSocket(socket.name));
+            const corner = angle
+                ? createFoxholeConnectedCornerFootprint(asset.codeName, 5 * FOXHOLE_BOARD_UNITS_PER_METRE, angle.x + angle.y)
+                : [];
+            footprints = corner.length
+                ? [corner.map(point => transformFoxholeSceneV2Point(world, point.x, point.y))]
+                : foxholeFootprintPolygons(asset, world);
+        }
         return {
             entity,
             asset,
