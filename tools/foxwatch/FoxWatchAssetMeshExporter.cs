@@ -2461,28 +2461,59 @@ public sealed partial class FoxWatchAssetMeshExporter
     internal List<double[]> ReadWaterStencilTriangles(string assetPath, System.Numerics.Vector3 scale,
         System.Numerics.Quaternion rotation, System.Numerics.Vector3 offset)
     {
-        System.Numerics.Vector3[] positions;
-        uint[] indices;
         if (string.IsNullOrWhiteSpace(assetPath) || assetPath.EndsWith("/Cube.uasset", StringComparison.OrdinalIgnoreCase))
         {
             // The Blueprint defaults to Engine/BasicShapes/Cube. Its upper face is the water mask.
-            positions = [new(-50, -50, 50), new(50, -50, 50), new(50, 50, 50), new(-50, 50, 50)];
-            indices = [0, 1, 2, 0, 2, 3];
-        }
-        else
-        {
-            var packagePath = ResolvePackagePath(assetPath);
-            if (string.IsNullOrWhiteSpace(packagePath)) return [];
-            EnsureMounted();
-            var mesh = FileProvider.LoadPackage(packagePath).GetExports().OfType<UStaticMesh>().FirstOrDefault();
-            if (mesh == null || !MeshConverter.TryConvert(mesh, out var converted)) return [];
-            using var source = converted;
-            var lod = source.LODs.FirstOrDefault(candidate => !candidate.SkipLod);
-            if (lod?.Verts == null || lod.Indices == null) return [];
-            positions = lod.Verts.Select(v => new System.Numerics.Vector3(v.Position.X, v.Position.Y, v.Position.Z)).ToArray();
-            indices = lod.Indices.Value.ToArray();
+            return ProjectMeshTriangles([new(-50, -50, 50), new(50, -50, 50), new(50, 50, 50), new(-50, 50, 50)],
+                [0, 1, 2, 0, 2, 3], scale, rotation, offset);
         }
 
+        return ReadProjectedMeshTriangles(assetPath, scale, rotation, offset);
+    }
+
+    private string? _defaultLandscapeCullMeshPath;
+
+    internal List<double[]> ReadLandscapeCullTriangles(string assetPath, System.Numerics.Vector3 scale,
+        System.Numerics.Quaternion rotation, System.Numerics.Vector3 offset)
+    {
+        if (string.IsNullOrWhiteSpace(assetPath))
+        {
+            _defaultLandscapeCullMeshPath ??= ResolveDefaultLandscapeCullMeshPath();
+            assetPath = _defaultLandscapeCullMeshPath;
+        }
+
+        return ReadProjectedMeshTriangles(assetPath, scale, rotation, offset)
+            .Select(triangle => new[] { triangle[0], triangle[1], triangle[3], triangle[4], triangle[6], triangle[7] })
+            .ToList();
+    }
+
+    private string ResolveDefaultLandscapeCullMeshPath()
+    {
+        var path = ResolvePackagePath("War/Content/Blueprints/Culling/BPLandscapeCullStaticMeshComponent.uasset");
+        if (path == null) return string.Empty;
+        var component = FileProvider.LoadPackage(path).GetExports()
+            .FirstOrDefault(export => export.Name == "Default__BPLandscapeCullStaticMeshComponent_C");
+        return component == null ? string.Empty : GetReferencedPackagePath(component, "StaticMesh");
+    }
+
+    private List<double[]> ReadProjectedMeshTriangles(string assetPath, System.Numerics.Vector3 scale,
+        System.Numerics.Quaternion rotation, System.Numerics.Vector3 offset)
+    {
+        if (string.IsNullOrWhiteSpace(assetPath)) return [];
+        var packagePath = ResolvePackagePath(assetPath);
+        if (string.IsNullOrWhiteSpace(packagePath)) return [];
+        var mesh = FileProvider.LoadPackage(packagePath).GetExports().OfType<UStaticMesh>().FirstOrDefault();
+        if (mesh == null || !MeshConverter.TryConvert(mesh, out var converted)) return [];
+        using var source = converted;
+        var lod = source.LODs.FirstOrDefault(candidate => !candidate.SkipLod);
+        if (lod?.Verts == null || lod.Indices == null) return [];
+        var positions = lod.Verts.Select(v => new System.Numerics.Vector3(v.Position.X, v.Position.Y, v.Position.Z)).ToArray();
+        return ProjectMeshTriangles(positions, lod.Indices.Value.ToArray(), scale, rotation, offset);
+    }
+
+    private static List<double[]> ProjectMeshTriangles(System.Numerics.Vector3[] positions, uint[] indices,
+        System.Numerics.Vector3 scale, System.Numerics.Quaternion rotation, System.Numerics.Vector3 offset)
+    {
         var transformed = positions.Select(v => System.Numerics.Vector3.Transform(v * scale, rotation) + offset).ToArray();
         var result = new List<double[]>();
         for (var i = 0; i + 2 < indices.Length; i += 3)

@@ -1039,12 +1039,10 @@ function renderFoxholeSceneV2EntityPlan(
     const modelClips = structuralModelClips(assetMetadata, occupiedTags);
     if (modelClips.length) placementSpatial = { contractVersion: 1, supplementModel: true, nodes: placementSpatial?.nodes ?? [],
         ...placementSpatial, modelClips };
-    const groundCutouts = appearance.packaged ? [] : structuralGroundCutouts(assetMetadata, occupiedTags);
     if (!appearance.packaged && !appearance.destroyed && assetMetadata.waterStencils?.length) {
         const waterStencils = foxholeModelWaterStencils(assetMetadata);
         placementSpatial = { contractVersion: 1, supplementModel: true, nodes: [], ...placementSpatial, waterStencils };
     }
-    if (groundCutouts.length) placementSpatial = { contractVersion: 1, supplementModel: true, nodes: [], ...placementSpatial, groundCutouts };
     // A saved asset may predate its model or have an obsolete model from a tier change.
     const boundModel = entity.components.find(component => component.ownerId === 'nixie.foxhole-planner'
         && component.componentId === 'model' && component.definitionAvailable);
@@ -1061,11 +1059,17 @@ function renderFoxholeSceneV2EntityPlan(
     } else if (needsBaseModel) {
         placementSpatial = { contractVersion: 1, supplementModel: true, nodes: [], ...placementSpatial, model: baseModel ?? null };
     }
+    const destroyedAsset = appearance.destroyed && assetMetadata.destroyedAssetId
+        ? assetMetadataById[assetMetadata.destroyedAssetId] : undefined;
     if (appearance.destroyed && !appearance.packaged) {
-        const destroyedModel = assetMetadata.destroyedAssetId ? assetMetadataById[assetMetadata.destroyedAssetId]?.model : undefined;
+        const destroyedModel = destroyedAsset?.model;
         placementSpatial = { contractVersion: 1, supplementModel: true, nodes: [],
             model: destroyedModel ? getFoxholeSceneV2ModelComponentData(destroyedModel) : null };
     }
+    const cutoutAsset = destroyedAsset?.model && destroyedAsset.landscapeCullTriangles?.length ? destroyedAsset : assetMetadata;
+    const groundCutouts = appearance.packaged || (appearance.destroyed && cutoutAsset === assetMetadata)
+        ? [] : structuralGroundCutouts(cutoutAsset, occupiedTags);
+    if (groundCutouts.length) placementSpatial = { contractVersion: 1, supplementModel: true, nodes: [], ...placementSpatial, groundCutouts };
     const firingVolumes = renderFoxholeStructureFiringVolumes(assetMetadata, settings ?? {}, appearance);
     if (firingVolumes.length) {
         placementSpatial = { contractVersion: 1, supplementModel: true, nodes: [], ...placementSpatial, volumes: firingVolumes };

@@ -259,6 +259,20 @@ function normalizeLandscapeHoles(value: unknown): NonNullable<FoxholeSceneV2Asse
     }).slice(0, 32);
 }
 
+function normalizeLandscapeCullTriangles(value: unknown): number[][] {
+    if (!Array.isArray(value) || value.length > 32) return [];
+    const triangles: number[][] = [];
+    for (const triangle of value) {
+        if (!Array.isArray(triangle) || triangle.length !== 6
+            || !triangle.every(coordinate => typeof coordinate === 'number' && Number.isFinite(coordinate)
+                && Math.abs(coordinate) <= 1_000_000)) return [];
+        const [ax, ay, bx, by, cx, cy] = triangle as [number, number, number, number, number, number];
+        if (Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) < .01) return [];
+        triangles.push(triangle.map(coordinate => coordinate * .32));
+    }
+    return triangles;
+}
+
 export interface FoxholeSceneV2AssetMetadata {
     contactShadows?: Record<string, Omit<import('../../../extensions/foxhole-planner/src/contact-shadow.ts').FoxholeContactShadowProjection, 'textureUrl'> & { resourceId: string; }>;
 
@@ -277,6 +291,7 @@ export interface FoxholeSceneV2AssetMetadata {
     lineOfSightPolygons?: Array<{ shape: number[]; }>;
     structureVolumes?: FoxholeSceneV2StructureVolume[];
     waterStencils?: number[][];
+    landscapeCullTriangles?: number[][];
     landscapeHoles?: Array<{ shape: 'ellipse' | 'octagon' | 'box'; x: number; y: number; z: number; width: number; length: number; height: number; rotation: number }>;
     /** Authored Foxhole build footprint polygons in metres from the asset origin. */
     footprintPolygons?: FoxholeFootprintPolygon[];
@@ -544,6 +559,7 @@ export interface PublishedFoxholeAssetForSceneV2 {
     spotlights?: unknown[];
     structureVolumes?: unknown[];
     waterStencils?: unknown[];
+    landscapeCullTriangles?: unknown[];
     bIsBuiltOnFoundation?: boolean;
     bIsBuiltOnLandscape?: boolean;
     vehicleSeats?: unknown[];
@@ -1068,6 +1084,7 @@ export function createFoxholeSceneV2AssetMetadata(
             }
             : undefined;
         const landscapeHoles = normalizeLandscapeHoles(asset.structureVolumes);
+        const landscapeCullTriangles = normalizeLandscapeCullTriangles(asset.landscapeCullTriangles);
         const waterStencils = (asset.waterStencils ?? []).flatMap(triangle => {
             if (!Array.isArray(triangle) || triangle.length !== 9
                 || !triangle.every(value => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1_000_000)) return [];
@@ -1091,6 +1108,7 @@ export function createFoxholeSceneV2AssetMetadata(
             lineOfSightPolygons: normalizeFoxholeSceneV2LineOfSightPolygons(asset.lineOfSightPolygons),
             structureVolumes: normalizeFoxholeSceneV2StructureVolumes(asset.structureVolumes, asset.connector?.configs ?? asset.connector?.componentConfigs),
             ...(landscapeHoles.length ? { landscapeHoles } : {}),
+            ...(landscapeCullTriangles.length ? { landscapeCullTriangles } : {}),
             ...(waterStencils.length ? { waterStencils } : {}),
             footprintPolygons: asset.footprintPolygons ?? [],
             foundationBuildSurfaces: normalizeFoundationBuildSurfaces(asset.foundationBuildSurfaces),

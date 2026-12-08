@@ -1848,6 +1848,7 @@ function compactStructure(value) {
         selectionPolygons: [],
         structureVolumes: [],
         waterStencils: [],
+        landscapeCullTriangles: [],
         vehicleSeats: [],
         spotlights: [],
         fuelTanks: [],

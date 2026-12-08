@@ -6,6 +6,9 @@ import assets from '../src/scene-v2-assets-node.ts';
 import { structuralGroundCutouts } from '../src/scene-v2-ground-cutouts.ts';
 import { renderSpatialTrench } from '../src/scene-v2-spatial-trench.ts';
 import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
+import { createFoxholeSceneV2AssetMetadata } from '../src/scene-v2-asset-metadata.ts';
+
+const landscapeHole = { category: 'landscapeHoleBox', x: 0, y: 0, z: 0, width: 300, length: 300, height: 100 };
 
 const area = (cuts: ReturnType<typeof structuralGroundCutouts>) => cuts.reduce((sum, {polygon:p}) => sum + Math.abs(p.reduce((v,x,i) => i%2 ? v : v+x*p[(i+3)%p.length]!-p[(i+2)%p.length]!*p[i+1]!,0))/2,0);
 test('ground openings use native floor shapes and occupied approaches without projection padding', () => {
@@ -24,11 +27,35 @@ test('ground openings use native floor shapes and occupied approaches without pr
         parseNixieSpatialPlanV1({contractVersion:1,supplementModel:true,nodes:[],groundCutouts});
     }
     assert.deepEqual(structuralGroundCutouts(assets.facilityrefineryoil!,new Set()),[]);
-    const planarBunker = { ...assets.fortt3!, model: undefined };
+    const planarBunker = { ...assets.fortt3!, model: undefined, landscapeCullTriangles: undefined,
+        landscapeHoles: [{ ...landscapeHole, shape: 'box' as const, rotation: 0 }] };
     assert.deepEqual(structuralGroundCutouts(planarBunker, new Set()), [{
         polygon: [-96, -96, 96, -96, 96, 96, -96, 96], minZ: -32, maxZ: 32,
     }]);
     assert.deepEqual(structuralGroundCutouts({ ...planarBunker, landscapeHoles: undefined }, new Set()), []);
+});
+
+test('destroyed bunkers clip to the authored landscape mesh while retaining the overlap depth', () => {
+    // LOD0 triangles extracted by FoxWatch from the game PAK, in authored centimetres.
+    const garrison = [[275, 275, 275, -275, -275, 275], [-275, 275, 275, -275, -275, -275]];
+    const corner = [
+        [-296.179931640625, -282.02008056640625, -296.1800842285156, 307.9799499511719, -30.680078506469727, 307.9800109863281],
+        [-30.680078506469727, 307.9800109863281, 293.8199768066406, -22.419944763183594, -296.179931640625, -282.02008056640625],
+        [293.820068359375, -282.01995849609375, -296.179931640625, -282.02008056640625, 293.8199768066406, -22.419944763183594],
+    ];
+    const manifest = createFoxholeSceneV2AssetMetadata({ assets: [
+        { id: 'atgunait3destroyed', isDestroyed: true, landscapeCullTriangles: garrison },
+        { id: 'fortcornerdestroyedt3', isDestroyed: true, landscapeCullTriangles: corner },
+        { id: 'invalid-mask', landscapeCullTriangles: [...garrison, [0, 0, 1, 1, 2, 2]] },
+    ].map(asset => ({ ...asset, sprite: { width: 128, height: 128 }, structureVolumes: [landscapeHole] })) });
+    for (const [id, triangles] of [['atgunait3destroyed', garrison], ['fortcornerdestroyedt3', corner]] as const) {
+        const groundCutouts = structuralGroundCutouts(manifest.assets[id]!, new Set());
+        assert.deepEqual(parseNixieSpatialPlanV1({ contractVersion: 1, nodes: [], groundCutouts }).groundCutouts,
+            triangles.map(triangle => ({ polygon: triangle.map(coordinate => coordinate * .32), minZ: -32, maxZ: 32 })));
+    }
+    assert.equal(area(structuralGroundCutouts(manifest.assets.atgunait3destroyed!, new Set())), 176 ** 2);
+    assert.ok(area(structuralGroundCutouts(manifest.assets.fortcornerdestroyedt3!, new Set())) < 176 ** 2);
+    assert.equal(area(structuralGroundCutouts(manifest.assets['invalid-mask']!, new Set())), 192 ** 2);
 });
 test('radar bunker interiors use the same ground opening as the Tier 3 bunker', () => {
     const expected = structuralGroundCutouts(assets.fortt3!, new Set());

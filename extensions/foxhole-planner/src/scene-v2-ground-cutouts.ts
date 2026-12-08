@@ -3,10 +3,16 @@ import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import { createFoxholeStructureFloorMaskPoints, createFoxholeTrenchEmplacementMaskPolygons, isFoxholeTrenchEmplacementCodeName } from './structure-floor-mask.ts';
 import { triangulateStructureRegion } from './scene-v2-structural-clips.ts';
 
-/** Match authored floor footprints, never the padded projection's image bounds. */
+/** Use native culling meshes for static models and socket-aware openings for assembled structures. */
 export function structuralGroundCutouts(asset: FoxholeSceneV2AssetMetadata, occupied: ReadonlySet<string>): NonNullable<NixieSpatialPlanV1['groundCutouts']> {
     const floor = asset.renderLayers.floor ?? asset.renderLayers.floormesh ?? {width:160,height:160,offsetX:0,offsetY:0};
     if (!asset.model?.structuralProfile && asset.landscapeHoles?.length) {
+        if (asset.landscapeCullTriangles?.length) {
+            // The mask mesh defines the visual outline. The overlap volumes provide the vertical range for terrain intersection.
+            const minZ = Math.min(...asset.landscapeHoles.map(hole => hole.z - hole.height)) * .32;
+            const maxZ = Math.max(...asset.landscapeHoles.map(hole => hole.z + hole.height)) * .32;
+            return asset.landscapeCullTriangles.map(polygon => ({ polygon, minZ, maxZ }));
+        }
         return asset.landscapeHoles.map(hole => {
             const sides = hole.shape === 'octagon' ? 8 : 16;
             const outline = hole.shape === 'box' ? [[-1, -1], [1, -1], [1, 1], [-1, 1]]

@@ -1084,6 +1084,8 @@ public partial class FoxWatchManifestAssetExtractor
                 FoundationBuildSurfaces = categoryId == "foundation" ? ExtractFoundationBuildSurfaces(objects, blueprint) : null,
                 StructureVolumes = structureVolumes,
                 WaterStencils = ExtractWaterStencils(blueprint),
+                LandscapeCullTriangles = structureVolumes.Any(volume => volume.Category?.StartsWith("landscapeHole", StringComparison.Ordinal) == true)
+                    ? ExtractLandscapeCullTriangles(blueprint) : [],
                 VehicleSeats = vehicleSeats,
                 Spotlights = spotlights,
                 FuelTanks = fuelTanks,
@@ -3593,6 +3595,11 @@ public partial class FoxWatchManifestAssetExtractor
             if (preferredStructure.WaterStencils.Count == 0 && supplementalStructure.WaterStencils.Count > 0)
             {
                 preferredStructure.WaterStencils = supplementalStructure.WaterStencils;
+            }
+
+            if (preferredStructure.LandscapeCullTriangles.Count == 0)
+            {
+                preferredStructure.LandscapeCullTriangles = supplementalStructure.LandscapeCullTriangles;
             }
 
             if (preferredStructure.Ranges.Count == 0 && supplementalStructure.Ranges.Count > 0)
@@ -9287,6 +9294,27 @@ public partial class FoxWatchManifestAssetExtractor
                     (float)(ParseVectorValue(scaleText, "y") ?? 1), (float)(ParseVectorValue(scaleText, "z") ?? 1));
                 var offset = new Vector3((float)transform.X, (float)transform.Y, (float)transform.Z);
                 triangles.AddRange(_meshAssetExporter!.ReadWaterStencilTriangles(reference.MeshPath, scale, transform.Rotation, offset));
+            }
+            return triangles;
+        }
+
+        private List<double[]> ExtractLandscapeCullTriangles(UBlueprintGeneratedClass blueprint)
+        {
+            var references = InspectStructureComponentReferences(blueprint);
+            var triangles = new List<double[]>();
+            foreach (var reference in references.Where(reference => string.Equals(reference.ComponentType,
+                "BPLandscapeCullStaticMeshComponent_C", StringComparison.OrdinalIgnoreCase))
+                .DistinctBy(reference => reference.ComponentName, StringComparer.OrdinalIgnoreCase))
+            {
+                var transform = ResolveComponentReferenceTransform(reference, references);
+                var scaleText = string.IsNullOrEmpty(reference.AbsoluteScale) ? reference.RelativeScale : reference.AbsoluteScale;
+                var scale = new Vector3((float)(ParseVectorValue(scaleText, "x") ?? 1),
+                    (float)(ParseVectorValue(scaleText, "y") ?? 1), (float)(ParseVectorValue(scaleText, "z") ?? 1));
+                var offset = new Vector3((float)transform.X, (float)transform.Y, (float)transform.Z);
+                var meshTriangles = _meshAssetExporter!.ReadLandscapeCullTriangles(reference.MeshPath, scale, transform.Rotation, offset);
+                // Never publish a partial mask when a component is missing or the mesh exceeds the Scene V2 budget.
+                if (meshTriangles.Count == 0 || triangles.Count + meshTriangles.Count > 32) return [];
+                triangles.AddRange(meshTriangles);
             }
             return triangles;
         }
