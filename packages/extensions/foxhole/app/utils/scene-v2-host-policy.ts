@@ -100,6 +100,11 @@ export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
     },
     spline: {
         componentId: 'spline-connector', version: 1,
+        hasLocalPlacementPreview(data) {
+            return typeof data.foxholeKey === 'string' && data.foxholeKey !== 'powerline'
+                && !data.startAttachmentNodeId && !data.endAttachmentNodeId
+                && !data.startFixedRailEnd && !data.endFixedRailEnd;
+        },
         readHandlePolicy(data) {
             if (typeof data.foxholeKey !== 'string') return null;
             for (const field of ['maxRadius', 'maxBuffer', 'curveT', 'maxTargetAngleDeg', 'maxArcAngleDeg']) {

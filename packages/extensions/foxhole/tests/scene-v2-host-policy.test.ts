@@ -17,6 +17,17 @@ test('Planner spline parameters become private handle policy without rewriting t
     assert.deepEqual(data, { foxholeKey: 'facilitypipe', maxBuffer: 20, curveT: 0.5 });
 });
 
+test('detached railway, road, and pipe previews can move without rebuilding local geometry', () => {
+    const canReuse = foxholeSceneV2HostPolicy.spline!.hasLocalPlacementPreview!;
+    for (const foxholeKey of ['railtrackspline', 'smallrailtracksplinefoundation', 'facilityroad', 'facilitypipe',
+        'facilitypipeoverhead', 'facilitypipeunderground']) {
+        assert.equal(canReuse({ foxholeKey }), true, foxholeKey);
+    }
+    assert.equal(canReuse({ foxholeKey: 'powerline' }), false);
+    assert.equal(canReuse({ foxholeKey: 'facilitypipe', startAttachmentNodeId: 'junction' }), false);
+    assert.equal(canReuse({ foxholeKey: 'railtrackspline', endFixedRailEnd: { regionId: 'fixed' } }), false);
+});
+
 test('legacy lamp translation remains available outside the Scene V2 host', async () => {
     const { registerFoxholeSceneV2HostPolicy } = await import('../app/utils/scene-v2-host-policy.ts');
     const { resolveNixieInternalModelLightHints } = await import('#nixie-internal/desktop-extensions/internal-scene-v2-adapters.ts');
