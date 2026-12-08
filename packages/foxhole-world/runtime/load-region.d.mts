@@ -38,7 +38,7 @@ export interface BakedRegion {
     createRoadTour?(): Promise<{ state: string; speed: number; view: string; viewStyle: string; pose: { position: number[]; target: number[]; }; start(pose: { position: number[]; target: number[]; }): boolean; next(pose: { position: number[]; target: number[]; }): boolean; pause(): void; stop(): void; update(seconds: number): { position: number[]; target: number[]; }; snapshot(): Record<string, unknown>; }>;
     mapAssetsAt?(x: number, y: number): string[];
     sampleGround?(x: number, y: number): number | null;
-    sampleWater?(x: number, y: number): number | null;
+    sampleWater?(x: number, y: number, minimum?: number): number | null;
     groundHeightRange?(minX: number, minY: number, maxX: number, maxY: number, terrainEnabled?: boolean, waterEnabled?: boolean):
         { min: number; max: number; } | null | undefined;
     setWaterStencils?(triangles: readonly (readonly (readonly number[])[])[]): void;

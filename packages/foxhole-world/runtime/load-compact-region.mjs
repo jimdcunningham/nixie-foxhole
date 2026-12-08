@@ -178,7 +178,16 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
    });
    waterMask.set(volumes,0);
   },
-  sampleWater(x,y){if(disposed||!sampleWater||layerFlags.water===false)return null;const nx=frame?(x-frame.x)/frame.scale:x,nz=frame?-(y-frame.y)/frame.scale:y;if(Math.abs(nz)>945||Math.abs(nx)+Math.abs(nz)*.577777778>1092)return null;const height=sampleWater(nx,nz);return height===null?null:height*(frame?.scale||1);},
+  sampleWater(x,y,minimum=-Infinity){
+   if(disposed||!sampleWater||layerFlags.water===false)return null;
+   const scale=frame?.scale||1,nx=frame?(x-frame.x)/scale:x,nz=frame?-(y-frame.y)/scale:y;
+   if(Math.abs(nz)>945||Math.abs(nx)+Math.abs(nz)*.577777778>1092)return null;
+   const localMinimum=scale>0?minimum/scale:-Infinity;
+   const pad=Number.isFinite(localMinimum)?8*Number.EPSILON*Math.max(1,Math.abs(localMinimum)):0;
+   const height=sampleWater(nx,nz,localMinimum-pad);
+   const worldHeight=height===null?null:height*scale;
+   return worldHeight!==null&&worldHeight>minimum?worldHeight:null;
+  },
   get waterMaximum() {
    if (disposed || !sampleWater || layerFlags.water === false) return -Infinity;
    // The triangle sampler tolerates small roundoff outside triangle edges.
@@ -331,7 +340,7 @@ async function loadRoads(seamsReady,ctx){
     if(deferTerrainDetail){
      let previewSampler;
      const prepareSampler = () => previewSampler ??= waterSurfaceSampler(parsed.view(0),parsed.view(2));
-     sample = (x, z) => prepareSampler()(x, z);
+     sample = (x, z, minimum) => prepareSampler()(x, z, minimum);
      sample.heightRange = (x0, z0, x1, z1) => prepareSampler().heightRange(x0, z0, x1, z1);
      sourceMaxHeight=parsed.json.accessors[0].max[1];
      terrainLoaded=true;

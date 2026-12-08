@@ -38,13 +38,25 @@ test('water ranges cover interpolated and overlapping heights across bins', () =
  assert.equal(sample.heightRange(0, 0, 4, 4), null);
 });
 
+test('water bins skip low triangles while preserving the highest qualifying surface', () => {
+ const points = new Float32Array([0, 2, 0, 20, 3, 0, 0, 4, 20, 0, 7, 0, 20, 8, 0, 0, 9, 20]);
+ const sample = waterSurfaceSampler(points, new Uint32Array([0, 1, 2, 3, 4, 5]));
+ const height = sample(3, 4);
+ assert.ok(height > 7);
+ assert.equal(sample(3, 4, 6), height);
+ assert.equal(sample(3, 4, height), null);
+ assert.equal(sample(3, 4, 12), null);
+});
 
 test('regional water samples follow the board frame, layer visibility and disposal',()=>{
  const source=readFileSync(new URL('../runtime/load-compact-region.mjs',import.meta.url),'utf8');
- const method=source.match(/  sampleWater\(x,y\)\{[^\n]+\},/)[0].trim().slice(0,-1);
- const calls=[],state={disposed:false,frame:{x:1000,y:-500,scale:32},layerFlags:{},sampleWater:(x,z)=>{calls.push([x,z]);return 5;}};
+ const method=source.match(/  sampleWater\(x,y,minimum=-Infinity\)\{[\s\S]*?\n  \},/)[0].trim().slice(0,-1);
+ const calls=[],state={disposed:false,frame:{x:1000,y:-500,scale:32},layerFlags:{},sampleWater:(x,z,minimum)=>{calls.push([x,z,minimum]);return 5;}};
  const query=runInNewContext('({'+method+'}).sampleWater',state);
- assert.equal(query(1064,-596),160);assert.deepEqual(calls,[[2,3]]);
+ assert.equal(query(1064,-596),160);assert.deepEqual(calls,[[2,3,-Infinity]]);
+ assert.equal(query(1064,-596,128),160);
+ assert.ok(calls[1][2]<4&&calls[1][2]>3.99);
+ assert.equal(query(1064,-596,160),null);
  state.layerFlags.water=false;assert.equal(query(1064,-596),null);
  state.layerFlags.water=true;state.disposed=true;assert.equal(query(1064,-596),null);
  state.disposed=false;assert.equal(query(1e9,1e9),null);

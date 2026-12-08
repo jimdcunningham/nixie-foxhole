@@ -269,9 +269,10 @@ export class FoxholeRegionSceneController {
   if (this.layers?.water === false) return null;
   let highest = null;
   for (const {scene} of this.records.values()) {
-   if (!scene || scene.waterMaximum <= (highest ?? minimum)) continue;
-   const height = scene.sampleWater?.(x, y);
-   if (height != null && Number.isFinite(height) && height > (highest ?? minimum)) highest = height;
+   const lowerBound = highest ?? minimum;
+   if (!scene || scene.waterMaximum <= lowerBound) continue;
+   const height = scene.sampleWater?.(x, y, lowerBound);
+   if (height != null && Number.isFinite(height) && height > lowerBound) highest = height;
   }
   return highest;
  }
