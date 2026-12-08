@@ -15,8 +15,6 @@ const footprintColor = 0xffcb65;
 const passColor = 0x67e39b;
 const seamColor = 0xd5a1ff;
 const failColor = 0xff606b;
-const failureMarkColor = 0xffb3b8;
-const failureMarkRadius = 3.5;
 
 function evenlySpaced<T>(list: readonly T[], limit: number): readonly T[] {
     return list.length <= limit ? list
@@ -39,7 +37,7 @@ function spacedSupportMarkers(groups: readonly (readonly FoxholeFoundationSuppor
 export function renderFoxholeFoundationSupportOverlay(entity: NixieComponentEntitySnapshotV1, context: NixieEntityRendererContextV1,
     asset: FoxholeSceneV2AssetMetadata, metadata: Record<string, FoxholeSceneV2AssetMetadata>,
     appearance: { destroyed: boolean; packaged: boolean; blueprint?: boolean },
-    spline: FoxholeSceneV2SplineConnectorData | undefined, spatialNodeBudget: number) {
+    spline?: FoxholeSceneV2SplineConnectorData) {
     if (appearance.destroyed || appearance.packaged || asset.isDestroyed || asset.isBreached) return;
     const nodes: NixieSpatialNodeV1[] = [];
     const markers: NixieSpatialMarkerV1[] = [];
@@ -56,7 +54,7 @@ export function renderFoxholeFoundationSupportOverlay(entity: NixieComponentEnti
     };
 
     let samples: readonly FoxholeFoundationSupportSample[] = [];
-    let grid: readonly FoxholeFoundationSupportSample[] | undefined;
+    let rigidFootprint = false;
     let caption = '';
     let captionPoint: [number, number, number] = [0, 0, 0];
     const decks = !spline && !appearance.blueprint ? foxholeFoundationBuildSurfaces(asset) : [];
@@ -81,7 +79,7 @@ export function renderFoxholeFoundationSupportOverlay(entity: NixieComponentEnti
         const rigid = inspectFoxholeStructureFoundationSupport(entity, context, metadata);
         if (!rigid) return;
         samples = rigid.samples;
-        grid = rigid.grid;
+        rigidFootprint = true;
         const outlineColor = samples.some(sample => !sample.supported) ? failColor : footprintColor;
         for (const [index, footprint] of rigid.polygons.entries()) {
             outline(`foundation-support-footprint-${index}`, footprint, 0.4, outlineColor, true);
@@ -93,7 +91,9 @@ export function renderFoxholeFoundationSupportOverlay(entity: NixieComponentEnti
     const failed = samples.filter(sample => !sample.supported);
     const passed = samples.filter(sample => sample.supported && !sample.seam);
     const seams = samples.filter(sample => sample.seam);
-    const drawn = grid ?? spacedSupportMarkers([failed, seams, passed]);
+    const drawn = rigidFootprint
+        ? samples.length <= MAX_FOXHOLE_FOUNDATION_MARKERS ? samples : [...failed, ...seams, ...passed].slice(0, MAX_FOXHOLE_FOUNDATION_MARKERS)
+        : spacedSupportMarkers([failed, seams, passed]);
     const summary = samples.length ? `${caption} · ${passed.length} Pass${seams.length ? ` · ${seams.length} Seam` : ''} · ${failed.length} Fail` : caption;
     for (const [index, { point: [x, y, z], supported, seam }] of drawn.entries()) {
         const color = seam ? seamColor : supported ? passColor : failColor;
@@ -102,31 +102,8 @@ export function renderFoxholeFoundationSupportOverlay(entity: NixieComponentEnti
         markers.push({ id: `foundation-support-sample-${index}`, point: [x, y, z + 1], color,
             label: seam ? 'Supported Across Narrow Gap' : supported ? 'Supported' : 'Unsupported' });
     }
-    let display = grid ? `${summary} · ${grid.length} Grid Dots` :
+    const display = rigidFootprint ? `${summary} · ${drawn.length} Points` :
         drawn.length < samples.length ? `${summary} · ${drawn.length} Shown` : summary;
-    if (grid && failed.length) {
-        const pointKey = ({ point }: FoxholeFoundationSupportSample) => point.map(value => Math.round(value * 1e6)).join(',');
-        const marked = new Set(grid.filter(sample => !sample.supported).map(pointKey));
-        const unmarked = failed.filter(sample => {
-            const key = pointKey(sample);
-            if (marked.has(key)) return false;
-            marked.add(key);
-            return true;
-        });
-        const crosses = evenlySpaced(unmarked, Math.max(0, spatialNodeBudget - nodes.length));
-        const radius = failureMarkRadius;
-        for (const [index, { point: [x, y, z] }] of crosses.entries()) {
-            commands.push({ op: 'move-to', x: x - radius, y: y - radius }, { op: 'line-to', x: x + radius, y: y + radius },
-                { op: 'move-to', x: x - radius, y: y + radius }, { op: 'line-to', x: x + radius, y: y - radius });
-            // Retrace through the center to draw both diagonals without a connecting edge.
-            const elevation = z + 1;
-            nodes.push({ id: `foundation-support-failed-check-${index}`, kind: 'line', color: failureMarkColor,
-                points: [x - radius, y - radius, elevation, x, y, elevation, x + radius, y + radius, elevation,
-                    x, y, elevation, x - radius, y + radius, elevation, x, y, elevation, x + radius, y - radius, elevation] });
-        }
-        if (crosses.length) commands.push({ op: 'stroke', color: failureMarkColor, width: 1.5 });
-        if (crosses.length < unmarked.length) display += ` · ${crosses.length}/${unmarked.length} Failure Marks`;
-    }
     const [x, y, z] = captionPoint;
     const captionColor = decks.length ? deckColor : failed.length ? failColor : footprintColor;
     markers.push({ id: 'foundation-support-summary', point: [x, y - 9, z + 2], color: captionColor, label: display });

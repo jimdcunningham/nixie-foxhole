@@ -4,8 +4,9 @@ import assets from '#foxhole-scene-v2-assets';
 import type { FoxholeModelLayerMetadata } from './model-layer-nodes.ts';
 import { createFoxholeSpatialProjection, type FoxholeSpatialPoint } from './scene-v2-spatial-transforms.ts';
 import { foxholePointInPolygon } from './scene-v2-footprints.ts';
-import { foxholeFoundationBuildSurfaces } from './foundation-build-surfaces.ts';
-import { FOXHOLE_FOUNDATION_SEAM_HEIGHT_TOLERANCE, FOXHOLE_FOUNDATION_SEAM_WIDTH, foxholeFoundationSeams,
+import { FOXHOLE_FOUNDATION_HEIGHT_TOLERANCE, foxholeFoundationBuildSurfaces,
+    foxholeFoundationSurfaceAt as foundationSurfaceAt, isFoxholeFoundationUsable as usableFoundation } from './foundation-build-surfaces.ts';
+import { FOXHOLE_FOUNDATION_SEAM_WIDTH, foxholeFoundationSeams,
     projectFoxholeLevelFoundationDecks } from './foundation-support-seams.ts';
 import { foxholeAquaticWaterline } from './aquatic-placement.ts';
 import { withFoxholeSceneV2TransformProposal } from './scene-v2-core-transforms.ts';
@@ -21,33 +22,6 @@ const data = (entity: Entity, owner: string, id: string) => entity.components.fi
     component.ownerId === owner && component.componentId === id && component.definitionAvailable)?.data;
 const planner = 'nixie.foxhole-planner';
 const foundationAsset = (asset: FoxholeModelLayerMetadata) => asset.category === 'foundation' || /^Foundation/i.test(asset.codeName);
-
-function foundationSurfaceAt(foundation: Entity, floor: FoxholeModelLayerMetadata,
-    projection: ReturnType<typeof createFoxholeSpatialProjection>) {
-    const authored = foxholeFoundationBuildSurfaces(floor);
-    if (!authored.length || !usableFoundation(foundation)) return;
-    const u = projection.toWorld(foundation, [1, 0, 0]);
-    const v = projection.toWorld(foundation, [0, 1, 0]);
-    const origin = projection.toWorld(foundation, [0, 0, 0]);
-    const normal = [
-        (u[1] - origin[1]) * (v[2] - origin[2]) - (u[2] - origin[2]) * (v[1] - origin[1]),
-        (u[2] - origin[2]) * (v[0] - origin[0]) - (u[0] - origin[0]) * (v[2] - origin[2]),
-        (u[0] - origin[0]) * (v[1] - origin[1]) - (u[1] - origin[1]) * (v[0] - origin[0]),
-    ];
-    if (Math.abs(normal[2]!) < 1e-6) return;
-    const surfaces = authored.map(surface => ({ polygon: surface.polygon,
-        point: projection.toWorld(foundation, [0, 0, surface.elevation]) }));
-    return ([x, y]: FoxholeSpatialPoint, minimum = -Infinity): number | undefined => {
-        let found: number | undefined;
-        for (const { point: a, polygon } of surfaces) {
-            const z = a[2] - (normal[0]! * (x - a[0]) + normal[1]! * (y - a[1])) / normal[2]!;
-            if (!Number.isFinite(z) || z <= (found ?? minimum)) continue;
-            const local = projection.toLocal(foundation, [x, y, z]);
-            if (foxholePointInPolygon({ x: local[0], y: local[1] }, polygon)) found = z;
-        }
-        return found;
-    };
-}
 
 type ConnectorBindings = Partial<Record<`${'start' | 'end'}${'AttachmentNodeId' | 'FixedRailEnd' | 'Attachment'}`, unknown>>;
 
@@ -126,7 +100,7 @@ function foundationTrackSupport(subject: Entity, worldPoints: readonly FoxholeSp
             && polygon.some(point => point.x >= minX) && polygon.some(point => point.x <= maxX)
             && polygon.some(point => point.y >= minY) && polygon.some(point => point.y <= maxY));
     for (const height of new Set(levels.map(deck => deck.elevation))) {
-        const level = levels.filter(deck => Math.abs(deck.elevation - height) <= FOXHOLE_FOUNDATION_SEAM_HEIGHT_TOLERANCE);
+        const level = levels.filter(deck => Math.abs(deck.elevation - height) <= FOXHOLE_FOUNDATION_HEIGHT_TOLERANCE);
         const direct = points.map(point => level.some(deck => foxholePointInPolygon(point, deck.polygon)));
         if (!direct.some(Boolean)) continue;
         const seams = direct.every(Boolean) ? [] : foxholeFoundationSeams(level);
@@ -155,11 +129,6 @@ export function inspectFoxholeRailFoundationSupport(subject: Entity, spline: Fox
         ...(best.samples[index] === 'seam' ? { seam: true } : {}),
     }));
     return { path, samples, summary: mixed ? 'Free End Deck Support' : 'Rail Deck Support' };
-}
-
-function usableFoundation(entity: Entity): boolean {
-    const appearance = data(entity, planner, 'appearance');
-    return !appearance?.destroyed && !appearance?.packaged && !appearance?.blueprint;
 }
 
 function foundationHeading(foundation: Entity, parent: Entity | undefined,

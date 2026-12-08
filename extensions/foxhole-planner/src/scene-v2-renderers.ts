@@ -753,12 +753,11 @@ export function renderFoxholeSceneV2Entity(
         && context.settings?.[FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID] === true) {
         const data = spline?.data as unknown as (FoxholeSceneV2SplineConnectorData & Record<string, unknown>) | undefined;
         const resolved = data && resolveFoxholeSceneV2SplineAttachments(entity, data, context, assetMetadataById);
-        const spatialNodeBudget = 64 - (plan.spatial?.nodes.length ?? 0);
-        const overlay = renderFoxholeFoundationSupportOverlay(entity, context, metadata, assetMetadataById, appearance, resolved, spatialNodeBudget);
+        const overlay = renderFoxholeFoundationSupportOverlay(entity, context, metadata, assetMetadataById, appearance, resolved);
         if (overlay) {
             plan.root.children.push(overlay.planar);
             const spatial = plan.spatial ??= { contractVersion: 1, supplementModel: true, nodes: [] };
-            spatial.nodes.push(...overlay.nodes.slice(0, spatialNodeBudget));
+            spatial.nodes.push(...overlay.nodes.slice(0, 64 - spatial.nodes.length));
             spatial.markers = [...overlay.markers, ...(spatial.markers ?? [])].slice(0, 128);
         }
     }

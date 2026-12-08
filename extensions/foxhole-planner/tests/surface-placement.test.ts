@@ -65,9 +65,7 @@ function splitGravelFoundation(gap: number, rightElevation = 0) {
 function assertSeamMarkers(plan: ReturnType<typeof foundationSupportPlan>) {
     const label = plan.spatial?.markers?.find(marker => marker.id === 'foundation-support-summary')?.label;
     assert.match(label ?? '', /· [1-9]\d* Seam · 0 Fail/);
-    if (label?.startsWith('Rail')) {
-        assert.ok(plan.spatial?.markers?.some(marker => marker.label === 'Supported Across Narrow Gap'));
-    }
+    assert.ok(plan.spatial?.markers?.some(marker => marker.label === 'Supported Across Narrow Gap'));
 }
 
 function assertSpacedMarkers(plan: ReturnType<typeof foundationSupportPlan>) {
@@ -76,7 +74,7 @@ function assertSpacedMarkers(plan: ReturnType<typeof foundationSupportPlan>) {
     for (const [index, [x, y]] of points.entries()) {
         assert.ok(points.slice(0, index).every(([px, py]) => Math.hypot(x - px, y - py) >= metre - 1e-6));
     }
-    assert.match(plan.spatial?.markers?.find(marker => marker.id === 'foundation-support-summary')?.label ?? '', / (Shown|Grid Dots)$/);
+    assert.match(plan.spatial?.markers?.find(marker => marker.id === 'foundation-support-summary')?.label ?? '', / (Shown|Points)$/);
 }
 
 test('foundation support shows authored deck and station samples for the aligned, rotated and edge cases', () => {
@@ -108,7 +106,7 @@ test('foundation support shows authored deck and station samples for the aligned
 
 test('the Resource Transfer Station spans a narrow seam at both recorded headings', () => {
     const decks = splitGravelFoundation(0.75);
-    const station = entity('station', 'facilitytransferresource', 0.45 * metre, floorHeight);
+    const station = entity('station', 'facilitytransferresource', 0.05 * metre, floorHeight);
     const assetMap = new Map(Object.entries(assets));
     for (const rotation of [0, Math.PI / 2]) {
         station.components[1]!.data.rotation = rotation;
@@ -132,7 +130,7 @@ test('the Resource Transfer Station spans a narrow seam at both recorded heading
 
 test('the Liquid Transfer Station shares the seam behavior at both recorded headings', () => {
     const decks = splitGravelFoundation(0.75);
-    const station = entity('station', 'facilitytransferliquid', 0.45 * metre, floorHeight);
+    const station = entity('station', 'facilitytransferliquid', 0.05 * metre, floorHeight);
     const assetMap = new Map(Object.entries(assets));
     for (const rotation of [0, Math.PI / 2]) {
         station.components[1]!.data.rotation = rotation;
@@ -144,48 +142,119 @@ test('the Liquid Transfer Station shares the seam behavior at both recorded head
     assertFoundationSupportSamples(foundationSupportPlan(station, ...decks), true, true);
 });
 
-test('the staged Liquid Transfer Station pose passes at the estimated in-game gap', () => {
-    const decks = splitGravelFoundation(1.41125);
+test('the visible station grid requires the deck elevation on both slabs and the seam', () => {
+    const decks = splitGravelFoundation(0.95);
+    const deckHeight = Math.max(...foxholeFoundationBuildSurfaces(assets.foundation011x2t1!).map(deck => deck.elevation));
+    const station = entity('station', 'facilitytransferliquid', 0, deckHeight);
+    const entities = [station, ...decks];
+    const assetMap = new Map(Object.entries(assets));
+    const support = foundationSupportPlan(station, ...decks);
+    assertSeamMarkers(support);
+    assert.equal(collectFoxholeInvalidPlacements(entities, assetMap).has('station'), false);
+
+    for (const height of [0, deckHeight + metre]) {
+        station.components[2]!.data.elevation = height;
+        assert.equal(collectFoxholeInvalidPlacements(entities, assetMap).has('station'), true);
+        assertFoundationSupportSamples(foundationSupportPlan(station, ...decks), false, true);
+    }
+});
+
+test('the staged Liquid Transfer Station verdict agrees with the visible grid', () => {
+    const decks = splitGravelFoundation(1.33795);
     const leftX = Number(decks[0].components[1]!.data.x);
-    // Keep the observed station pose relative to the left slab in both replays.
     const station = entity('station', 'facilitytransferliquid', leftX + 23.85226, floorHeight);
     station.components[1]!.data.y = 6.68309;
     station.components[1]!.data.rotation = -Math.PI / 2;
     const entities = [station, ...decks];
     const assetMap = new Map(Object.entries(assets));
-    const wide = foundationSupportPlan(station, ...decks);
+    const supported = foundationSupportPlan(station, ...decks);
+    assert.equal(collectFoxholeInvalidPlacements(entities, assetMap).has('station'), false);
+    assertFoundationSupportSamples(supported, true, false);
+    assert.match(supported.spatial!.markers!.find(marker => marker.id === 'foundation-support-summary')!.label!,
+        /9 Pass · 0 Fail · 9 Points$/);
+
+    // At the rejected heading and offset, only one interior probe lands in the seam.
+    station.components[1]!.data.x = 67.80777;
+    const offCenter = foundationSupportPlan(station, ...decks);
     assert.equal(collectFoxholeInvalidPlacements(entities, assetMap).has('station'), true);
-    const wideOutline = wide.spatial?.nodes.find(node => node.id === 'foundation-support-footprint-0');
-    assert.ok(wideOutline?.kind === 'line');
-    assert.equal(wideOutline.color, 0xff606b);
-    const grid = wide.spatial!.markers!.filter(marker => marker.id.startsWith('foundation-support-sample-'));
-    assert.equal(new Set(grid.map(({ point: [, y] }) => y.toFixed(6))).size, 5);
-    assert.equal(new Set(grid.map(({ point: [x] }) => x.toFixed(6))).size, 5);
-    assert.equal(grid.length, 25);
-    assert.ok(grid.every(marker => marker.label === 'Supported'));
-    const failed = inspectFoxholeStructureFoundationSupport(station, { contractVersion: 1, entities }, assets)!
-        .samples.filter(sample => !sample.supported);
-    const crosses = wide.spatial!.nodes.filter(node => node.id.startsWith('foundation-support-failed-check-'));
-    assert.ok(failed.length > 0);
-    assert.deepEqual(crosses.map(node => node.points.slice(3, 6)),
-        failed.map(({ point: [x, y, z] }) => [x, y, z + 1]));
-    const drawing = wide.root.children.find(node => node.id === 'foundation-support-overlay');
-    assert.equal(drawing?.kind, 'group');
-    const graphics = drawing.children.find(node => node.id === 'foundation-support-graphics');
-    assert.equal(graphics?.kind, 'graphics');
-    const firstCross = crosses[0];
-    assert.ok(firstCross?.kind === 'line');
-    assert.ok(graphics.commands.some(command => command.op === 'stroke' && command.color === firstCross.color));
+    const failed = offCenter.spatial!.markers!.filter(marker => marker.label === 'Unsupported');
+    assert.deepEqual(failed.map(({ point }) => point.slice(0, 2).map(value => +value.toFixed(3))), [[4.032, -50.72]]);
+
+    // Center three probes in the gap without moving either slab.
+    station.components[1]!.data.x = 0;
+    const unsupported = foundationSupportPlan(station, ...decks);
+    assert.equal(collectFoxholeInvalidPlacements(entities, assetMap).has('station'), true);
+    assertFoundationSupportSamples(unsupported, true, true);
+    assert.equal(unsupported.spatial!.markers!.filter(marker => marker.label === 'Unsupported').length, 3);
+    const outline = unsupported.spatial!.nodes.find(node => node.id === 'foundation-support-footprint-0');
+    assert.ok(outline?.kind === 'line');
+    assert.equal(outline.color, 0xff606b);
 
     decks[1].components[1]!.data.x = leftX + 5.95 * metre;
     const narrow = foundationSupportPlan(station, ...decks);
     assert.equal(collectFoxholeInvalidPlacements(entities, assetMap).has('station'), false);
     assertSeamMarkers(narrow);
-    assert.match(narrow.spatial!.markers!.find(marker => marker.id === 'foundation-support-summary')!.label!, /25 Grid Dots$/);
-    assert.ok(narrow.spatial!.nodes.every(node => !node.id.startsWith('foundation-support-failed-check-')));
 });
 
-test('a rotated Liquid Transfer Station displays an even corner grid and still detects a tight rim', () => {
+test('the earlier angled station clears all nine probes at the staged foundation gap', () => {
+    const decks = splitGravelFoundation(1.33795);
+    const station = entity('station', 'facilitytransferliquid', -31.82002, floorHeight);
+    station.components[1]!.data.y = 3.85427;
+    station.components[1]!.data.rotation = -1.692552;
+    assert.equal(collectFoxholeInvalidPlacements([station, ...decks], new Map(Object.entries(assets))).has('station'), false);
+    const label = foundationSupportPlan(station, ...decks).spatial!.markers!
+        .find(marker => marker.id === 'foundation-support-summary')!.label;
+    assert.match(label!, /9 Pass · 0 Fail · 9 Points$/);
+});
+
+test('facilities use their scaled procedural support footprints on rotated foundations', () => {
+    const assetMap = new Map(Object.entries(assets));
+    const deckId = 'foundation01t1';
+    const elevation = Math.max(...foxholeFoundationBuildSurfaces(assets[deckId]!).map(surface => surface.elevation));
+    const yaw = Math.PI / 3;
+    for (const [id, bounds, offset] of [
+        ['facilityvehiclefactory1', [-6.95, -4.25, 6.95, 4.25], 0],
+        ['facilityvehiclefactory2', [-8.925, -4.6, 10.575, 4.6], 0],
+        ['facilitymodificationcenter', [-7.75, -5.7, 7.75, 5.7], 0],
+        ['facilitycatwalkstairs', [-11.1, -1.25, 0, 1.25], 0],
+        ['facilitycatwalkplatform', [-1.29675, -1.29675, 1.29675, 1.29675], 1.23],
+        ['facilitycrane', [-1.65, -1.65, 1.65, 1.65], 1],
+        ['rocketsite', [-11.5, -11.5, 11.5, 11.5], 0],
+        ['powerbox', [-0.89, -0.44, 0.89, 0.44], 1.8],
+    ] as const) {
+        const station = entity('station', id, offset * metre * Math.cos(yaw), elevation);
+        const deck = entity('deck', deckId);
+        station.components[1]!.data.y = offset * metre * Math.sin(yaw);
+        station.components[1]!.data.rotation = yaw;
+        deck.components[1]!.data.rotation = yaw;
+        const entities = [station, deck];
+        const inspection = inspectFoxholeStructureFoundationSupport(station, { contractVersion: 1, entities }, assets)!;
+        const [polygon] = inspection.polygons;
+        const actualBounds = [
+            Math.min(...polygon!.map(point => point.x)), Math.min(...polygon!.map(point => point.y)),
+            Math.max(...polygon!.map(point => point.x)), Math.max(...polygon!.map(point => point.y)),
+        ];
+        assert.ok(actualBounds.every((value, index) => Math.abs(value / metre - bounds[index]!) < 1e-6), id);
+        assert.equal(inspection.samples.length, 9, id);
+        assert.equal(collectFoxholeInvalidPlacements(entities, assetMap).has('station'), true, id);
+        assertFoundationSupportSamples(foundationSupportPlan(station, deck), true, true);
+
+        deck.components[1]!.data.scaleX = 6;
+        deck.components[1]!.data.scaleY = 6;
+        assert.equal(collectFoxholeInvalidPlacements(entities, assetMap).has('station'), false, id);
+        assertFoundationSupportSamples(foundationSupportPlan(station, deck), true, false);
+    }
+});
+
+test('the scaled Power Switch support fits when its full Use Area overhangs the foundation', () => {
+    const deck = entity('deck', 'foundation01t1');
+    const elevation = Math.max(...foxholeFoundationBuildSurfaces(assets.foundation01t1!).map(surface => surface.elevation));
+    const station = entity('station', 'powerbox', 1.4 * metre, elevation);
+    assert.equal(collectFoxholeInvalidPlacements([station, deck], new Map(Object.entries(assets))).has('station'), false);
+    assertFoundationSupportSamples(foundationSupportPlan(station, deck), true, false);
+});
+
+test('a rotated Liquid Transfer Station checks the corners, center, and four interior points', () => {
     const decks = splitGravelFoundation(0.82);
     const station = entity('station', 'facilitytransferliquid', -0.2 * metre, floorHeight);
     const yaw = Math.PI / 2 - 7 * Math.PI / 180;
@@ -199,16 +268,14 @@ test('a rotated Liquid Transfer Station displays an even corner grid and still d
     const top = Math.min(...polygon!.map(({ y }) => y));
     const right = Math.max(...polygon!.map(({ x }) => x));
     const bottom = Math.max(...polygon!.map(({ y }) => y));
+    const x = (left + right) / 2;
+    const y = (top + bottom) / 2;
     const same = (a: number, b: number) => Math.abs(a - b) < 1e-6;
-    const intervals = 4;
-    assert.equal(inspection.grid.length, 25);
-    assert.ok(inspection.samples.length > inspection.grid.length);
-    for (let column = 0; column <= intervals; column++) {
-        const x = left + column * (right - left) / intervals;
-        for (let row = 0; row <= intervals; row++) {
-            const y = top + row * (bottom - top) / intervals;
-            assert.ok(inspection.grid.some(({ point: [px, py] }) => same(px, x) && same(py, y)));
-        }
+    assert.equal(inspection.samples.length, 9);
+    const expected = [[left, top], [left, bottom], [right, top], [right, bottom], [x, y],
+        [(left + x) / 2, y], [(right + x) / 2, y], [x, (top + y) / 2], [x, (bottom + y) / 2]] as const;
+    for (const [sampleX, sampleY] of expected) {
+        assert.ok(inspection.samples.some(({ point: [px, py] }) => same(px, sampleX) && same(py, sampleY)));
     }
     const rim = 5 * metre - Math.max(...polygon!.map(({ x, y }) => x * Math.sin(yaw) + y * Math.cos(yaw)));
     const assetMap = new Map(Object.entries(assets));

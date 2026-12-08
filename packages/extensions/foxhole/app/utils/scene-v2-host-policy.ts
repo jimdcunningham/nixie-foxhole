@@ -25,7 +25,7 @@ export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
         },
     },
     rendererNeighbors: {
-        settingId: FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID,
+        settingIds: [FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID, FOXHOLE_PLACEMENT_WARNING_SETTING_ID],
         prepare: entities => prepareFoxholeFoundationSupportNeighbors(entities, readFoxholePreviewAssetsVersion()),
         poseRole: entity => foxholeFoundationSupportPoseRole(entity, readFoxholePreviewAssetsVersion()),
     },

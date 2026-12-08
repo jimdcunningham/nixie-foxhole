@@ -65,12 +65,18 @@ test('declares real Planner migrations through the public SDK', async () => {
     assert.ok(manifest.contributes.renderers?.find(renderer => renderer.id === 'foxhole-assets')?.settingIds?.includes('foxhole.structure.lineOfSight'));
     const placementWarnings = manifest.contributes.settings.find(setting => setting.id === 'nixie.foxhole-planner.debug.placementWarnings');
     assert.equal(placementWarnings?.defaultValue, false);
-    assert.equal(placementWarnings?.accessibleInDev, true);
-    assert.equal(placementWarnings?.settingsPageSectionId, 'foxhole-debug');
+    assert.notEqual(placementWarnings?.accessibleInDev, true);
     const placementOverlay = manifest.contributes.menus.find(menu => menu.id === 'nixie.foxhole-planner.overlay.placement-warnings');
-    assert.equal(placementOverlay?.menu, 'nixie.foxhole-planner.overlays.experimental');
-    assert.equal(placementOverlay?.type, 'toggle-setting');
-    assert.equal(placementOverlay?.type === 'toggle-setting' && placementOverlay.settingId, 'nixie.foxhole-planner.debug.placementWarnings');
+    assert.equal(placementOverlay?.menu, 'nixie.foxhole-planner.overlays');
+    assert.ok(placementOverlay?.type === 'toggle-setting');
+    assert.equal(placementOverlay.label, 'Placement Validation');
+    assert.notEqual(placementOverlay.accessibleInDev, true);
+    const plannerOverlays = manifest.contributes.menus.filter(row => row.menu === placementOverlay?.menu)
+        .sort((left, right) => (left.order ?? 0) - (right.order ?? 0));
+    const breachIndex = plannerOverlays.findIndex(row => row.type === 'toggle-setting' && row.label === 'Breach Indicators');
+    assert.ok(breachIndex >= 0);
+    assert.equal(plannerOverlays[breachIndex + 1], placementOverlay);
+    assert.equal(placementOverlay.settingId, 'nixie.foxhole-planner.debug.placementWarnings');
     assert.ok(manifest.contributes.renderers?.find(renderer => renderer.id === 'foxhole-assets')?.settingIds?.includes('nixie.foxhole-planner.debug.placementWarnings'));
     assert.ok(manifest.contributes.components?.components.some(component => component.id === 'spline-connector'));
     assert.ok(manifest.contributes.components?.components.some(component => component.id === 'cargo'));

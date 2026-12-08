@@ -831,8 +831,6 @@
         "name": "Foxhole Structure Placement Warnings",
         "description": "Show footprint overlap and missing foundation warnings on Foxhole structures.",
         "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
         "scope": "user",
         "type": "boolean",
         "defaultValue": false
@@ -1350,15 +1348,14 @@
       },
       {
         "id": "nixie.foxhole-planner.overlay.placement-warnings",
-        "menu": "nixie.foxhole-planner.overlays.experimental",
+        "menu": "nixie.foxhole-planner.overlays",
         "order": 15,
         "when": "project",
-        "accessibleInDev": true,
         "icon": "ph:warning",
         "closeOnClick": false,
         "type": "toggle-setting",
         "settingId": "nixie.foxhole-planner.debug.placementWarnings",
-        "label": "Placement Warnings"
+        "label": "Placement Validation"
       },
       {
         "id": "nixie.foxhole-planner.overlay.foundation-support",

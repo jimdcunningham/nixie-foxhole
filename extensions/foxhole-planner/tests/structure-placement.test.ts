@@ -8,6 +8,7 @@ import {
     resolveFoxholeStructurePlacement,
 } from '../src/structure-placement.ts';
 import { createFoxholeSceneV2AssetMetadata, type FoxholeSceneV2AssetMetadata } from '../src/scene-v2-asset-metadata.ts';
+import { foxholeFoundationBuildSurfaces } from '../src/foundation-build-surfaces.ts';
 import { listFoxholeSceneV2Products } from '../src/scene-v2-products.ts';
 import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
 import { FOXHOLE_SPATIAL_INVALID_COLOR } from '../src/scene-v2-tint.ts';
@@ -15,6 +16,8 @@ import foxholeSceneV2Assets from '#foxhole-scene-v2-assets';
 
 const transform = (x = 0, y = 0, rotation = 0) => ({ ownerId: 'nixie.core', componentId: 'transform', version: 1,
     definitionAvailable: true, data: { x, y, rotation, scaleX: 1, scaleY: 1 } });
+const elevation = (height: number) => ({ ownerId: 'nixie.core', componentId: 'spatial-transform', version: 1,
+    definitionAvailable: true, data: { elevation: height } });
 const entity = (entityId: string, assetId: string, x = 0, y = 0, rotation = 0, model = false): Entity => ({
     entityId,
     revision: 1,
@@ -203,6 +206,10 @@ test('placement feedback exempts water structures and retains diesel plant warni
     assert.equal(unsupported.spatial?.modelMaterial?.color, FOXHOLE_SPATIAL_INVALID_COLOR);
     assert.deepEqual(unsupported.spatial?.nodes, []);
     assert.deepEqual(new Set(assetTints(unsupported.root)), new Set([SPLINE_PATH_INVALID_TINT]));
+    const grounded = renderFoxholeSceneV2Entity(diesel, { contractVersion: 1, entities: [diesel, foundation], settings });
+    assert.equal(grounded.spatial?.modelMaterial?.color, FOXHOLE_SPATIAL_INVALID_COLOR);
+    const deckHeight = Math.max(...foxholeFoundationBuildSurfaces(foxholeSceneV2Assets.foundation012x2t1!).map(surface => surface.elevation));
+    diesel.components.push(elevation(deckHeight));
     const supported = renderFoxholeSceneV2Entity(diesel, { contractVersion: 1, entities: [diesel, foundation], settings });
     assert.deepEqual(supported.spatial?.nodes, []);
     assert.equal(supported.spatial?.modelMaterial, undefined);
@@ -232,6 +239,9 @@ test('foundation warnings use the corner collider instead of the square helper b
         const deck = entity('deck', code);
         const onDeck = entity('on-deck', 'compactBuilding', -64, -64);
         const overCutout = entity('over-cutout', 'compactBuilding', 64, 64);
+        const height = Math.max(...foxholeFoundationBuildSurfaces(assets[code]!).map(surface => surface.elevation));
+        onDeck.components.push(elevation(height));
+        overCutout.components.push(elevation(height));
         const context = { contractVersion: 1 as const, entities: [deck, onDeck, overCutout] };
         assert.equal(resolveFoxholeStructurePlacement(onDeck, context, assets).foundationSupported, true);
         assert.equal(resolveFoxholeStructurePlacement(overCutout, context, assets).foundationSupported, false);

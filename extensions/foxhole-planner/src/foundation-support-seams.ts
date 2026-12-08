@@ -1,5 +1,5 @@
 import type { NixieComponentEntitySnapshotV1 } from '@nixiejs/extension-sdk/scene-v2';
-import { foxholeFoundationBuildSurfaces } from './foundation-build-surfaces.ts';
+import { FOXHOLE_FOUNDATION_HEIGHT_TOLERANCE, foxholeFoundationBuildSurfaces } from './foundation-build-surfaces.ts';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import { FOXHOLE_BOARD_UNITS_PER_METRE, type FoxholeSceneV2Point } from './scene-v2-footprints.ts';
 import type { createFoxholeSpatialProjection } from './scene-v2-spatial-transforms.ts';
@@ -7,7 +7,6 @@ import type { createFoxholeSpatialProjection } from './scene-v2-spatial-transfor
 // Conservative Planner allowance for the narrow, approximately one-metre seam in the placement recordings.
 // Foxhole's actual gap and height tolerances have not been established.
 export const FOXHOLE_FOUNDATION_SEAM_WIDTH = FOXHOLE_BOARD_UNITS_PER_METRE;
-export const FOXHOLE_FOUNDATION_SEAM_HEIGHT_TOLERANCE = FOXHOLE_BOARD_UNITS_PER_METRE / 100;
 const epsilon = 1e-5;
 
 export interface FoxholeLevelFoundationDeck {
@@ -53,7 +52,7 @@ export function foxholeFoundationSeams(decks: readonly FoxholeLevelFoundationDec
     for (const [index, left] of prepared.entries()) {
         for (let rightIndex = index + 1; rightIndex < prepared.length; rightIndex++) {
             const right = prepared[rightIndex]!;
-            if (left.entityId === right.entityId || Math.abs(left.elevation - right.elevation) > FOXHOLE_FOUNDATION_SEAM_HEIGHT_TOLERANCE) continue;
+            if (left.entityId === right.entityId || Math.abs(left.elevation - right.elevation) > FOXHOLE_FOUNDATION_HEIGHT_TOLERANCE) continue;
             for (const a of left.edges) {
                 for (const b of right.edges) {
                     if (a.nx * b.nx + a.ny * b.ny > -0.9998) continue;
