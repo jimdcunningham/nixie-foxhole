@@ -179,6 +179,51 @@ test('compacting vectors preserves float positions when identical views were ded
     assert.deepEqual(views[position.bufferView], curve.contents[curve.doc.accessors[reference.attributes.POSITION].bufferView]);
 });
 
+test('mixed models simplify solid primitives and preserve blended geometry and index order losslessly', async () => {
+    const side = 6, vertexCount = side ** 2;
+    const positions = [], normals = [], uvs = [], indices = [];
+    for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+        positions.push(x, y, 0.000123);
+        normals.push(0, 0, 1);
+        uvs.push(x / (side - 1), y / (side - 1));
+        if (x < side - 1 && y < side - 1) {
+            const base = y * side + x;
+            indices.push(base + 1, base + side, base, base + side + 1, base + side, base + 1);
+        }
+    }
+    const streams = [new Float32Array(positions), new Float32Array(normals), new Float32Array(uvs), new Uint16Array(indices)]
+        .map(array => Buffer.from(array.buffer));
+    let offset = 0;
+    const bufferViews = streams.map((data, index) => {
+        const view = { buffer: 0, byteOffset: offset, byteLength: data.length, target: index === 3 ? 34963 : 34962 };
+        offset += data.length;
+        return view;
+    });
+    const binary = Buffer.concat(streams);
+    const primitive = { attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2 }, indices: 3 };
+    const doc = { buffers: [{ byteLength: binary.length }], bufferViews,
+        accessors: [
+            { bufferView: 0, count: vertexCount, componentType: 5126, type: 'VEC3' },
+            { bufferView: 1, count: vertexCount, componentType: 5126, type: 'VEC3' },
+            { bufferView: 2, count: vertexCount, componentType: 5126, type: 'VEC2' },
+            { bufferView: 3, count: indices.length, componentType: 5123, type: 'SCALAR' },
+        ], materials: [{ alphaMode: 'BLEND' }, { alphaMode: 'MASK' }],
+        meshes: [{ primitives: [primitive, { ...primitive, material: 0 }, { ...primitive, material: 1 }] }] };
+    const result = await optimizeSpatialGeometry(doc, binary, 'curved50-compact16');
+    const [opaque, blend, mask] = doc.meshes[0].primitives;
+    const views = decodeViews(doc, result.binary);
+    for (const solid of [opaque, mask]) {
+        assert.ok(doc.accessors[solid.indices].count < indices.length);
+        assert.equal(doc.accessors[solid.attributes.NORMAL].componentType, 5122);
+    }
+    for (const [i, id] of [...Object.values(blend.attributes), blend.indices].entries()) {
+        const accessor = doc.accessors[id];
+        assert.equal(accessor.componentType, i === 3 ? 5123 : 5126);
+        assert.deepEqual(views[accessor.bufferView], streams[i]);
+    }
+    assert.equal(doc.bufferViews[doc.accessors[blend.indices].bufferView].extensions.EXT_meshopt_compression.mode, 'INDICES');
+});
+
 test('unknown packing profiles reject before mutation', async () => {
     const { doc, binary } = fixture(), original = structuredClone(doc);
     await assert.rejects(optimizeSpatialGeometry(doc, binary, 'simplify25'), /Unknown geometry profile/);

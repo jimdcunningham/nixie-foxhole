@@ -6,6 +6,7 @@ import { MeshoptEncoder, MeshoptDecoder, MeshoptSimplifier } from 'meshoptimizer
 const sizes = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
 const components = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
 const hash = b => createHash('sha256').update(b).digest('hex');
+const isBlended = (doc, primitive) => doc.materials?.[primitive.material]?.alphaMode === 'BLEND';
 
 await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready, MeshoptSimplifier.ready]);
 
@@ -235,16 +236,49 @@ function optimize(source, profile) {
     for (const image of doc.images ?? []) {
         image.bufferView = addView(source.views[image.bufferView]);
     }
+    const preservedAccessors = new Map();
+    function preserveAccessor(id, isIndex = false) {
+        if (preservedAccessors.has(id)) return preservedAccessors.get(id);
+        const accessor = structuredClone(source.doc.accessors[id]);
+        assert.ok(!accessor.sparse, 'Precision packing requires dense accessors.');
+        const view = source.doc.bufferViews[accessor.bufferView];
+        const data = source.views[accessor.bufferView];
+        const stride = view.byteStride ?? sizes[accessor.componentType] * components[accessor.type];
+        const count = data.length / stride;
+        const compressible = Number.isInteger(count) && count > 0
+            && (isIndex ? [2, 4].includes(stride) : stride % 4 === 0 && stride <= 256);
+        accessor.bufferView = addView(data, {
+            target: view.target,
+            attributeByteStride: view.byteStride,
+            ...(compressible ? { mode: isIndex ? 'INDICES' : 'ATTRIBUTES', stride, count } : {}),
+        });
+        const newId = doc.accessors.length;
+        doc.accessors.push(accessor);
+        preservedAccessors.set(id, newId);
+        return newId;
+    }
     for (const [mi, mesh] of source.doc.meshes.entries()) {
         for (const [pi, p] of mesh.primitives.entries()) {
             assert.ok((p.mode ?? 4) === 4 && p.indices !== undefined && !p.targets?.length);
-            assert.notEqual(doc.materials?.[p.material]?.alphaMode, 'BLEND', 'triangle reordering requires opaque or masked surfaces');
+            const outputPrimitive = doc.meshes[mi].primitives[pi];
+            outputPrimitive.attributes = {};
+            const vertexCount = source.doc.accessors[p.attributes.POSITION].count;
+            stats.sourceVertices += vertexCount;
+            // Preserve projected decals and other blended surfaces at their authored
+            // precision and index order. INDICES also preserves the order within each face.
+            if (isBlended(doc, p)) {
+                for (const [name, id] of Object.entries(p.attributes)) {
+                    outputPrimitive.attributes[name] = preserveAccessor(id);
+                }
+                outputPrimitive.indices = preserveAccessor(p.indices, true);
+                stats.vertices += vertexCount;
+                stats.triangles += source.doc.accessors[p.indices].count / 3;
+                continue;
+            }
             const streams = Object.fromEntries(Object.entries(p.attributes).map(([name, id]) => [name, accessorData(source, id)]));
-            const vertexCount = streams.POSITION.accessor.count;
             const originalPositions = Float32Array.from(floatArray(streams.POSITION.data));
             const originalTuples = Array.from({ length: vertexCount }, (_, i) =>
                 Buffer.concat(Object.values(streams).map(s => s.data.subarray(i * s.size, (i + 1) * s.size))).toString('base64'));
-            stats.sourceVertices += vertexCount;
             for (const [name, stream] of Object.entries(streams)) {
                 assert.equal(stream.accessor.count, vertexCount);
                 if (!profile.positionBits || stream.accessor.componentType !== 5126) {
@@ -384,7 +418,6 @@ function optimize(source, profile) {
             }
             stats.vertices += unique;
             stats.triangles += indices.length / 3;
-            const outputPrimitive = doc.meshes[mi].primitives[pi];
             for (const [name, s] of Object.entries(streams)) {
                 updateBounds(s);
                 s.accessor.bufferView = addView(s.data, { mode: 'ATTRIBUTES', stride: s.size, count: unique, target: 34962 });
@@ -453,7 +486,7 @@ function pack(model, compressed = true) {
                 const read = bytes => Uint32Array.from({ length: cfg.count }, (_, i) => cfg.stride === 2 ? bytes.readUInt16LE(i * 2) : bytes.readUInt32LE(i * 4));
                 assert.deepEqual(triangleKeys(read(checked)), triangleKeys(read(data)));
             } else {
-                assert.ok(checked.equals(data), 'attribute codec round trip must be byte-exact');
+                assert.ok(checked.equals(data), 'lossless codec round trip must be byte-exact');
             }
             decoded += (4 - decoded % 4) % 4;
             view.buffer = 1;
@@ -487,6 +520,7 @@ function compactVertexVectors(model) {
     const vectorIds = new Map();
     for (const mesh of model.doc.meshes) {
         for (const primitive of mesh.primitives) {
+            if (isBlended(model.doc, primitive)) continue;
             for (const semantic of ['NORMAL', 'TANGENT']) {
                 const id = primitive.attributes[semantic];
                 if (id !== undefined) {

@@ -60,6 +60,8 @@ node --test tools/foxwatch/scripts/spatial-export-policy.test.mjs tools/foxwatch
 
 After simplifying, NORMAL and TANGENT attributes are stored as normalized signed 16-bit integers, using VEC3/VEC4 accessors with an 8-byte stride and required `KHR_mesh_quantization`. Conversion matches the current Nixie Pixi3D renderer's clamping and truncation, including tangent handedness. Positions and UVs remain FLOAT values with the accepted precision treatment. A shared float view is retained separately when a non-vector attribute also references it. The texture encoding pipeline remains unchanged.
 
+Opaque and alpha-masked primitives use the selected optimization profile. Alpha-blended primitives, including projected runway markings, use lossless mesh compression so their vertex attributes and index order retain their authored precision.
+
 The user reviewed and accepted these three combined samples:
 
 | Asset | Combined GLB | Actual triangles retained |

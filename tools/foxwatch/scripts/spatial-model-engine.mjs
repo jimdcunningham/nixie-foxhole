@@ -165,9 +165,7 @@ export async function createSpatialModelExporter(options) {
             view.byteOffset = length; view.byteLength = content.length; length += content.length;
         }
         chunks.push(Buffer.alloc((4 - length % 4) % 4));
-        // Preserve authored triangle order on alpha-blended surfaces such as decals.
-        const hasBlendedMaterials = document.materials?.some(material => material.alphaMode === 'BLEND');
-        const compression = geometryProfile === 'lossless' || hasBlendedMaterials
+        const compression = geometryProfile === 'lossless'
             ? await compressSpatialMeshopt(document, Buffer.concat(chunks))
             : await optimizeSpatialGeometry(document, Buffer.concat(chunks), geometryProfile);
         const packed = compression.binary;
