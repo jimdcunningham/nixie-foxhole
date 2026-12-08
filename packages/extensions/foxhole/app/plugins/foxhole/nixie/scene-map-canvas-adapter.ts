@@ -15,6 +15,7 @@ import { FOXHOLE_MAP_SETTING_KEYS, readFoxholeMapSettings } from './map-settings
 import { getFoxholeMapRegionBillboardGroups } from './map/region-annotations.ts';
 import { useNixieSettingsStore } from '#nixie/stores/settings.ts';
 import { getFoxholeMapActiveBounds, FoxholeMapViewportPlugin } from './map/controller.ts';
+import { FoxholeTerrainMarquee } from './terrain-marquee.ts';
 
 // Authored winter regions. Transient snow, map overlays, and custom artwork do not define climate.
 const winterRegions = new Set([
@@ -25,6 +26,7 @@ const winterRegions = new Set([
 /** Reuse the complete War map on the ECS-owned viewport; no copied scene graph. */
 export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContributionContext): NixieSceneV2CanvasContribution {
     const active = shallowRef(true);
+    const terrainMarquee = new FoxholeTerrainMarquee();
     let lastSpatialRegion: string | null = null;
     const settingsStore = useNixieSettingsStore();
     // Frame callbacks share one reactive snapshot; Pinia action reads allocate.
@@ -406,6 +408,11 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
         groundRevision: () => world.groundRevision,
         groundMaximum: () => world.groundMaximum,
         groundHeightRange: (minX, minY, maxX, maxY) => world.groundHeightRange(minX, minY, maxX, maxY),
+        terrainMarquee(cutouts, work, signal) {
+            const source = world.terrainMarqueeSource();
+            const revision = world.groundRevision;
+            return source && revision !== undefined ? terrainMarquee.query(source, revision, frameBounds.value, cutouts, work, signal) : null;
+        },
         terrainElevation: (x, y) => world.sampleTerrain(x, y),
         waterElevation: (x, y) => world.sampleWater(x, y),
         updateWaterStencils: triangles => world.setWaterStencils(triangles),
@@ -443,6 +450,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             ];
         },
         destroy() {
+            terrainMarquee.destroy();
             bakeController?.abort();
             if (import.meta.dev && regionBakeAction.value === bake) regionBakeAction.value = null;
             unsubscribeViewpoints();

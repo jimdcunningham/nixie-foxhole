@@ -1,5 +1,7 @@
 import type { Renderer, TextureSource, Texture } from 'pixi.js';
 import type { Container3D, Pass3D } from '@pixi/3d';
+import type { RegionGroundSurfaceSource } from './region-ground-surface.mjs';
+export type { RegionGroundSurfaceSource } from './region-ground-surface.mjs';
 /** Wire transfer observations for adaptive terrain; missing timing remains unknown. */
 export type TerrainTransferObservation = { id: string; kind: 'observed'; bytes: number; } | { id: string; kind: 'http-cache'; bytes: 0; } | { id: string; kind: 'unknown'; };
 export interface TerrainTransferMetrics { events: TerrainTransferObservation[]; bytes: number; observed: number; unknown: number; cached: number; }
@@ -41,6 +43,7 @@ export interface BakedRegion {
     sampleWater?(x: number, y: number, minimum?: number): number | null;
     groundHeightRange?(minX: number, minY: number, maxX: number, maxY: number, terrainEnabled?: boolean, waterEnabled?: boolean):
         { min: number; max: number; } | null | undefined;
+    terrainMarqueeSource?(terrainEnabled: boolean, waterEnabled: boolean): RegionGroundSurfaceSource | null;
     setWaterStencils?(triangles: readonly (readonly (readonly number[])[])[]): void;
     setGroundCutouts?(volumes: readonly (readonly (readonly number[])[])[]): void;
     prepareFirstFrame?(renderer: Renderer): void;

@@ -1,5 +1,5 @@
 import type { View3D } from '@pixi/3d';
-import type { loadCompactRegion } from '@nixiejs/foxhole-world';
+import type { loadCompactRegion, RegionGroundSurfaceSource } from '@nixiejs/foxhole-world';
 type Status = { phase: string; region?: string; error?: string; downloadBytes?: number; totalBytes?: number; terrainTransfers?: { bytes: number; observed: number; unknown: number; cached: number; }; readyMs?: number; regionCount?: number; readyRegions?: number; failedRegions?: number; loadingRegions?: number; selectionGeneration?: number; retryableFailed?: boolean; retryableLoading?: boolean; };
 export function regionIdForKey(key: string): string;
 export function selectedSpatialRegions(options: { enabled: boolean; regionKeys: string[]; mode: 'flat' | '2d' | '3d'; }): string[];
@@ -12,6 +12,9 @@ export class FoxholeRegionSceneController {
     tourRegions(): { id: string; position: { x: number; y: number; }; scene: import('@nixiejs/foxhole-world').BakedRegion; }[];
     mapAssetAt(x: number, y: number): string | null;
     sampleGround(x: number, y: number): number | null;
+    readonly groundRevision: string | undefined;
+    readonly groundMaximum: number | undefined;
+    terrainMarqueeSource(): RegionGroundSurfaceSource | null;
     groundHeightRange(minX: number, minY: number, maxX: number, maxY: number): { min: number; max: number; } | null | undefined;
     sampleWater(x: number, y: number): number | null;
     setWaterStencils(triangles: readonly (readonly (readonly number[])[])[]): void;

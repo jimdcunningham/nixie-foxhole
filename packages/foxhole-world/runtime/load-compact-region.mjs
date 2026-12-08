@@ -38,6 +38,7 @@ import {createCompactProvider} from './compact-provider.mjs';
 import {parseGlb,WIDTH,HEIGHT} from '../authoring/terrain-tools.mjs';
 import {terrainSurfaceSampler as heightSampler} from '../authoring/terrain-surface.mjs';
 import {waterSurfaceSampler} from './water-surface.mjs';
+import { regionGroundHeightRange, sampleRegionTopSurface } from './region-ground-surface.mjs';
 import {LiveTerrainPass} from '../authoring/live-terrain.mjs';
 import {RoadShoulderPass} from '../authoring/road-shoulders.mjs';
 import {createRoadTransitions} from '../authoring/road-transitions.mjs';
@@ -97,6 +98,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
  let terrainOverlays={rdz:false,topo:false};
  let retirement,refinement,streamRetirements=[];let resolveDisposal,rejectDisposal;const disposal=new Promise((resolve,reject)=>{resolveDisposal=resolve;rejectDisposal=reject;});void disposal.catch(()=>{});
  let sample,sampleWater,sourceWaterMaxHeight,releasePreparation,releaseEnvironmentPreparation,roadCacheReady;
+ let nativeGroundTerrain, nativeGroundWater;
  function terrainGeometry(parsed){const p=parsed.view(0),n=parsed.view(1),indices=parsed.view(2),uv=new Float32Array(p.length/3*2);for(let i=0;i<p.length/3;i++){uv[i*2]=(p[i*3]+WIDTH/2)/WIDTH;uv[i*2+1]=(HEIGHT/2-p[i*3+2])/HEIGHT;}return geo(new Geometry3D({positions:p,normals:n,indices,uvs:uv,quantizeNormals:false}));}
  // Progressive publication is independent of camera-driven residency. Retain
  // enabled layers after their first request in the progressive resident mode.
@@ -190,18 +192,8 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
   },
   sampleTopSurface(x, y, terrainEnabled, waterEnabled) {
    if (disposed) return null;
-   const scale = frame?.scale ?? 1;
-   if (!(scale > 0) || !Number.isFinite(scale)) return undefined;
-   const nx = frame ? (x - frame.x) / scale : x, nz = frame ? -(y - frame.y) / scale : y;
-   if (Math.abs(nz) > 945 || Math.abs(nx) + Math.abs(nz) * 0.577777778 > 1092) return null;
-   const terrain = terrainEnabled && terrainLoaded ? sample(nx, nz) : null;
-   const floor = terrain !== null && Number.isFinite(terrain * scale) ? terrain : -Infinity;
-   if (waterEnabled && sampleWater && layerFlags.water !== false && !(sourceWaterMaxHeight + 0.01 <= floor)) {
-    const pad = Number.isFinite(floor) ? 8 * Number.EPSILON * Math.max(1, Math.abs(floor)) : 0;
-    const water = sampleWater(nx, nz, floor - pad);
-    if (water !== null && Number.isFinite(water * scale) && water > floor) return water * scale;
-   }
-   return floor === -Infinity ? null : floor * scale;
+   return sampleRegionTopSurface(frame, terrainEnabled && terrainLoaded ? sample : null,
+    waterEnabled && layerFlags.water !== false ? sampleWater : null, sourceWaterMaxHeight, x, y);
   },
   get waterMaximum() {
    if (disposed || !sampleWater || layerFlags.water === false) return -Infinity;
@@ -218,16 +210,15 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
   },
   groundHeightRange(minX, minY, maxX, maxY, terrainEnabled = true, waterEnabled = true) {
    if (disposed) return null;
-   const scale = frame?.scale ?? 1;
-   if (!(scale > 0) || !Number.isFinite(scale)) return undefined;
-   const x0 = frame ? (minX - frame.x) / scale : minX, x1 = frame ? (maxX - frame.x) / scale : maxX;
-   const z0 = frame ? -(maxY - frame.y) / scale : minY, z1 = frame ? -(minY - frame.y) / scale : maxY;
-   const terrain = terrainEnabled && terrainLoaded ? sample.heightRange?.(x0, z0, x1, z1) : null;
-   const water = waterEnabled && sampleWater && layerFlags.water !== false ? sampleWater.heightRange?.(x0, z0, x1, z1) : null;
-   if (terrain === undefined || water === undefined) return undefined;
-   if (!terrain && !water) return null;
-   return { min: Math.min(terrain?.min ?? Infinity, water?.min ?? Infinity) * scale,
-    max: Math.max(terrain?.max ?? -Infinity, water?.max ?? -Infinity) * scale };
+   return regionGroundHeightRange(frame, terrainEnabled && terrainLoaded ? sample : null,
+    waterEnabled && layerFlags.water !== false ? sampleWater : null, minX, minY, maxX, maxY);
+  },
+  terrainMarqueeSource(terrainEnabled, waterEnabled) {
+   if (disposed || (frame && (!(frame.scale > 0) || !Number.isFinite(frame.scale)))) return null;
+   const terrain = terrainEnabled && terrainLoaded, water = waterEnabled && sampleWater && layerFlags.water !== false;
+   // The simplified map preview keeps using its own sampler until the native terrain arrives.
+   if ((terrain && !nativeGroundTerrain) || (water && !nativeGroundWater)) return null;
+   return { frame, terrain: terrain ? nativeGroundTerrain : null, water: water ? nativeGroundWater : null, maximum: this.groundMaximum };
   },
   get groundRevision(){if(disposed)return '0:0';return groundSampleId(terrainLoaded?sample:null)+':'+groundSampleId(layerFlags.water!==false?sampleWater:null);},
   mapAssetsAt(x,y){if(disposed)return [];const nx=frame?(x-frame.x)/frame.scale:x,nz=frame?-(y-frame.y)/frame.scale:y;return [...new Set([...modelGroups.values()].flatMap(group=>group.world?catalogMapAssetsAt(group.world.catalogPlacements||[],warState,nx,nz,group.world.actorVisible):[]))];},
@@ -372,7 +363,7 @@ async function loadRoads(seamsReady,ctx){
    const [meta,source]=await Promise.all([json(region+'/terrain.json'),binary(region+'/terrain.bin')]);
    const positions=new Float32Array(source);
    sample=heightSampler(meta,positions);sourceMaxHeight=meta.max[1];terrainLoaded=true;
-   return {meta,positions};
+   return nativeGroundTerrain={meta,positions};
   })();
   const geometryReady=()=>terrainGeometryReady??=provider.measure('terrain-geometry',async()=>{
    const {meta,positions}=await loadSourceTerrain();
@@ -421,7 +412,7 @@ async function loadRoads(seamsReady,ctx){
   }
   const tasks={
    terrain:{needed:f=>!usesDeferredTerrain&&enabled(f,'terrain'),load:async taskSignal=>{const ctx=taskContext(taskSignal,'Terrain Loading');try{const geometry=await geometryReady();taskSignal.throwIfAborted();const options={surface:terrainSurface,mapTexture:terrainMapImage.read,texture:ctx.texture,json:ctx.json,zipped:ctx.zipped,status,prepareTerrain:source=>provider.profile('terrain-upload',()=>prepareTerrain(source)),signal:taskSignal,onTerrainObservation:provider.observeTerrain,terrainDescriptor:adaptiveTextures?provider.terrainDescriptor:undefined,texturePool:adaptiveTextures&&provider.terrainDescriptor?terrainTexturePoolFor(renderer):undefined};const showTerrain=()=>{if(terrainPreview){terrainPreview.removeFromParent();terrainPreview.destroy();terrainPreview=null;targets.terrain=[];}framePreparation?.prepare();refresh();};if(mapPreview&&liveTerrainPass.current?.geometry===mapPreview)await replaceMapPreview();else if(progressive&&!adaptiveTextures&&typeof liveTerrainPass.loadProgressive==='function')await liveTerrainPass.loadProgressive(region,geometry,options,{terrainDescriptor:provider.terrainDescriptor,texturePool:provider.terrainDescriptor?terrainTexturePoolFor(renderer):undefined,onPreview:showTerrain});else await liveTerrainPass.load(region,geometry,options);taskSignal.throwIfAborted();showTerrain();}catch(error){liveTerrainPass.clear?.();ctx.rollback();throw error;}}},
-   water:{needed:f=>enabled(f,'water'),load:async taskSignal=>{const ctx=taskContext(taskSignal,'Water');try{const parsed=parseGlb(await ctx.binary(region+'/water-visible.glb'));const waterSample=waterSurfaceSampler(parsed.view(0),parsed.view(2));if(parsed.view(2).length){const material=solidMap?new Material3D({baseColor:solidMapColors.water,roughness:1,metallic:0,doubleSided:true,extraBits:[hexBit,liveTerrainPass.planning.solidWaterBit,waterMask.bit]}):(await createNativeWaterMaterial({region,json:ctx.json,texture:ctx.texture,hexBit,extraBits:[liveTerrainPass.planning.waterBit,waterMask.bit]})).material;waterMat=ctx.mat(material);waterMask.bind(waterMat);liveTerrainPass.planning.bindWater(waterMat,!solidMap||terrainOverlays.solidWater===true);if(!solidMap)waterMat.data.waterReflectionStrength=waterReflections?1:0;targets.water.push(ctx.root.addChild(new Mesh3D({label:'Native Water',geometry:ctx.geo(terrainGeometry(parsed)),material:waterMat,castShadow:false})));}taskSignal.throwIfAborted();sampleWater=waterSample;sourceWaterMaxHeight=parsed.json.accessors[0]?.max?.[1];framePreparation?.prepare();refresh();}catch(error){targets.water=[];waterMat=null;sampleWater=null;ctx.rollback();throw error;}}},
+   water:{needed:f=>enabled(f,'water'),load:async taskSignal=>{const ctx=taskContext(taskSignal,'Water');try{const parsed=parseGlb(await ctx.binary(region+'/water-visible.glb'));const positions=parsed.view(0),indices=parsed.view(2);const waterSample=waterSurfaceSampler(positions,indices);if(parsed.view(2).length){const material=solidMap?new Material3D({baseColor:solidMapColors.water,roughness:1,metallic:0,doubleSided:true,extraBits:[hexBit,liveTerrainPass.planning.solidWaterBit,waterMask.bit]}):(await createNativeWaterMaterial({region,json:ctx.json,texture:ctx.texture,hexBit,extraBits:[liveTerrainPass.planning.waterBit,waterMask.bit]})).material;waterMat=ctx.mat(material);waterMask.bind(waterMat);liveTerrainPass.planning.bindWater(waterMat,!solidMap||terrainOverlays.solidWater===true);if(!solidMap)waterMat.data.waterReflectionStrength=waterReflections?1:0;targets.water.push(ctx.root.addChild(new Mesh3D({label:'Native Water',geometry:ctx.geo(terrainGeometry(parsed)),material:waterMat,castShadow:false})));}taskSignal.throwIfAborted();sampleWater=waterSample;sourceWaterMaxHeight=parsed.json.accessors[0]?.max?.[1];nativeGroundWater={positions,indices,maximum:sourceWaterMaxHeight};framePreparation?.prepare();refresh();}catch(error){targets.water=[];waterMat=null;sampleWater=null;nativeGroundWater=null;ctx.rollback();throw error;}}},
    weather:{needed:()=>false,load:solidMap?async()=>{}:weather},
    bridges:{needed:()=>false,load:taskSignal=>models('bridges',taskSignal,true),unload:()=>modelGroups.get('bridges')?.dispose?.()},
    ...Object.fromEntries(worldModelLayers.map(key=>[key,{needed:f=>enabled(f,key),load:taskSignal=>streamModels(key,taskSignal),unload:()=>retireModels(key)}])),

@@ -289,6 +289,11 @@ export class FoxholeRegionSceneController {
   const terrain = this.sampleTerrain(x, y);
   return this.sampleWater(x, y, terrain ?? -Infinity) ?? terrain;
  }
+ terrainMarqueeSource(){
+  if(this.records.size!==1)return null;
+  const {scene}=this.records.values().next().value;
+  return scene?.terrainMarqueeSource?.(this.layers?.terrain!==false,this.layers?.water!==false)??null;
+ }
  get groundMaximum(){
   let highest=-Infinity;
   for(const {scene} of this.records.values()){

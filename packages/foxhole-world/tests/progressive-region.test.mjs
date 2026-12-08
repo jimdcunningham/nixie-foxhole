@@ -8,6 +8,7 @@ import {prepareVegetationWindShadows} from '../runtime/vegetation-wind-shadows.m
 import {createVegetationWind} from '../authoring/vegetation-wind.mjs';
 import {normalizeWorldModelLayers,worldModelLayers} from '../authoring/world-model-layers.mjs';
 import {waterSurfaceSampler} from '../runtime/water-surface.mjs';
+import {createRegionGroundSurface,regionGroundHeightRange,sampleRegionTopSurface} from '../runtime/region-ground-surface.mjs';
 import {catalogLightBudgetFor} from '../runtime/catalog-lights.mjs';
 import {effectLayers} from '../authoring/world-effect-policy.mjs';
 import {setRegionFrustumCulling} from '../runtime/frustum-culling.mjs';
@@ -48,7 +49,7 @@ function fixture(progressive,layers,{adaptiveStreaming=progressive,modelLod=adap
  class Shoulders extends Pass {constructor(){super();this.summary={sourceTriangles:0};}async prepare(){}finish(){}}
  const provider={terrainDescriptor:()=>({}),metrics:{},json:async path=>{requests.push(path);return path.endsWith('roads/tour-source.json')?{curves:[{id:'road',mesh:'road',points:[[0,8,0],[400,8,0]]}]}:path.endsWith('terrain.json')?{min:[0,8,0],max:[1,8,1],components:[{name:'fixture',size:2,offset:0}]}:path.endsWith('world.json')?{prototypes:[{name:'House',file:'house.gltf',kind:'building',category:'building',placements:[{actor:'house',matrix:[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}]}]}:path.endsWith('flags.json')?[]:path.endsWith('roads/render.json')?{materials:{},chunks:[]}:{};},binary:async path=>{requests.push(path);return path.endsWith('terrain.bin')?new Float32Array([0,8,0,1,8,0,0,8,1,1,8,1]).buffer:path;},zipped:async()=>new ArrayBuffer(0),texture:async()=>({}),environment:async()=>{environmentStarted.resolve();if(deferEnvironment)await environmentGate.promise;return {};},readRoadAssembly:async()=>({}),writeRoadAssembly:async()=>{},stage(name){stageNames.push(name);},report(){},url:path=>path,trackExternalAsset(){},async measure(_name,fn){return fn();},finish(){finished++;return{readyMs:100};},whenDisposed(){return disposalGates?.provider.promise||Promise.resolve();},destroy(){disposed++;}};
  if(prebuiltMap){provider.previewTerrain=async()=>{requests.push('prebuilt mesh');return 'preview.glb';};provider.texture=async path=>{requests.push(path);return {};};}
- const load=runInNewContext(source,{createFireStaticResolver,createFireStaticMaterial,createRockSnowBlendResolver,createContainedWaterResolver,createTerrainMapImageSource,prepareAtlasRetirement:()=>{},prepareWaterSurfaceDepth,prepareVegetationWindShadows,createVegetationWind,normalizeWorldModelLayers,worldModelLayers,waterSurfaceSampler,modelCells,createModelCellStream,RoadTour,buildRoadNetwork,buildClearanceSampler,performance,AbortController,AbortSignal,DOMException,Float64Array,Float32Array,Uint32Array,ArrayBuffer,Map,Set,Math,Promise,
+ const load=runInNewContext(source,{createFireStaticResolver,createFireStaticMaterial,createRockSnowBlendResolver,createContainedWaterResolver,createTerrainMapImageSource,prepareAtlasRetirement:()=>{},prepareWaterSurfaceDepth,prepareVegetationWindShadows,createVegetationWind,normalizeWorldModelLayers,worldModelLayers,waterSurfaceSampler,regionGroundHeightRange,sampleRegionTopSurface,modelCells,createModelCellStream,RoadTour,buildRoadNetwork,buildClearanceSampler,performance,AbortController,AbortSignal,DOMException,Float64Array,Float32Array,Uint32Array,ArrayBuffer,Map,Set,Math,Promise,
   createNativeWaterMaterial:async({extraBits})=>({material:new Material({extraBits})}),createCompactProvider:async()=>provider,Container3D:Container,Geometry3D:Geometry,Material3D:Material,Mesh3D:Mesh,
   createTerrainExcavationMask:()=>({bit:{name:'fixtureExcavation'},bind(){},set(){},destroy(){}}),LiveTerrainPass:Terrain,RoadShoulderPass:Shoulders,SurfaceDecalPass:Pass,SafeSsaoEffect:Pass,SceneColorFinishEffect:Pass,
   catalogLightBudgetFor,effectLayers,setRegionFrustumCulling,createWorldActorVisibility,buildTerrainPreview,terrainTexturePoolFor:()=>({}),createChunkedTerrainLod:options=>{terrainPolicies.push(options.adaptive);const chunks=createChunkedTerrainLod(options),update=chunks.update.bind(chunks);chunks.update=(...args)=>{updates.terrain++;return update(...args);};return chunks;},createRegionRevealQueue,createRegionLayerVisibility,completeLoadTasks,createLayerDemand,craneSpawnPlacements:()=>[],catalogBindingFor:()=>null,loadRailGeometry:async()=>({}),
@@ -88,6 +89,12 @@ test('initial region loading reports real requested layer completion',async()=>{
 test('actual loader exposes terrain geometry and ground before material/model completion',async()=>{
  const f=fixture(true),scene=await f.visible.promise;
  assert.equal(f.done,false);assert.equal(scene.sampleGround(0,0),256);const preview=scene.root.children.find(child=>child.label==='Loading Terrain');assert.ok(preview);assert.ok(preview.geometry.positions.length/3<20000,'preview must stay small instead of packing native terrain into the shared atlas');
+ const ground = scene.terrainMarqueeSource(true,false);
+ assert.ok(ground);
+ const reconstructed = createRegionGroundSurface(structuredClone(ground), null);
+ for (const [x, y] of [[0, 0], [8, -8], [32, -32]]) {
+  assert.equal(reconstructed.groundElevation(x, y), scene.sampleTopSurface(x, y, true, false));
+ }
  const shell=scene.root.children.find(child=>child.label==='Region Shell');assert.ok(shell,'shell is visible with the first preview while textures and models are pending');
  scene.setLayers({terrain:false,rocks:false,shell:false});assert.equal(preview.visible,false);assert.equal(shell.visible,false);scene.setLayers({terrain:true,rocks:false,shell:true});assert.equal(preview.visible,true);assert.equal(shell.visible,true);
  const war={items:[]};scene.setWarState(war);await f.layout.promise;assert.equal(f.states.at(-1),war);
@@ -355,6 +362,7 @@ test('deferred terrain retains its geometry while Water and Rocks load or hide',
  const terrain=f.terrainPass.current.geometry;
  const terrainRevision=scene.groundRevision;
  const terrainMaximum=scene.groundMaximum;
+ assert.equal(scene.terrainMarqueeSource(true,false), null, 'the display preview is not the native sampler');
  const point = [0.25 * 32, -0.25 * 32];
  const probe = [...point, ...point];
  const terrainRange = scene.groundHeightRange(...probe);
