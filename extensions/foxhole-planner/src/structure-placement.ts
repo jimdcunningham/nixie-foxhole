@@ -3,8 +3,9 @@ import type {
     NixieEntityRendererContextV1,
 } from '@nixiejs/extension-sdk/scene-v2';
 import { resolveFoxholeSceneV2WorldMatrices, transformFoxholeSceneV2Point, type FoxholeSceneV2Matrix } from './scene-v2-attachments.ts';
-import type { FoxholeFootprintPolygon, FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
+import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import {
+    foxholeFootprintHelpers,
     foxholeFootprintPolygons,
     foxholePointInPolygon,
     foxholePolygonsOverlap,
@@ -120,26 +121,6 @@ interface FoxholePlacementBounds {
     maxY: number;
 }
 
-const HELPER_VOLUME_CATEGORIES = new Set(['useArea', 'killVolume', 'parkingSpot', 'garageFootprint']);
-
-/** Older catalogs carry the copied geometry but lack the FoxWatch source field. */
-function isHelperFootprint(polygon: FoxholeFootprintPolygon, asset: FoxholeSceneV2AssetMetadata): boolean {
-    if (polygon.source) return polygon.source === 'helper';
-    if (polygon.shape.length !== 8) return false;
-    const corners = Array.from({ length: 4 }, (_, index) => [polygon.shape[index * 2]!, polygon.shape[index * 2 + 1]!]);
-    return asset.structureVolumes?.some(volume => {
-        if (!HELPER_VOLUME_CATEGORIES.has(volume.category)) return false;
-        const angle = volume.rotation * Math.PI / 180;
-        const cos = Math.cos(angle), sin = Math.sin(angle);
-        return [-1, 1].every(sx => [-1, 1].every(sy => {
-            const x = (volume.x + sx * volume.width * cos - sy * volume.length * sin) / 100;
-            const y = (volume.y + sx * volume.width * sin + sy * volume.length * cos) / 100;
-            // The raw manifest rounds polygon vertices to a millimetre.
-            return corners.some(([px, py]) => Math.hypot(px! - x, py! - y) <= 0.0015);
-        }));
-    }) ?? false;
-}
-
 const localFootprintCache = new WeakMap<FoxholeSceneV2AssetMetadata, {
     polygons: FoxholeSceneV2Point[][];
     supportPolygons: FoxholeSceneV2Point[][];
@@ -150,7 +131,8 @@ const localFootprintCache = new WeakMap<FoxholeSceneV2AssetMetadata, {
 function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
     const cached = localFootprintCache.get(asset);
     if (cached) return cached;
-    const authored = (asset.footprintPolygons ?? []).filter(polygon => !isHelperFootprint(polygon, asset));
+    const authored = (asset.footprintPolygons ?? []).filter(polygon => polygon.source ? polygon.source === 'dedicated'
+        : foxholeFootprintHelpers(polygon, asset).length === 0);
     // Native mask bits have no verified mapping to Planner structures. Keep masked
     // footprints out of generic obstruction warnings until their targets are known.
     const obstruction = foxholeFootprintPolygons({ footprintPolygons: authored.filter(polygon =>

@@ -37,16 +37,16 @@ test('FoxWatch normalizes real compact volume fields and independent category to
 
 test('spatial volumes draw native-height boxes and retain outlines for older catalogs', () => {
     const appearance = { destroyed: false, packaged: false };
-    assert.deepEqual(renderFoxholeSpatialStructureVolumeOverlays(fixture, {}, appearance), []);
+    assert.deepEqual(renderFoxholeSpatialStructureVolumeOverlays(fixture, {}, appearance), { nodes: [], markers: [] });
     const settings = { 'foxhole.debug.structure.volume.killVolume': true, 'foxhole.debug.structure.volume.footprint': true };
-    const nodes = renderFoxholeSpatialStructureVolumeOverlays(fixture, settings, appearance);
+    const { nodes } = renderFoxholeSpatialStructureVolumeOverlays(fixture, settings, appearance);
     assert.equal(nodes.length, 2);
     const [box, outline] = nodes;
     assert.equal(box?.kind, 'line');
     assert.deepEqual(new Set(box?.points.filter((_, index) => index % 3 === 2)), new Set([-50.08, 152.16]));
     assert.equal(outline?.kind === 'line' && outline.closed, true);
     assert.deepEqual(outline?.points.slice(0, 3).map(value => Math.round(value * 100) / 100), [72, -74.72, 0]);
-    assert.deepEqual(renderFoxholeSpatialStructureVolumeOverlays(fixture, settings, { ...appearance, packaged: true }), []);
+    assert.deepEqual(renderFoxholeSpatialStructureVolumeOverlays(fixture, settings, { ...appearance, packaged: true }), { nodes: [], markers: [] });
 });
 
 test('the entity render plan includes footprint volumes above spatial models', () => {
@@ -111,7 +111,7 @@ test('authored spline footprints follow the path and elevation without filling i
     const appearance = { destroyed: false, packaged: false };
     const overlay = renderFoxholeSplineVolumeOverlays(data, asset, settings, appearance);
     const root = overlay.planar[0];
-    assert.ok(root?.kind === 'group' && root.children.length === 1);
+    assert.ok(root?.kind === 'group' && root.children.length === 2);
     const shape = root.children[0];
     assert.ok(shape?.kind === 'graphics' && shape.commands[0]?.op === 'polygon');
     const base = overlay.spatial.find(node => node.id === 'spline-footprint-0-base');
@@ -125,7 +125,7 @@ test('authored spline footprints follow the path and elevation without filling i
     const moved = renderFoxholeSplineVolumeOverlays({ ...data, endY: -200, endZ: 180 }, asset, settings, appearance);
     assert.notDeepEqual(moved.planar, overlay.planar);
     assert.notDeepEqual(moved.spatial, overlay.spatial);
-    assert.deepEqual(renderFoxholeSplineVolumeOverlays(data, asset, {}, appearance), { planar: [], spatial: [] });
+    assert.deepEqual(renderFoxholeSplineVolumeOverlays(data, asset, {}, appearance), { planar: [], spatial: [], markers: [] });
     assert.doesNotThrow(() => parseNixieExtensionRenderPlanV1({ schemaVersion: 1, root: { id: 'root', kind: 'group', children: overlay.planar },
         spatial: { contractVersion: 1, nodes: overlay.spatial } }));
 });
@@ -183,6 +183,7 @@ test('the mine spline box has two rings joined at all four corners', () => {
     const [outline] = result.spatial;
     assert.equal(result.spatial.length, 1);
     assert.ok(outline?.kind === 'line');
+    assert.deepEqual(result.markers.map(marker => marker.label), ['Spline Box']);
     const edges = new Set<string>();
     const uprights = new Set<string>();
     for (let i = 3; i < outline.points.length; i += 3) {
@@ -197,4 +198,44 @@ test('the mine spline box has two rings joined at all four corners', () => {
     assert.equal(edges.size, 20);
     assert.deepEqual(uprights, new Set(['-32,-60.8', '122,-60.8',
         '122,60.8', '-32,60.8']));
+});
+
+test('coincident XY footprints keep distinct authored checks in the flat and spatial views', () => {
+    const shape = [-1, -2, 1, -2, 1, 2, -1, 2];
+    const volumes = normalizeFoxholeSceneV2StructureVolumes([
+        { g: 'footprint', w: 100, d: 200, z: 80, h: 60, footprintIndex: 0 },
+        { g: 'footprint', w: 100, d: 200, z: 140, h: 120, footprintIndex: 1 },
+        { g: 'footprint', w: 100, d: 200, z: 240, h: 5, footprintIndex: 2 },
+    ]);
+    const asset = { ...fixture, structureVolumes: volumes, footprintPolygons: [
+        { shape, source: 'dedicated' as const, bCheckForLandscape: true, bCheckForObstructions: false },
+        { shape, source: 'dedicated' as const, bCheckForLandscape: true, bCheckForObstructions: true },
+        { shape, source: 'dedicated' as const, ignoreMask: 8 },
+    ] };
+    const settings = { 'foxhole.debug.structure.volume.footprint': true };
+    const appearance = { destroyed: false, packaged: false };
+    const labels = ['Landscape Only', 'Landscape + Obstruction Checks', 'Filtered Footprint - Mask 8'];
+    const overlay = renderFoxholeStructureVolumeOverlays(asset, settings, appearance)[0];
+    assert.ok(overlay?.kind === 'group');
+    assert.deepEqual(overlay.children.map(box => box.kind === 'group' && box.children[1]?.kind === 'text' && box.children[1].text), labels);
+    const { nodes, markers } = renderFoxholeSpatialStructureVolumeOverlays(asset, settings, appearance);
+    assert.deepEqual(markers.map(marker => marker.label), labels);
+    assert.equal(new Set(markers.map(marker => marker.color)).size, 3);
+    assert.deepEqual(nodes.map(node => node.kind === 'line' && node.color), markers.map(marker => marker.color));
+    assert.doesNotThrow(() => parseNixieExtensionRenderPlanV1({ schemaVersion: 1,
+        root: { id: 'root', kind: 'group', children: [overlay] }, spatial: { contractVersion: 1, nodes, markers } }));
+});
+
+test('legacy copied footprints identify the helper while unknown checks remain unspecified', () => {
+    const asset = { ...fixture, structureVolumes: normalizeFoxholeSceneV2StructureVolumes([
+        { g: 'useArea', l: 'Use Area', x: 100, w: 100, d: 100 },
+        { g: 'footprint', x: 100, w: 100, d: 100 },
+        { g: 'footprint', x: 400, w: 100, d: 100 },
+    ]), footprintPolygons: [
+        { shape: [0, -1, 2, -1, 2, 1, 0, 1] },
+        { shape: [3, -1, 5, -1, 5, 1, 3, 1] },
+    ] };
+    const { markers } = renderFoxholeSpatialStructureVolumeOverlays(asset,
+        { 'foxhole.debug.structure.volume.footprint': true }, { destroyed: false, packaged: false });
+    assert.deepEqual(markers.map(marker => marker.label), ['Use Area - Helper Volume', 'Footprint - Check Unspecified']);
 });

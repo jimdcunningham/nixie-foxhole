@@ -1,7 +1,7 @@
-import type { NixieExtensionRenderNodeV1, NixieSpatialNodeV1 } from '@nixiejs/extension-sdk/scene-v2';
+import type { NixieExtensionRenderNodeV1, NixieSpatialMarkerV1, NixieSpatialNodeV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import { FOXHOLE_STRUCTURE_RENDER_LANES, foxholeRenderLane } from './render-lanes.ts';
-import { FOXHOLE_BOARD_UNITS_PER_METRE } from './scene-v2-footprints.ts';
+import { FOXHOLE_BOARD_UNITS_PER_METRE, foxholeFootprintHelpers, foxholeFootprintMatchesVolume } from './scene-v2-footprints.ts';
 
 const VOLUME_COLORS: Record<string, { fill: number; stroke: number; }> = {
     footprint: { fill: 0x00e5a8, stroke: 0x6effe2 }, useArea: { fill: 0x1dd3b0, stroke: 0x6effe2 },
@@ -16,13 +16,65 @@ const VOLUME_COLORS: Record<string, { fill: number; stroke: number; }> = {
 export const FOXHOLE_STRUCTURE_VOLUME_SETTING_IDS = Object.keys(VOLUME_COLORS).map(category => `foxhole.debug.structure.volume.${category}`);
 const BOARD_UNITS_PER_CENTIMETRE = FOXHOLE_BOARD_UNITS_PER_METRE / 100;
 
-/** Render authored component half-extents in the same 2D units and colors as V1. */
+interface VolumePresentation {
+    label: string;
+    fill: number;
+    stroke: number;
+}
+
+const footprintStyles = {
+    helper: { fill: 0x64748b, stroke: 0xbac8da },
+    landscape: { fill: 0x22c55e, stroke: 0x86efac },
+    obstruction: { fill: 0xf97316, stroke: 0xfdba74 },
+    combined: { fill: 0xeab308, stroke: 0xfde68a },
+    filtered: { fill: 0x9333ea, stroke: 0xd8b4fe },
+};
+const volumePresentations = new WeakMap<FoxholeSceneV2AssetMetadata, VolumePresentation[]>();
+
+export function foxholeStructureVolumePresentations(asset: FoxholeSceneV2AssetMetadata): VolumePresentation[] {
+    const cached = volumePresentations.get(asset);
+    if (cached) return cached;
+    const presentations = (asset.structureVolumes ?? []).map(volume => {
+        if (volume.category !== 'footprint') return { label: volume.label, ...(VOLUME_COLORS[volume.category] ?? VOLUME_COLORS.other!) };
+        const polygons = asset.footprintPolygons ?? [];
+        const indexed = volume.footprintIndex === undefined ? undefined : polygons[volume.footprintIndex];
+        const matches = indexed && foxholeFootprintMatchesVolume(indexed, volume) ? [indexed]
+            : polygons.filter(polygon => foxholeFootprintMatchesVolume(polygon, volume));
+        const first = matches[0];
+        const footprint = matches.every(match => match.source === first?.source && match.ignoreMask === first?.ignoreMask
+            && match.bCheckForLandscape === first?.bCheckForLandscape && match.bCheckForObstructions === first?.bCheckForObstructions)
+            ? first : undefined;
+        if (footprint) {
+            const helpers = footprint.source !== 'dedicated' ? foxholeFootprintHelpers(footprint, asset) : [];
+            if (helpers.length || footprint.source === 'helper') {
+                const matchingHeight = helpers.filter(helper => helper.height === volume.height && helper.z === volume.z);
+                const labels = new Set((matchingHeight.length ? matchingHeight : helpers).map(helper => helper.label));
+                const [role] = labels;
+                return { ...footprintStyles.helper, label: labels.size === 1 ? role + ' - Helper Volume' : 'Helper Volume' };
+            }
+            if (footprint.ignoreMask) return { ...footprintStyles.filtered, label: 'Filtered Footprint - Mask ' + footprint.ignoreMask };
+            if (footprint.bCheckForLandscape === true && footprint.bCheckForObstructions === true) {
+                return { ...footprintStyles.combined, label: 'Landscape + Obstruction Checks' };
+            }
+            if (footprint.bCheckForLandscape === true) return { ...footprintStyles.landscape,
+                label: footprint.bCheckForObstructions === false ? 'Landscape Only' : 'Landscape Check' };
+            if (footprint.bCheckForObstructions === true) return { ...footprintStyles.obstruction, label: 'Obstruction Check' };
+            if (footprint.bCheckForObstructions === false) return { ...footprintStyles.helper, label: 'Obstruction Check Disabled' };
+        }
+        return { ...VOLUME_COLORS.footprint!, label: 'Footprint - Check Unspecified' };
+    });
+    volumePresentations.set(asset, presentations);
+    return presentations;
+}
+
+/** Render the authored component half-extents with their footprint role labels. */
 export function renderFoxholeStructureVolumeOverlays(asset: FoxholeSceneV2AssetMetadata,
-    settings: Readonly<Record<string, boolean>>, appearance: { destroyed: boolean; packaged: boolean; }): NixieExtensionRenderNodeV1[] {
+    settings: Readonly<Record<string, boolean>>, appearance: { destroyed: boolean; packaged: boolean; },
+    presentations?: readonly VolumePresentation[]): NixieExtensionRenderNodeV1[] {
     if (appearance.destroyed || appearance.packaged) return [];
     const children: NixieExtensionRenderNodeV1[] = (asset.structureVolumes ?? []).flatMap((volume, index) => {
-        const color = VOLUME_COLORS[volume.category] ?? VOLUME_COLORS.other!;
         if (settings[`foxhole.debug.structure.volume.${volume.category}`] !== true) return [];
+        const color = (presentations ??= foxholeStructureVolumePresentations(asset))[index]!;
         const width = volume.width * 0.32, height = volume.length * 0.32;
         if (![volume.x, volume.y, width, height, volume.rotation].every(Number.isFinite) || width <= 0 || height <= 0) return [];
         return [{ id: `structure-volume-${index}`, kind: 'group', x: volume.x * 0.32, y: volume.y * 0.32,
@@ -31,7 +83,7 @@ export function renderFoxholeStructureVolumeOverlays(asset: FoxholeSceneV2AssetM
                     { op: 'rect', x: -width, y: -height, width: width * 2, height: height * 2 },
                     { op: 'fill', color: color.fill, alpha: 0.16 }, { op: 'stroke', color: color.stroke, alpha: 0.95, width: 1, join: 'bevel' },
                 ] },
-                { id: `structure-volume-${index}-label`, kind: 'text', text: volume.label.slice(0, 128), x: -width + 6, y: -height + 6,
+                { id: `structure-volume-${index}-label`, kind: 'text', text: color.label.slice(0, 128), x: -width + 6, y: -height + 6,
                     style: { fontFamily: 'monospace', fontSize: 11, fontWeight: '700', fill: color.stroke } },
             ] }];
     });
@@ -54,9 +106,11 @@ export function packFoxholeVolumeWireframe(lower: readonly number[][], upper: re
 }
 
 export function renderFoxholeSpatialStructureVolumeOverlays(asset: FoxholeSceneV2AssetMetadata,
-    settings: Readonly<Record<string, boolean>>, appearance: { destroyed: boolean; packaged: boolean; }): NixieSpatialNodeV1[] {
-    if (appearance.destroyed || appearance.packaged) return [];
+    settings: Readonly<Record<string, boolean>>, appearance: { destroyed: boolean; packaged: boolean; },
+    presentations?: readonly VolumePresentation[]): { nodes: NixieSpatialNodeV1[]; markers: NixieSpatialMarkerV1[]; } {
     const nodes: NixieSpatialNodeV1[] = [];
+    const markers: NixieSpatialMarkerV1[] = [];
+    if (appearance.destroyed || appearance.packaged) return { nodes, markers };
     for (const [index, volume] of (asset.structureVolumes ?? []).entries()) {
         if (settings[`foxhole.debug.structure.volume.${volume.category}`] !== true) continue;
         const { x, y, width, length, rotation } = volume;
@@ -70,11 +124,16 @@ export function renderFoxholeSpatialStructureVolumeOverlays(asset: FoxholeSceneV
         const ring = (elevation: number) => corners.map(([dx, dy]) =>
             [x + dx * cos - dy * sin, y + dx * sin + dy * cos, elevation].map(value => value * BOARD_UNITS_PER_CENTIMETRE));
         const lower = ring(z - height);
-        const points = height > 0 ? packFoxholeVolumeWireframe(lower, ring(z + height), [0, 1, 2, 3]) : lower.flat();
-        nodes.push({ id: `structure-volume-${index}`, kind: 'line', points,
-            color: (VOLUME_COLORS[volume.category] ?? VOLUME_COLORS.other!).stroke,
+        const upper = height > 0 ? ring(z + height) : lower;
+        const points = height > 0 ? packFoxholeVolumeWireframe(lower, upper, [0, 1, 2, 3]) : lower.flat();
+        const { label, stroke: color } = (presentations ??= foxholeStructureVolumePresentations(asset))[index]!;
+        nodes.push({ id: `structure-volume-${index}`, kind: 'line', points, color,
             ...(height === 0 ? { closed: true } : {}) });
+        if (volume.category === 'footprint') {
+            const [x, y, z] = upper[0]!;
+            markers.push({ id: `structure-volume-label-${index}`, point: [x!, y!, z!], color, label: label.slice(0, 128) });
+        }
         if (nodes.length === 64) break;
     }
-    return nodes;
+    return { nodes, markers };
 }

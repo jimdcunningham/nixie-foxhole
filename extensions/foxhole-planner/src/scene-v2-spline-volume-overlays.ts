@@ -1,9 +1,9 @@
-import type { NixieExtensionRenderNodeV1, NixieSpatialNodeV1 } from '@nixiejs/extension-sdk/scene-v2';
+import type { NixieExtensionRenderNodeV1, NixieSpatialMarkerV1, NixieSpatialNodeV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { FoxholeSceneV2AssetMetadata, FoxholeSceneV2SplineFootprint } from './scene-v2-asset-metadata.ts';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
 import { sampleFoxholeSceneV2Connector } from './scene-v2-connector-path.ts';
 import { FOXHOLE_BOARD_UNITS_PER_METRE } from './scene-v2-footprints.ts';
-import { packFoxholeVolumeWireframe, renderFoxholeSpatialStructureVolumeOverlays, renderFoxholeStructureVolumeOverlays } from './scene-v2-structure-volume-overlays.ts';
+import { foxholeStructureVolumePresentations, packFoxholeVolumeWireframe, renderFoxholeSpatialStructureVolumeOverlays, renderFoxholeStructureVolumeOverlays } from './scene-v2-structure-volume-overlays.ts';
 import { FOXHOLE_STRUCTURE_RENDER_LANES, foxholeRenderLane } from './render-lanes.ts';
 import { samplePolylineArcLengthPoint } from './spline-ribbon-mesh.ts';
 
@@ -12,15 +12,24 @@ const FOOTPRINT_SETTING = 'foxhole.debug.structure.volume.footprint';
 const MAX_PATH_FRAMES = 48;
 type Point = { x: number; y: number; z: number };
 type Frame = Point & { tangent: number };
-type Outline = { points: Point[]; halfHeight: number; spine?: Point[]; capsuleRadius?: number };
+const SPLINE_OUTLINE_STYLES = {
+    box: { label: 'Spline Box', color: 0x6effe2 },
+    pairedBox: { label: 'Paired Spline Box', color: 0x93c5fd },
+    span: { label: 'Capsule Span', color: 0x6effe2 },
+    startBox: { label: 'Start Box', color: 0xfde68a },
+    endBox: { label: 'End Box', color: 0xd8b4fe },
+} as const;
+type OutlineRole = keyof typeof SPLINE_OUTLINE_STYLES;
+type Outline = { role: OutlineRole; points: Point[]; halfHeight: number; spine?: Point[]; capsuleRadius?: number };
 
 function project(frame: Frame, along: number, lateral: number, height: number): Point {
     const cos = Math.cos(frame.tangent), sin = Math.sin(frame.tangent);
     return { x: frame.x + cos * along - sin * lateral, y: frame.y + sin * along + cos * lateral, z: frame.z + height };
 }
 
-function rectangle(frame: Frame, halfLength: number, halfWidth: number, halfHeight: number, vertical: number): Outline {
-    return { halfHeight, points: [
+function rectangle(frame: Frame, halfLength: number, halfWidth: number, halfHeight: number, vertical: number,
+    role: 'startBox' | 'endBox'): Outline {
+    return { role, halfHeight, points: [
         project(frame, -halfLength, -halfWidth, vertical), project(frame, halfLength, -halfWidth, vertical),
         project(frame, halfLength, halfWidth, vertical), project(frame, -halfLength, halfWidth, vertical),
     ] };
@@ -39,7 +48,8 @@ function footprintOutlines(footprint: FoxholeSceneV2SplineFootprint, frameAt: (d
         const count = Math.min(interior.length, MAX_PATH_FRAMES - 2);
         return [from, ...Array.from({ length: count }, (_, index) => interior[Math.floor(index * interior.length / count)]!), to].map(frameAt);
     };
-    const sweep = (from: number, to: number, halfWidth: number, halfHeight: number, lateral: number, rounded: boolean) => {
+    const sweep = (from: number, to: number, halfWidth: number, halfHeight: number, lateral: number, role: OutlineRole) => {
+        const rounded = role === 'span';
         if (from >= to || halfWidth <= 0 || halfHeight <= 0) return;
         const path = frames(from, to);
         const left = path.map(frame => project(frame, 0, lateral - halfWidth, vertical));
@@ -49,14 +59,14 @@ function footprintOutlines(footprint: FoxholeSceneV2SplineFootprint, frameAt: (d
             const angle = Math.PI * (index + 1) / 8;
             return project(frame, sign * Math.sin(angle) * halfWidth, lateral - sign * Math.cos(angle) * halfWidth, vertical);
         }) : [];
-        profiles.push({ halfHeight, points: [...left, ...cap(path.at(-1)!, 1), ...right, ...cap(path[0]!, -1)],
+        profiles.push({ role, halfHeight, points: [...left, ...cap(path.at(-1)!, 1), ...right, ...cap(path[0]!, -1)],
             ...(rounded ? { spine: path.map(frame => project(frame, 0, lateral, vertical)), capsuleRadius: halfWidth } : {}) });
     };
 
     const shape = footprint.shape?.split('::').at(-1)?.toLowerCase();
     if (shape === 'capsule' || shape === 'capsulewithboxends') {
         if (fields.CapsuleRadius !== undefined && fields.CapsuleHalfHeight !== undefined) {
-            sweep(start, end, cm(fields.CapsuleRadius), cm(fields.CapsuleHalfHeight), 0, true);
+            sweep(start, end, cm(fields.CapsuleRadius), cm(fields.CapsuleHalfHeight), 0, 'span');
         }
         if (shape === 'capsulewithboxends') {
             const boxLength = fields.BoxEndLengthOverride ?? fields.Length;
@@ -64,8 +74,8 @@ function footprintOutlines(footprint: FoxholeSceneV2SplineFootprint, frameAt: (d
             if (fields.Width !== undefined && fields.Width > 0 && boxLength !== undefined && boxLength > 0
                 && boxHeight !== undefined && boxHeight > 0) {
                 const boxZ = cm(fields.BoxEndVerticalOffset ?? fields.VerticalOffset ?? 0);
-                for (const distance of [0, length]) {
-                    profiles.push(rectangle(frameAt(distance), cm(boxLength) / 2, cm(fields.Width) / 2, cm(boxHeight) / 2, boxZ));
+                for (const [distance, role] of [[0, 'startBox'], [length, 'endBox']] as const) {
+                    profiles.push(rectangle(frameAt(distance), cm(boxLength) / 2, cm(fields.Width) / 2, cm(boxHeight) / 2, boxZ, role));
                 }
             }
         }
@@ -75,7 +85,7 @@ function footprintOutlines(footprint: FoxholeSceneV2SplineFootprint, frameAt: (d
         const halfLength = cm(fields.Length) / 2;
         const offsets = shape === 'box' ? [0] : fields.DualBoxOffset === undefined ? [] : [-fields.DualBoxOffset, fields.DualBoxOffset];
         for (const offset of offsets) {
-            sweep(start - halfLength, end + halfLength, cm(fields.Width) / 2, cm(fields.Height) / 2, cm(offset), false);
+            sweep(start - halfLength, end + halfLength, cm(fields.Width) / 2, cm(fields.Height) / 2, cm(offset), shape === 'box' ? 'box' : 'pairedBox');
         }
     }
     return profiles;
@@ -83,12 +93,14 @@ function footprintOutlines(footprint: FoxholeSceneV2SplineFootprint, frameAt: (d
 
 export function renderFoxholeSplineVolumeOverlays(data: FoxholeSceneV2SplineConnectorData & { startZ?: number; endZ?: number },
     asset: FoxholeSceneV2AssetMetadata | undefined, settings: Readonly<Record<string, boolean>>,
-    appearance: { destroyed: boolean; packaged: boolean }): { planar: NixieExtensionRenderNodeV1[]; spatial: NixieSpatialNodeV1[] } {
-    const empty = { planar: [], spatial: [] };
+    appearance: { destroyed: boolean; packaged: boolean }): { planar: NixieExtensionRenderNodeV1[];
+        spatial: NixieSpatialNodeV1[]; markers: NixieSpatialMarkerV1[] } {
+    const empty = { planar: [], spatial: [], markers: [] };
     if (!asset || appearance.destroyed || appearance.packaged) return empty;
-    const volumes = asset.structureVolumes?.filter(volume => settings['foxhole.debug.structure.volume.' + volume.category] === true) ?? [];
+    const volumes = asset.structureVolumes ?? [];
+    const enabled = (volume: typeof volumes[number]) => settings['foxhole.debug.structure.volume.' + volume.category] === true;
     const footprints = settings[FOOTPRINT_SETTING] ? asset.connector?.footprints ?? [] : [];
-    if (!volumes.length && !footprints.length) return empty;
+    if (!volumes.some(enabled) && !footprints.length) return empty;
     const path = sampleFoxholeSceneV2Connector(data, asset);
     if (path.totalLength <= 1e-6) return empty;
     const { totalLength: length } = path;
@@ -100,6 +112,7 @@ export function renderFoxholeSplineVolumeOverlays(data: FoxholeSceneV2SplineConn
     };
 
     const anchored = volumes.map(volume => {
+        if (!enabled(volume)) return volume;
         const placement = volume.splinePlacement ?? volume;
         const fraction = volume.splinePlacement?.distance ?? (volume.splineAnchor === 'center' ? 0.5 : 0);
         const frame = frameAt(fraction * length);
@@ -108,9 +121,9 @@ export function renderFoxholeSplineVolumeOverlays(data: FoxholeSceneV2SplineConn
             rotation: placement.rotation + frame.tangent * 180 / Math.PI };
     });
     const anchoredAsset = { ...asset, structureVolumes: anchored };
-    const planar = renderFoxholeStructureVolumeOverlays(anchoredAsset, settings, appearance);
-    const spatial = renderFoxholeSpatialStructureVolumeOverlays(anchoredAsset, settings, appearance);
-    const color = 0x6effe2;
+    const presentations = foxholeStructureVolumePresentations(asset);
+    const planar = renderFoxholeStructureVolumeOverlays(anchoredAsset, settings, appearance, presentations);
+    const { nodes: spatial, markers } = renderFoxholeSpatialStructureVolumeOverlays(anchoredAsset, settings, appearance, presentations);
     const outlines = footprints.flatMap(footprint => footprintOutlines(footprint, frameAt, path.lengths, length));
     const footprintNodes: NixieExtensionRenderNodeV1[] = [];
     for (const [index, outline] of outlines.entries()) {
@@ -119,10 +132,14 @@ export function renderFoxholeSplineVolumeOverlays(data: FoxholeSceneV2SplineConn
         const nodeCount = spine ? cylinderHalfHeight === 0 ? 3 : 4 : 1;
         if (spatial.length + nodeCount > 64) break;
         const id = 'spline-footprint-' + index;
+        const { color, label } = SPLINE_OUTLINE_STYLES[outline.role];
+        const corner = points[0]!;
         footprintNodes.push({ id, kind: 'graphics', commands: [
             { op: 'polygon', points: points.map(({ x, y }) => ({ x, y })), close: true },
             { op: 'fill', color, alpha: 0.16 }, { op: 'stroke', color, alpha: 0.95, width: 1, join: 'bevel' },
-        ] });
+        ] }, { id: id + '-label', kind: 'text', text: label, x: corner.x + 6, y: corner.y + 6,
+            style: { fontFamily: 'monospace', fontSize: 11, fontWeight: '700', fill: color } });
+        markers.push({ id: id + '-label', point: [corner.x, corner.y, corner.z + (cylinderHalfHeight ?? halfHeight)], color, label });
         const ring = (points: Point[], height: number) => points.flatMap(({ x, y, z }) => [x, y, z + height]);
         if (spine && cylinderHalfHeight !== undefined) {
             // When the widest section collapses to one ring, draw that ring once.
@@ -147,5 +164,5 @@ export function renderFoxholeSplineVolumeOverlays(data: FoxholeSceneV2SplineConn
         else planar.push({ id: 'structure-volume-overlays', kind: 'group', presentation: { contractVersion: 1, excludeFromBounds: true },
             ...foxholeRenderLane(FOXHOLE_STRUCTURE_RENDER_LANES.hitboxDebug), children: footprintNodes });
     }
-    return { planar, spatial };
+    return { planar, spatial, markers };
 }

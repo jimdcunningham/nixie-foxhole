@@ -891,6 +891,7 @@ public sealed class FoxWatchManifestBuildFootprintBox
 
 public sealed class FoxWatchManifestStructureVolume
 {
+    public int? FootprintIndex { get; set; }
     public string? SplineAnchor { get; set; }
 
     public string Name { get; set; } = string.Empty;

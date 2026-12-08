@@ -4130,6 +4130,7 @@ public partial class FoxWatchManifestAssetExtractor
                 Category = entry.Category,
                 ComponentType = entry.ComponentType,
                 SplineAnchor = entry.SplineAnchor,
+                FootprintIndex = entry.FootprintIndex,
                 X = entry.X,
                 Y = entry.Y,
                 Z = entry.Z,
@@ -4162,6 +4163,7 @@ public partial class FoxWatchManifestAssetExtractor
                     Category = volume.Category,
                     ComponentType = volume.ComponentType,
                     SplineAnchor = volume.SplineAnchor,
+                    FootprintIndex = volume.FootprintIndex,
                     X = volume.X,
                     Y = volume.Y,
                     Z = volume.Z,
@@ -8855,6 +8857,7 @@ public partial class FoxWatchManifestAssetExtractor
                 volume.Label,
                 volume.Category,
                 volume.ComponentType ?? string.Empty,
+                volume.FootprintIndex?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
                 volume.X?.ToString("0.###", CultureInfo.InvariantCulture) ?? string.Empty,
                 volume.Y?.ToString("0.###", CultureInfo.InvariantCulture) ?? string.Empty,
                 volume.Z?.ToString("0.###", CultureInfo.InvariantCulture) ?? string.Empty,
@@ -9211,9 +9214,11 @@ public partial class FoxWatchManifestAssetExtractor
             IEnumerable<FoxWatchManifestBuildFootprintBox> boxes)
         {
             return boxes
+                .Where(box => box.Width != null && box.Length != null)
                 .Select((box, index) => new FoxWatchManifestStructureVolume
                 {
                     Name = $"BuildFootprintBox{index + 1}",
+                    FootprintIndex = index,
                     Label = "Footprint",
                     Category = "footprint",
                     ComponentType = "BuildFootprintBoxComponent",

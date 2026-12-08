@@ -840,7 +840,8 @@ function renderFoxholeSceneV2EntityPlan(
             if (invalid && spatial.nodes.some(node => node.kind === 'model-path')) {
                 spatial.modelMaterial = { color: FOXHOLE_SPATIAL_INVALID_COLOR, roughness: 0.6, metallic: 0 };
             }
-            spatial.markers = renderFoxholeConnectorSpatialMarkers(spatialResolved, splineAsset, attachments, settings ?? {});
+            spatial.markers = [...renderFoxholeConnectorSpatialMarkers(spatialResolved, splineAsset, attachments, settings ?? {}),
+                ...(volumes?.markers ?? [])].slice(0, 128);
         }
         const geometryHandles = foxholeConnectorGeometryHandles(resolved, splineAsset).filter(handle => {
             if (handle.id !== 'start-rotation' && handle.id !== 'end-rotation') return true;
@@ -1070,8 +1071,9 @@ function renderFoxholeSceneV2EntityPlan(
         placementSpatial = { contractVersion: 1, supplementModel: true, nodes: [], ...placementSpatial, volumes: firingVolumes };
     }
     const structureVolumes = renderFoxholeSpatialStructureVolumeOverlays(assetMetadata, settings, appearance);
-    if (structureVolumes.length) {
-        placementSpatial = { contractVersion: 1, supplementModel: true, ...placementSpatial, nodes: structureVolumes };
+    if (structureVolumes.nodes.length) {
+        placementSpatial = { contractVersion: 1, supplementModel: true, ...placementSpatial, nodes: structureVolumes.nodes,
+            markers: [...markers, ...structureVolumes.markers].slice(0, 128) };
     }
     if (invalidPlacement && (placementSpatial?.model === undefined ? boundModel : placementSpatial.model)) {
         placementSpatial = { contractVersion: 1, supplementModel: true, nodes: [], ...placementSpatial,

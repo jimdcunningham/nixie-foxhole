@@ -938,7 +938,6 @@ function compactBuildSocket(value) {
         y: compactJsonValue(value.y),
         z: compactJsonValue(value.z),
         r: compactJsonValue(value.rotation),
-        splineAnchor: value.splineAnchor,
     }, {
         n: null,
         c: null,
@@ -998,6 +997,8 @@ function compactStructureVolume(value) {
 
     return compactObject({
         n: value.name,
+        splineAnchor: value.splineAnchor,
+        footprintIndex: value.footprintIndex,
         l: value.label,
         g: value.category,
         c: compactComponentType(value.componentType),

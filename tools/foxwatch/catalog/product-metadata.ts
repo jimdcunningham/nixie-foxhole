@@ -185,6 +185,7 @@ export interface FoxholeFootprintPolygon {
 }
 
 export interface FoxholeSceneV2StructureVolume {
+    footprintIndex?: number;
     splineAnchor?: 'center';
     splinePlacement?: { distance: number; x: number; y: number; z: number; rotation: number; };
     category: string;
@@ -232,6 +233,8 @@ export function normalizeFoxholeSceneV2StructureVolumes(value: unknown, componen
         const name = raw.name ?? raw.n;
         const splinePlacement = typeof name === 'string' ? splinePlacements.get(componentName(name)) : undefined;
         return [{ category: categories.has(category) ? category : 'other', label: label || 'Volume',
+            ...(typeof raw.footprintIndex === 'number' && Number.isSafeInteger(raw.footprintIndex) && raw.footprintIndex >= 0
+                ? { footprintIndex: raw.footprintIndex } : {}),
             ...(raw.splineAnchor === 'center' ? { splineAnchor: 'center' as const } : {}),
             ...(splinePlacement ? { splinePlacement } : {}),
             x: x as number, y: y as number, width: width as number, length: length as number, rotation: rotation as number,

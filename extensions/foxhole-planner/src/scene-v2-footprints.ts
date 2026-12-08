@@ -1,6 +1,6 @@
 import type { FoxholeSceneV2Matrix } from './scene-v2-attachments.ts';
 import { transformFoxholeSceneV2Point } from './scene-v2-attachments.ts';
-import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
+import type { FoxholeFootprintPolygon, FoxholeSceneV2AssetMetadata, FoxholeSceneV2StructureVolume } from './scene-v2-asset-metadata.ts';
 
 export interface FoxholeSceneV2Point {
     x: number;
@@ -24,6 +24,29 @@ export function foxholeFootprintPolygons(
             return matrix ? transformFoxholeSceneV2Point(matrix, x, y) : { x, y };
         })];
     });
+}
+
+const HELPER_VOLUME_CATEGORIES = new Set(['useArea', 'killVolume', 'parkingSpot', 'garageFootprint']);
+
+export function foxholeFootprintMatchesVolume(polygon: FoxholeFootprintPolygon, volume: FoxholeSceneV2StructureVolume): boolean {
+    if (polygon.shape.length !== 8) return false;
+    const angle = volume.rotation * Math.PI / 180;
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    return [-1, 1].every(sx => [-1, 1].every(sy => {
+        const x = (volume.x + sx * volume.width * cos - sy * volume.length * sin) / 100;
+        const y = (volume.y + sx * volume.width * sin + sy * volume.length * cos) / 100;
+        // FoxWatch rounds polygon vertices to a millimetre.
+        for (let i = 0; i < polygon.shape.length; i += 2) {
+            if (Math.hypot(polygon.shape[i]! - x, polygon.shape[i + 1]! - y) <= 0.0015) return true;
+        }
+        return false;
+    }));
+}
+
+/** Older catalog pins carry the copied geometry without its provenance. */
+export function foxholeFootprintHelpers(polygon: FoxholeFootprintPolygon, asset: FoxholeSceneV2AssetMetadata) {
+    return asset.structureVolumes?.filter(volume => HELPER_VOLUME_CATEGORIES.has(volume.category)
+        && foxholeFootprintMatchesVolume(polygon, volume)) ?? [];
 }
 
 export function foxholePointSegmentDistance(point: FoxholeSceneV2Point, start: FoxholeSceneV2Point, end: FoxholeSceneV2Point): number {
