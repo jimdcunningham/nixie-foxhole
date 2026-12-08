@@ -204,6 +204,7 @@ export interface FoxholeSceneV2AssetMetadata {
     footprintPolygons?: Array<{ shape: number[]; }>;
     /** Static facility placement requires authored foundation coverage. */
     requiresFoundation?: boolean;
+    bIsBuiltOnFoundation?: boolean;
     selectionDestroyed?: { width: number; height: number; offsetX: number; offsetY: number; selectionPolygons?: Array<{ shape: number[]; }>; };
     selectionPackaged?: { width: number; height: number; offsetX: number; offsetY: number; };
     bunker?: FoxholeBunkerStatisticsMetadata;
@@ -985,6 +986,7 @@ export function createFoxholeSceneV2AssetMetadata(
         }).slice(0, 1024);
         const requiresFoundation = asset.isFacility === true
             && asset.bIsBuiltOnLandscape === false
+            && asset.bIsBuiltOnFoundation !== false
             && ['facility', 'power', 'mining', 'liquids'].includes(asset.categoryId ?? '')
             && connector?.spline !== true;
         return [asset.id, {
@@ -995,6 +997,7 @@ export function createFoxholeSceneV2AssetMetadata(
             ...(waterStencils.length ? { waterStencils } : {}),
             footprintPolygons: asset.footprintPolygons ?? [],
             requiresFoundation,
+            bIsBuiltOnFoundation: asset.bIsBuiltOnFoundation,
             selectionDestroyed: relatedDestroyed?.sprite
                 ? { ...selectionAlternative(relatedDestroyed, relatedDestroyed.sprite)!, selectionPolygons: relatedDestroyed.selectionPolygons ?? [] }
                 : selectionAlternative(asset.destroyed),

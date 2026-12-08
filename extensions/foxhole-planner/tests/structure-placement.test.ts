@@ -10,7 +10,7 @@ import {
     renderFoxholeStructurePlacementSpatialOverlay,
     resolveFoxholeStructurePlacement,
 } from '../src/structure-placement.ts';
-import type { FoxholeSceneV2AssetMetadata } from '../src/scene-v2-asset-metadata.ts';
+import { createFoxholeSceneV2AssetMetadata, type FoxholeSceneV2AssetMetadata } from '../src/scene-v2-asset-metadata.ts';
 import { listFoxholeSceneV2Products } from '../src/scene-v2-products.ts';
 import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
 
@@ -100,7 +100,23 @@ test('invalid placement produces matching planar and model-supplement overlays',
     assert.equal(overlapSpatial?.nodes[0]?.kind === 'line' && overlapSpatial.nodes[0].color, FOXHOLE_PLACEMENT_OVERLAP_COLOR);
 });
 
-test('the real diesel plant keeps its model while placement feedback updates against a foundation and neighbor', () => {
+test('catalog foundation warnings respect explicit exemptions and retain inferred requirements', () => {
+    const facility = { categoryId: 'facility', isFacility: true, bIsBuiltOnLandscape: false,
+        sprite: { width: 128, height: 128 } };
+    const { assets } = createFoxholeSceneV2AssetMetadata({ assets: [
+        { ...facility, id: 'facilityminewater', bIsBuiltOnFoundation: false },
+        { ...facility, id: 'facilityvehiclefactory3', bIsBuiltOnFoundation: false },
+        { ...facility, id: 'facilitypowerdiesel' },
+    ] });
+    for (const id of ['facilityminewater', 'facilityvehiclefactory3']) {
+        assert.equal(assets[id]!.bIsBuiltOnFoundation, false);
+        assert.equal(assets[id]!.requiresFoundation, false);
+    }
+    assert.equal(assets.facilitypowerdiesel!.bIsBuiltOnFoundation, undefined);
+    assert.equal(assets.facilitypowerdiesel!.requiresFoundation, true);
+});
+
+test('placement feedback exempts water structures and retains diesel plant warnings', () => {
     const product = (id: string): Entity => {
         const template = listFoxholeSceneV2Products({ contractVersion: 1, query: id, offset: 0, limit: 100 })
             .items.find(item => item.product.id === `asset.${id}`)!.product;
@@ -121,6 +137,12 @@ test('the real diesel plant keeps its model while placement feedback updates aga
         assert.equal(plan.spatial?.nodes.some(node => node.id.startsWith('placement-')) ?? false, false);
     }
     const settings = { [FOXHOLE_PLACEMENT_WARNING_SETTING_ID]: true };
+    for (const id of ['facilityminewater', 'facilityvehiclefactory3']) {
+        const structure = product(id);
+        const plan = renderFoxholeSceneV2Entity(structure, { contractVersion: 1, entities: [structure], settings });
+        assert.equal(plan.root.children.some(node => node.id.startsWith('placement-invalid-')), false, id);
+        assert.equal(plan.spatial?.nodes.some(node => node.id.startsWith('placement-')) ?? false, false, id);
+    }
     const unsupported = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(diesel,
         { contractVersion: 1, entities: [diesel], settings }));
     assert.equal(unsupported.spatial?.supplementModel, true);

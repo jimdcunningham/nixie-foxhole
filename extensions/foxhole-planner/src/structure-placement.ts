@@ -44,6 +44,14 @@ function isSpline(entity: NixieComponentEntitySnapshotV1): boolean {
     return Boolean(componentData(entity, 'nixie.foxhole-planner', 'spline-connector'));
 }
 
+function requiresFoundationSupport(asset: FoxholeSceneV2AssetMetadata | undefined): boolean {
+    if (asset?.requiresFoundation !== true) return false;
+    if (asset.bIsBuiltOnFoundation !== undefined) return asset.bIsBuiltOnFoundation;
+    // Older pinned catalogs inferred a requirement for these two water structures.
+    const codeName = asset.codeName?.toLowerCase();
+    return codeName !== 'facilityminewater' && codeName !== 'facilityvehiclefactory3';
+}
+
 function polygonSamples(polygon: readonly FoxholeSceneV2Point[]): FoxholeSceneV2Point[] {
     const samples = [...polygon];
     for (let index = 0; index < polygon.length; index++) {
@@ -149,7 +157,7 @@ function resolvePlacementScene(
     const foundations = entries.flatMap(entry => entry.foundationSurface ? [entry.foundationSurface] : []);
     const bounds = new Map(entries.map(entry => [entry.entity.entityId, placementBounds(entry.footprints)]));
     const states = new Map(entries.map((entry): [string, FoxholeStructurePlacementState] => {
-        const requiresFoundation = entry.asset?.requiresFoundation === true;
+        const requiresFoundation = requiresFoundationSupport(entry.asset);
         if (!entry.asset || entry.asset.isVehicle || entry.asset.isItem || entry.spline) {
             return [entry.entity.entityId,
                 { overlapEntityIds: [], requiresFoundation, foundationSupported: !requiresFoundation }];
@@ -186,7 +194,7 @@ export function resolveFoxholeStructurePlacement(
     metadata: Record<string, FoxholeSceneV2AssetMetadata>,
 ): FoxholeStructurePlacementState {
     const asset = entityAsset(entity, metadata);
-    const requiresFoundation = asset?.requiresFoundation === true;
+    const requiresFoundation = requiresFoundationSupport(asset);
     return resolvePlacementScene(context, metadata).get(entity.entityId)
         ?? { overlapEntityIds: [], requiresFoundation, foundationSupported: !requiresFoundation };
 }
