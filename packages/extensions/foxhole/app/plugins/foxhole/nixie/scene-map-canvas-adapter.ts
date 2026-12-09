@@ -16,6 +16,7 @@ import { getFoxholeMapRegionBillboardGroups } from './map/region-annotations.ts'
 import { useNixieSettingsStore } from '#nixie/stores/settings.ts';
 import { getFoxholeMapActiveBounds, FoxholeMapViewportPlugin } from './map/controller.ts';
 import { FoxholeTerrainMarquee } from './terrain-marquee.ts';
+import { SpatialWireframeCache } from '#nixie/plugins/nixie/scene-v2/spatial-wireframe.ts';
 
 // Authored winter regions. Transient snow, map overlays, and custom artwork do not define climate.
 const winterRegions = new Set([
@@ -222,7 +223,24 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
         onStatus: reportWorldProgress,
         baseUrl: delivery?.baseUrl ?? '',
         indexLoader: delivery?.loadIndex ?? (async () => {throw new Error('No selected world catalog.');}),
-        loadRegion: async (options: Parameters<typeof import('@nixiejs/foxhole-world')['loadCompactRegion']>[0]) => { const scene = await (await import('@nixiejs/foxhole-world')).loadCompactRegion({...options,scheduleModelTask:context.scheduleModelTask,renderer:context.app.renderer,prepareTerrain:async source=>{if(context.prepareTextureSource)await context.prepareTextureSource(source);else if('gpu' in context.app.renderer)context.app.renderer.texture.initSource(source);}}); scene.prepareFirstFrame?.(context.app.renderer); return scene; },
+        loadRegion: async (options: Parameters<typeof import('@nixiejs/foxhole-world')['loadCompactRegion']>[0]) => {
+            const wireframe = options.wireframe ? new SpatialWireframeCache() : undefined;
+            const world = await import('@nixiejs/foxhole-world');
+            const scene = await world.loadCompactRegion({
+                ...options, wireframeGeometry: wireframe ? source => wireframe.get(source) : undefined,
+                scheduleModelTask: context.scheduleModelTask, renderer: context.app.renderer,
+                prepareTerrain: async source => {
+                    if (context.prepareTextureSource) await context.prepareTextureSource(source);
+                    else if ('gpu' in context.app.renderer) context.app.renderer.texture.initSource(source);
+                },
+                onSceneCreated: scene => {
+                    if (wireframe) scene.root.once('destroyed', () => wireframe.clear());
+                    options.onSceneCreated?.(scene);
+                },
+            });
+            scene.prepareFirstFrame?.(context.app.renderer);
+            return scene;
+        },
     });
     const createWorld = () => {
         const controller = new FoxholeRegionSceneController({ ...worldOptions(), deferTerrainDetail: true, previewConcurrency: 6 });
@@ -275,7 +293,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
     let bakeController: AbortController | null = null;
     const bake = async (scale: FoxholeRegionBakeScale, supersample = false, regionKey?: string, signal?: AbortSignal, onStage?: (stage: string) => void) => {
         const preferences = mapSettings.value;
-        const settings = regionKey ? { ...preferences, solidMap: false, terrainSurface: 'native' as const, modelLod: false,
+        const settings = regionKey ? { ...preferences, terrainSurface: 'native' as const, modelLod: false,
             worldLayers: Object.fromEntries(Object.keys(preferences.worldLayers).map(key => [key, true])) as typeof preferences.worldLayers } : preferences;
         const selectedKey = regionKey ?? (settings.regionKeys.length === 1 ? settings.regionKeys[0] : null);
         const region = FOXHOLE_MAP_REGIONS.find(candidate => candidate.key === selectedKey

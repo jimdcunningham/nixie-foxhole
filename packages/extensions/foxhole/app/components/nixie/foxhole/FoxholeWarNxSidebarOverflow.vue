@@ -67,19 +67,6 @@ const items = computed<ResolvedMenuItem[]>(() => [
         onClick: () => settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.devMultiRegion3d, !mapSettings.value.devMultiRegion3d, { reason: 'foxhole-war-nx:multi-region-3d' }),
     },
     {
-        type: 'checkbox', label: 'Solid Map', icon: 'ph:cube',
-        checked: mapSettings.value.solidMap, closeOnClick: false,
-        adminOnly: false, disabled: false, visible: true,
-        onClick: () => {
-            const enabled = !mapSettings.value.solidMap;
-            const options = { reason: 'foxhole-war-nx:solid-map' };
-            settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.solidMap, enabled, options);
-            if (settingsStore.getValueOr(FOXHOLE_MAP_SETTING_KEYS.terrainSurface, '') === 'plain') {
-                settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.terrainSurface, 'native', options);
-            }
-        },
-    },
-    {
         type: 'checkbox', label: 'Water Overlays', icon: 'ph:drop',
         checked: mapSettings.value.solidWaterOverlays, closeOnClick: false,
         adminOnly: false, disabled: false, visible: mapSettings.value.solidMap,

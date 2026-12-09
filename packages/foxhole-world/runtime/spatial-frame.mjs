@@ -47,7 +47,7 @@ export function framedTerrainTemplate(template){
  return t;
 }
 
-export function createRegionFramePreparation(region,{x=0,y=0,scale=32}={}){
+export function createRegionFramePreparation(region,{x=0,y=0,scale=32}={},wireframeGeometry){
  region.root.position.set(x,-y,0);region.root.rotation.x=Math.PI/2;region.root.scale.set(scale,scale,-scale);
  // The north/south reflection changes winding. Keep cached source geometry intact.
  const winding=createMirroredGeometryCache(),prepared=new WeakSet(),derivedSource=Symbol.for('nixie.spatial.derived-geometry-source');
@@ -55,7 +55,7 @@ export function createRegionFramePreparation(region,{x=0,y=0,scale=32}={}){
   // Host simplification preserves the winding of its source. Preparing an
   // arriving cell must not reflect that derived geometry a second time.
   let source=g;for(let depth=0;source&&depth<16;depth++,source=source[derivedSource])if(prepared.has(source)){prepared.add(g);return g;}
-  const result=winding.get(g);prepared.add(result);return result;
+  const mirrored=winding.get(g),result=wireframeGeometry?.(mirrored)??mirrored;prepared.add(result);return result;
  };const visit=node=>{if(node instanceof BatchedMesh3D){node.items.forEach((item,i)=>{if(item.material)prepareCameraRelativeMaterial(item.material);if(item.geometry){const next=geometry(item.geometry);if(next!==item.geometry)node.setGeometryAt(i,next);}});}else if(node instanceof Mesh3D&&node.geometry){if(node.material)prepareCameraRelativeMaterial(node.material);// Camera-facing particle quads are built in world axes after the frame;
   // reflecting their indices freezes per-frame smoke ordering into a copy.
   if(!(node instanceof ParticleContainer3D)){const next=geometry(node.geometry);if(next!==node.geometry)node.geometry=next;}}for(const child of node.children)visit(child);};region.root.once('destroyed',()=>winding.destroy());

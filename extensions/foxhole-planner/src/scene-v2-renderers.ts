@@ -621,6 +621,28 @@ export function resolveFoxholeSceneV2StructureSelectionGeometry(entity: NixieCom
         ...(powerPorts.size ? { connectionPorts: { toolId: 'powerline', quickStart: true, points: [...powerPorts.values()].slice(0, 32) } } : {}) };
 }
 
+const solidAssetColors = new Map<string, number>([
+    ['facility', 0xc79a70],
+    ['power', 0xd7ae65],
+    ['mining', 0xb68a71],
+    ['liquids', 0x719da8],
+    ['trains', 0x99849f],
+    ['utility', 0x839997],
+    ['defense', 0xa99c82],
+    ['fortifications', 0x9b826a],
+    ['garrisons', 0x9ba68e],
+    ['bunker', 0x9ba68e],
+    ['foundation', 0xa99372],
+]);
+
+function foxholeSolidColor(asset: FoxholeSceneV2AssetMetadata): number {
+    if (asset.foundationBuildSurfaces?.length) return 0xa99372;
+    if (asset.isBunker) return 0x9ba68e;
+    if (asset.isRailVehicle || /rail(?:way)?track/i.test(asset.codeName)) return 0x99849f;
+    if (asset.isVehicle) return asset.faction === 'w' ? 0x8299b4 : asset.faction === 'c' ? 0x859d74 : 0x9da7ae;
+    return solidAssetColors.get(asset.category) ?? (asset.isFacility ? 0xc79a70 : 0xb9a996);
+}
+
 export function renderFoxholeSceneV2Entity(
     entity: NixieComponentEntitySnapshotV1,
     context: NixieEntityRendererContextV1 = { contractVersion: 1, entities: [entity] },
@@ -688,6 +710,12 @@ export function renderFoxholeSceneV2Entity(
         ? metadata?.model && (!plan.spatial || plan.spatial.supplementModel === true)
         : plan.spatial.model !== null;
     const applyModelAppearance = !plan.spatial?.modelMaterial && (modelPath || boundModel);
+    if (metadata && (boundModel || modelPath || plan.spatial?.nodes.some(node => node.kind === 'tube'))
+        && context.settings?.['nixie.scene.modelSolidColor'] === true) {
+        // The host flag lets builds targeting older SDK declarations keep using their existing renderers.
+        const colorHint = { modelSolidColor: foxholeSolidColor(metadata) };
+        plan.spatial = { ...(plan.spatial ?? { contractVersion: 1, supplementModel: true, nodes: [] }), ...colorHint };
+    }
     if (applyModelAppearance && !appearance.destroyed && !appearance.packaged
         && (appearance.blueprint || spline?.data.blueprint === true)) {
         plan.spatial = {

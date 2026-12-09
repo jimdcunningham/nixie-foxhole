@@ -63,7 +63,7 @@ function groundSampleId(sample){
 }
 
 function properties(value){const keys=new Set();for(let p=value;p&&p!==Object.prototype;p=Object.getPrototypeOf(p))for(const key of Object.getOwnPropertyNames(p))if(!key.startsWith('_')&&key!=='constructor')keys.add(key);return keys;}
-export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,frame,renderer,onProgress=()=>{},prepareTerrain=()=>{},progressive=true,adaptiveStreaming=false,modelLod=false,terrainLod=false,adaptiveTextures=false,frustumCulling=true,ambientOcclusion=true,waterReflections=true,vegetationShadows=true,vegetationWind=true,vegetationDensity='full',onSceneReady=()=>{},priorityPosition,layers={},solidMap=false,terrainSurface='native',terrainMapTexture,onSceneCreated=()=>{},scheduleModelTask,retainCompactAssets=true,deferTerrainDetail=false,scheduleLayerTask=task=>task()}){
+export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,frame,renderer,onProgress=()=>{},prepareTerrain=()=>{},progressive=true,adaptiveStreaming=false,modelLod=false,terrainLod=false,adaptiveTextures=false,frustumCulling=true,ambientOcclusion=true,waterReflections=true,vegetationShadows=true,vegetationWind=true,vegetationDensity='full',onSceneReady=()=>{},priorityPosition,layers={},solidMap=false,wireframeGeometry,terrainSurface='native',terrainMapTexture,onSceneCreated=()=>{},scheduleModelTask,retainCompactAssets=true,deferTerrainDetail=false,scheduleLayerTask=task=>task()}){
  prepareAtlasRetirement(renderer);
  const started=performance.now(),lifetime=new AbortController(),signal=externalSignal?AbortSignal.any([externalSignal,lifetime.signal]):lifetime.signal;
  const homePreview=entry.profile==='home-solid-v1';
@@ -91,7 +91,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
  }
  const status=(phase,progress=layerProgress)=>{provider.report(phase,progress);},liveTerrainPass=new LiveTerrainPass(),roadShoulders=new RoadShoulderPass({terrainPass:liveTerrainPass,geo,release:g=>{ownedGeometry.delete(g);if(!g.destroyed)g.destroy(true);}}),passes=[liveTerrainPass,roadShoulders,new SurfaceDecalPass(),new SafeSsaoEffect({radius:1.2*(frame?.scale||1),maxDistance:.78*(frame?.scale||1),intensity:1,power:1.25,bias:.02,samples:32,resolution:'inherit'}),new SceneColorFinishEffect()];
  passes[3].enabled=ambientOcclusion;passes[4].enabled=!ambientOcclusion;
- liveTerrainPass.excavationMask=excavationMask;
+ liveTerrainPass.excavationMask=excavationMask;liveTerrainPass.wireframeGeometry=wireframeGeometry;
  if(frame)liveTerrainPass.frame=new Float32Array([frame.x,-frame.y,frame.scale,0]);
  const hexBit={name:'foxholeHexBoundary',gpu:{fragment:{material:'if (input.vPosition.y < -220.0 || abs(input.vPosition.z) > 945.0 || abs(input.vPosition.x) + abs(input.vPosition.z) * 0.577777778 > 1092.0) { discard; }'}},gl:{fragment:{material:'if(vPosition.y<-220.0 || abs(vPosition.z)>945.0 || abs(vPosition.x)+abs(vPosition.z)*0.577777778>1092.0) discard;'}}};
  const weatherMaterial=m=>{for(const [key,value]of Object.entries(weatherTextures))if(key in m.textures)m.textures[key]=value;weatherMaterials.push(m);m.data.surfaceWeather=[0,0,0,0];return m;};
@@ -120,7 +120,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
  }
  function destroy(){if(disposed)return;disposed=true;root.removeFromParent();const busy=refinement||demand?.busy||streamingBusy();lifetime.abort();streamRetirements=[...modelStreams.values()].map(stream=>stream.dispose());for(const task of streamRetirements)Promise.resolve(task).catch(()=>{});if(!loading){if(!busy){try{cleanup();}catch(error){rejectDisposal(error);throw error;}}void retire().catch(()=>{});}}
  signal.addEventListener('abort',destroy,{once:true});
- const framePreparation=frame?createRegionFramePreparation({root,materials:ownedMaterial,terrainPass:liveTerrainPass},frame):null;
+ const framePreparation=frame?createRegionFramePreparation({root,materials:ownedMaterial,terrainPass:liveTerrainPass},frame,wireframeGeometry):null;
  const reveal=progressive?createRegionRevealQueue({signal}):null;
  const targets={roads:[],water:[],shell:[],decals:[]};
  const applyLayers=createRegionLayerVisibility({targets,details:{syncLayers:flags=>{for(const detail of detailGroups.values())detail.syncLayers(flags);}},terrain:liveTerrainPass,shoulders:roadShoulders});

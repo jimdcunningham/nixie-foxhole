@@ -25,6 +25,25 @@ const supportsModelBrightness = (() => {
 const readBrightness = ({ spatial }: ReturnType<typeof parseNixieExtensionRenderPlanV1>) =>
     spatial && 'modelBrightness' in spatial ? spatial.modelBrightness : undefined;
 
+test('foundation and facility assets suggest different colors while retaining blueprint precedence', () => {
+    const render = (assetId: string, solidColor: boolean, blueprint = false) => {
+        const entity: NixieComponentEntitySnapshotV1 = { entityId: assetId, revision: 1,
+            components: [{ ownerId: 'nixie.foxhole-planner', componentId: 'asset', version: 1, definitionAvailable: true,
+                data: { catalogId: 'foxhole.structures', assetId } },
+            { ownerId: 'nixie.foxhole-planner', componentId: 'appearance', version: 1, definitionAvailable: true,
+                data: { blueprint } }] };
+        return renderFoxholeSceneV2Entity(entity, { contractVersion: 1, entities: [entity],
+            settings: { 'nixie.scene.modelSolidColor': solidColor } }).spatial;
+    };
+    const foundation = render('foundation01t1', true);
+    const facility = render('facilityrefinery1', true, true);
+    assert.ok(foundation && 'modelSolidColor' in foundation && typeof foundation.modelSolidColor === 'number');
+    assert.ok(facility && 'modelSolidColor' in facility && typeof facility.modelSolidColor === 'number');
+    assert.notEqual(foundation.modelSolidColor, facility.modelSolidColor);
+    assert.equal(facility.modelMaterial?.color, 0x333f70);
+    assert.ok(!Object.hasOwn(render('facilityrefinery1', false) ?? {}, 'modelSolidColor'));
+});
+
 test('model blueprints request solid lit materials while flat artwork keeps its established blue tint', () => {
     const entity = (blueprint: boolean): NixieComponentEntitySnapshotV1 => ({ entityId: 'blue-refinery', revision: 1,
         components: [{ ownerId: 'nixie.foxhole-planner', componentId: 'asset', version: 1, definitionAvailable: true,

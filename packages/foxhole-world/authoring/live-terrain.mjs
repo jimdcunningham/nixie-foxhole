@@ -23,7 +23,7 @@ class NativeTerrainDraw extends RenderPass {
   this.shader.groups[0]=gl?session.globalBindGroup:(this.globalGroup=nativeTerrainGlobalGroup(session,this.globalGroup));this.shader.groups[1]=getCameraData(session.view3d.camera).bindGroup;this.shader.groups[2]=current.group;
   if(this.owner.excavationMask)this.shader.groups[3]=this.owner.excavationMask.group;
   const geometries=this.owner.geometryLod?this.owner.geometryLod.getDraws(getCameraData(session.view3d.camera).frustum?.planesData):[current.geometry];
-  for(const geometry of geometries)this.pipe.renderGeometry(geometry,this.shader,this.state);
+  for(const geometry of geometries)this.pipe.renderGeometry(this.owner.wireframeGeometry?.(geometry)??geometry,this.shader,this.state);
  }
  destroy(){this.shader?.destroy();this.shader=null;this.globalGroup?.destroy();this.globalGroup=null;}
 }
