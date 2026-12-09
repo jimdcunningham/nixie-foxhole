@@ -125,9 +125,26 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
  const targets={roads:[],water:[],shell:[],decals:[]};
  const applyLayers=createRegionLayerVisibility({targets,details:{syncLayers:flags=>{for(const detail of detailGroups.values())detail.syncLayers(flags);}},terrain:liveTerrainPass,shoulders:roadShoulders});
  function syncPlanningOverlays(waterChanged=false){const changed=liveTerrainPass.setPlanningOverlays(terrainOverlays,warState);if(waterMat&&(changed||waterChanged))liveTerrainPass.planning.bindWater(waterMat,!solidMap||terrainOverlays.solidWater===true);}
- function applyWarState(force=false){sharedActorVisibility?.setWarState(warState);for(const group of modelGroups.values()){const world=group.world;if(!world)continue;const changed=world.setWarState(warState);if(changed||force){group.cranes?.setActorVisibility?.(world.actorVisible);group.catalog?.setWarState(warState,world.actorVisible);}}const visible=actor=>sharedActorVisibility?sharedActorVisibility.visible(actor):[...modelGroups.values()].every(group=>!group.world||group.world.actorVisible(actor));for(const detail of detailGroups.values())detail.setActorVisibility(visible);}
+ const actorVisible=actor=>sharedActorVisibility?.visible(actor)??true;
+ function initializeActorVisibility({prototypes}){
+  if(sharedActorVisibility)return;
+  sharedActorVisibility=createWorldActorVisibility({region,prototypes});
+  sharedActorVisibility.setWarState(warState);
+  for(const detail of detailGroups.values())detail.setActorVisibility(actorVisible);
+ }
+ function applyGroupWarState({world,cranes,catalog}){
+  if(!world)return;
+  world.setWarState(warState);
+  cranes?.setActorVisibility?.(world.actorVisible);
+  catalog?.setWarState(warState,world.actorVisible);
+ }
+ function applyWarState(){
+  sharedActorVisibility?.setWarState(warState);
+  for(const group of modelGroups.values())applyGroupWarState(group);
+  for(const detail of detailGroups.values())detail.setActorVisibility(actorVisible);
+ }
 
- function refresh(){applyWarState(true);applyLayers(layerFlags,true);}
+ function refresh(){applyLayers(layerFlags,true);}
  function order(){let index=0;for(const label of ['Water','Region Shell']){const child=root.children.find(c=>c.label===label);if(child)root.setChildIndex(child,index++);}}
  const publishBatch=progressive?build=>reveal.run(()=>{signal.throwIfAborted();const batch=build();prepareNode(batch);revealedBatches++;scene.prepareFirstFrame(renderer,batch);return batch;}):build=>build();
  const publishStaticBatch=build=>publishBatch(()=>{
@@ -152,7 +169,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
    if(!loading&&!demand?.busy&&!streamingBusy())provider.finish();return tour;
   },
   setShellEdges(visible){shellEdgeFlags=visible;shellWalls.forEach((wall,i)=>wall.visible=visible[i]!==false);},
-  setWarState(state){if(state===warState)return;warState=state;syncPlanningOverlays();applyWarState(true);},
+  setWarState(state){if(state===warState)return;warState=state;syncPlanningOverlays();applyWarState();},
   setTerrainMapImage(loader){if(!terrainMapImage.set(loader)||terrainSurface!=='map')return Promise.resolve(false);return liveTerrainPass.updateMapTexture(terrainMapImage.read);},
   setPlanningOverlays(options={}){const waterChanged=terrainOverlays.solidWater!==options.solidWater;terrainOverlays=options;syncPlanningOverlays(waterChanged);},
   setWaterReflections(enabled){waterReflections=enabled!==false;if(waterMat)waterMat.data.waterReflectionStrength=waterReflections?1:0;for(const material of containedWater)material.data.waterReflectionStrength=waterReflections?1:0;},
@@ -273,17 +290,26 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
    ...(await prepareWater(source)),...(await prepareFire(source)),...(prepareRockSnow?await prepareRockSnow(source,prototype):[]),
   ]);
   try{taskSignal.throwIfAborted();const manifest=bridgesOnly?undefined:await catalog();
-   const visibilityData=await metadata();sharedActorVisibility??=createWorldActorVisibility({region,prototypes:visibilityData.prototypes});
+   const visibilityData=await metadata();initializeActorVisibility(visibilityData);
    group.world=await loadWorldModels({solidMap,flagSurfacePass:true,region,json:async id=>{taskSignal.throwIfAborted();const value=await modelJson(id);taskSignal.throwIfAborted();return value;},status,root:ctx.root,assetUrl:provider.url,loadModel:ctx.model,signal:taskSignal,batchLayout:'category',catalogResourceFields:true,catalog:manifest,worldData:cellData||await metadata(),visibilityData,actorVisibility:sharedActorVisibility,categories:bridgesOnly?undefined:[category],bridgesOnly,progressive,optimize:modelLod,vegetationDensity,vegetationShadows,windMaterials,prepareMaterials,priorityPosition,
     publishBatch:build=>publishStaticBatch(()=>{taskSignal.throwIfAborted();return build();}),
-    onLayout(value){group.world=value;if(!bridgesOnly){targets[category]??=[];targets[category].push(value.layers[category]);void startCatalog(manifest);}refresh();},teamAt:()=> 'NONE',
+    onLayout(world){
+     group.world=world;
+     world.setWarState(warState);
+     if(!bridgesOnly){
+      const layer=world.layers[category];
+      layer.visible=layerFlags[category]!==false;
+      (targets[category]??=[]).push(layer);
+      void startCatalog(manifest);
+     }
+    },teamAt:()=> 'NONE',
     flagTexture:team=>nativeFactionFlagTexture(baseUrl,team,{onAsset:provider.trackExternalAsset})});
    if(group.world.counts.failed.length||group.world.counts.lodFailures.length)throw Error('Region model load incomplete: '+JSON.stringify([...group.world.counts.failed,...group.world.counts.lodFailures].slice(0,3)));
    group.dispose=()=>{group.catalog?.destroy();group.cranes?.destroy();group.world?.dispose();modelGroups.delete(key);if(!bridgesOnly)targets[category]=(targets[category]||[]).filter(layer=>layer!==group.world?.layers[category]);ctx.rollback();};
    if(bridgesOnly){ctx.root.visible=false;return;}
    if(category==='structures'){const data=cellData||await metadata();const placements=craneSpawnPlacements({prototypes:data.prototypes.filter(p=>!catalogBindingFor(p,manifest))});group.cranes=await loadRegionCranes({solidMap,baseUrl,scheduleModelTask,root:group.world.layers[key],placements,signal:taskSignal,publishBatch,getActorVisible:()=>group.world.actorVisible});}
    const catalogResult=await startCatalog(manifest);if(catalogResult.failed)throw catalogResult.error;group.catalog=catalogResult.value;
-   taskSignal.throwIfAborted();group.world.counts.cranePlacements=group.cranes?.count||0;group.world.counts.catalog=group.catalog.summary;refresh();framePreparation?.prepare(ctx.root);scene.prepareFirstFrame(renderer,ctx.root);return group;
+   taskSignal.throwIfAborted();group.world.counts.cranePlacements=group.cranes?.count||0;group.world.counts.catalog=group.catalog.summary;applyGroupWarState(group);framePreparation?.prepare(ctx.root);scene.prepareFirstFrame(renderer,ctx.root);return group;
   }catch(error){const catalogResult=await catalogTask;if(!group.catalog)catalogResult?.value?.destroy();group.catalog?.destroy();group.cranes?.destroy();group.world?.dispose();modelGroups.delete(key);if(!bridgesOnly)targets[category]=(targets[category]||[]).filter(layer=>layer!==group.world?.layers[category]);ctx.rollback();throw error;}
  }
  async function streamModels(category,taskSignal){
@@ -297,7 +323,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
  }
  async function retireModels(category){const stream=modelStreams.get(category);if(stream){await stream.dispose();modelStreams.delete(category);}else modelGroups.get(category)?.dispose?.();}
  async function loadDetails(key,taskSignal,flags,effectLayer){const ctx=taskContext(taskSignal,'Details '+key);
-  try{const effectData=effectLayer?await (effectMetadataReady??=json(region+'/world-fixes/effects/render.json')):undefined;taskSignal.throwIfAborted();const effectWorldData=effectLayer&&effectLayer!=='water'?await metadata():undefined;taskSignal.throwIfAborted();if(effectWorldData)sharedActorVisibility??=createWorldActorVisibility({region,prototypes:effectWorldData.prototypes});const detail=await loadWorldDetails({region,...ctx,layers:flags,effectLayer,effectData,worldData:effectWorldData,smokeCloudTexture:()=>nativeSmokeCloudTexture(baseUrl,{onAsset:provider.trackExternalAsset}),hexBit,weatherSurfaceBit,weatherMaterial,groundBit:excavationMask.bit,bridgeRoadSeams:modelGroups.get('bridges')?.world?.bridgeRoadSeams,frame,nativeRoadTransitions:true});taskSignal.throwIfAborted();detail.dispose=()=>{detailGroups.delete(key);ctx.rollback();};detailGroups.set(key,detail);framePreparation?.prepare();refresh();return detail;}
+  try{const effectData=effectLayer?await (effectMetadataReady??=json(region+'/world-fixes/effects/render.json')):undefined;taskSignal.throwIfAborted();const effectWorldData=effectLayer&&effectLayer!=='water'?await metadata():undefined;taskSignal.throwIfAborted();if(effectWorldData)initializeActorVisibility(effectWorldData);const detail=await loadWorldDetails({region,...ctx,layers:flags,effectLayer,effectData,worldData:effectWorldData,smokeCloudTexture:()=>nativeSmokeCloudTexture(baseUrl,{onAsset:provider.trackExternalAsset}),hexBit,weatherSurfaceBit,weatherMaterial,groundBit:excavationMask.bit,bridgeRoadSeams:modelGroups.get('bridges')?.world?.bridgeRoadSeams,frame,nativeRoadTransitions:true});taskSignal.throwIfAborted();detail.dispose=()=>{detailGroups.delete(key);ctx.rollback();};detail.setActorVisibility(actorVisible);detailGroups.set(key,detail);framePreparation?.prepare();refresh();return detail;}
   catch(error){detailGroups.delete(key);ctx.rollback();throw error;}
  }
 

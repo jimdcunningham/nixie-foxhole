@@ -162,6 +162,20 @@ test('unchanged war state does not republish every resident cell visibility',asy
  scene.setWarState({items:[]});assert.ok(f.states.length>calls);scene.destroy();
 });
 
+test('a newly loaded layer receives current war state without revisiting resident layers',async()=>{
+ const layers={...terrainWater,building:true},f=fixture(true,layers,{adaptiveStreaming:false});
+ f.models.resolve();f.surface.resolve();const scene=await f.pending;
+ const state={items:[]};scene.setWarState(state);
+ const calls=f.states.length;
+ scene.setLayers({...layers,structures:true});
+ await scene.whenLayersReady();
+ assert.deepEqual(JSON.parse(JSON.stringify(f.modelRequests)),[['building'],['structures']]);
+ assert.deepEqual(f.states.slice(calls),[state,state]);
+ scene.setWarState({items:[]});
+ assert.equal(f.states.length,calls+4);
+ scene.destroy();
+});
+
 test('progressive resident mode reveals terrain early, loads source detail once and retains explicitly enabled layers',async()=>{
  const f=fixture(true,terrainWater,{adaptiveStreaming:false}),partial=await f.visible.promise;
  assert.equal(f.done,false);assert.equal(partial.root[Symbol.for('nixie.spatial.full-detail-root')],true);assert.ok(partial.root.children.some(child=>child.label==='Loading Terrain'));
