@@ -1082,8 +1082,8 @@ public partial class FoxWatchManifestAssetExtractor
                 BuildSockets = buildSockets,
                 CraneSpawns = craneSpawns,
                 FootprintPolygons = BuildFootprintPolygons(buildFootprintBoxes).Concat(
-                    structureId == "facilitymodificationcenter" && buildFootprintBoxes.All(box => box.IsHelper)
-                        ? ExtractModificationCenterObstruction(blueprint) : []).ToList(),
+                    buildFootprintBoxes.All(box => box.IsHelper)
+                        ? ExtractPlacementObstruction(structureId, blueprint, structureVolumes) : []).ToList(),
                 FoundationBuildSurfaces = categoryId == "foundation" ? ExtractFoundationBuildSurfaces(objects, blueprint) : null,
                 StructureVolumes = structureVolumes,
                 WaterStencils = ExtractWaterStencils(blueprint),
@@ -7983,28 +7983,52 @@ public partial class FoxWatchManifestAssetExtractor
             return hull == null ? null : new FoxWatchManifestBuildSurface { Shape = hull, ElevationMetres = top / UnrealUnitsPerMeter };
         }
 
-        private List<FoxWatchManifestHitPolygon> ExtractModificationCenterObstruction(UBlueprintGeneratedClass blueprint)
+        private List<FoxWatchManifestHitPolygon> ExtractPlacementObstruction(string structureId,
+            UBlueprintGeneratedClass blueprint, IEnumerable<FoxWatchManifestStructureVolume> structureVolumes)
         {
-            // Planner uses the authored base collision as an obstruction fallback for
-            // this asset. The helper boxes describe use/garage areas.
+            if (structureId == "rocketsite")
+            {
+                // Both BPNoBuildBoxComponent templates inherit the NoBuildArea collision profile.
+                return BuildFootprintPolygons(structureVolumes
+                    .Where(volume => volume.Category == "noBuild"
+                        && volume.ComponentType?.Contains("BPNoBuildBoxComponent", StringComparison.OrdinalIgnoreCase) == true)
+                    .Select(volume => new FoxWatchManifestBuildFootprintBox
+                    {
+                        X = volume.X, Y = volume.Y, Width = volume.Width, Length = volume.Length, Rotation = volume.Rotation,
+                    })).Select(polygon => new FoxWatchManifestHitPolygon { Shape = polygon.Shape, Source = "collision" }).ToList();
+            }
+
+            // Use the stationary authored physics bodies for the structures whose
+            // footprints only describe use/garage areas. The crane arm can articulate.
+            var meshName = structureId switch
+            {
+                "facilitycrane" => "SK_FacilityCrane",
+                "facilityvehiclefactory1" => "SK_FacilityVehicleFactory1",
+                "facilityvehiclefactory2" => "SK_FacilityVehicleFactory2",
+                "facilitymodificationcenter" => "SK_FieldModificationCenter",
+                _ => null,
+            };
+            if (meshName == null) return [];
             var references = InspectStructureComponentReferences(blueprint);
             var basis = references.FirstOrDefault(reference => string.Equals(Path.GetFileNameWithoutExtension(reference.MeshPath),
-                "SK_FieldModificationCenter", StringComparison.OrdinalIgnoreCase));
+                meshName, StringComparison.OrdinalIgnoreCase));
             if (basis == null || ResolveObjectReference<USkeletalMesh>(basis.MeshPath) is not { } mesh
-                || ResolveObjectReference<UPhysicsAsset>(mesh.PhysicsAsset) is not { } physics
-                || !BuildSkeletalMeshBoneTransforms(mesh).TryGetValue("Base", out var bone)) return [];
+                || ResolveObjectReference<UPhysicsAsset>(mesh.PhysicsAsset) is not { } physics) return [];
 
             var component = ResolveComponentReferenceTransform(basis, references);
             var authoredScale = string.IsNullOrWhiteSpace(basis.AbsoluteScale) ? basis.RelativeScale : basis.AbsoluteScale;
             var scale = new Vector3((float)(ParseVectorValue(authoredScale, "x") ?? 1),
                 (float)(ParseVectorValue(authoredScale, "y") ?? 1), (float)(ParseVectorValue(authoredScale, "z") ?? 1));
             var offset = new Vector3((float)component.X, (float)component.Y, (float)component.Z);
+            var bones = BuildSkeletalMeshBoneTransforms(mesh);
             var polygons = new List<FoxWatchManifestHitPolygon>();
             foreach (var bodyReference in physics.SkeletalBodySetups)
             {
-                if (!bodyReference.TryLoad<USkeletalBodySetup>(out var body)
-                    || !string.Equals(body.BoneName.Text, "Base", StringComparison.OrdinalIgnoreCase)
-                    || body.AggGeom?.BoxElems is not { } boxes) continue;
+                if (!bodyReference.TryLoad<USkeletalBodySetup>(out var body) || body.AggGeom?.BoxElems is not { } boxes) continue;
+                var boneName = body.BoneName.Text;
+                var useRoot = structureId != "facilitymodificationcenter" && string.Equals(boneName, "root", StringComparison.OrdinalIgnoreCase);
+                var useBase = structureId != "facilitycrane" && string.Equals(boneName, "Base", StringComparison.OrdinalIgnoreCase);
+                if ((!useRoot && !useBase) || !bones.TryGetValue(boneName, out var bone)) continue;
                 foreach (var box in boxes)
                 {
                     var pose = ComposeComponentTransforms(bone, CreateComponentTransform(box.Center.X, box.Center.Y, box.Center.Z,
