@@ -33,7 +33,7 @@ import {prepareFirstFrameMaterials,prepareRegionEnvironment,renderedModelGeometr
 import {splitVertices} from '../authoring/split-vertices.mjs';
 import {completeLoadTasks} from './load-tasks.mjs';
 import {SafeSsaoEffect,SceneColorFinishEffect} from '../authoring/safe-ssao.mjs';
-import {Container3D,Geometry3D,Material3D,Mesh3D} from '@pixi/3d';
+import {BatchedMesh3D,Container3D,Geometry3D,Material3D,Mesh3D} from '@pixi/3d';
 import {createCompactProvider} from './compact-provider.mjs';
 import {parseGlb,WIDTH,HEIGHT} from '../authoring/terrain-tools.mjs';
 import {terrainSurfaceSampler as heightSampler} from '../authoring/terrain-surface.mjs';
@@ -130,6 +130,13 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
  function refresh(){applyWarState(true);applyLayers(layerFlags,true);}
  function order(){let index=0;for(const label of ['Water','Region Shell']){const child=root.children.find(c=>c.label===label);if(child)root.setChildIndex(child,index++);}}
  const publishBatch=progressive?build=>reveal.run(()=>{signal.throwIfAborted();const batch=build();prepareNode(batch);revealedBatches++;scene.prepareFirstFrame(renderer,batch);return batch;}):build=>build();
+ const publishStaticBatch=build=>publishBatch(()=>{
+  const batch=build();
+  // Native scenery and catalog placements retain their authored slot bounds.
+  // Studio can reject a whole batch before running its per-slot forward cull.
+  if(batch instanceof BatchedMesh3D)batch[Symbol.for('nixie.spatial.static-forward-batch')]=true;
+  return batch;
+ });
  const scene={root,passes,whenDisposed:()=>disposal,combinedPasses:{terrain:passes[0],shoulders:passes[1]},sharedPasses:{surfaceDecals:passes[2],ambientOcclusion:passes[3],colorFinish:passes[4]},metrics:provider.metrics,get environment(){return environment;},get sites(){return [...modelGroups.values()].flatMap(group=>group.world?.sites||[]);},scene:{get counts(){const counts={failed:[],lodFailures:[],byCategory:{},catalog:{visible:0,byAsset:{}}};for(const [key,group]of modelGroups){if(key==='bridges')continue;for(const [name,value]of Object.entries(group.world?.counts||{})){if(name==='minY')counts.minY=Math.min(counts.minY??Infinity,value);else if(name==='maxY')counts.maxY=Math.max(counts.maxY??-Infinity,value);else if(typeof value==='number')counts[name]=(counts[name]||0)+value;else if(Array.isArray(value))counts[name]=[...(counts[name]||[]),...value];else if(name==='byCategory')Object.assign(counts.byCategory,value);else if(name==='catalog'){counts.catalog.visible+=value.visible||0;for(const [asset,n]of Object.entries(value.byAsset||{}))counts.catalog.byAsset[asset]=(counts.catalog.byAsset[asset]||0)+n;}}}return counts;}},
   get renderBounds(){
    if(!frame)return null;
@@ -253,7 +260,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
   const ctx=taskContext(taskSignal,'World '+key),group={};modelGroups.set(key,group);let catalogTask;
   // Layout ownership exists before native models finish. Start the independent
   // catalog work there; settle both producers before rollback on any failure.
-  const startCatalog=manifest=>catalogTask??=loadRegionCatalog({solidMap,flagSurfacePass:true,baseUrl,scheduleModelTask,catalog:manifest,layers:group.world.layers,placements:group.world.catalogPlacements,signal:taskSignal,onAsset:provider.trackExternalAsset,progressive,publishBatch,getWarState:()=>warState,actorVisible:group.world.actorVisible,lightBudget:catalogLights,frame}).then(value=>({value}),error=>({error,failed:true}));
+  const startCatalog=manifest=>catalogTask??=loadRegionCatalog({solidMap,flagSurfacePass:true,baseUrl,scheduleModelTask,catalog:manifest,layers:group.world.layers,placements:group.world.catalogPlacements,signal:taskSignal,onAsset:provider.trackExternalAsset,progressive,publishBatch:publishStaticBatch,getWarState:()=>warState,actorVisible:group.world.actorVisible,lightBudget:catalogLights,frame}).then(value=>({value}),error=>({error,failed:true}));
   const prepareWater=createContainedWaterResolver(async profile=>{
    const prepared=await createNativeWaterMaterial({region,json:ctx.json,texture:ctx.texture,hexBit,contained:profile});
    const material=ctx.mat(prepared.material);material.data.waterTime=time;material.data.waterReflectionStrength=waterReflections?1:0;containedWater.add(material);return material;
@@ -268,7 +275,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
   try{taskSignal.throwIfAborted();const manifest=bridgesOnly?undefined:await catalog();
    const visibilityData=await metadata();sharedActorVisibility??=createWorldActorVisibility({region,prototypes:visibilityData.prototypes});
    group.world=await loadWorldModels({solidMap,flagSurfacePass:true,region,json:async id=>{taskSignal.throwIfAborted();const value=await modelJson(id);taskSignal.throwIfAborted();return value;},status,root:ctx.root,assetUrl:provider.url,loadModel:ctx.model,signal:taskSignal,batchLayout:'category',catalogResourceFields:true,catalog:manifest,worldData:cellData||await metadata(),visibilityData,actorVisibility:sharedActorVisibility,categories:bridgesOnly?undefined:[category],bridgesOnly,progressive,optimize:modelLod,vegetationDensity,vegetationShadows,windMaterials,prepareMaterials,priorityPosition,
-    publishBatch:build=>publishBatch(()=>{taskSignal.throwIfAborted();return build();}),
+    publishBatch:build=>publishStaticBatch(()=>{taskSignal.throwIfAborted();return build();}),
     onLayout(value){group.world=value;if(!bridgesOnly){targets[category]??=[];targets[category].push(value.layers[category]);void startCatalog(manifest);}refresh();},teamAt:()=> 'NONE',
     flagTexture:team=>nativeFactionFlagTexture(baseUrl,team,{onAsset:provider.trackExternalAsset})});
    if(group.world.counts.failed.length||group.world.counts.lodFailures.length)throw Error('Region model load incomplete: '+JSON.stringify([...group.world.counts.failed,...group.world.counts.lodFailures].slice(0,3)));
