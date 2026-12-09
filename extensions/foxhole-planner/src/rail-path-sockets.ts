@@ -54,21 +54,23 @@ export function nearestRailPathSocket(key: string, path: ConnectorSplinePathSamp
     maximumDistance = Infinity) {
     const policy = railPathSocketPolicy(key);
     if (!policy || path.totalLength <= endpointClearance * 2) return undefined;
-    let bestDistance = Infinity;
+    let bestDistanceSquared = Infinity;
     let station = 0;
     for (let index = 1; index < path.points.length; index++) {
         const from = path.points[index - 1]!, to = path.points[index]!;
         const dx = to.x - from.x, dy = to.y - from.y, lengthSquared = dx * dx + dy * dy;
         if (lengthSquared === 0) continue;
         const t = Math.max(0, Math.min(1, ((pointer.x - from.x) * dx + (pointer.y - from.y) * dy) / lengthSquared));
-        const distance = Math.hypot(pointer.x - from.x - t * dx, pointer.y - from.y - t * dy);
-        if (distance >= bestDistance) continue;
-        bestDistance = distance;
+        const offsetX = pointer.x - from.x - t * dx, offsetY = pointer.y - from.y - t * dy;
+        const distanceSquared = offsetX * offsetX + offsetY * offsetY;
+        if (distanceSquared >= bestDistanceSquared) continue;
+        bestDistanceSquared = distanceSquared;
         station = path.lengths[index - 1]! + t * (path.lengths[index]! - path.lengths[index - 1]!);
     }
     const step = Math.round(station / path.totalLength * FRACTION_STEPS);
     const distance = step / FRACTION_STEPS * path.totalLength;
-    if (bestDistance > maximumDistance || distance < endpointClearance || path.totalLength - distance < endpointClearance) return undefined;
+    if (maximumDistance < 0 || bestDistanceSquared > maximumDistance * maximumDistance
+        || distance < endpointClearance || path.totalLength - distance < endpointClearance) return undefined;
     if (occupied.some(name => {
         const location = readRailPathSocket(name);
         return location && Math.abs(location.fraction * path.totalLength - distance) < policy.minimumSeparation;

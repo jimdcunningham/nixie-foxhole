@@ -16,11 +16,11 @@ import { sampleFoxholeSceneV2Connector, foxholeSceneV2ConnectorConstraints, foxh
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
 import { isFoxholeSplineConnectorInvalid } from './scene-v2-spline-connectors.ts';
 import { clampFoxholeConnectorEndpoint } from './connector-endpoint-clamp.ts';
-import { clampRailEndpointForward, snapRailEndpointStraight } from './rail-connector-path.ts';
+import { clampRailEndpointForward, railUsesBothHeadings, sampleRailConnectorPath, snapRailEndpointStraight } from './rail-connector-path.ts';
 import { resolveFacilityPipeSideSocketsFromPath } from './connector-side-sockets.ts';
 import { nearestRailPathSocket, railPathSocket, railPathSocketHasBranch, railPathSocketPolicy, readRailPathSocket } from './rail-path-sockets.ts';
 import { fixedRailNetwork, nearbyFixedRailRegions, readFixedRailEndpoint } from './fixed-region-rails.ts';
-import { isRigidFoxholeSpline, requiresStraightConnectorSocketAlignment } from './connector-behavior.ts';
+import { isRigidFoxholeSpline, requiresStraightConnectorSocketAlignment, resolveConnectorBehavior } from './connector-behavior.ts';
 import { isTrenchConnector } from './trench-connector.ts';
 import { trenchEndRotationTarget } from './trench-end-rotation.ts';
 import { isFoxholePowerSocketConnectionAvailable } from './power-socket-capacity.ts';
@@ -47,6 +47,27 @@ const MAX_MOVE_SNAP_ROTATION = Math.PI / 4;
 const MAX_FACING_ERROR = 8 * Math.PI / 180;
 const FOUNDATION_MASK = 8n;
 const assets = foxholeSceneV2Assets as Record<string, FoxholeSceneV2AssetMetadata>;
+const MAX_CACHED_RAIL_SNAP_PATHS = 512;
+const railSnapPaths = new Map<string, ReturnType<typeof sampleRailConnectorPath>>();
+
+function sampleRailSnapPath(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata) {
+    if (!resolveConnectorBehavior(data.foxholeKey, asset?.connector).railTrack) {
+        return sampleFoxholeSceneV2Connector(data, asset);
+    }
+    // Preview requests carry fresh snapshots. Reuse the local curve by geometry
+    // after resolving attachments, and project it with the current transform.
+    const biarc = railUsesBothHeadings(data);
+    const key = JSON.stringify([data.startX, data.startY, data.startRotation, data.endX, data.endY, biarc ? data.endRotation : null]);
+    const cached = railSnapPaths.get(key);
+    if (cached) return cached;
+    const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
+    const path = sampleRailConnectorPath(start, end, biarc);
+    if (railSnapPaths.size >= MAX_CACHED_RAIL_SNAP_PATHS) {
+        railSnapPaths.delete(railSnapPaths.keys().next().value!);
+    }
+    railSnapPaths.set(key, path);
+    return path;
+}
 
 const snapDebugPoint = ([x, y, z]: SpatialPoint) => ({ x, y, z });
 
@@ -736,7 +757,7 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
                         const geometry = data.startAttachmentNodeId || data.endAttachmentNodeId || data.startFixedRailEnd || data.endFixedRailEnd
                             ? resolveFoxholeSpatialSplineAttachments(entity, data, request.context, foxholeSceneV2Assets, projection)
                             : { ...data, startZ: data.startZ ?? 0, endZ: data.endZ ?? 0 };
-                        resolved = { path: sampleFoxholeSceneV2Connector(geometry, assetMetadata(entity) ?? undefined),
+                        resolved = { path: sampleRailSnapPath(geometry, assetMetadata(entity) ?? undefined),
                             startZ: geometry.startZ, endZ: geometry.endZ };
                         railPaths.set(entity.entityId, resolved);
                     }
