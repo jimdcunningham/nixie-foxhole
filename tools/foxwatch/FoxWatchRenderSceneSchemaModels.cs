@@ -50,6 +50,7 @@ public sealed class FoxWatchRenderSceneRenderSettings
     public double FloorZ { get; set; }
 
     public FoxWatchBounds3D? ClipBounds { get; set; }
+    public FoxWatchBounds3D? SpatialTrimBounds { get; set; }
 
     public double? TopdownPaddingFactor { get; set; }
 

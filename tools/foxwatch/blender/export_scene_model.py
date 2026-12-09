@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.join(args.foxwatch_root, "blender"))
 from render_scene_common import collection_world_bounds
 from render_scene_graph import import_render_scene
 from spatial_scene_slice import slice_spatial_scene
-from export_scene_model_geometry import bake_static_mesh_instances
+from export_scene_model_geometry import bake_static_mesh_instances, trim_disconnected_mesh_islands
 from export_scene_model_parts import extract_shared_model_parts
 from export_scene_rail_bogies import split_rail_bogies
 from mathutils import Vector
@@ -54,6 +54,7 @@ if curves:
     bpy.context.view_layer.objects.active = curves[0]
     bpy.ops.object.convert(target="MESH")
 bpy.context.view_layer.update()
+trim_disconnected_mesh_islands(collection, document["render"].get("spatialTrimBounds"))
 low, high = collection_world_bounds(collection)
 dimensions = high - low
 center = Vector((0, 0, 0)) if args.canonical_part else (low + high) * 0.5

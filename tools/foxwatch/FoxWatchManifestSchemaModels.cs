@@ -202,6 +202,7 @@ public sealed class FoxWatchManifestStructure
     public List<double[]> LandscapeCullTriangles { get; set; } = [];
 
     public FoxWatchBounds3D? ClipBounds { get; set; }
+    public FoxWatchBounds3D? SpatialTrimBounds { get; set; }
 
     public bool? IsItem { get; set; }
 

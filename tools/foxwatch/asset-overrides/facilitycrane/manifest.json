@@ -1,6 +1,10 @@
 {
   "categoryId": "facility",
   "previewDirection": "sw",
+  "spatialTrimBounds": {
+    "min": [-4.1, -1.8, -0.8],
+    "max": [16.9756, 2.5, 10.6]
+  },
   "clipBounds": {
     "min": [
       -4.0565,

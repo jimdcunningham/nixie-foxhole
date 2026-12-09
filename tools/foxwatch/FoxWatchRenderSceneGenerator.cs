@@ -1315,6 +1315,7 @@ public sealed class FoxWatchRenderSceneGenerator
                 ClipFloor = clipFloorOverride ?? GetClipFloor(structure),
                 FloorZ = GetFloorZ(structure),
                 ClipBounds = GetClipBoundsForRenderLayer(structure, componentLayerId),
+                SpatialTrimBounds = NormalizeClipBounds(structure.SpatialTrimBounds),
                 TopdownPaddingFactor = GetTopdownPaddingFactor(structure),
                 TopdownPaddingMeters = GetTopdownPaddingMeters(structure),
                 RepeatAxis = UsesHorizontalRepeatAxis(structure, componentLayerId)
