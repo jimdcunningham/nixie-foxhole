@@ -306,27 +306,26 @@ export function samplePolylineArcLengthPoint(
     sampled: ConnectorSplinePathSample,
     distance: number,
 ): PolylineArcLengthSample | null {
-    const polylineSample = samplePointAlongSplinePath(sampled.points, sampled.lengths, distance);
-    if (!polylineSample || sampled.points.length < 2) {
-        return null;
-    }
-
+    const { points, lengths } = sampled;
+    if (points.length < 2 || lengths.length < 2) return null;
+    distance = Math.max(0, Math.min(lengths.at(-1)!, distance));
     let segmentIndex = 1;
-    for (; segmentIndex < sampled.lengths.length; segmentIndex += 1) {
-        if (distance <= sampled.lengths[segmentIndex]!) {
-            break;
-        }
+    let last = lengths.length - 1;
+    // Share the segment lookup between position and tangent.
+    while (segmentIndex < last) {
+        const middle = (segmentIndex + last) >>> 1;
+        if (distance > lengths[middle]!) segmentIndex = middle + 1;
+        else last = middle;
     }
-
-    const from = sampled.points[segmentIndex - 1]!;
-    const to = sampled.points[segmentIndex] ?? from;
-    const tangent = Math.atan2(to.y - from.y, to.x - from.x);
-
+    const start = lengths[segmentIndex - 1]!;
+    const t = Math.max(0, Math.min(1, (distance - start) / Math.max(Number.EPSILON, lengths[segmentIndex]! - start)));
+    const from = points[segmentIndex - 1]!;
+    const to = points[segmentIndex]!;
     return {
-        x: polylineSample.x,
-        y: polylineSample.y,
-        tangent,
-        distance: polylineSample.distance,
+        x: from.x + (to.x - from.x) * t,
+        y: from.y + (to.y - from.y) * t,
+        tangent: Math.atan2(to.y - from.y, to.x - from.x),
+        distance,
     };
 }
 
