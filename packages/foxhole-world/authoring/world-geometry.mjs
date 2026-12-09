@@ -24,15 +24,36 @@ export function classify(box,m){
 // triangle-local; no approximate position weld can change normals or UVs.
 export function clipWorld(vertices,indices,m){
  const a=m[0],b=m[4],c=m[8],d=m[1],e=m[5],f=m[9],g=m[2],h=m[6],i=m[10],det=a*(e*i-f*h)-b*(d*i-f*g)+c*(d*h-e*g);
- const world=vertices.map(v=>{
-  const x=v[0],y=v[1],z=v[2],nx=((e*i-f*h)*v[3]+(f*g-d*i)*v[4]+(d*h-e*g)*v[5])/det,ny=((c*h-b*i)*v[3]+(a*i-c*g)*v[4]+(b*g-a*h)*v[5])/det,nz=((b*f-c*e)*v[3]+(c*d-a*f)*v[4]+(a*e-b*d)*v[5])/det,len=Math.max(1e-12,Math.hypot(nx,ny,nz)),out=new Array(v.length);
-  out[0]=m[0]*x+m[4]*y+m[8]*z+m[12];out[1]=m[1]*x+m[5]*y+m[9]*z+m[13];out[2]=m[2]*x+m[6]*y+m[10]*z+m[14];out[3]=nx/len;out[4]=ny/len;out[5]=nz/len;for(let k=6;k<v.length;k++)out[k]=v[k];return out;
- }),out=[],ix=[],remap=new Map();
+ const world=new Array(vertices.length),xyz=new Float64Array(vertices.length*3),masks=new Uint16Array(vertices.length),out=[],ix=[],remap=new Map();
+ // Lower bits preserve the exact inside test. Upper bits only reject a whole
+ // triangle well beyond one shared plane, including clipPolygon's seam tolerance.
+ const reject=1e-6,floorBit=1<<planes.length,maskShift=planes.length+1;
+ for(let index=0;index<vertices.length;index++){
+  const v=vertices[index],x=v[0],y=v[1],z=v[2],offset=index*3;
+  const px=xyz[offset]=a*x+b*y+c*z+m[12],py=xyz[offset+1]=d*x+e*y+f*z+m[13],pz=xyz[offset+2]=g*x+h*y+i*z+m[14];
+  let mask=py>=-220?0:floorBit;
+  if(py<-220-reject)mask|=floorBit<<maskShift;
+  for(let plane=0;plane<planes.length;plane++){
+   const [nx,nz,w]=planes[plane],distance=nx*px+nz*pz-w,bit=1<<plane;
+   if(distance>0)mask|=bit;
+   if(distance>reject)mask|=bit<<maskShift;
+  }
+  masks[index]=mask;
+ }
+ function vertex(index){
+  const cached=world[index];if(cached)return cached;
+  const v=vertices[index],offset=index*3,out=new Array(v.length);
+  const nx=((e*i-f*h)*v[3]+(f*g-d*i)*v[4]+(d*h-e*g)*v[5])/det,ny=((c*h-b*i)*v[3]+(a*i-c*g)*v[4]+(b*g-a*h)*v[5])/det,nz=((b*f-c*e)*v[3]+(c*d-a*f)*v[4]+(a*e-b*d)*v[5])/det,len=Math.max(1e-12,Math.hypot(nx,ny,nz));
+  out[0]=xyz[offset];out[1]=xyz[offset+1];out[2]=xyz[offset+2];out[3]=nx/len;out[4]=ny/len;out[5]=nz/len;
+  for(let k=6;k<v.length;k++)out[k]=v[k];
+  return world[index]=out;
+ }
  const emit=v=>{let id=remap.get(v);if(id===undefined){id=out.length;remap.set(v,id);out.push(v);}return id;};
  for(let k=0;k<indices.length;k+=3){
-  const p=world[indices[k]],q=world[indices[k+1]],r=world[indices[k+2]];let inside=p[1]>=-220&&q[1]>=-220&&r[1]>=-220;
-  if(inside)for(const [a,b,c]of planes)if(a*p[0]+b*p[2]-c>0||a*q[0]+b*q[2]-c>0||a*r[0]+b*r[2]-c>0){inside=false;break;}
-  if(inside){ix.push(emit(p),emit(q),emit(r));continue;}
+  const pi=indices[k],qi=indices[k+1],ri=indices[k+2],pm=masks[pi],qm=masks[qi],rm=masks[ri];
+  if((pm&qm&rm)>>maskShift)continue;
+  const p=vertex(pi),q=vertex(qi),r=vertex(ri);
+  if(!(pm|qm|rm)){ix.push(emit(p),emit(q),emit(r));continue;}
   let poly=[p,q,r];for(const plane of planes){poly=clipPolygon(poly,plane);if(poly.length<3)break;}
   if(poly.length>=3){const clipped=[];for(let j=0;j<poly.length;j++){const a=poly[j],b=poly[(j+1)%poly.length],da=a[1]-(-220),db=b[1]-(-220);if(da>=0)clipped.push(a);if((da>=0)!==(db>=0)){const t=da/(da-db),v=a.map((x,k)=>x+(b[k]-x)*t);v[1]=-220;clipped.push(v);}}poly=clipped;}
   if(poly.length<3)continue;const first=emit(poly[0]);for(let j=1;j<poly.length-1;j++)ix.push(first,emit(poly[j]),emit(poly[j+1]));

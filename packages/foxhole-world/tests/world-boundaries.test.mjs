@@ -26,3 +26,11 @@ test('boundary geometry keeps shared source vertices indexed without welding mat
  assert.deepEqual([...result.indices].map(i=>result.vertices[i]),[...indices].map(i=>vertices[i]));
  assert.notEqual(result.indices[0],result.indices[6],'coincident UV seams remain distinct');
 });
+
+test('triangles wholly outside a shared plane are discarded while near-seam vertices keep the clip tolerance',()=>{
+ const triangle=z=>[[0,0,z,0,1,0,0,0],[1,0,z,0,1,0,1,0],[0,0,z+1e-10,0,1,0,0,1]];
+ const indices=new Uint32Array([0,1,2]);
+ assert.equal(clipWorld(triangle(946),indices,identity).indices.length,0);
+ const onSeam=triangle(945+1e-9);
+ assert.deepEqual(clipWorld(onSeam,indices,identity),{vertices:onSeam,indices});
+});
