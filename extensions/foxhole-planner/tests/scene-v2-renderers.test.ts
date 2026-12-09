@@ -10,6 +10,7 @@ import { renderFoxholeSceneV2BinocularLine } from '../src/scene-v2-binocular-lin
 import { renderFoxholeSceneV2Triangulation } from '../src/scene-v2-triangulations.ts';
 import { createFoxholeSceneV2AssetMetadata } from '../src/scene-v2-asset-metadata.ts';
 import assets from '../src/scene-v2-assets-node.ts';
+import { getFoxholeSceneV2ModelComponentData } from '../src/scene-v2-models.ts';
 
 // Existing surface assertions exclude the separate contact-shadow pass.
 const surfaceNodes = (plan: ReturnType<typeof renderFoxholeSceneV2Entity>) => plan.root.children
@@ -1329,7 +1330,8 @@ test('Transfer Point insulation selects the replacement model even when the save
         components: [
             { ownerId, componentId: 'asset', version: 1, definitionAvailable: true,
                 data: { catalogId: 'foxhole.structures', assetId: 'facilitypipetransfer' } },
-            { ownerId, componentId: 'model', version: 1, definitionAvailable: true, data: { resourceId: baseId } },
+            { ownerId, componentId: 'model', version: 1, definitionAvailable: true,
+                data: getFoxholeSceneV2ModelComponentData(assets.facilitypipetransfer!.model!) },
             { ownerId, componentId: 'modification', version: 1, definitionAvailable: true,
                 data: { selections: insulated ? [{ slotId: 'UpgradeSlotComponent', variantId: 'insulation' }] : [] } },
         ],

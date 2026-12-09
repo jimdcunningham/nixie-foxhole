@@ -27,6 +27,18 @@ test('previously saved tier changes render the current asset instead of a stale 
     assert.equal(renderFoxholeSceneV2Entity(entity('fortt2')).spatial?.model, undefined);
 });
 
+test('a regenerated Facility Crane replaces stale dimensions and offsets under the same model ID', () => {
+    const subject = entity('facilitycrane');
+    const catalogModel = getFoxholeSceneV2ModelComponentData(metadata.facilitycrane!.model!);
+    const binding = subject.components.find(component => component.componentId === 'model')!;
+    binding.data = { ...catalogModel, width: catalogModel.width + 400, offsetX: (catalogModel.offsetX ?? 0) + 200 };
+    const saved = structuredClone(subject);
+    assert.deepEqual(renderFoxholeSceneV2Entity(subject).spatial?.model, catalogModel);
+    assert.deepEqual(subject, saved);
+    binding.data = { ...catalogModel };
+    assert.equal(renderFoxholeSceneV2Entity(subject).spatial?.model, undefined);
+});
+
 test('asset changes to flat artwork suppress an obsolete model while retaining the planar visual', () => {
     const target = metadata.crate!;
     const model = target.model;
