@@ -320,7 +320,7 @@ test('placed foundation tracks warn when the rail path lacks support at its save
     }
 });
 
-test('foundation spline warnings use both crane rails, both bridge ends, and either overhead pipe end', () => {
+test('foundation spline warnings require both crane rails and both bridge and overhead pipe ends', () => {
     const tint = (subject: Entity, decks: Entity[]) => renderFoxholeSceneV2Entity(subject, {
         contractVersion: 1, entities: [subject, ...decks], settings: { [FOXHOLE_PLACEMENT_WARNING_SETTING_ID]: true },
     }).spatial?.modelMaterial?.color;
@@ -338,8 +338,11 @@ test('foundation spline warnings use both crane rails, both bridge ends, and eit
     assert.equal(tint(bridge, [left]), FOXHOLE_SPATIAL_INVALID_COLOR);
     assert.equal(tint(bridge, [left, right]), undefined);
     assert.equal(tint(pipe, []), FOXHOLE_SPATIAL_INVALID_COLOR);
-    assert.equal(tint(pipe, [left]), undefined);
-    assert.equal(tint(pipe, [right]), undefined);
+    assert.equal(tint(pipe, [left]), FOXHOLE_SPATIAL_INVALID_COLOR);
+    assert.equal(tint(pipe, [right]), FOXHOLE_SPATIAL_INVALID_COLOR);
+    assert.equal(tint(pipe, [left, right]), undefined, 'the span can bridge a gap between supported legs');
+    const lowerDeck = entity('lower-deck', 'foundation012x2t1', 224, -32);
+    assert.equal(tint(pipe, [left, lowerDeck]), FOXHOLE_SPATIAL_INVALID_COLOR, 'a deck below the right leg does not support it');
 
     const crane = makeSpline('cranerailtrackspline', 200);
     const upper = entity('upper', 'foundation012x2t1');
@@ -555,10 +558,10 @@ test('rigid catwalk pieces follow deck and terrain heights without breaking stat
 });
 
 test('free paths follow terrain and can move down onto a foundation without altering endpoint heights', () => {
-    for (const key of ['smallrailtracksplinefoundation', 'facilitypipe', 'facilityroad']) {
+    for (const key of ['smallrailtracksplinefoundation', 'facilitypipe', 'facilitypipeoverhead', 'facilityroad']) {
         const subject = entity('span', key, 0, 100);
         const spline = createFoxholeSceneV2SplineProductData(key, assets[key]!.connector!);
-        Object.assign(spline, { endX: 48, endY: 0, startZ: 0, endZ: 6 });
+        Object.assign(spline, { endX: key === 'facilitypipeoverhead' ? 400 : 48, endY: 0, startZ: 0, endZ: 6 });
         subject.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1,
             definitionAvailable: true, data: spline });
         const deck = entity('floor', 'foundation012x2t1');
@@ -573,10 +576,23 @@ test('free paths follow terrain and can move down onto a foundation without alte
         assert.equal(finalizeFoxholeSurfacePlacement({ ...request, transform: { ...request.transform, x: 1000 } }).transform.elevation, 3);
         assert.equal(finalizeFoxholeSurfacePlacement({ ...request, groundElevation: 80 }).transform.elevation, 80);
         assert.equal(finalizeFoxholeSurfacePlacement({ ...request, context: { ...request.context,
-            settings: { 'nixie.scene.placeOnBuildings': false } } }).transform.elevation, 3);
+            settings: { 'nixie.scene.placeOnBuildings': false } } }).transform.elevation, floorHeight);
         assert.equal(spline.endZ, 6);
         spline.startAttachmentNodeId = 'anchored';
         assert.equal(finalizeFoxholeSurfacePlacement(request).transform.elevation, undefined);
+    }
+});
+
+test('vehicles, items, and foundation pieces follow a stationary deck without a terrain sample', () => {
+    const deck = entity('floor', 'foundation012x2t1');
+    for (const key of ['crane', 'crate', 'foundation01t1']) {
+        const subject = entity('dragged', key);
+        const request = { contractVersion: 1 as const, entityId: subject.entityId, interaction: 'planar-translation' as const,
+            transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+            context: { contractVersion: 1 as const, entities: [subject, deck] } };
+        assert.equal(finalizeFoxholeSurfacePlacement(request).transform.elevation, floorHeight, key);
+        assert.equal(finalizeFoxholeSurfacePlacement({ ...request, groundElevation: 0, movingEntityIds: [subject.entityId, deck.entityId] })
+            .transform.elevation, 0, key);
     }
 });
 

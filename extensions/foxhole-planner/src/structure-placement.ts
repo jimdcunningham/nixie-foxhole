@@ -65,7 +65,8 @@ export function foxholeSplineFoundationRule(asset: FoxholeSceneV2AssetMetadata |
     switch (asset?.codeName?.toLowerCase()) {
         case 'cranerailtrackspline': return 'both-rails';
         case 'facilitycatwalkbridge': return 'both-ends';
-        case 'facilitypipeoverhead': return 'one-end';
+        // BPFacilityPipeOverhead requires foundation and skips inner footprint checks.
+        case 'facilitypipeoverhead': return 'both-ends';
         default: return isFoxholeFoundationTrack(asset) ? 'rail-path' : undefined;
     }
 }

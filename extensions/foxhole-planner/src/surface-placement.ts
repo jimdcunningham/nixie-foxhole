@@ -154,7 +154,6 @@ export function hasFoxholePlacedSplineFoundationSupport(subject: Entity,
     });
     const points = [start, end].map(point => projection.toWorld(subject, point));
     if (rule === 'both-ends') return points.every(onDeck);
-    if (rule === 'one-end') return points.some(onDeck);
 
     if (rule === 'both-rails') {
         const dx = end[0] - start[0], dy = end[1] - start[1];
@@ -346,7 +345,8 @@ export function finalizeFoxholeSurfacePlacement(request: Request, metadata = ass
     if (!original) return result;
     const asset = metadata[String(data(original, 'nixie.foxhole-planner', 'asset')?.assetId)];
     const foundationSubject = asset && (asset.category === 'foundation' || /^Foundation/i.test(asset.codeName));
-    if (!asset || asset.isItem) return result;
+    const translating = request.interaction === 'planar-translation';
+    if (!asset || (asset.isItem && !translating)) return result;
     const spline = data(original, planner, 'spline-connector');
     const connector = spline ?? data(original, planner, 'connector');
     // For this surface finalizer, Studio sends snappingEnabled: false while Shift is held.
@@ -360,40 +360,38 @@ export function finalizeFoxholeSurfacePlacement(request: Request, metadata = ass
         if (heading !== undefined) result.transform.rotation = heading;
         return result;
     }
-    const connectorDrag = request.interaction === 'planar-translation'
-        && (!request.geometryGesture || request.geometryGesture.handleId === 'object-translation');
+    const dragging = translating && request.geometryGesture?.handleId === 'object-translation';
+    const moving = new Set(request.movingEntityIds ?? [original.entityId]);
     // Rigid catwalk pieces have connector metadata for their sockets, but no editable path.
     if (!connector && asset.connector?.spline) return result;
-    if (connector) {
-        if ((!connectorDrag && request.interaction !== 'placement') || (request.movingEntityIds?.length ?? 0) > 1) return result;
+    if (connector && translating && (['start', 'end'] as const).some(end => {
+        if (!connectorEndpointIsBound(connector, end)) return false;
+        if (connector[`${end}FixedRailEnd`]) return true;
+        const link = connector[`${end}Attachment`];
+        const target = connector[`${end}AttachmentNodeId`]
+            ?? (link && typeof link === 'object' && !Array.isArray(link) ? link.nodeId : undefined);
+        return !moving.has(String(target ?? ''));
+    })) return result;
+    if (connector && request.interaction === 'placement') {
+        if (moving.size > 1) return result;
         const startBound = connectorEndpointIsBound(connector, 'start');
         const endBound = connectorEndpointIsBound(connector, 'end');
         if (startBound && endBound) return result;
         const mixed = startBound || endBound;
         // Only splines resolve a bound endpoint independently of the entity height.
-        if (mixed && (connectorDrag || !spline || request.geometryGesture?.handleId === 'start')) return result;
+        if (mixed && (!spline || request.geometryGesture?.handleId === 'start')) return result;
         const canSeatOnDeck = request.context.settings?.['nixie.scene.placeOnBuildings'] !== false
             && !isTrenchConnector(asset.codeName) && !resolveConnectorBehavior(asset.codeName, asset.connector).undergroundPipe;
-        if (!canSeatOnDeck && !connectorDrag) return result;
+        if (!canSeatOnDeck) return result;
         const subject = withFoxholeSceneV2TransformProposal(original, request.transform);
         const projection = createFoxholeSpatialProjection(request.context.entities.map(entity => entity === original ? subject : entity));
         const origin = projection.toWorld(subject, [0, 0, 0]);
-        const terrain = request.groundElevation ?? 0;
         const parentId = data(subject, 'nixie.core', 'hierarchy')?.parentId;
         const parent = typeof parentId === 'string' ? projection.entityById(parentId) : undefined;
-        if (connectorDrag) {
-            const world: FoxholeSpatialPoint = [origin[0], origin[1], terrain];
-            const [x, y, elevation] = parent ? projection.toLocal(parent, world) : world;
-            result.transform = { x, y, elevation };
-            if (!canSeatOnDeck || !request.context.entities.some(entity => {
-                const floor = entity !== original && metadata[String(data(entity, planner, 'asset')?.assetId)];
-                return floor && foxholeFoundationBuildSurfaces(floor).length > 0;
-            })) return result;
-        }
         const points = connectorSupportPoints(connector, asset, Boolean(spline), mixed ? startBound ? 'end' : 'start' : undefined);
         if (points.length < (mixed ? 1 : 2) || points.some(point => !Number.isFinite(point.x) || !Number.isFinite(point.y))) return result;
         const worldPoints = points.map(point => projection.toWorld(subject, [point.x, point.y, 0]));
-        const minimum = connectorDrag ? terrain : mixed ? -Infinity : Math.max(origin[2], request.groundElevation ?? -Infinity);
+        const minimum = mixed ? -Infinity : Math.max(origin[2], request.groundElevation ?? -Infinity);
         let height = minimum;
         if (spline && isFoxholeFoundationTrack(asset)) {
             const support = foundationTrackSupport(subject, worldPoints, origin[2], request.context.entities, metadata, projection, mixed, minimum);
@@ -413,10 +411,8 @@ export function finalizeFoxholeSurfacePlacement(request: Request, metadata = ass
         const [x, y, elevation] = parent ? projection.toLocal(parent, world) : world;
         return { ...result, transform: { x, y, elevation } };
     }
-    if ((asset.isVehicle || foundationSubject) && request.groundElevation === undefined) return result;
-    const dragging = request.interaction === 'planar-translation' && request.geometryGesture?.handleId === 'object-translation';
+    if (!translating && (asset.isVehicle || foundationSubject) && request.groundElevation === undefined) return result;
     if (request.geometryGesture && !dragging) return result;
-    const moving = new Set(request.movingEntityIds ?? [original.entityId]);
     // Internal sockets retain the group's rigid pose. A stationary structure
     // connection owns XYZ; flexible connectors continue following their endpoints.
     for (const member of request.context.entities.filter(entity => moving.has(entity.entityId))) {
@@ -449,7 +445,10 @@ export function finalizeFoxholeSurfacePlacement(request: Request, metadata = ass
         }));
         surface = floatingSurface = origin[2] + correction;
     }
+    // During translation the deck is terrain under each moving origin.
+    // Connector span checks are reserved for placement and validation.
     const supportedOrigins = members.filter(member => {
+        if (translating) return true;
         const memberAsset = metadata[String(data(member, 'nixie.foxhole-planner', 'asset')?.assetId)];
         return memberAsset?.category !== 'foundation' && !/^Foundation/i.test(memberAsset?.codeName ?? '');
     }).map(member => projection.toWorld(member, [0, 0, 0]));
@@ -467,6 +466,7 @@ export function finalizeFoxholeSurfacePlacement(request: Request, metadata = ass
             }
         }
     }
+    if ((asset.isVehicle || foundationSubject) && request.groundElevation === undefined && !supportingFoundation) return result;
     const parentId = data(subject, 'nixie.core', 'hierarchy')?.parentId;
     const parent = entities.find(entity => entity.entityId === parentId);
     let placement: [number, number, number] = [origin[0], origin[1], surface];
