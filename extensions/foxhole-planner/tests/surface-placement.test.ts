@@ -8,10 +8,11 @@ import { createFoxholeSceneV2SplineProductData } from '../src/scene-v2-connector
 import { resolveFoxholeSpatialSplineAttachments } from '../src/scene-v2-spatial-attachments.ts';
 import { resolveFoxholeEntityAttachmentSockets } from '../src/scene-v2-attachment-sockets.ts';
 import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
+import { FOXHOLE_SPATIAL_INVALID_COLOR } from '../src/scene-v2-tint.ts';
 import { createFoxholeSpatialProjection } from '../src/scene-v2-spatial-transforms.ts';
 import { withFoxholeSceneV2TransformProposal } from '../src/scene-v2-core-transforms.ts';
 import type { FoxholeSceneV2SplineConnectorData } from '../src/scene-v2-spline-connectors.ts';
-import { FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID, collectFoxholeInvalidPlacements, inspectFoxholeStructureFoundationSupport,
+import { FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID, FOXHOLE_PLACEMENT_WARNING_SETTING_ID, collectFoxholeInvalidPlacements, inspectFoxholeStructureFoundationSupport,
     prepareFoxholeFoundationSupportNeighbors } from '../src/structure-placement.ts';
 import { FOXHOLE_BOARD_UNITS_PER_METRE as metre } from '../src/scene-v2-footprints.ts';
 
@@ -294,6 +295,60 @@ test('a rotated Liquid Transfer Station checks the corners, center, and four int
     transform.scaleX = 0.5;
     transform.scaleY = 0.75;
     assert.deepEqual(gridPoints(foundationSupportPlan(station, ...decks)), gridPoints(validPlan));
+});
+
+test('placed foundation tracks warn when the rail path lacks support at its saved height', () => {
+    for (const key of ['smallrailtracksplinefoundation', 'railtracksplinefoundation']) {
+        const rail = entity('rail', key, -100);
+        const deck = entity('deck', 'foundation012x2t1');
+        const spline = createFoxholeSceneV2SplineProductData(key, assets[key]!.connector!);
+        Object.assign(spline, { startX: 0, startY: 0, endX: 200, endY: 0 });
+        rail.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1, definitionAvailable: true, data: spline });
+        const plan = (entities: Entity[], enabled = true) => renderFoxholeSceneV2Entity(rail, {
+            contractVersion: 1, entities, settings: { [FOXHOLE_PLACEMENT_WARNING_SETTING_ID]: enabled },
+        });
+        const invalidColor = (entities: Entity[], enabled = true) => plan(entities, enabled).spatial?.modelMaterial?.color;
+        assert.equal(invalidColor([rail]), FOXHOLE_SPATIAL_INVALID_COLOR);
+        assert.equal(invalidColor([rail], false), undefined);
+        assert.equal(invalidColor([rail, deck]), FOXHOLE_SPATIAL_INVALID_COLOR, 'a deck above the saved rail cannot support it');
+        rail.components[2]!.data.elevation = floorHeight;
+        assert.equal(invalidColor([rail, deck]), undefined);
+        rail.components[1]!.data.y = 159;
+        assert.equal(invalidColor([rail, deck]), undefined, 'artwork can overhang while the sampled rail path is supported');
+        rail.components[1]!.data.x = -20;
+        assert.equal(invalidColor([rail, deck]), FOXHOLE_SPATIAL_INVALID_COLOR, 'the end of the path extends outside the deck');
+    }
+});
+
+test('foundation spline warnings use both crane rails, both bridge ends, and either overhead pipe end', () => {
+    const tint = (subject: Entity, decks: Entity[]) => renderFoxholeSceneV2Entity(subject, {
+        contractVersion: 1, entities: [subject, ...decks], settings: { [FOXHOLE_PLACEMENT_WARNING_SETTING_ID]: true },
+    }).spatial?.modelMaterial?.color;
+    const makeSpline = (key: string, length: number) => {
+        const subject = entity(key, key, -length / 2, floorHeight);
+        subject.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1, definitionAvailable: true,
+            data: { ...createFoxholeSceneV2SplineProductData(key, assets[key]!.connector!), startX: 0, startY: 0, endX: length, endY: 0 } });
+        return subject;
+    };
+    const left = entity('left', 'foundation012x2t1', -224);
+    const right = entity('right', 'foundation012x2t1', 224);
+    const bridge = makeSpline('facilitycatwalkbridge', 448);
+    const pipe = makeSpline('facilitypipeoverhead', 448);
+    assert.equal(tint(bridge, []), FOXHOLE_SPATIAL_INVALID_COLOR);
+    assert.equal(tint(bridge, [left]), FOXHOLE_SPATIAL_INVALID_COLOR);
+    assert.equal(tint(bridge, [left, right]), undefined);
+    assert.equal(tint(pipe, []), FOXHOLE_SPATIAL_INVALID_COLOR);
+    assert.equal(tint(pipe, [left]), undefined);
+    assert.equal(tint(pipe, [right]), undefined);
+
+    const crane = makeSpline('cranerailtrackspline', 200);
+    const upper = entity('upper', 'foundation012x2t1');
+    const lower = entity('lower', 'foundation012x2t1');
+    upper.components[1]!.data.y = 200;
+    lower.components[1]!.data.y = -200;
+    assert.equal(tint(crane, []), FOXHOLE_SPATIAL_INVALID_COLOR);
+    assert.equal(tint(crane, [upper]), FOXHOLE_SPATIAL_INVALID_COLOR);
+    assert.equal(tint(crane, [upper, lower]), undefined, 'the two rails can sit on separate decks');
 });
 
 test('foundation track shows path samples that agree with rail seating on a single authored deck', () => {

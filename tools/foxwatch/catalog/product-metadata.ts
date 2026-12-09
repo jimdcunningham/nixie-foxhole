@@ -1090,11 +1090,10 @@ export function createFoxholeSceneV2AssetMetadata(
                 || !triangle.every(value => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1_000_000)) return [];
             return [triangle.map(value => value * .32)];
         }).slice(0, 1024);
-        const requiresFoundation = asset.isFacility === true
-            && asset.bIsBuiltOnLandscape === false
-            && asset.bIsBuiltOnFoundation !== false
-            && ['facility', 'power', 'mining', 'liquids'].includes(asset.categoryId ?? '')
-            && connector?.spline !== true;
+        const requiresFoundation = asset.bIsBuiltOnLandscape === false
+            && (asset.bIsBuiltOnFoundation === true || (asset.bIsBuiltOnFoundation !== false
+                && asset.isFacility === true && connector?.spline !== true
+                && ['facility', 'power', 'mining', 'liquids'].includes(asset.categoryId ?? '')));
         const ranges = (asset.ranges ?? []).flatMap(range => {
             const type = String(range.type ?? range.t ?? '').trim();
             return type

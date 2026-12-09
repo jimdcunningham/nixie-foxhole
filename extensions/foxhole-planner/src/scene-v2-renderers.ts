@@ -8,6 +8,7 @@ import { renderFoxholeHitboxOverlays } from './scene-v2-hitbox-overlays.ts';
 import { renderFoxholeVehicleSeatOverlays } from './scene-v2-vehicle-seat-overlays.ts';
 import { renderFoxholeSplineVolumeOverlays } from './scene-v2-spline-volume-overlays.ts';
 import { renderFoxholeFoundationSupportOverlay } from './scene-v2-foundation-support-overlay.ts';
+import { hasFoxholePlacedSplineFoundationSupport } from './surface-placement.ts';
 import { renderFoxholeSpatialStructureVolumeOverlays, renderFoxholeStructureVolumeOverlays } from './scene-v2-structure-volume-overlays.ts';
 import { renderFoxholeDebugSpotlightOverlays } from './scene-v2-spotlight-overlays.ts';
 import { renderFoxholeModificationSlotOverlays } from './scene-v2-modification-overlays.ts';
@@ -836,10 +837,13 @@ function renderFoxholeSceneV2EntityPlan(
         const overstretched = useFoxholeConnectorOverstretchPreview(resolved, splineAsset);
         const trench = Boolean(splineAsset && isTrenchConnector(resolved.foxholeKey));
         const { start, end } = foxholeSceneV2ConnectorEndpoints(resolved);
-        // Check the resolved placement once so flat and spatial views agree.
-        const invalid = overstretched || (trench ? !isTrenchConnectorViable(start, end)
-            : resolved.foxholeKey !== 'powerline' && isFoxholeSplineConnectorInvalid(resolved, splineAsset));
         const spatialResolved = resolveFoxholeSpatialSplineAttachments(entity, rendered, context, assetMetadataById);
+        const unsupportedSpline = settings[FOXHOLE_PLACEMENT_WARNING_SETTING_ID] === true && !appearance.destroyed
+            && !appearance.packaged && splineAsset
+            && !hasFoxholePlacedSplineFoundationSupport(entity, spatialResolved, splineAsset, context.entities, assetMetadataById);
+        // Check the resolved placement once so flat and spatial views agree.
+        const invalid = overstretched || unsupportedSpline || (trench ? !isTrenchConnectorViable(start, end)
+            : resolved.foxholeKey !== 'powerline' && isFoxholeSplineConnectorInvalid(resolved, splineAsset));
         const volumes = overstretched ? undefined : renderFoxholeSplineVolumeOverlays(spatialResolved, splineAsset, settings ?? {}, appearance);
         const planarVolumes = volumes?.planar.length && (['startX', 'startY', 'startRotation', 'endX', 'endY', 'endRotation'] as const)
             .some(key => resolved[key] !== spatialResolved[key])

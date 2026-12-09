@@ -16,7 +16,8 @@ import { isTrenchConnector } from './trench-connector.ts';
 import { resolveConnectorBehavior } from './connector-behavior.ts';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import { normalizeFoxholeBuildSocketName } from './bunker-statistics-sockets.ts';
-import { isFoxholeFoundationTrack, type FoxholeFoundationSupportSample } from './structure-placement.ts';
+import { FOXHOLE_CRANE_RAIL_OFFSET, foxholeSplineFoundationRule, isFoxholeFoundationTrack,
+    type FoxholeFoundationSupportSample } from './structure-placement.ts';
 
 const data = (entity: Entity, owner: string, id: string) => entity.components.find(component =>
     component.ownerId === owner && component.componentId === id && component.definitionAvailable)?.data;
@@ -129,6 +130,50 @@ export function inspectFoxholeRailFoundationSupport(subject: Entity, spline: Fox
         ...(best.samples[index] === 'seam' ? { seam: true } : {}),
     }));
     return { path, samples, summary: mixed ? 'Free End Deck Support' : 'Rail Deck Support' };
+}
+
+/** Check the spline at its resolved placement height. */
+export function hasFoxholePlacedSplineFoundationSupport(subject: Entity,
+    spline: FoxholeSceneV2SplineConnectorData & { startZ: number; endZ: number; },
+    asset: FoxholeSceneV2AssetMetadata, entities: readonly Entity[], metadata: Record<string, FoxholeSceneV2AssetMetadata>): boolean {
+    const rule = foxholeSplineFoundationRule(asset);
+    if (!rule) return true;
+    const projection = createFoxholeSpatialProjection(entities);
+    const decks = entities.flatMap(entity => {
+        if (entity.entityId === subject.entityId) return [];
+        const asset = metadata[String(data(entity, planner, 'asset')?.assetId)];
+        const surface = asset && foundationSurfaceAt(entity, asset, projection);
+        return surface ? [{ entity, asset, surface }] : [];
+    });
+    if (!decks.length) return false;
+    const start: FoxholeSpatialPoint = [spline.startX, spline.startY, spline.startZ];
+    const end: FoxholeSpatialPoint = [spline.endX, spline.endY, spline.endZ];
+    const onDeck = ([x, y, z]: FoxholeSpatialPoint) => decks.some(({ surface }) => {
+        const height = surface([x, y, z], undefined, z + FOXHOLE_FOUNDATION_HEIGHT_TOLERANCE);
+        return height !== undefined && Math.abs(height - z) <= FOXHOLE_FOUNDATION_HEIGHT_TOLERANCE;
+    });
+    const points = [start, end].map(point => projection.toWorld(subject, point));
+    if (rule === 'both-ends') return points.every(onDeck);
+    if (rule === 'one-end') return points.some(onDeck);
+
+    if (rule === 'both-rails') {
+        const dx = end[0] - start[0], dy = end[1] - start[1];
+        const length = Math.hypot(dx, dy);
+        if (length <= 1e-8) return false;
+        const scale = FOXHOLE_CRANE_RAIL_OFFSET / length;
+        return [-1, 1].every(side => sampleSupportSpan([start, end].map(([x, y, z]) =>
+            projection.toWorld(subject, [x - side * dy * scale, y + side * dx * scale, z]))).every(onDeck));
+    }
+    const path = sampleFoxholeSceneV2Connector(spline, asset);
+    if (!(path.totalLength > 0)) return false;
+    const samples = path.points.map(({ x, y }, index) => projection.toWorld(subject, [x, y,
+        spline.startZ + (spline.endZ - spline.startZ) * path.lengths[index]! / path.totalLength]));
+    const supported = samples.map(onDeck);
+    if (supported.every(Boolean)) return true;
+    if (decks.length < 2 || !supported.some(Boolean)) return false;
+    const seams = foxholeFoundationSeams(decks.flatMap(({ entity, asset }) => projectFoxholeLevelFoundationDecks(entity, asset, projection)));
+    return samples.every(([x, y, z], index) => supported[index] || seams.some(({ polygon, elevation }) =>
+        Math.abs(elevation - z) <= FOXHOLE_FOUNDATION_HEIGHT_TOLERANCE && foxholePointInPolygon({ x, y }, polygon)));
 }
 
 function foundationHeading(foundation: Entity, parent: Entity | undefined,

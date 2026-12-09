@@ -58,6 +58,18 @@ export function isFoxholeFoundationTrack(asset: FoxholeSceneV2AssetMetadata | un
     return /^(?:small)?railtracksplinefoundation$/i.test(asset?.codeName ?? '');
 }
 
+// Midpoint of each rail's lateral bounds in the FoxWatch crane-track mesh, converted from metres.
+export const FOXHOLE_CRANE_RAIL_OFFSET = 4.0587158203125 * 32;
+
+export function foxholeSplineFoundationRule(asset: FoxholeSceneV2AssetMetadata | undefined) {
+    switch (asset?.codeName?.toLowerCase()) {
+        case 'cranerailtrackspline': return 'both-rails';
+        case 'facilitycatwalkbridge': return 'both-ends';
+        case 'facilitypipeoverhead': return 'one-end';
+        default: return isFoxholeFoundationTrack(asset) ? 'rail-path' : undefined;
+    }
+}
+
 function componentData(entity: NixieComponentEntitySnapshotV1, ownerId: string, componentId: string) {
     return entity.components.find(component => component.ownerId === ownerId && component.componentId === componentId
         && component.definitionAvailable)?.data;
@@ -89,7 +101,7 @@ export function foxholeFoundationSupportPoseRole(entity: NixieComponentEntitySna
     if (!asset || asset.isDestroyed || asset.isBreached) return;
     const appearance = componentData(entity, 'nixie.foxhole-planner', 'appearance');
     if (appearance?.destroyed || appearance?.packaged) return;
-    if (isSpline(entity)) return isFoxholeFoundationTrack(asset) ? 'subject' : undefined;
+    if (isSpline(entity)) return foxholeSplineFoundationRule(asset) ? 'subject' : undefined;
     if (foxholeFoundationBuildSurfaces(asset).length) return appearance?.blueprint ? undefined : 'neighbor';
     return requiresFoundationSupport(asset) ? 'subject' : undefined;
 }
@@ -422,14 +434,15 @@ export function prepareFoxholeFoundationSupportNeighbors(entities: readonly Nixi
         const entry = entries.get(id);
         if (!entry?.world) return [];
         let bounds = entry.bounds;
-        if (entry.spline && isFoxholeFoundationTrack(entry.asset)) {
+        const splineRule = entry.spline && foxholeSplineFoundationRule(entry.asset);
+        if (splineRule) {
             const data = componentData(entry.entity, 'nixie.foxhole-planner', 'spline-connector') as unknown as FoxholeSceneV2SplineConnectorData;
             const points = sampleFoxholeSceneV2Connector(data, entry.asset).points;
             if (!points.every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y))) return [];
             bounds = pointBounds(worldPolygon(entry, points));
         } else if (entry.spline || !requiresFoundationSupport(entry.asset)) return [];
         if (!bounds) return [];
-        const margin = FOXHOLE_FOUNDATION_SEAM_WIDTH;
+        const margin = FOXHOLE_FOUNDATION_SEAM_WIDTH + (splineRule === 'both-rails' ? FOXHOLE_CRANE_RAIL_OFFSET : 0);
         const search = { minX: bounds.minX - margin, minY: bounds.minY - margin, maxX: bounds.maxX + margin, maxY: bounds.maxY + margin };
         return [...nearby({ ...entry, cellKeys: footprintCells(search) })]
             .filter(candidate => candidate !== entry && candidate.local?.foundationSurfaces.length && boundsOverlap(search, candidate.bounds))
