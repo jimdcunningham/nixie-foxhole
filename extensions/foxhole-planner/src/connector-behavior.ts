@@ -87,6 +87,13 @@ export function requiresStraightConnectorSocketAlignment(foxholeKey?: string): b
         || normalizedKey === 'facilitypipeoverhead';
 }
 
+/** Straight spans keep their authored endpoints when another piece is moved. */
+export function isRigidFoxholeSpline(foxholeKey: string, pathStyle?: string): boolean {
+    const key = normalizeConnectorFoxholeKey(foxholeKey);
+    return requiresStraightConnectorSocketAlignment(key) || key === 'cranerailtrackspline'
+        || resolveConnectorVisualPathStyle(pathStyle, key) === 'straight-telescoping';
+}
+
 function resolveConnectorBehaviorFlag(
     manifestValue: boolean | null | undefined,
     fallbackValue: boolean,

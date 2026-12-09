@@ -20,7 +20,7 @@ import { clampRailEndpointForward, snapRailEndpointStraight } from './rail-conne
 import { resolveFacilityPipeSideSocketsFromPath } from './connector-side-sockets.ts';
 import { nearestRailPathSocket, railPathSocket, railPathSocketHasBranch, railPathSocketPolicy, readRailPathSocket } from './rail-path-sockets.ts';
 import { fixedRailNetwork, nearbyFixedRailRegions, readFixedRailEndpoint } from './fixed-region-rails.ts';
-import { requiresStraightConnectorSocketAlignment } from './connector-behavior.ts';
+import { isRigidFoxholeSpline, requiresStraightConnectorSocketAlignment } from './connector-behavior.ts';
 import { isTrenchConnector } from './trench-connector.ts';
 import { trenchEndRotationTarget } from './trench-end-rotation.ts';
 import { isFoxholePowerSocketConnectionAvailable } from './power-socket-capacity.ts';
@@ -186,6 +186,13 @@ function assetMetadata(entity: NixieComponentEntitySnapshotV1): FoxholeSceneV2As
 
 function connectorComponent(entity: NixieComponentEntitySnapshotV1) {
     return component(entity, FOXHOLE_OWNER_ID, 'spline-connector') ?? component(entity, FOXHOLE_OWNER_ID, 'connector');
+}
+
+function rigidSplineComponent(entity: NixieComponentEntitySnapshotV1) {
+    const connector = connectorComponent(entity);
+    return connector?.componentId === 'spline-connector'
+        && isRigidFoxholeSpline(String(connector.data.foxholeKey ?? ''), assetMetadata(entity)?.connector?.pathStyle)
+        ? connector : undefined;
 }
 
 function connectorEndpoints(entity: NixieComponentEntitySnapshotV1): Array<{ role: 'start' | 'end'; socket: FoxholeSceneV2BuildSocketMetadata; }> {
@@ -523,7 +530,8 @@ function connectorEndpointPatch(entity: NixieComponentEntitySnapshotV1, role: 's
     const key = String(connector.data.foxholeKey ?? '').toLowerCase();
     const reversed = role === 'start' || (key.includes('pipe') && !key.includes('underground'));
     const angle = Math.atan2(direction.y, direction.x) - (reversed ? Math.PI : 0);
-    return { [`${role}X`]: position.x, [`${role}Y`]: position.y, [`${role}Rotation`]: Math.atan2(Math.sin(angle), Math.cos(angle)) };
+    return { [`${role}X`]: position.x, [`${role}Y`]: position.y, [`${role}Rotation`]: Math.atan2(Math.sin(angle), Math.cos(angle)),
+        ...(local && rigidSplineComponent(entity) ? { [`${role}Z`]: local[2] } : {}) };
 }
 
 function carriedConnectorPatches(moved: NixieComponentEntitySnapshotV1,
@@ -558,7 +566,8 @@ function carriedConnectorPatches(moved: NixieComponentEntitySnapshotV1,
     return patches;
 }
 
-function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: NixieComponentEntitySnapshotV1): FoxholeSnapResult {
+function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: NixieComponentEntitySnapshotV1,
+    departingSpans: ReadonlySet<string>): FoxholeSnapResult {
     const entities = request.context.entities;
     const snapDebug: FoxholeSnapDebug | undefined = request.context.settings?.['nixie.scene.snapDebug'] === true
         && request.snappingEnabled !== false ? { probes: [], targets: [] } : undefined;
@@ -713,7 +722,7 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
         const placingFirstEnd = request.interaction === 'placement' && role === 'start';
         const eligible: Array<{ entityId: string; id: string; position: [number, number, number]; target: WorldSocket; }> = [];
         for (const entity of canSnap ? entities : []) {
-            if (movingIds.has(entity.entityId)) continue;
+            if (movingIds.has(entity.entityId) || departingSpans.has(entity.entityId)) continue;
             // Occupied path sockets follow the host spline, but remain unavailable as snap targets.
             const entitySockets = socketsFor(entity);
             const targets = entitySockets.filter(target => !readRailPathSocket(target.socket.name));
@@ -1056,11 +1065,12 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
 
 function finalizeFoxholeSceneV2TransformCore(
     request: NixieTransformFinalizeRequestV1 & { previousSnapId?: string; },
+    departingSpans: ReadonlySet<string>,
 ): FoxholeSnapResult {
     const entities = request.context.entities;
     const moved = entities.find(entity => entity.entityId === request.entityId);
     if (moved && connectorComponent(moved)) {
-        return finalizeConnector(request, moved);
+        return finalizeConnector(request, moved, departingSpans);
     }
     if (!moved || !resolveFoxholeEntityStructureSockets(moved, assetMetadata(moved)).length) {
         return { contractVersion: 1, transform: { x: request.transform.x, y: request.transform.y } };
@@ -1120,7 +1130,7 @@ function finalizeFoxholeSceneV2TransformCore(
             && normalizedName(originalLink.targetSocketName) === normalizedName(target.socket.name);
     };
     for (const entity of searchForTargets ? entities : []) {
-        if (movingIds.has(entity.entityId)) {
+        if (movingIds.has(entity.entityId) || departingSpans.has(entity.entityId)) {
             continue;
         }
         const targetAttachments = attachmentsByEntity.get(entity.entityId) ?? [];
@@ -1390,15 +1400,69 @@ function reconcileStructureAttachments(request: NixieTransformFinalizeRequestV1)
 export function finalizeFoxholeSceneV2Transform(
     request: NixieTransformFinalizeRequestV1 & { previousSnapId?: string; },
 ): FoxholeSnapResult {
-    const moved = request.context.entities.find(entity => entity.entityId === request.entityId);
-    if (!moved || connectorComponent(moved) || !assetMetadata(moved)) {
-        return finalizeFoxholeSceneV2TransformCore(request);
-    }
-    const cleanup = reconcileStructureAttachments(request);
-    const result = finalizeFoxholeSceneV2TransformCore({ ...request, context: { ...request.context, entities: cleanup.entities } });
-    if (!cleanup.operations.length) {
+    const detach = detachStationaryRigidSpans(request);
+    const moved = detach.entities.find(entity => entity.entityId === request.entityId);
+    const cleanup = moved && !connectorComponent(moved) && assetMetadata(moved)
+        ? reconcileStructureAttachments({ ...request, context: { ...request.context, entities: detach.entities } })
+        : { entities: detach.entities, operations: [] };
+    const result = finalizeFoxholeSceneV2TransformCore({ ...request, context: { ...request.context, entities: cleanup.entities } },
+        detach.departingSpans);
+    if (!detach.operations.length && !cleanup.operations.length) {
         return result;
     }
     return { ...result, transaction: { contractVersion: 1, transactionId: `socket-reconcile-${globalThis.crypto.randomUUID()}`,
-        operations: [...cleanup.operations, ...(result.transaction?.operations ?? [])] } };
+        operations: [...detach.operations, ...cleanup.operations, ...(result.transaction?.operations ?? [])] } };
+}
+
+function detachStationaryRigidSpans(request: NixieTransformFinalizeRequestV1) {
+    const operations: NixieComponentOperationV1[] = [];
+    const departingSpans = new Set<string>();
+    const entities = request.context.entities;
+    if ((request.interaction !== 'planar-translation' && request.interaction !== 'transform')
+        || (request.geometryGesture && request.geometryGesture.handleId !== 'object-translation')) {
+        return { entities, operations, departingSpans };
+    }
+
+    const movingIds = new Set(request.movingEntityIds ?? [request.entityId]);
+    const stationarySpans = new Map(entities.flatMap(entity => {
+        const span = !movingIds.has(entity.entityId) && rigidSplineComponent(entity);
+        return span ? [[entity.entityId, span] as const] : [];
+    }));
+    if (!stationarySpans.size) return { entities, operations, departingSpans };
+
+    const cleaned = entities.map(entity => {
+        const span = stationarySpans.get(entity.entityId);
+        const moving = movingIds.has(entity.entityId);
+        if (!moving && !span) return entity;
+        const componentWithLinks = component(entity, FOXHOLE_OWNER_ID, SOCKET_ATTACHMENTS_COMPONENT_ID);
+        const links = componentWithLinks ? readAttachments(entity) : [];
+        const retained = links.filter(link => {
+            const breaks = moving ? stationarySpans.has(link.targetEntityId) : movingIds.has(link.targetEntityId);
+            if (breaks) departingSpans.add(moving ? link.targetEntityId : entity.entityId);
+            return !breaks;
+        });
+        const unset = span ? (['start', 'end'] as const).flatMap(role => {
+            const link = connectorAttachment(span, role);
+            return link && movingIds.has(link.targetEntityId) ? [`${role}AttachmentNodeId`, `${role}AttachmentSocketName`] : [];
+        }) : [];
+        if (unset.length) {
+            departingSpans.add(entity.entityId);
+            operations.push({ op: 'patch', entityId: entity.entityId, componentId: span!.componentId, unset });
+        }
+        if (componentWithLinks && retained.length !== links.length) {
+            operations.push({ op: 'patch', entityId: entity.entityId, componentId: componentWithLinks.componentId,
+                set: { attachments: retained.map(link => ({ ...link })) } });
+        }
+        if (!unset.length && retained.length === links.length) return entity;
+        return { ...entity, components: entity.components.map(candidate => {
+            if (candidate === span && unset.length) {
+                return { ...candidate, data: Object.fromEntries(Object.entries(candidate.data).filter(([field]) => !unset.includes(field))) };
+            }
+            if (candidate === componentWithLinks && retained.length !== links.length) {
+                return { ...candidate, data: { ...candidate.data, attachments: retained.map(link => ({ ...link })) } };
+            }
+            return candidate;
+        }) };
+    });
+    return { entities: cleaned, operations, departingSpans };
 }

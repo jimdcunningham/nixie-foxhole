@@ -678,6 +678,61 @@ test('moving a structure preserves its attached connector and carries the endpoi
     assert.equal(result.transaction!.operations.some(operation => operation.entityId === 'target'), false);
 });
 
+test('moving an anchor group detaches only its end of an unselected straight span', () => {
+    for (const key of ['facilitycatwalkbridge', 'facilitypipeoverhead', 'cranerailtrackspline', 'wallsplinet2']) {
+        const left = structure('left', -36.8), right = structure('right', 336.8);
+        const deck = structure('deck', 320);
+        const span = pipe('span', 0);
+        left.components[1]!.data.assetId = right.components[1]!.data.assetId = 'facilitycatwalkplatform';
+        deck.components[1]!.data.assetId = 'foundation012x2t3';
+        const data = span.components[1]!.data;
+        Object.assign(data, { foxholeKey: key, startZ: 40, endZ: 40,
+            startAttachmentNodeId: left.entityId, startAttachmentSocketName: 'FrontSocket',
+            endAttachmentNodeId: right.entityId, endAttachmentSocketName: 'BackSocket' });
+        const leftLink = { localSocketName: 'FrontSocket', targetEntityId: span.entityId, targetSocketName: 'BackSocket' };
+        const rightLink = { localSocketName: 'BackSocket', targetEntityId: span.entityId, targetSocketName: 'FrontSocket' };
+        left.components[2]!.data.attachments = [leftLink];
+        right.components[2]!.data.attachments = [rightLink];
+        const entities = [left, right, span, deck];
+        const request = { contractVersion: 1 as const, entityId: right.entityId, interaction: 'planar-translation' as const,
+            movingEntityIds: [right.entityId, deck.entityId], transform: { x: 336.8, y: 8, rotation: 0, scaleX: 1, scaleY: 1 },
+            context: { contractVersion: 1 as const, entities } };
+        const before = structuredClone(entities);
+        for (const snappingEnabled of [true, false]) {
+            const result = finalizeFoxholeSceneV2Transform({ ...request, snappingEnabled });
+            assert.deepEqual(result.transform, { x: 336.8, y: 8 }, key);
+            const operations = result.transaction?.operations ?? [];
+            assert.deepEqual(operations.filter(operation => operation.entityId === span.entityId), [
+                { op: 'patch', entityId: span.entityId, componentId: 'spline-connector', unset: ['endAttachmentNodeId', 'endAttachmentSocketName'] },
+            ], key);
+            assert.deepEqual(operations.filter(operation => operation.entityId === right.entityId), [
+                { op: 'patch', entityId: right.entityId, componentId: 'socket-attachments', set: { attachments: [] } },
+            ], key);
+            assert.equal(operations.some(operation => operation.entityId === left.entityId), false, key);
+        }
+        if (key === 'facilitycatwalkbridge') {
+            const selected = finalizeFoxholeSceneV2Transform({ ...request, snappingEnabled: false,
+                movingEntityIds: [...request.movingEntityIds, span.entityId] });
+            assert.equal(selected.transaction?.operations.some(operation => operation.op === 'patch'
+                && operation.entityId === span.entityId && operation.unset?.includes('endAttachmentNodeId')) ?? false, false);
+        }
+        assert.deepEqual(entities, before, key);
+    }
+});
+
+test('straight spans resolve their saved sockets without publishing live deformation bindings', () => {
+    const anchor = structure('anchor', 96);
+    anchor.components[1]!.data.assetId = 'facilitycatwalkplatform';
+    const bridge = pipe('bridge', 0);
+    Object.assign(bridge.components[1]!.data, { foxholeKey: 'facilitycatwalkbridge',
+        startAttachmentNodeId: anchor.entityId, startAttachmentSocketName: 'FrontSocket' });
+    const context = { contractVersion: 1 as const, entities: [anchor, bridge] };
+    const data = bridge.components[1]!.data as unknown as FoxholeSceneV2SplineConnectorData;
+    const resolved = resolveFoxholeSpatialSplineAttachments(bridge, data, context, assets);
+    assert.notEqual(resolved.startX, data.startX);
+    assert.deepEqual(resolved.endpointBindings, {});
+});
+
 function structure(entityId: string, x: number): NixieComponentEntitySnapshotV1 {
     return {
         entityId,
