@@ -108,10 +108,19 @@ const prepareGeneration = createFoxholeAssetGenerationSelector(async (generation
     installFoxholeMapData(prepared?.mapData ?? null);
     revision.value++;
 });
-export function prepareFoxholeAssetGeneration(generation: FoxholeAssetGeneration | null, assetMode: unknown): Promise<() => void> {
+export async function prepareFoxholeAssetGeneration(generation: FoxholeAssetGeneration | null, assetMode: unknown): Promise<() => void> {
     const useLocal = import.meta.dev && assetMode === 'local' && generation?.distribution === 'development';
-    return prepareGeneration(generation && { ...generation, useLocal,
-        generationHash: useLocal ? 'local:' + generation.generationHash : generation.generationHash });
+    try {
+        return await prepareGeneration(generation && { ...generation, useLocal,
+            generationHash: useLocal ? 'local:' + generation.generationHash : generation.generationHash });
+    } catch (error) {
+        // A development catalog can contain local overrides outside the published
+        // library namespace. Keep that library disabled while activating the
+        // verified Planner catalog metadata used for placement and previews.
+        if (!import.meta.dev || generation?.distribution !== 'development' || useLocal
+            || !(error instanceof Error) || error.message !== 'Catalog source escapes Foxhole namespace') throw error;
+        return prepareGeneration(null);
+    }
 }
 export function resolveSelectedFoxholeAsset(path: string): string | undefined {
     return localDelivery?.resolve(path) ?? publishedLibrary?.resolve(path);
