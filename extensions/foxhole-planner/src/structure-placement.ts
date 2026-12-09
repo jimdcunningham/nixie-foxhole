@@ -209,11 +209,13 @@ const localFootprintCache = new WeakMap<FoxholeSceneV2AssetMetadata, {
 function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
     const cached = localFootprintCache.get(asset);
     if (cached) return cached;
-    const authored = (asset.footprintPolygons ?? []).filter(polygon => polygon.source ? polygon.source === 'dedicated'
+    const footprints = asset.footprintPolygons ?? [];
+    const authored = footprints.filter(polygon => polygon.source ? polygon.source === 'dedicated'
         : foxholeFootprintHelpers(polygon, asset).length === 0);
+    const collision = footprints.filter(polygon => polygon.source === 'collision');
     // Native mask bits have no verified mapping to Planner structures. Keep masked
     // footprints out of generic obstruction warnings until their targets are known.
-    const obstruction = foxholeFootprintPolygons({ footprintPolygons: authored.filter(polygon =>
+    const obstruction = foxholeFootprintPolygons({ footprintPolygons: [...authored, ...collision].filter(polygon =>
         polygon.bCheckForObstructions !== false && !polygon.ignoreMask) });
     const landscape = authored.filter(polygon => polygon.bCheckForLandscape === true);
     const needsSupport = requiresFoundationSupport(asset);

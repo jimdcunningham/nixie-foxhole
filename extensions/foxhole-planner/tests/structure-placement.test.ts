@@ -88,6 +88,28 @@ test('placement warnings respect authored provenance and check flags', () => {
     assert.deepEqual(collectFoxholeInvalidPlacements(entities, new Map(Object.entries(assets))), new Set(['subject', 'checked']));
 });
 
+test('the Modification Center uses its base collision to flag the reported factory overlap', () => {
+    const center = entity('center', 'facilitymodificationcenter', -3136, -1376);
+    const factory = entity('factory', 'facilityfactorysmallarms', -3232, -1184);
+    const assets = new Map<string, FoxholeSceneV2AssetMetadata>([
+        ['facilitymodificationcenter', {
+            ...foxholeSceneV2Assets.facilitymodificationcenter!,
+            requiresFoundation: false,
+            footprintPolygons: [
+                { source: 'helper', shape: [-7.75, -5.7, 7.75, -5.7, 7.75, 5.7, -7.75, 5.7] },
+                // Main slab projected from SK_FieldModificationCenter_PhysicsAsset.
+                { source: 'collision', shape: [-5.87138671875, -4.721184387207031, 5.87138671875, -4.721184387207031,
+                    5.87138671875, 4.721184387207031, -5.87138671875, 4.721184387207031] },
+            ],
+        }],
+        ['facilityfactorysmallarms', { ...foxholeSceneV2Assets.facilityfactorysmallarms!, requiresFoundation: false }],
+        ['probe', metadata('facility', square.map(value => value / 4))],
+    ]);
+    assert.deepEqual(collectFoxholeInvalidPlacements([center, factory], assets), new Set(['center', 'factory']));
+    const helperOnly = entity('helper-only', 'probe', -3136, -1376 + 32 * 5.25);
+    assert.deepEqual(collectFoxholeInvalidPlacements([center, helperOnly], assets), new Set());
+});
+
 test('any directly linked pair is exempt while other overlaps and foundation warnings still apply', () => {
     const assets = { building: metadata('facility', square, true) };
     const left = entity('left', 'building');

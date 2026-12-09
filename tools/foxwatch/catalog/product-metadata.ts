@@ -178,7 +178,7 @@ function normalizeFoundationBuildSurfaces(value: unknown): FoxholeFoundationBuil
 
 export interface FoxholeFootprintPolygon {
     shape: number[];
-    source?: 'helper' | 'dedicated';
+    source?: 'helper' | 'dedicated' | 'collision';
     bCheckForLandscape?: boolean;
     bCheckForObstructions?: boolean;
     ignoreMask?: number;

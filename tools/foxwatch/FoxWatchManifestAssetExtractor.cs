@@ -9,6 +9,7 @@ using CUE4Parse.UE4.Objects.Core.Math;
 using CUE4Parse.UE4.Localization;
 using CUE4Parse.UE4.Objects.Core.i18N;
 using CUE4Parse.UE4.Objects.Engine;
+using CUE4Parse.UE4.Objects.PhysicsEngine;
 using CUE4Parse.UE4.Objects.UObject;
 using CUE4Parse.UE4.Versions;
 using CUE4Parse_Conversion.Textures;
@@ -1080,7 +1081,9 @@ public partial class FoxWatchManifestAssetExtractor
                 MaxOrders = ExtractNullableInt(inheritedProperty("MaxOrders")) ?? specializedFactoryMetadata.MaxQueueSize,
                 BuildSockets = buildSockets,
                 CraneSpawns = craneSpawns,
-                FootprintPolygons = BuildFootprintPolygons(buildFootprintBoxes),
+                FootprintPolygons = BuildFootprintPolygons(buildFootprintBoxes).Concat(
+                    structureId == "facilitymodificationcenter" && buildFootprintBoxes.All(box => box.IsHelper)
+                        ? ExtractModificationCenterObstruction(blueprint) : []).ToList(),
                 FoundationBuildSurfaces = categoryId == "foundation" ? ExtractFoundationBuildSurfaces(objects, blueprint) : null,
                 StructureVolumes = structureVolumes,
                 WaterStencils = ExtractWaterStencils(blueprint),
@@ -7976,8 +7979,52 @@ public partial class FoxWatchManifestAssetExtractor
             // The platform decks are planar. Allow only sub-millimetre cook noise
             // in the face vertices, and preserve distinct collider pieces.
             var top = vertices.Max(vertex => vertex.Z);
-            var face = vertices.Where(vertex => top - vertex.Z <= 0.1f)
-                .Select(vertex => new Vector2(vertex.X, vertex.Y)).Distinct()
+            var hull = ProjectColliderHull(vertices.Where(vertex => top - vertex.Z <= 0.1f));
+            return hull == null ? null : new FoxWatchManifestBuildSurface { Shape = hull, ElevationMetres = top / UnrealUnitsPerMeter };
+        }
+
+        private List<FoxWatchManifestHitPolygon> ExtractModificationCenterObstruction(UBlueprintGeneratedClass blueprint)
+        {
+            // Planner uses the authored base collision as an obstruction fallback for
+            // this asset. The helper boxes describe use/garage areas.
+            var references = InspectStructureComponentReferences(blueprint);
+            var basis = references.FirstOrDefault(reference => string.Equals(Path.GetFileNameWithoutExtension(reference.MeshPath),
+                "SK_FieldModificationCenter", StringComparison.OrdinalIgnoreCase));
+            if (basis == null || ResolveObjectReference<USkeletalMesh>(basis.MeshPath) is not { } mesh
+                || ResolveObjectReference<UPhysicsAsset>(mesh.PhysicsAsset) is not { } physics
+                || !BuildSkeletalMeshBoneTransforms(mesh).TryGetValue("Base", out var bone)) return [];
+
+            var component = ResolveComponentReferenceTransform(basis, references);
+            var authoredScale = string.IsNullOrWhiteSpace(basis.AbsoluteScale) ? basis.RelativeScale : basis.AbsoluteScale;
+            var scale = new Vector3((float)(ParseVectorValue(authoredScale, "x") ?? 1),
+                (float)(ParseVectorValue(authoredScale, "y") ?? 1), (float)(ParseVectorValue(authoredScale, "z") ?? 1));
+            var offset = new Vector3((float)component.X, (float)component.Y, (float)component.Z);
+            var polygons = new List<FoxWatchManifestHitPolygon>();
+            foreach (var bodyReference in physics.SkeletalBodySetups)
+            {
+                if (!bodyReference.TryLoad<USkeletalBodySetup>(out var body)
+                    || !string.Equals(body.BoneName.Text, "Base", StringComparison.OrdinalIgnoreCase)
+                    || body.AggGeom?.BoxElems is not { } boxes) continue;
+                foreach (var box in boxes)
+                {
+                    var pose = ComposeComponentTransforms(bone, CreateComponentTransform(box.Center.X, box.Center.Y, box.Center.Z,
+                        pitchDegrees: box.Rotation.Pitch, yawDegrees: box.Rotation.Yaw, rollDegrees: box.Rotation.Roll));
+                    var center = new Vector3((float)pose.X, (float)pose.Y, (float)pose.Z);
+                    var corners = from x in new[] { -box.X / 2, box.X / 2 }
+                                  from y in new[] { -box.Y / 2, box.Y / 2 }
+                                  from z in new[] { -box.Z / 2, box.Z / 2 }
+                                  let point = Vector3.Transform(new Vector3(x, y, z), pose.Rotation) + center
+                                  select Vector3.Transform(point * scale, component.Rotation) + offset;
+                    if (ProjectColliderHull(corners) is { } shape)
+                        polygons.Add(new FoxWatchManifestHitPolygon { Source = "collision", Shape = shape });
+                }
+            }
+            return polygons;
+        }
+
+        private static List<double>? ProjectColliderHull(IEnumerable<Vector3> vertices)
+        {
+            var face = vertices.Select(vertex => new Vector2(vertex.X, vertex.Y)).Distinct()
                 .OrderBy(vertex => vertex.X).ThenBy(vertex => vertex.Y).ToArray();
             if (face.Length < 3) return null;
             static List<Vector2> HullSide(IEnumerable<Vector2> points)
@@ -8000,11 +8047,7 @@ public partial class FoxWatchManifestAssetExtractor
             var upper = HullSide(face.Reverse());
             var hull = lower.Take(lower.Count - 1).Concat(upper.Take(upper.Count - 1)).ToArray();
             if (hull.Length < 3) return null;
-            return new FoxWatchManifestBuildSurface
-            {
-                Shape = hull.SelectMany(point => new[] { point.X / UnrealUnitsPerMeter, point.Y / UnrealUnitsPerMeter }).ToList(),
-                ElevationMetres = top / UnrealUnitsPerMeter,
-            };
+            return hull.SelectMany(point => new[] { point.X / UnrealUnitsPerMeter, point.Y / UnrealUnitsPerMeter }).ToList();
         }
 
         private static string? SplineVolumeAnchor(IEnumerable<string> tags) =>
