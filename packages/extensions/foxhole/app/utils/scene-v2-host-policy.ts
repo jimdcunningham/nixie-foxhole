@@ -15,6 +15,7 @@ const OWNER_ID = 'nixie.foxhole-planner';
 const foundationCandidateProjection = { stationaryComponentIds: ['asset', 'appearance'], retainReferencedComponentId: 'spline-connector' };
 export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
     ownerId: OWNER_ID,
+    planarDrawingComponentIds: ['tactical-line', 'range', 'binocular-line', 'triangulation'],
     legacyCapabilities: foxholeLegacyEditingCapabilities,
     rail: foxholeRailPresentation,
     placementWarnings: {
