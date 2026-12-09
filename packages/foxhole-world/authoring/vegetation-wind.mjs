@@ -36,15 +36,26 @@ function cloneMaterial(source){
 /** One uniform update per resident material profile, never per placed plant or vertex. */
 export function createVegetationWind({frame,enabled=true}={}){
  const cache=new Map(),records=new Set(),scale=frame?.scale||1,windVector=new Float32Array([1,0,0,0]),upVector=new Float32Array(frame?[0,0,1,0]:[0,1,0,0]);let disposed=false,currentTime=0,currentWind;
- function updateVectors(){const strength=enabled&&Number.isFinite(currentWind?.strength)?Math.max(0,Math.min(1,currentWind.strength)):0,angle=(Number.isFinite(currentWind?.directionDeg)?currentWind.directionDeg:0)*Math.PI/180;
-  windVector[0]=Math.cos(angle);windVector[1]=frame?-Math.sin(angle):0;windVector[2]=frame?0:-Math.sin(angle);windVector[3]=strength;upVector[3]=currentTime;
+ function publishWind(){
+  const strength=enabled&&Number.isFinite(currentWind?.strength)?Math.fround(Math.max(0,Math.min(1,currentWind.strength))):0;
+  const angle=(Number.isFinite(currentWind?.directionDeg)?currentWind.directionDeg:0)*Math.PI/180;
+  const x=Math.fround(Math.cos(angle)),side=Math.fround(-Math.sin(angle)),y=frame?side:0,z=frame?0:side;
+  const changed=x!==windVector[0]||y!==windVector[1]||z!==windVector[2]||strength!==windVector[3];
+  const clock=Math.fround(currentTime),timeChanged=clock!==upVector[3];
+  upVector[3]=clock;
+  if(!changed&&(!strength||!timeChanged))return;
+  if(changed){windVector[0]=x;windVector[1]=y;windVector[2]=z;windVector[3]=strength;}
+  for(const {material} of records){
+   if(changed)material.data.foliageWind.set(windVector);
+   material.data.foliageUp[3]=clock;
+   material.update();
+  }
  }
- function updateRecord(record){record.material.data.foliageWind=windVector;record.material.data.foliageUp=upVector;}
 
- return {get size(){return records.size;},setEnabled(value){if(enabled===(value!==false))return;enabled=value!==false;updateVectors();for(const r of records)updateRecord(r);},update(time,wind){if(disposed)return;currentTime=Number.isFinite(time)?time:0;currentWind=wind;updateVectors();for(const r of records)updateRecord(r);},
+ return {get size(){return records.size;},setEnabled(value){if(enabled===(value!==false))return;enabled=value!==false;publishWind();},update(time,wind){if(disposed)return;currentTime=Number.isFinite(time)?time:0;currentWind=wind;publishWind();},
   acquire(prototype,parts){const profile=vegetationWindProfile(prototype,parts);if(!profile)return {parts,release(){}};if(disposed)throw Error('Vegetation wind owner retired');const used=[];
    const animated=parts.map(part=>{if(part.flag)return part;const flutter=/trunk|bark|wood/i.test(part.materialName)?0:profile.flutter,key=[profile.root,profile.height,profile.amplitude,flutter].join(':');let variants=cache.get(part.material);if(!variants)cache.set(part.material,variants=new Map());let record=variants.get(key);
-    if(!record){const material=cloneMaterial(part.material);material.data.foliageShape=[profile.root,profile.height,profile.amplitude*scale,flutter*scale];material.data.foliageScale=scale;record={material,refs:0,source:part.material,key};records.add(record);variants.set(key,record);updateRecord(record);}
+    if(!record){const material=cloneMaterial(part.material);material.data.foliageShape=[profile.root,profile.height,profile.amplitude*scale,flutter*scale];material.data.foliageScale=scale;material.data.foliageWind=windVector;material.data.foliageUp=upVector;record={material,refs:0,source:part.material,key};records.add(record);variants.set(key,record);}
     record.refs++;used.push(record);return {...part,material:record.material};});let released=false;
    return {parts:animated,release(){if(released)return;released=true;for(const r of used)if(--r.refs===0){cache.get(r.source)?.delete(r.key);if(!cache.get(r.source)?.size)cache.delete(r.source);records.delete(r);r.material.destroy();}}};
   },destroy(){if(disposed)return;disposed=true;for(const r of records)r.material.destroy();records.clear();cache.clear();}

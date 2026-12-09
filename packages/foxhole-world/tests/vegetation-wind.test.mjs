@@ -22,6 +22,18 @@ test('native and host frames share physical wind direction and late cells inheri
  assert.equal(ma.data.foliageWind[0],mb.data.foliageWind[0]);assert.equal(ma.data.foliageWind[2],mb.data.foliageWind[1]);assert.equal(ma.data.foliageWind[3],1);assert.ok(Math.abs(mb.data.foliageShape[2]/ma.data.foliageShape[2]-32)<1e-5);
  native.update(NaN,{directionDeg:NaN,strength:NaN});assert.deepEqual([...ma.data.foliageWind].map(v=>v||0),[1,0,0,0]);assert.equal(ma.data.foliageUp[3],0);native.destroy();a.release();host.destroy();b.release();source.destroy();
 });
+test('settled wind dirties each material once per changed clock and skips a calm clock',()=>{
+ const source=new Material3D(),wind=createVegetationWind(),lease=wind.acquire(p,[part(source)]),material=lease.parts[0].material;
+ const native=material.update;let writes=0;material.update=function(){writes++;return native.call(this);};
+ try{
+  wind.update(1,{directionDeg:60,strength:.5});assert.equal(writes,1);
+  wind.update(2,{directionDeg:60,strength:.5});assert.equal(writes,2);assert.equal(material.data.foliageUp[3],2);
+  wind.update(2,{directionDeg:60,strength:.5});assert.equal(writes,2);
+  wind.setEnabled(false);assert.equal(writes,3);assert.equal(material.data.foliageWind[3],0);
+  wind.update(4,{directionDeg:60,strength:.5});assert.equal(writes,3);
+  wind.setEnabled(true);assert.equal(writes,4);assert.equal(material.data.foliageUp[3],4);
+ }finally{lease.release();wind.destroy();source.destroy();}
+});
 test('world foliage uses leased animation materials for full detail and LOD without changing geometry or binding solids',async()=>{
  const saved=globalThis.location;globalThis.location={search:''};const points=new Float32Array([0,0,0,0,2,0,1,2,0]),source=await parseGltf({asset:{version:'2.0'},buffers:[{byteLength:points.byteLength}],bufferViews:[{buffer:0,byteLength:points.byteLength}],accessors:[{bufferView:0,componentType:5126,count:3,type:'VEC3',min:[0,0,0],max:[1,2,0]}],materials:[{name:'Leaves',alphaMode:'MASK'}],meshes:[{primitives:[{attributes:{POSITION:0},material:0}]}],nodes:[{mesh:0}],scenes:[{nodes:[0]}],scene:0},[points.buffer]);
  const root=new Container3D(),wind=createVegetationWind(),matrix=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];let world;
