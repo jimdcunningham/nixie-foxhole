@@ -526,12 +526,58 @@ test('surface queries respect rotated, translated parents and convert back to lo
     const foundation = entity('floor', 'foundation012x2t1', 500, 128);
     assert.ok(Math.abs(run([nested, parent, foundation]).elevation! - (28 + floorHeight)) < 1e-8);
 });
-test('explicit height edits, foundations and connector moves do not auto-ground', () => {
+test('explicit height edits, foundations and missing spline paths do not auto-ground', () => {
     const foundation = entity('floor', 'foundation012x2t1');
     assert.equal(run([building, foundation], 0, 'transform').elevation, undefined);
     assert.equal(run([foundation], 0, 'placement', 'floor').elevation, undefined);
     const pipe = entity('building', 'facilitypipe');
     assert.equal(run([pipe, foundation]).elevation, undefined);
+});
+
+test('rigid catwalk pieces follow deck and terrain heights without breaking stationary sockets', () => {
+    const deck = entity('floor', 'foundation012x2t1');
+    const stairs = entity('stairs', 'facilitycatwalkstairs');
+    const platform = entity('platform', 'facilitycatwalkplatform', 36.8);
+    for (const subject of [stairs, platform]) {
+        const request = { contractVersion: 1 as const, entityId: subject.entityId, interaction: 'planar-translation' as const,
+            groundElevation: 3, transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+            context: { contractVersion: 1 as const, entities: [stairs, platform, deck] } };
+        assert.equal(finalizeFoxholeSurfacePlacement(request).transform.elevation, floorHeight);
+        assert.equal(finalizeFoxholeSurfacePlacement({ ...request, transform: { ...request.transform, x: 1000 } }).transform.elevation, 3);
+    }
+    stairs.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'socket-attachments', version: 1,
+        definitionAvailable: true, data: { attachments: [{ localSocketName: 'FrontSocket', targetEntityId: platform.entityId,
+            targetSocketName: 'BackSocket' }] } });
+    assert.equal(run([stairs, platform, deck], 0, 'planar-translation', stairs.entityId).elevation, undefined);
+    assert.equal(finalizeFoxholeSurfacePlacement({ contractVersion: 1, entityId: stairs.entityId, interaction: 'planar-translation',
+        movingEntityIds: [stairs.entityId, platform.entityId], transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+        context: { contractVersion: 1, entities: [stairs, platform, deck] } }).transform.elevation, floorHeight);
+});
+
+test('free paths follow terrain and can move down onto a foundation without altering endpoint heights', () => {
+    for (const key of ['smallrailtracksplinefoundation', 'facilitypipe', 'facilityroad']) {
+        const subject = entity('span', key, 0, 100);
+        const spline = createFoxholeSceneV2SplineProductData(key, assets[key]!.connector!);
+        Object.assign(spline, { endX: 48, endY: 0, startZ: 0, endZ: 6 });
+        subject.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1,
+            definitionAvailable: true, data: spline });
+        const deck = entity('floor', 'foundation012x2t1');
+        const geometryGesture = { handleId: 'object-translation' as const, phase: 'preview' as const, snappingEnabled: true,
+            worldPoint: { x: -24, y: 0, z: 3 }, hoveredEntityIds: [] };
+        const request = { contractVersion: 1 as const, entityId: subject.entityId, interaction: 'planar-translation' as const,
+            groundElevation: 3, geometryGesture, transform: { x: -24, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+            context: { contractVersion: 1 as const, entities: [subject, deck] } };
+        assert.equal(finalizeFoxholeSurfacePlacement(request).transform.elevation, floorHeight);
+        assert.equal(finalizeFoxholeSurfacePlacement({ ...request, geometryGesture: { ...geometryGesture, phase: 'commit' } })
+            .transform.elevation, floorHeight);
+        assert.equal(finalizeFoxholeSurfacePlacement({ ...request, transform: { ...request.transform, x: 1000 } }).transform.elevation, 3);
+        assert.equal(finalizeFoxholeSurfacePlacement({ ...request, groundElevation: 80 }).transform.elevation, 80);
+        assert.equal(finalizeFoxholeSurfacePlacement({ ...request, context: { ...request.context,
+            settings: { 'nixie.scene.placeOnBuildings': false } } }).transform.elevation, 3);
+        assert.equal(spline.endZ, 6);
+        spline.startAttachmentNodeId = 'anchored';
+        assert.equal(finalizeFoxholeSurfacePlacement(request).transform.elevation, undefined);
+    }
 });
 
 test('placement lifts a free rail supported by one level deck and preserves unsupported or bound spans', () => {
