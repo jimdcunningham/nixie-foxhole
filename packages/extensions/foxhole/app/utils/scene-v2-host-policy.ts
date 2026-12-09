@@ -16,6 +16,7 @@ const foundationCandidateProjection = { stationaryComponentIds: ['asset', 'appea
 export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
     ownerId: OWNER_ID,
     planarDrawingComponentIds: ['tactical-line', 'range', 'binocular-line', 'triangulation'],
+    straightDragComponentIds: ['binocular-line'],
     legacyCapabilities: foxholeLegacyEditingCapabilities,
     rail: foxholeRailPresentation,
     placementWarnings: {

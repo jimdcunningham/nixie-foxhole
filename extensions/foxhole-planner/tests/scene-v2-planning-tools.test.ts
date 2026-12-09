@@ -30,6 +30,7 @@ test('planning tools reference declared paths and preserve the Native meter scal
     }
     const range = subject('range', [0, 0, 320, 0]);
     const binoculars = subject('binocular-line', [0, 0, 320, 0, 320, 320]);
+    assert.equal(manifest.contributes.products!.find(entry => entry.id === 'planning.binocular-line')?.drawing?.dragToCreate, true);
     assert.equal(range.components[0]!.data.meterPixels, 32);
     assert.equal(binoculars.components[0]!.data.meterPixels, 32);
     const text = (entity: typeof range) => nodes(renderFoxholeSceneV2Entity(entity).root).flatMap(node => node.kind === 'text' ? [node.text] : []);

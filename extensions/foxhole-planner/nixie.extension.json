@@ -2063,6 +2063,7 @@
       {
         "contractVersion": 1,
         "id": "planning.binocular-line",
+        "drawing": {"dragToCreate":true},
         "components": [{"ownerId":"nixie.foxhole-planner","componentId":"binocular-line","version":1,"data":{"points":[0,0,160,0],"scaleWithZoom":true,"strokeColor":7857603,"strokeWidth":2,"strokeAlpha":1,"multiSegmentAlpha":0.5,"showDistance":true,"showAzimuth":true,"showAzimuthArrows":true,"labelColor":16777215,"labelFontSize":22,"labelBackgroundColor":5414535,"labelBackgroundAlpha":0.85,"labelPadding":6,"labelStrokeWidth":2,"endpointRadius":0,"startCap":"circle","endCap":"arrow","meterPixels":32,"decimals":1}}]
       },
       {
