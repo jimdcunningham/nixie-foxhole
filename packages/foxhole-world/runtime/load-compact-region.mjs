@@ -44,6 +44,7 @@ import {RoadShoulderPass} from '../authoring/road-shoulders.mjs';
 import {createRoadTransitions} from '../authoring/road-transitions.mjs';
 import {loadRoadDecals} from '../authoring/world-road-decals.mjs';
 import {loadWorldModels} from '../authoring/world-models.mjs';
+import {clipWorld,clipWorldSteps} from '../authoring/world-geometry.mjs';
 import {loadWorldDetails} from '../authoring/world-details.mjs';
 import {effectLayers} from '../authoring/world-effect-policy.mjs';
 import {createNativeWaterMaterial} from '../authoring/native-water-material.mjs';
@@ -122,6 +123,20 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
  signal.addEventListener('abort',destroy,{once:true});
  const framePreparation=frame?createRegionFramePreparation({root,materials:ownedMaterial,terrainPass:liveTerrainPass},frame,wireframeGeometry):null;
  const reveal=progressive?createRegionRevealQueue({signal}):null;
+ // Give camera frames a chance to run between large seam meshes. Meshes
+ // finish before publication, and each step checks whether its cell still needs it.
+ const clipping=adaptiveStreaming&&progressive?createRegionRevealQueue({signal,budgetMs:3}):null;
+ function clipStreamedModel(vertices,indices,matrix,taskSignal){
+  if(vertices.length+indices.length/3<8192)return clipWorld(vertices,indices,matrix);
+  return finishClip();
+  async function finishClip(){
+   const steps=clipWorldSteps(vertices,indices,matrix,4096);
+   for(;;){
+    const result=await clipping.run(()=>{taskSignal.throwIfAborted();return steps.next();});
+    if(result.done)return result.value;
+   }
+  }
+ }
  const targets={roads:[],water:[],shell:[],decals:[]};
  const applyLayers=createRegionLayerVisibility({targets,details:{syncLayers:flags=>{for(const detail of detailGroups.values())detail.syncLayers(flags);}},terrain:liveTerrainPass,shoulders:roadShoulders});
  function syncPlanningOverlays(waterChanged=false){const changed=liveTerrainPass.setPlanningOverlays(terrainOverlays,warState);if(waterMat&&(changed||waterChanged))liveTerrainPass.planning.bindWater(waterMat,!solidMap||terrainOverlays.solidWater===true);}
@@ -293,6 +308,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
    const visibilityData=await metadata();initializeActorVisibility(visibilityData);
    group.world=await loadWorldModels({solidMap,flagSurfacePass:true,region,json:async id=>{taskSignal.throwIfAborted();const value=await modelJson(id);taskSignal.throwIfAborted();return value;},status,root:ctx.root,assetUrl:provider.url,loadModel:ctx.model,signal:taskSignal,batchLayout:'category',catalogResourceFields:true,catalog:manifest,worldData:cellData||await metadata(),visibilityData,actorVisibility:sharedActorVisibility,categories:bridgesOnly?undefined:[category],bridgesOnly,progressive,optimize:modelLod,vegetationDensity,vegetationShadows,windMaterials,prepareMaterials,priorityPosition,
     publishBatch:build=>publishStaticBatch(()=>{taskSignal.throwIfAborted();return build();}),
+    clipCrossing:clipping&&initialComplete&&cellData?clipStreamedModel:undefined,
     onLayout(world){
      group.world=world;
      world.setWarState(warState);

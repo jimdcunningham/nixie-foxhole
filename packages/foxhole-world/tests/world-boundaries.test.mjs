@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {classify,clipWorld} from '../authoring/world-geometry.mjs';
+import {classify,clipWorld,clipWorldSteps} from '../authoring/world-geometry.mjs';
 const identity=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
 test('boundary classification retains the hexagon and shared floor tolerances',()=>{
  const box={min:[-1,-1,-1],max:[1,1,1]};
@@ -33,4 +33,15 @@ test('triangles wholly outside a shared plane are discarded while near-seam vert
  assert.equal(clipWorld(triangle(946),indices,identity).indices.length,0);
  const onSeam=triangle(945+1e-9);
  assert.deepEqual(clipWorld(onSeam,indices,identity),{vertices:onSeam,indices});
+});
+
+test('pacing the boundary clip preserves the synchronous mesh exactly',()=>{
+ const vertices=[[0,0,0,0,1,0,0,0],[10,0,0,0,1,0,1,0],[0,0,10,0,1,0,0,1],[10,0,10,0,1,0,1,1]];
+ const indices=new Uint32Array([0,1,2,1,3,2]),matrix=[...identity];
+ matrix[0]=-1;matrix[14]=940;
+ const steps=clipWorldSteps(vertices,indices,matrix,1);
+ let pauses=0,result=steps.next();
+ while(!result.done){pauses++;result=steps.next();}
+ assert.equal(pauses,4);
+ assert.deepEqual(result.value,clipWorld(vertices,indices,matrix));
 });

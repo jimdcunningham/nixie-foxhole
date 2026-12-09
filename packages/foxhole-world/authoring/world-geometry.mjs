@@ -23,12 +23,16 @@ export function classify(box,m){
 // Keep shared source indices and attribute seams. Clipping intersections remain
 // triangle-local; no approximate position weld can change normals or UVs.
 export function clipWorld(vertices,indices,m){
+ return clipWorldSteps(vertices,indices,m).next().value;
+}
+export function* clipWorldSteps(vertices,indices,m,step=0){
  const a=m[0],b=m[4],c=m[8],d=m[1],e=m[5],f=m[9],g=m[2],h=m[6],i=m[10],det=a*(e*i-f*h)-b*(d*i-f*g)+c*(d*h-e*g);
  const world=new Array(vertices.length),xyz=new Float64Array(vertices.length*3),masks=new Uint16Array(vertices.length),out=[],ix=[],remap=new Map();
  // Lower bits preserve the exact inside test. Upper bits only reject a whole
  // triangle well beyond one shared plane, including clipPolygon's seam tolerance.
  const reject=1e-6,floorBit=1<<planes.length,maskShift=planes.length+1;
  for(let index=0;index<vertices.length;index++){
+  if(step&&index&&index%step===0)yield;
   const v=vertices[index],x=v[0],y=v[1],z=v[2],offset=index*3;
   const px=xyz[offset]=a*x+b*y+c*z+m[12],py=xyz[offset+1]=d*x+e*y+f*z+m[13],pz=xyz[offset+2]=g*x+h*y+i*z+m[14];
   let mask=py>=-220?0:floorBit;
@@ -50,6 +54,7 @@ export function clipWorld(vertices,indices,m){
  }
  const emit=v=>{let id=remap.get(v);if(id===undefined){id=out.length;remap.set(v,id);out.push(v);}return id;};
  for(let k=0;k<indices.length;k+=3){
+  if(step&&k&&k%(step*3)===0)yield;
   const pi=indices[k],qi=indices[k+1],ri=indices[k+2],pm=masks[pi],qm=masks[qi],rm=masks[ri];
   if((pm&qm&rm)>>maskShift)continue;
   const p=vertex(pi),q=vertex(qi),r=vertex(ri);
