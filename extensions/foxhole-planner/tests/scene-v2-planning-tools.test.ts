@@ -99,6 +99,21 @@ test('map-scale dashed triangulations fit the render plan budget', () => {
     }
 });
 
+test('triangulation shows only distinct point markers while the draft cannot fit a circle', () => {
+    for (const points of [[0, 0, 0, 0, 0, 0], [0, 0, 320, 0, 320, 0]]) {
+        const entity = subject('triangulation', points);
+        const preview = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(entity, {
+            contractVersion: 1, entities: [entity], settings: { 'nixie.scene.drawingPreview': true },
+        }));
+        const graphics = preview.root.children.find(node => node.kind === 'graphics');
+        assert.ok(graphics);
+        assert.deepEqual(graphics.commands.filter(command => command.op === 'circle').map(command => command.x),
+            points[2] === 0 ? [0] : [0, 320]);
+        assert.ok(graphics.commands.every(command => command.op === 'circle' || command.op === 'fill'));
+        assert.deepEqual(renderFoxholeSceneV2Entity(entity).root.children, []);
+    }
+});
+
 test('range render plans declare their authored center as the host rotation origin', () => {
     for (const points of [[0, 0, 80, 0], [12, -40, -90, 30]]) {
         const plan = renderFoxholeSceneV2Entity(subject('range', points));

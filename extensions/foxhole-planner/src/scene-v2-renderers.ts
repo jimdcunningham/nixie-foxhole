@@ -946,6 +946,7 @@ function renderFoxholeSceneV2EntityPlan(
                     triangulation.data as unknown as FoxholeSceneV2TriangulationData,
                     typeof rotation === 'number' ? rotation : 0,
                     renderScale,
+                    context.settings?.['nixie.scene.drawingPreview'] === true,
                 ),
             },
         };

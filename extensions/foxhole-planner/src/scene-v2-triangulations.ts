@@ -225,6 +225,19 @@ function pushDashedStroke(
     }
 }
 
+function pushEdgeMarkers(
+    commands: NixieExtensionGraphicsCommandV1[],
+    points: readonly Point[],
+    data: FoxholeSceneV2TriangulationData,
+    renderScale: number,
+): void {
+    const radius = Math.max(data.strokeWidth * 1.125, data.edgeMarkerRadius) * renderScale;
+    for (const point of points) {
+        commands.push({ op: 'circle', ...point, radius });
+        commands.push({ op: 'fill', color: data.strokeColor, alpha: data.strokeAlpha });
+    }
+}
+
 function graphicsCommands(
     data: FoxholeSceneV2TriangulationData,
     edgePoints: readonly Point[],
@@ -265,14 +278,7 @@ function graphicsCommands(
         for (const { points, alpha } of paths) pushStroke(commands, points, renderedData, alpha);
     }
     if (data.showEdgeMarkers) {
-        for (const edgePoint of edgePoints) {
-            commands.push({
-                op: 'circle',
-                ...edgePoint,
-                radius: Math.max(data.strokeWidth * 1.125, data.edgeMarkerRadius) * renderScale,
-            });
-            commands.push({ op: 'fill', color: data.strokeColor, alpha: data.strokeAlpha });
-        }
+        pushEdgeMarkers(commands, edgePoints, data, renderScale);
     }
     commands.push({
         op: 'circle',
@@ -323,13 +329,21 @@ export function renderFoxholeSceneV2Triangulation(
     data: FoxholeSceneV2TriangulationData,
     nodeRotation = 0,
     rawRenderScale = 1,
+    drawingPreview = false,
 ): NixieExtensionRenderNodeV1[] {
     const edgePoints = pointsFromNumbers(data.edgePoints);
     const fit = fitCircle(edgePoints);
-    if (!fit) {
-        return [];
-    }
     const renderScale = data.scaleWithZoom ? Math.max(0.05, rawRenderScale) : 1;
+    if (!fit) {
+        if (!drawingPreview || !edgePoints.length) {
+            return [];
+        }
+        // Drafts repeat the last point until they satisfy the component schema.
+        const distinctPoints = new Map(edgePoints.map(point => [`${point.x},${point.y}`, point]));
+        const commands: NixieExtensionGraphicsCommandV1[] = [];
+        pushEdgeMarkers(commands, [...distinctPoints.values()], data, renderScale);
+        return [{ id: 'triangulation-graphics', kind: 'graphics', laneId: 'line', commands }];
+    }
     return [{
         id: 'triangulation-graphics',
         kind: 'graphics',
