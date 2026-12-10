@@ -13,11 +13,18 @@ export function terrainGeometryStep(camera,bounds,spacing=1){
 }
 
 /** Preserve component transforms, the final row/column and native fine topology. */
-export async function buildTerrainLod(meta,source,step,{signal,yieldWork=yieldTask}={}){
+export async function buildTerrainLod(meta,source,step,{signal,yieldWork=yieldTask,repeatGrid=false,onComponent}={}){
  if(!TERRAIN_GEOMETRY_STEPS.includes(step))throw Error('Invalid terrain geometry step');
  let vertices=0,triangles=0;
  for(const c of meta.components){if(!Number.isInteger(c.size)||c.size<2||c.offset<0||(c.offset+c.size*c.size)*3>source.length)throw Error('Invalid terrain component');const n=axisFor(c.size,step).length;vertices+=n*n+(step>1?8*n:0);triangles+=2*(n-1)**2+(step>1?8*(n-1):0);}
- const positions=new Float32Array(vertices*3),normals=new Float32Array(vertices*3),indices=new Uint32Array(triangles*3);let vo=0,io=0,slice=performance.now();
+ // Identically sized landscapes repeat the same topology. WebGPU can address
+ // runs of these grids with baseVertex, using one 16-bit index template.
+ const firstSize=meta.components[0]?.size;
+ const repeat=repeatGrid&&step===1&&firstSize<=256&&meta.components.every(c=>c.size===firstSize);
+ const indices=repeat
+  ?new Uint16Array(Math.min(meta.components.length,Math.floor(65536/(firstSize*firstSize)))*6*(firstSize-1)**2)
+  :new Uint32Array(triangles*3);
+ const positions=new Float32Array(vertices*3),normals=new Float32Array(vertices*3);let vo=0,io=0,slice=performance.now();
  for(const c of meta.components){
   signal?.throwIfAborted();const axis=axisFor(c.size,step),n=axis.length,base=vo;
   const at=(x,y,k)=>source[(c.offset+y*c.size+x)*3+k];
@@ -27,7 +34,8 @@ export async function buildTerrainLod(meta,source,step,{signal,yieldWork=yieldTa
    const ux=at(x1,y,0)-at(x0,y,0),uy=at(x1,y,1)-at(x0,y,1),uz=at(x1,y,2)-at(x0,y,2),vx=at(x,y1,0)-at(x,y0,0),vy=at(x,y1,1)-at(x,y0,1),vz=at(x,y1,2)-at(x,y0,2);
    const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;let len=Math.hypot(nx,ny,nz);if(ny<0)len=-len;normals[p]=len?nx/len:0;normals[p+1]=len?ny/len:1;normals[p+2]=len?nz/len:0;
   }
-  for(let y=0;y<n-1;y++)for(let x=0;x<n-1;x++){const a=base+y*n+x,b=a+1,d=a+n,e=d+1;indices[io++]=a;indices[io++]=b;indices[io++]=d;indices[io++]=b;indices[io++]=e;indices[io++]=d;}
+  onComponent?.(positions,base,n);
+  if(io<indices.length)for(let y=0;y<n-1;y++)for(let x=0;x<n-1;x++){const a=base+y*n+x,b=a+1,d=a+n,e=d+1;indices[io++]=a;indices[io++]=b;indices[io++]=d;indices[io++]=b;indices[io++]=e;indices[io++]=d;}
   if(step>1){
    const cell=Math.max(Math.hypot(at(c.size-1,0,0)-at(0,0,0),at(c.size-1,0,2)-at(0,0,2)),Math.hypot(at(0,c.size-1,0)-at(0,0,0),at(0,c.size-1,2)-at(0,0,2)))/(c.size-1),depth=Math.max(8,2*step*cell);
    const edges=[axis.map((_,i)=>base+i),axis.map((_,i)=>base+i*n+n-1),axis.map((_,i)=>base+(n-1)*n+n-1-i),axis.map((_,i)=>base+(n-1-i)*n)];

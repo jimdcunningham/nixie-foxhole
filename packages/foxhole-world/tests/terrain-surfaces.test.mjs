@@ -51,6 +51,19 @@ test('direct terrain pass draws only the chunk geometries accepted by the curren
  draw.render(session);assert.deepEqual(drawn.map(args=>args[0]),[a,b]);visible=[];draw.render(session);assert.equal(drawn.length,2);draw.destroy();pass.destroy();
 });
 
+test('native terrain passes indexed ranges through the renderer encoder without rebinding full meshes',async()=>{
+ const pass=new LiveTerrainPass(),geometry={},calls=[];
+ await pass.load('fixture',geometry,{...options,surface:'plain',texture:forbidden});
+ const ranges=[{geometry,start:24,size:12,baseVertex:0},{geometry,start:0,size:18,baseVertex:1024}];
+ pass.geometryLod={getDraws:()=>ranges};
+ const pipe={renderGeometry:()=>assert.fail('full mesh draw')},renderer={gl:{},encoder:{draw:args=>calls.push(args)},renderPipes:{view3d:pipe},material3d:{compilePassShader:()=>({groups:[],destroy(){}})}};pipe.renderer=renderer;
+ let draw;pass.build({addPass:value=>draw=value},{renderer});
+ draw.render({renderer,view3d:{shadowFilter:'pcf',camera:{_cameraData:{bindGroup:{}}}},globalBindGroup:{}});
+ assert.deepEqual(calls.map(({shader,state,...range})=>range),ranges);
+ assert.equal(calls[0].shader,calls[1].shader);assert.equal(calls[0].state,calls[1].state);
+ draw.destroy();pass.destroy();
+});
+
 
 test('map terrain uses the active custom map image without fetching the processed default',async()=>{
  const pass=new LiveTerrainPass(),geometry={},source=new BufferImageSource({resource:new Uint8Array(4),width:1,height:1}),paint=new Texture({source});

@@ -416,7 +416,7 @@ async function loadRoads(seamsReady,ctx){
   })();
   const geometryReady=()=>terrainGeometryReady??=provider.measure('terrain-geometry',async()=>{
    const {meta,positions}=await loadSourceTerrain();
-   terrainChunks=createChunkedTerrainLod({meta,source:positions,signal,renderer,adaptive:terrainLod,frustumCulling,frame:liveTerrainPass.frame,
+   terrainChunks=createChunkedTerrainLod({meta,source:positions,signal,renderer,adaptive:terrainLod,indexedDraws:!wireframeGeometry,frustumCulling,frame:liveTerrainPass.frame,
     create:mesh=>geo(new Geometry3D({positions:mesh.positions,normals:mesh.normals,indices:mesh.indices,quantizeNormals:false})),
     release:g=>{ownedGeometry.delete(g);if(!g.destroyed)g.destroy(true);},
     createView:(base,indices)=>geo(new Geometry3D({attributes:base.attributes,indices,bounds3D:base.bounds3D})),

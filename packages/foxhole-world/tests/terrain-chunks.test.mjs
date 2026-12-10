@@ -8,6 +8,58 @@ const tick=()=>new Promise(r=>setTimeout(r,1));
 async function drain(manager){for(let i=0;i<500&&manager.stats.pending;i++)await tick();assert.equal(manager.stats.pending,false);}
 function fixture(){const size=8,source=new Float32Array(size*size*3*2);for(let c=0;c<2;c++)for(let z=0;z<size;z++)for(let x=0;x<size;x++)source.set([c*512+x,x*.2+z,-4+z],(c*size*size+z*size+x)*3);return {source,meta:{min:[0,0,-4],max:[519,10,3],components:[{name:'near',size,offset:0},{name:'far',size,offset:size*size}]}};}
 const halfSpace=new Float32Array([1,0,0,10000,-1,0,0,100,0,1,0,10000,0,-1,0,10000,0,0,1,10000,0,0,-1,10000]);
+
+test('resident WebGPU terrain reuses 16-bit grids and draws the exact original triangles across offsets',async()=>{
+ const size=64,count=19,points=size*size,perGrid=6*(size-1)**2;
+ const source=new Float32Array(points*count*3),components=[];
+ for(let i=0;i<count;i++){
+  components.push({size,offset:points*i});
+  for(let j=0;j<points;j++)source.set([i*100+j%size,Math.sin(j),Math.floor(j/size)],(i*points+j)*3);
+ }
+ const meta={components,min:[0,-1,0],max:[1900,1,63]};
+ const c=harness({meta,source,adaptive:false,renderer:{gpu:{}},create:mesh=>mesh});
+ const mesh=await c.manager.initialize(),full=await buildTerrainLod(meta,source,1);
+ assert.ok(mesh.indices instanceof Uint16Array);assert.equal(mesh.indices.length,16*perGrid);
+ assert.deepEqual(mesh.positions,full.positions);assert.deepEqual(mesh.normals,full.normals);
+ function verify(planes,first,end){
+  const draws=c.manager.getDraws(planes);let offset=first*perGrid;
+  for(const range of draws){
+   assert.equal(range.geometry,mesh);assert.equal(range.start,0);assert.ok(range.size<=mesh.indices.length);
+   for(let i=0;i<range.size;i++)assert.equal(mesh.indices[i]+range.baseVertex,full.indices[offset++]);
+  }
+  assert.equal(offset,end*perGrid);assert.equal(c.manager.stats.visibleChunks,end-first);
+  assert.equal(c.manager.stats.triangles,(end-first)*perGrid/3);return draws.length;
+ }
+ assert.equal(verify(null,0,19),2);
+ const clip=halfSpace.slice();clip[3]=-300;clip[7]=1800;
+ assert.equal(verify(clip,3,19),1);
+ clip[3]=-9999;assert.equal(verify(clip,0,0),0);
+ c.manager.frustumCulling=false;assert.equal(verify(clip,0,19),2);
+ c.manager.destroy();assert.equal(c.released.length,1);assert.deepEqual(c.manager.getDraws(null),[]);
+});
+
+test('resident ranges preserve source draw order and warped bounds on WebGL and mixed-size landscapes',async()=>{
+ const components=[{size:2,offset:9},{size:3,offset:0},{size:2,offset:13},{size:2,offset:17}];
+ const source=new Float32Array(21*3);
+ for(let i=0;i<21;i++)source[i*3]=i<9||i>=17?500:0;
+ source[18*3]=100; // Only this vertex of the last component touches the frustum.
+ const meta={components,min:[0,0,0],max:[500,0,0]};
+ for(const renderer of [{gl:{}},{gpu:{}}]){
+  const c=harness({meta,source,adaptive:false,renderer,create:mesh=>mesh});
+  const mesh=await c.manager.initialize();assert.ok(mesh.indices instanceof Uint32Array);
+  const draws=c.manager.getDraws(halfSpace);
+  assert.deepEqual(draws.map(({start,size,baseVertex})=>[start,size,baseVertex]),[[0,6,0],[30,12,0]]);
+  assert.ok(draws.every(draw=>draw.geometry===mesh));assert.equal(c.manager.stats.visibleChunks,3);
+  assert.deepEqual(c.manager.getDraws(),[mesh]);c.manager.destroy();
+ }
+});
+
+test('wireframe terrain keeps the complete original index buffer for edge generation',async()=>{
+ const c=harness({adaptive:false,indexedDraws:false,renderer:{gpu:{}},create:mesh=>mesh});
+ const mesh=await c.manager.initialize();
+ assert.ok(mesh.indices instanceof Uint32Array);assert.equal(mesh.indices.length,mesh.triangles*3);
+ assert.deepEqual(c.manager.getDraws(halfSpace),[mesh]);c.manager.destroy();
+});
 function harness(options={}){let time=0;const released=[],viewsReleased=[],applied=[],{meta,source}=fixture();const manager=createChunkedTerrainLod({meta,source,create:mesh=>({mesh}),createView:(base,indices)=>({base,indices}),release:g=>released.push(g),releaseView:g=>viewsReleased.push(g),apply:g=>applied.push(g),now:()=>time,...options});return {manager,released,viewsReleased,applied,setTime:t=>time=t,near:{position:[0,3,0],height:800,fov:45,planes:halfSpace},far:{position:[0,100000,0],height:800,fov:45}};}
 
 test('partition preserves every source component, tight transformed bounds, and coarse index ranges',async()=>{const {meta,source}=fixture();source[5]=-30;const chunks=await partitionTerrain(meta,source);assert.equal(chunks.length,2);assert.equal(chunks.flatMap(c=>c.components).length,2);assert.equal(chunks[0].bounds.min[2],-30);assert.equal(chunks[1].indexStart,chunks[0].indexCount);assert.equal(chunks.reduce((n,c)=>n+c.indexCount,0),(await buildTerrainLod(meta,source,32)).indices.length);});
