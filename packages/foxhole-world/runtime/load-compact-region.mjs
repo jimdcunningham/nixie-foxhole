@@ -64,7 +64,7 @@ function groundSampleId(sample){
 }
 
 function properties(value){const keys=new Set();for(let p=value;p&&p!==Object.prototype;p=Object.getPrototypeOf(p))for(const key of Object.getOwnPropertyNames(p))if(!key.startsWith('_')&&key!=='constructor')keys.add(key);return keys;}
-export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,frame,renderer,onProgress=()=>{},prepareTerrain=()=>{},progressive=true,adaptiveStreaming=false,compactModelTextures=false,modelLod=false,foliageLod=true,terrainLod=false,adaptiveTextures=false,frustumCulling=true,ambientOcclusion=true,waterReflections=true,vegetationShadows=true,vegetationWind=true,vegetationDensity='full',onSceneReady=()=>{},priorityPosition,layers={},solidMap=false,wireframeGeometry,terrainSurface='native',terrainMapTexture,onSceneCreated=()=>{},scheduleModelTask,retainCompactAssets=true,deferTerrainDetail=false,scheduleLayerTask=task=>task()}){
+export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,frame,renderer,onProgress=()=>{},prepareTerrain=()=>{},progressive=true,adaptiveStreaming=false,compactModelTextures=false,modelLod=false,foliageLod=true,terrainLod=false,adaptiveTextures=false,frustumCulling=true,ambientOcclusion=true,modelLights=true,waterReflections=true,vegetationShadows=true,vegetationWind=true,vegetationDensity='full',onSceneReady=()=>{},priorityPosition,layers={},solidMap=false,wireframeGeometry,terrainSurface='native',terrainMapTexture,onSceneCreated=()=>{},scheduleModelTask,retainCompactAssets=true,deferTerrainDetail=false,scheduleLayerTask=task=>task()}){
  prepareAtlasRetirement(renderer);
  const started=performance.now(),lifetime=new AbortController(),signal=externalSignal?AbortSignal.any([externalSignal,lifetime.signal]):lifetime.signal;
  const homePreview=entry.profile==='home-solid-v1';
@@ -187,6 +187,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
   setWarState(state){if(state===warState)return;warState=state;syncPlanningOverlays();applyWarState();},
   setTerrainMapImage(loader){if(!terrainMapImage.set(loader)||terrainSurface!=='map')return Promise.resolve(false);return liveTerrainPass.updateMapTexture(terrainMapImage.read);},
   setPlanningOverlays(options={}){const waterChanged=terrainOverlays.solidWater!==options.solidWater;terrainOverlays=options;syncPlanningOverlays(waterChanged);},
+  setModelLights(enabled){if(enabled!==modelLights){modelLights=enabled;catalogLights.invalidate();}},
   setWaterReflections(enabled){waterReflections=enabled!==false;if(waterMat)waterMat.data.waterReflectionStrength=waterReflections?1:0;for(const material of containedWater)material.data.waterReflectionStrength=waterReflections?1:0;},
   prepareWindShadows:prepareVegetationWindShadows,
   prepareWaterSurfaceDepth: solidMap ? undefined : prepareWaterSurfaceDepth,
@@ -297,7 +298,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
   const ctx=taskContext(taskSignal,'World '+key),group={};modelGroups.set(key,group);let catalogTask;
   // Layout ownership exists before native models finish. Start the independent
   // catalog work there; settle both producers before rollback on any failure.
-  const startCatalog=manifest=>catalogTask??=loadRegionCatalog({solidMap,compactModelTextures,flagSurfacePass:true,baseUrl,scheduleModelTask,catalog:manifest,layers:group.world.layers,placements:group.world.catalogPlacements,signal:taskSignal,onAsset:provider.trackExternalAsset,progressive,publishBatch:publishStaticBatch,getWarState:()=>warState,actorVisible:group.world.actorVisible,lightBudget:catalogLights,frame}).then(value=>({value}),error=>({error,failed:true}));
+  const startCatalog=manifest=>catalogTask??=loadRegionCatalog({solidMap,compactModelTextures,flagSurfacePass:true,baseUrl,scheduleModelTask,catalog:manifest,layers:group.world.layers,placements:group.world.catalogPlacements,signal:taskSignal,onAsset:provider.trackExternalAsset,progressive,publishBatch:publishStaticBatch,getWarState:()=>warState,actorVisible:group.world.actorVisible,lightBudget:catalogLights,lightsEnabled:()=>modelLights,frame}).then(value=>({value}),error=>({error,failed:true}));
   const prepareWater=createContainedWaterResolver(async profile=>{
    const prepared=await createNativeWaterMaterial({region,json:ctx.json,texture:ctx.texture,hexBit,contained:profile});
    const material=ctx.mat(prepared.material);material.data.waterTime=time;material.data.waterReflectionStrength=waterReflections?1:0;containedWater.add(material);return material;

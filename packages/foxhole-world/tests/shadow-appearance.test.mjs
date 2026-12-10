@@ -60,3 +60,41 @@ test('board-framed water uses the same shadow attenuation as PBR in the host des
   for(const backend of ['gl','gpu'])assert.match(bits.find(bit=>bit.name.startsWith('foxholeNativeWater2'))[backend].fragment.lobePerLight,/\*shadow;/,'source shader stays unmodified');
  }finally{material.destroy();view.destroy();}
 });
+
+test('Model Lights follows the latest setting during and after region load', async () => {
+ const view = new View3D();
+ const scene = {root: new Container3D(), passes: [], metrics: {}, setModelLights(enabled) { this.lights = enabled; }, destroy() {}};
+ let finish, loadOptions, loads = 0;
+ const controller = new FoxholeRegionSceneController({
+  baseUrl: 'https://world.test/',
+  fetcher: async () => new Response(JSON.stringify({version: 1, regions: {fixture: {id: 'fixture'}}})),
+  loadRegion: async options => {
+   loads++;
+   loadOptions = options;
+   options.onSceneCreated(scene);
+   await new Promise(resolve => { finish = resolve; });
+   return scene;
+  },
+ });
+ const settings = {enabled: true, regionKeys: ['fixtureHex']};
+ const sync = mode => controller.sync({view, settings, mode});
+ const flush = () => new Promise(resolve => setImmediate(resolve));
+ try {
+  sync('3d');
+  await flush();
+  assert.equal(loadOptions.modelLights, false);
+  settings.modelLights = true;
+  sync('3d');
+  assert.equal(scene.lights, true);
+  finish();
+  await flush();
+  assert.equal(scene.lights, true);
+  settings.modelLights = false;
+  sync('2d');
+  assert.equal(scene.lights, false);
+  assert.equal(loads, 1);
+ } finally {
+  controller.destroy();
+  view.destroy({children: true});
+ }
+});

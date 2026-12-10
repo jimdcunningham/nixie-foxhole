@@ -45,3 +45,35 @@ test('unchanged selection does not republish light transforms or visibility on e
  for(let i=0;i<10;i++){clock+=250;budget.update([0,2,3]);}
  assert.equal(visibility,0);assert.equal(attachments,0);assert.equal(lights(root)[0],lamp);owner.destroy();root.destroy();
 });
+
+test('disabled regions release their lights without consuming the shared budget', () => {
+ const budget = createCatalogLightBudget({limit: 3, now: () => 0});
+ const region = new Container3D(), otherRegion = new Container3D();
+ let enabled = false;
+ const owner = budget.register({enabled: () => enabled}), other = budget.register();
+ owner.add(entry(region, 0));
+ owner.add(entry(region, 3, 'spot'));
+ other.add(entry(otherRegion, 10));
+ try {
+  budget.update([0, 2, 3]);
+  assert.equal(budget.metrics.candidates, 1);
+  assert.equal(lights(region).length, 0);
+  enabled = true;
+  budget.invalidate();
+  budget.update([0, 2, 3]);
+  assert.equal(budget.metrics.active, 3);
+  assert.equal(lights(region).filter(light => light.visible).length, 2);
+  enabled = false;
+  budget.invalidate();
+  budget.update([0, 2, 3]);
+  assert.equal(budget.metrics.candidates, 1);
+  assert.equal(budget.metrics.active, 1);
+  assert.equal(lights(region).filter(light => light.visible).length, 0);
+  assert.equal(lights(otherRegion).filter(light => light.visible).length, 1);
+ } finally {
+  owner.destroy();
+  other.destroy();
+  region.destroy();
+  otherRegion.destroy();
+ }
+});

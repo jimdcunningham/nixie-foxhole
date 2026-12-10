@@ -22,13 +22,16 @@ export function createCatalogLightBudget({limit=24,intervalMS=200,now=()=>perfor
  function inView(e){if(!planes||!e.worldRange)return true;for(let i=0;i<24;i+=4)if(planes[i]*e.x+planes[i+1]*e.y+planes[i+2]*e.z+planes[i+3]<-e.worldRange)return false;return true;}
  function select(){
   selected.length=0;metrics.candidates=0;
-  for(const owner of owners)for(const e of owner.entries){
-   metrics.candidates++;
-   if(!e.active||!visible(e.parent)||!inView(e))continue;
-   e.score=(e.x-camera[0])**2+(e.y-camera[1])**2+(e.z-camera[2])**2;
-   // Fixed-size insertion avoids sorting/allocating a world-sized array on tours.
-   let i=0;while(i<selected.length&&selected[i].score<=e.score)i++;
-   if(i>=limit)continue;selected.splice(i,0,e);if(selected.length>limit)selected.pop();
+  for(const owner of owners){
+   if(!owner.enabled())continue;
+   for(const e of owner.entries){
+    metrics.candidates++;
+    if(!e.active||!visible(e.parent)||!inView(e))continue;
+    e.score=(e.x-camera[0])**2+(e.y-camera[1])**2+(e.z-camera[2])**2;
+    // Fixed-size insertion avoids sorting/allocating a world-sized array on tours.
+    let i=0;while(i<selected.length&&selected[i].score<=e.score)i++;
+    if(i>=limit)continue;selected.splice(i,0,e);if(selected.length>limit)selected.pop();
+   }
   }
   for(let i=0;i<limit;i++){
    const e=selected[i];let slot=pool[i];
@@ -51,8 +54,8 @@ export function createCatalogLightBudget({limit=24,intervalMS=200,now=()=>perfor
   if(!camera)return;
   const t=now();if(force||dirty||t-last>=intervalMS){select();last=t;}
  }
- return {metrics,update,invalidate(){dirty=true;},register({frame}={}){
-  const owner={entries:[]};let disposed=false;owners.add(owner);dirty=true;
+ return {metrics,update,invalidate(){dirty=true;},register({frame,enabled=()=>true}={}){
+  const owner={entries:[],enabled};let disposed=false;owners.add(owner);dirty=true;
   return {add(entry){
    const m=entry.matrix.elements,s=frame?.scale||1,scale=Math.max(Math.hypot(m[0],m[1],m[2]),Math.hypot(m[4],m[5],m[6]),Math.hypot(m[8],m[9],m[10]))*s;
    const x=m[12],y=m[13],z=m[14];

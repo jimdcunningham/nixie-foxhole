@@ -10,6 +10,7 @@ import {
     FOXHOLE_MAP_VIEW_SETTINGS_PAGE_SECTION,
     withSettingsPageSection,
 } from './settings-page-sections.ts';
+import { FOXHOLE_STRUCTURE_DEBUG_SETTING_IDS } from './structure-debug-settings.ts';
 
 export const FOXHOLE_MAP_LAYER_DEFINITIONS = {
     colors: {
@@ -263,6 +264,7 @@ export interface FoxholeMapSettings {
     terrainLod: boolean;
     adaptiveTextures: boolean;
     ambientOcclusion: boolean;
+    modelLights: boolean;
     waterReflections: boolean;
     vegetationShadows: boolean;
     vegetationWind: boolean;
@@ -992,6 +994,7 @@ export function readFoxholeMapSettings(
         terrainLod: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.terrainLod, false),
         adaptiveTextures: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.adaptiveTextures, false),
         ambientOcclusion: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.ambientOcclusion, true),
+        modelLights: getUserSetting?.(FOXHOLE_STRUCTURE_DEBUG_SETTING_IDS.modelLights) === true,
         waterReflections: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.waterReflections, true),
         vegetationShadows: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.vegetationShadows, true),
         vegetationWind: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.vegetationWind, true),

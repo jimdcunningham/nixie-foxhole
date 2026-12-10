@@ -32,3 +32,12 @@ test('the map uses the shared scene material style and defaults to Textured', ()
         assert.equal(settings.wireframe, style === 'wireframe');
     }
 });
+
+test('the map follows the same Model Lights setting as placed assets', () => {
+    const id = 'foxhole.structure.modelLights';
+    assert.equal(readFoxholeMapSettings({}).modelLights, false);
+    assert.equal(readFoxholeMapSettings({[id]: true}).modelLights, false);
+    for (const enabled of [true, false]) {
+        assert.equal(readFoxholeMapSettings({}, key => key === id ? enabled : undefined).modelLights, enabled);
+    }
+});
