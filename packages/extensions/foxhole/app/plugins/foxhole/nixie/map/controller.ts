@@ -333,6 +333,11 @@ export class FoxholeMapViewportPlugin extends Plugin {
         return this.renderer?.root ?? null;
     }
 
+    get boardGridLayer(): PIXI.RenderLayer | null {
+        const renderer = this.renderer;
+        return renderer?.root.parent && renderer.root.visible ? renderer.boardGridLayer : null;
+    }
+
     override update(): void {
         // Intentionally no-op. pixi-viewport invokes this frequently during camera
         // interaction, and running orchestration here caused heavy frame spikes.

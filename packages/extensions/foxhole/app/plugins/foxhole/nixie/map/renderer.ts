@@ -228,6 +228,7 @@ type FoxholeRegionCasualtyLabelMode = 'hourly' | 'total';
 
 export class FoxholeMapRenderer {
     readonly root = new PIXI.Container();
+    readonly boardGridLayer = new PIXI.RenderLayer({ label: 'foxhole-map-board-grid' });
     private static readonly LIVE_OVERLAY_MAX_BASE_ZOOM = 1200;
     private static readonly GRID_MAX_BASE_ZOOM = 100;
     private static readonly FRONTLINE_RENDER_VERSION = 'frontline-mask-v2';
@@ -497,6 +498,7 @@ export class FoxholeMapRenderer {
         this.root.addChild(this.gridBackground);
         this.root.addChild(this.grid);
         this.root.addChild(this.regions);
+        this.root.addChild(this.boardGridLayer);
         this.root.addChild(this.borders);
         this.root.addChild(this.subregions);
         this.root.addChild(this.frontlines);

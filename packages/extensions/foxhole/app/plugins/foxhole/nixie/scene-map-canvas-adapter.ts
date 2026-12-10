@@ -339,6 +339,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
         documentRendererIds: ['planning-map', 'planning-grid'],
         ownsViewportConstraints: true,
         updatePresentation: () => plugin.updatePresentation(),
+        flatGridLayer: () => mapSettings.value.enabled ? plugin.boardGridLayer : null,
         hoverPresentation: (source, point) => plugin.hoverPresentation(source, point),
         get root() { return plugin.presentationRoot; },
         navigationBounds() {
