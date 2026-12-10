@@ -16,7 +16,7 @@ defineProps<{
 }>();
 
 const settingsStore = useNixieSettingsStore();
-const menuPosition = ref<{ x: number; y: number; } | null>(null);
+const menuPosition = ref<{ x: number; y: number; anchor: DOMRect; trigger: HTMLElement; } | null>(null);
 const localeSetting = settingsStore.useValueOr(FOXHOLE_LOCALE_SETTING_ID, 'en');
 
 const selectedLocale = computed(() => {
@@ -75,6 +75,8 @@ function toggleMenu(event: MouseEvent): void {
     menuPosition.value = {
         x: rect.right,
         y: rect.bottom,
+        anchor: rect,
+        trigger: target,
     };
 }
 

@@ -254,7 +254,7 @@ const multiExperimentalModificationGroups = computed(() => (
 ));
 
 const activeExperimentalModificationGroupKey = ref<string | null>(null);
-const placementMenuPosition = ref<{ x: number; y: number; } | null>(null);
+const placementMenuPosition = ref<{ x: number; y: number; trigger: HTMLElement; } | null>(null);
 const activeExperimentalModificationGroup = computed(() => (
     multiExperimentalModificationGroups.value.find(group => group.key === activeExperimentalModificationGroupKey.value)
     ?? null
@@ -1006,8 +1006,14 @@ function showExperimentalGroupButtonHover(group: FoxholeStructureExperimentalMod
 }
 
 function activateExperimentalModificationGroup(group: FoxholeStructureExperimentalModificationGroup, event: MouseEvent): void {
+    const trigger = event.currentTarget as HTMLElement;
+    if (placementMenuPosition.value?.trigger === trigger) {
+        closePlacementMenu();
+        return;
+    }
+
     activeExperimentalModificationGroupKey.value = group.key;
-    placementMenuPosition.value = { x: event.clientX, y: event.clientY };
+    placementMenuPosition.value = { x: event.clientX, y: event.clientY, trigger };
     sidebarAssetHoverCard?.hideAsset();
     setActiveNixieStructureModificationHoverPreview(null);
 }

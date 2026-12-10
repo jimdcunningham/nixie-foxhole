@@ -968,15 +968,16 @@ onBeforeUnmount(() => {
     clearCopyStatusTimer();
     sidebarAssetHoverCard?.hideAsset();
 });
-const variantMenuPosition = ref<{ x: number; y: number; anchorTop: number; } | null>(null);
+const variantMenuPosition = ref<{ x: number; y: number; anchor: DOMRect; trigger: HTMLElement; } | null>(null);
 const variantMenuId = `foxhole-variants-${useId()}`;
 function toggleVariantMenu(event: MouseEvent): void {
     if (variantMenuPosition.value) {
         variantMenuPosition.value = null;
         return;
     }
-    const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    variantMenuPosition.value = { x: bounds.right, y: bounds.bottom, anchorTop: bounds.top };
+    const trigger = event.currentTarget as HTMLElement;
+    const bounds = trigger.getBoundingClientRect();
+    variantMenuPosition.value = { x: bounds.right, y: bounds.bottom, anchor: bounds, trigger };
 }
 const variantMenuItems = computed<ResolvedMenuItem[]>(() => {
     const items: ResolvedMenuItem[] = [];
