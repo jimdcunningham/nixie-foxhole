@@ -23,7 +23,9 @@ type FoxholeWorldIndex = {regions?: Record<string, unknown>};
 type WorldIndexLoader = (signal?: AbortSignal) => Promise<FoxholeWorldIndex>;
 let loadPublishedWorldIndex: WorldIndexLoader | null = null;
 const selectedSpatialRegions = shallowRef<ReadonlySet<string>>(new Set());
-const cache = new NixiePersistentExtensionResourceCache();
+// Split world models read many small objects. Keep verified cache maintenance
+// off the layer loading path while retaining the host's bounded write queue.
+const cache = new NixiePersistentExtensionResourceCache(undefined, undefined, undefined, {backgroundMaintenance: true});
 const residentUsage = new NixieExtensionResourceUsage(async (_owner, _generation, hashes) => {await cache.markUsed(hashes);});
 const worldModelPools = new Map<ReturnType<typeof selectModelBasisTextureFormat>, NixieModelTexturePool>();
 const metadataCache = new NixiePersistentExtensionResourceCache(
