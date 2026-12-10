@@ -271,7 +271,6 @@ export interface FoxholeMapSettings {
     softShadows: boolean;
     shadowStrength: 'light' | 'medium' | 'strong';
     vegetationDensity: 'full' | 'reduced' | 'minimal';
-    adaptiveStreaming: boolean;
     frustumCulling: boolean;
     terrainRdz: boolean;
     terrainTopo: boolean;
@@ -337,7 +336,6 @@ export const FOXHOLE_MAP_SETTING_KEYS = {
     vegetationWind: 'foxhole.map.vegetationWind',
     shadowStrength: 'foxhole.map.shadowStrength',
     vegetationDensity: 'foxhole.map.vegetationDensity',
-    adaptiveStreaming: 'foxhole.map.adaptiveStreaming',
     frustumCulling: 'foxhole.map.frustumCulling',
     terrainRdz: 'foxhole.map.terrainRdz',
     terrainTopo: 'foxhole.map.terrainTopo',
@@ -878,9 +876,8 @@ export const foxholeMapUserSettings: readonly UserSettingDefinition[] = withSett
         true,
     ),
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.frustumCulling, 'Map Culling', 'Skip drawing map assets outside each camera view without unloading assets or changing model detail.', 'ph:bounding-box', 238, true, { persist: 'local' }),
-    createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.adaptiveStreaming, 'Adaptive Streaming', 'Load nearby assets and unload distant assets. Model and terrain detail are controlled separately. Changing this reloads selected regions.', 'ph:arrows-clockwise', 237, false, { persist: 'local' }),
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.compactModelTextures, 'Compact Scenery Textures', 'Limit textures on map models to 256 pixels to save memory. Placed objects and terrain keep their own detail settings. Changing this reloads selected regions.', 'ph:images', 245, true, { persist: 'local' }),
-    createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.modelLod, 'Map Model LOD', 'Reduce detail on distant map models, including buildings. With adaptive streaming off, distant trees and vegetation already use lighter meshes. Changing this reloads selected regions.', 'ph:cube', 240, false, { persist: 'local' }),
+    createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.modelLod, 'Map Model LOD', 'Reduce detail on distant map models, including buildings. Distant trees and vegetation already use lighter meshes. Changing this reloads selected regions.', 'ph:cube', 240, false, { persist: 'local' }),
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.terrainLod, 'Terrain LOD', 'Simplify distant terrain geometry and refine it near the camera. Off keeps source geometry. Changing this reloads selected regions.', 'ph:mountains', 241, false, { persist: 'local' }),
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.adaptiveTextures, 'Adaptive Terrain Textures', 'Resize detailed terrain textures with camera distance. Off keeps source resolution. Plain and map surfaces are unaffected. Changing this reloads selected regions.', 'ph:image', 242, false, { persist: 'local' }),
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.ambientOcclusion, 'Ambient Occlusion', 'Shade contacts and crevices. Colour correction stays active when this is off. Changes apply without reloading regions.', 'ph:circle-half-tilt', 243, true, { persist: 'local' }),
@@ -1001,7 +998,6 @@ export function readFoxholeMapSettings(
         softShadows: getUserSetting?.('nixie.graphics.softShadows') !== false,
         shadowStrength: (['medium', 'strong'].includes(readStringSetting(FOXHOLE_MAP_SETTING_KEYS.shadowStrength)) ? readStringSetting(FOXHOLE_MAP_SETTING_KEYS.shadowStrength) : 'light') as FoxholeMapSettings['shadowStrength'],
         vegetationDensity: (['reduced', 'minimal'].includes(readStringSetting(FOXHOLE_MAP_SETTING_KEYS.vegetationDensity)) ? readStringSetting(FOXHOLE_MAP_SETTING_KEYS.vegetationDensity) : 'full') as FoxholeMapSettings['vegetationDensity'],
-        adaptiveStreaming: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.adaptiveStreaming, false),
         frustumCulling: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.frustumCulling, true),
         worldMapVisible: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.worldMapVisible, true),
         worldLayers: Object.fromEntries(FOXHOLE_WORLD_LAYER_DEFINITIONS.map(layer => [

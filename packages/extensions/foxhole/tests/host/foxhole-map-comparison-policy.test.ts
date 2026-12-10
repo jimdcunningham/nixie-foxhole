@@ -31,10 +31,11 @@ for (const development of [false, true]) {
         const sceneV2 = ref(true);
         const items = evaluate(`${itemsScript}\nitems;`, development, {
             computed, createGraphicsSettingsMenuItems, documentSession: { isSceneV2Active: sceneV2 },
-            mapSettings: ref({ coloredIcons: true, adaptiveStreaming: true, modelLod: true }),
+            mapSettings: ref({ coloredIcons: true, modelLod: true }),
             settingsStore: { getDefinitions: () => [], getValueOr: () => true }, FOXHOLE_USE_SDK_MAP_SETTING_ID: settingId,
             notificationsEnabled: ref(true), shards: ref([]),
         });
+        assert.equal(items.value.some((item: { label: string; }) => item.label === 'Adaptive Streaming'), false);
         assert.equal(items.value.find((item: { label: string; }) => item.label === 'Use SDK Map').visible, development);
         assert.equal(items.value.find((item: { label: string; }) => item.label === 'Use SDK Map').accessibleInDev, true,
             'checkbox menu rows must display the existing dev badge');

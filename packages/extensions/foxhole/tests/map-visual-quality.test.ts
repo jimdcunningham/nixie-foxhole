@@ -15,7 +15,7 @@ test('asset quality values validate independently of host rendering preferences'
  for(const value of ['full','reduced','minimal'])assert.equal(readFoxholeMapSettings({},id=>id===keys.vegetationDensity?value:undefined).vegetationDensity,value);
  const invalid=readFoxholeMapSettings({},()=> 'bogus');assert.equal(invalid.vegetationDensity,'full');assert.equal(invalid.ambientOcclusion,true);
  const local=readFoxholeMapSettings({[keys.vegetationDensity]:'minimal',[keys.ambientOcclusion]:true},id=>id===keys.vegetationDensity?'reduced':id===keys.ambientOcclusion?false:undefined);
- assert.equal(local.vegetationDensity,'reduced');assert.equal(local.ambientOcclusion,false);assert.equal(local.modelLod,false);assert.equal(local.terrainLod,false);assert.equal(local.adaptiveStreaming,false);
+ assert.equal(local.vegetationDensity,'reduced');assert.equal(local.ambientOcclusion,false);assert.equal(local.modelLod,false);assert.equal(local.terrainLod,false);
 });
 
 test('the map uses the shared scene material style and defaults to Textured', () => {

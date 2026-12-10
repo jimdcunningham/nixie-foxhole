@@ -39,17 +39,6 @@ const items = computed<ResolvedMenuItem[]>(() => [
     },
     {
         type: 'checkbox',
-        label: 'Adaptive Streaming',
-        icon: 'ph:arrows-clockwise',
-        checked: mapSettings.value.adaptiveStreaming,
-        closeOnClick: false,
-        adminOnly: false,
-        disabled: false,
-        visible: true,
-        onClick: () => settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.adaptiveStreaming, !mapSettings.value.adaptiveStreaming, { reason: 'foxhole-war-nx:adaptive-streaming' }),
-    },
-    {
-        type: 'checkbox',
         label: 'Compact Scenery Textures',
         icon: 'ph:images',
         checked: mapSettings.value.compactModelTextures,
