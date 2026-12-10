@@ -54,7 +54,7 @@ export function buildClearanceSampler(batches,terrain,{cell=16}={}){
  const minX=-1104,minZ=-960,nx=Math.ceil(2240/cell),nz=Math.ceil(1936/cell),stride=nx+1,cells=new Float32Array(stride*(nz+1));
  for(let z=0;z<=nz;z++)for(let x=0;x<=nx;x++){let h=0;for(const dx of [-8,0,8])for(const dz of [-8,0,8])h=Math.max(h,terrain(minX+x*cell+dx,minZ+z*cell+dz)??0);cells[z*stride+x]=h;}
  for(const batch of batches)for(let i=0;i<batch.size;i++){
-  const box=batch.items[i].geometry.bounds3D,m=batch.matrices.data.subarray(batch.matrices.offset+i*batch.matrices.stride,batch.matrices.offset+i*batch.matrices.stride+16),c=[(box.min.x+box.max.x)/2,(box.min.y+box.max.y)/2,(box.min.z+box.max.z)/2],h=[(box.max.x-box.min.x)/2,(box.max.y-box.min.y)/2,(box.max.z-box.min.z)/2];
+  const box=(batch.clearanceGeometry?.[i]??batch.items[i].geometry).bounds3D,m=batch.matrices.data.subarray(batch.matrices.offset+i*batch.matrices.stride,batch.matrices.offset+i*batch.matrices.stride+16),c=[(box.min.x+box.max.x)/2,(box.min.y+box.max.y)/2,(box.min.z+box.max.z)/2],h=[(box.max.x-box.min.x)/2,(box.max.y-box.min.y)/2,(box.max.z-box.min.z)/2];
   const center=[0,1,2].map(a=>m[a]*c[0]+m[4+a]*c[1]+m[8+a]*c[2]+m[12+a]),extent=[0,1,2].map(a=>Math.abs(m[a])*h[0]+Math.abs(m[4+a])*h[1]+Math.abs(m[8+a])*h[2]);
   if(!center.every(Number.isFinite)||!extent.every(Number.isFinite))continue;
   for(let x=Math.max(0,Math.floor((center[0]-extent[0]-minX)/cell));x<=Math.min(nx,Math.ceil((center[0]+extent[0]-minX)/cell));x++)for(let z=Math.max(0,Math.floor((center[2]-extent[2]-minZ)/cell));z<=Math.min(nz,Math.ceil((center[2]+extent[2]-minZ)/cell));z++)cells[z*stride+x]=Math.max(cells[z*stride+x],center[1]+extent[1]);

@@ -17,6 +17,7 @@ import {modelMaterialNames} from '../runtime/model-material-names.mjs';
 import {applyCoastalRockRoughness} from '../runtime/coastal-rock-roughness.mjs';
 import {BridgeRoadSeams} from './bridge-road-seams.mjs';
 import{eligibleNightPrototype,emitterShapes,placeEmitter}from'./night-light-policy.mjs';
+import {createFoliageLod} from './foliage-lod.mjs';
 import{createDistanceLod,setLodSlotVisible}from'./distance-lod.mjs';
 import{uploadLodVisibility}from'./lod-visibility-upload.mjs';
 import{Assets}from'pixi.js';
@@ -30,8 +31,22 @@ export {attributeReader} from './geometry-attributes.mjs';
 
 const spatialLayers=new Set(['trees','vegetation','rocks','structures']);
 const cellSize=300,batchLimit=512;
-export async function loadWorldModels({region,json,status,root,solidMap=false,flagTexture,teamAt,batchLayout='category',spatialBatches=true,assetUrl=url=>url,loadModel=url=>Assets.load(url),signal,concurrency=24,catalogResourceFields=false,catalog,progressive=false,optimize=true,vegetationDensity='full',vegetationShadows=true,windMaterials,prepareMaterials,priorityPosition,onLayout=()=>{},publishBatch=build=>build(),categories,bridgesOnly=false,worldData,visibilityData,actorVisibility:sharedActorVisibility,flagSurfacePass=false,clipCrossing}){
- const [data,lodManifest,nightManifest]=await Promise.all([Promise.resolve(worldData||json(`${region}/world.json`)).then(normalizeWorldModelLayers),!optimize||new URLSearchParams(location.search).has("atlasBake")?Promise.resolve({assets:{}}):json(`${region}/lod-manifest.json`),json(`${region}/night-materials.json`)]),layers={};for(const k of worldModelLayers){layers[k]=new Container3D({label:k});root.addChild(layers[k]);}
+export async function loadWorldModels({region,json,status,root,solidMap=false,flagTexture,teamAt,batchLayout='category',spatialBatches=true,foliageLod=false,assetUrl=url=>url,loadModel=url=>Assets.load(url),signal,concurrency=24,catalogResourceFields=false,catalog,progressive=false,optimize=true,vegetationDensity='full',vegetationShadows=true,windMaterials,prepareMaterials,priorityPosition,onLayout=()=>{},publishBatch=build=>build(),categories,bridgesOnly=false,worldData,visibilityData,actorVisibility:sharedActorVisibility,flagSurfacePass=false,clipCrossing}){
+ const foliage=foliageLod&&!optimize&&progressive&&spatialBatches&&batchLayout==='category'
+  &&!bridgesOnly&&categories?.some(isVegetationLayer)?createFoliageLod():null;
+ async function readLods(){
+  if((!optimize&&!foliage)||new URLSearchParams(globalThis.location?.search).has('atlasBake'))return {assets:{}};
+  try{return await json(`${region}/lod-manifest.json`);}
+  catch(error){
+   if(!foliage||signal?.aborted)throw error;
+   return {assets:{}};
+  }
+ }
+ const [data,lodManifest,nightManifest]=await Promise.all([
+  Promise.resolve(worldData||json(`${region}/world.json`)).then(normalizeWorldModelLayers),
+  readLods(),json(`${region}/night-materials.json`),
+ ]);
+ const layers={};for(const k of worldModelLayers){layers[k]=new Container3D({label:k});root.addChild(layers[k]);}
  // Legacy component and rock exports mark embedded foliage opaque and use an
  // RGB-only copy of its albedo. Reuse alpha from an explicitly masked native
  // foliage prototype with the same logical texture; never infer it from RGB.
@@ -42,7 +57,7 @@ export async function loadWorldModels({region,json,status,root,solidMap=false,fl
  }
  const actorVisibility=sharedActorVisibility||createWorldActorVisibility({region,prototypes:(visibilityData||data).prototypes}),actorSlots=[];let appliedVisibilityRevision=-1;
  const counts={prototypes:0,resources:0,placements:0,parts:0,inside:0,crossing:0,outside:0,triangles:0,minY:Infinity,maxY:-Infinity,byCategory:{},failed:[],flagBuildings:0,riverPlacementsInWaterPass:0,waterStencilPlacements:0,hiddenLightEffectParts:0,lodResources:0,lodParts:0,lodFailures:[]},bridgeRoadSeams=new BridgeRoadSeams(),sources=[],owned=[],batches=[],flagSlots=[],sites=[],partsCache=new Map(),lodCache=new Map(),lodRecords=[],clearanceBatches=[],mirroredGeometry=createMirroredGeometryCache(),pooledGeometry=new Set(),geometryLeases=[],windLeases=[],nightMaterials=new Map(),emitters=[];const pendingSlots=new Map();let next=0,done=0,lastStatus=0,disposed=false;
- async function addBatch(slots,category,label,level=0){return publishBatch(()=>{const batch=new BatchedMesh3D({size:slots.length,cull:'gpu',label});batch.lodOnly=level>0;if(progressive&&level>0)batch.visible=level===2;const dirty=new Map();for(let i=0;i<slots.length;i++){const s=slots[i],mask=(s.material._passBit===RenderPassBit.BLENDED_REFRACTION?RenderPassBit.BLENDED_REFRACTION:(s.material.alphaMode==='blend'?RenderPassBit.TRANSPARENT:RenderPassBit.OPAQUE)|(!s.material._extraBits?.some(bit=>bit.name.startsWith('foxholeNativeFireStatic'))&&(!isVegetationLayer(category)||vegetationShadows)?RenderPassBit.SHADOW:0));batch.setGeometryAt(i,s.geometry);batch.setMaterialAt(i,s.material);batch.setMatrixAt(i,s.matrix);batch.items[i].receiveShadow=true;actorSlots.push({batch,index:i,actor:s.row?.actor,flag:s.flag,category,mask:mask});setBatchPasses(batch,i,actorVisibility.visible(s.row?.actor)&&!s.flag?mask:0);if(s.record){s.record.levels[level].push({batch,index:i,triangles:s.geometry.indexBuffer.data.length/3});if(progressive){const near=priorityPosition&&Math.hypot(...s.record.center.map((value,i)=>value-priorityPosition[i]))-s.record.radius<180;setLodSlotVisible(batch,i,level===(near?0:2),dirty);}}if(s.flag)flagSlots.push({batch,index:i,source:s.material,name:s.flagName,key:s.key,matrix:s.row.matrix,actor:s.row.actor,team:teamAt(s.row.matrix[12],s.row.matrix[14])});}for(const [changed,[min,max,rows]]of dirty){uploadLodVisibility(changed.batch.storeBuffer,min,max,rows);changed.batch._visibilityDirtyId++;}layers[category]?.addChild(batch);batches.push(batch);if(level===0)clearanceBatches.push(batch);return batch;});}
+ async function addBatch(slots,category,label,level=0){return publishBatch(()=>{const batch=new BatchedMesh3D({size:slots.length,cull:'gpu',label});batch.lodOnly=level>0;if(progressive&&level>0)batch.visible=level===2&&!foliage;const dirty=new Map();for(let i=0;i<slots.length;i++){const s=slots[i],mask=(s.material._passBit===RenderPassBit.BLENDED_REFRACTION?RenderPassBit.BLENDED_REFRACTION:(s.material.alphaMode==='blend'?RenderPassBit.TRANSPARENT:RenderPassBit.OPAQUE)|(!s.material._extraBits?.some(bit=>bit.name.startsWith('foxholeNativeFireStatic'))&&(!isVegetationLayer(category)||vegetationShadows)?RenderPassBit.SHADOW:0));batch.setGeometryAt(i,s.geometry);batch.setMaterialAt(i,s.material);batch.setMatrixAt(i,s.matrix);batch.items[i].receiveShadow=true;actorSlots.push({batch,index:i,actor:s.row?.actor,flag:s.flag,category,mask:mask});setBatchPasses(batch,i,actorVisibility.visible(s.row?.actor)&&!s.flag?mask:0);if(s.record){s.record.levels[level].push({batch,index:i,triangles:s.geometry.indexBuffer.data.length/3});if(progressive){const near=priorityPosition&&Math.hypot(...s.record.center.map((value,i)=>value-priorityPosition[i]))-s.record.radius<180;setLodSlotVisible(batch,i,level===(near?0:2),dirty);}}if(s.flag)flagSlots.push({batch,index:i,source:s.material,name:s.flagName,key:s.key,matrix:s.row.matrix,actor:s.row.actor,team:teamAt(s.row.matrix[12],s.row.matrix[14])});}for(const [changed,[min,max,rows]]of dirty){uploadLodVisibility(changed.batch.storeBuffer,min,max,rows);changed.batch._visibilityDirtyId++;}layers[category]?.addChild(batch);batches.push(batch);if(level===0)clearanceBatches.push(batch);return batch;});}
  const solidMaterials=new Map();
  function solidMaterial(prototype){
   const category=prototype.kind==='building'?'building':prototype.category;
@@ -93,13 +108,53 @@ export async function loadWorldModels({region,json,status,root,solidMap=false,fl
  if(prepareMaterials)for(const [original,replacement]of await prepareMaterials(source,p))overrides.set(original,replacement);
  let parts=flatten(source,p,overrides.size?overrides:null);if(windMaterials){const lease=windMaterials.acquire(p,parts);windLeases.push(lease);parts=lease.parts;}counts.resources++;return parts;})();partsCache.set(key,promise);return promise;}
  async function lodsFor(p,base){const entry=lodManifest.assets[p.file];if(!entry||p.kind==='building'||!['vegetation','trees','structures','rocks'].includes(p.category))return null;const key=p.file+JSON.stringify(p.anchor||null)+!!(eligibleNightPrototype(p.name)&&nightManifest.assets[p.file]);if(lodCache.has(key))return lodCache.get(key);const promise=(async()=>{try{const materialMap=new Map(base.map(part=>[part.materialName,part.material])),levels=[];for(const level of entry.levels){const source=await loadModel(assetUrl(level.file));sources.push({source,url:assetUrl(level.file)});const parts=flatten(source,p,materialMap);if(parts.some(part=>!materialMap.has(part.materialName)))throw Error('LOD material cannot be matched to native full-detail material');levels.push(parts);counts.lodResources++;}return levels;}catch(e){counts.lodFailures.push({name:p.name,error:String(e)});return null;}})();lodCache.set(key,promise);return promise;}
+ // Only load the smallest native mesh. A failed optional variant must never
+ // prevent the original layer from loading or make an authored part disappear.
+ async function distantParts(p,base){
+  if(!isVegetationLayer(p.category)||base.some(part=>part.flag||part.material.alphaMode==='blend'||part.material._passBit===RenderPassBit.BLENDED_REFRACTION))return;
+  const level=lodManifest?.assets?.[p.file]?.levels?.find(l=>l.index===2);
+  if(!level?.file)return;
+  const materials=new Map(base.map(part=>[part.materialName,part.material]));
+  if(materials.size!==base.length||materials.has(''))return;
+  const key=JSON.stringify([p.file,p.anchor]);
+  if(!lodCache.has(key))lodCache.set(key,(async()=>{
+   try{
+    const url=assetUrl(level.file),source=await loadModel(url);
+    sources.push({source,url});
+    const parts=flatten(source,p,materials);
+    const byName=new Map(parts.map(part=>[part.materialName,part]));
+    if(parts.length!==base.length||!base.every(part=>byName.has(part.materialName)))return;
+    const bounds={min:[Infinity,Infinity,Infinity],max:[-Infinity,-Infinity,-Infinity]};
+    for(const part of parts)for(let i=0;i<3;i++){
+     bounds.min[i]=Math.min(bounds.min[i],part.bounds.min[i]);
+     bounds.max[i]=Math.max(bounds.max[i],part.bounds.max[i]);
+    }
+    counts.lodResources++;
+    return {byName,bounds};
+   }catch(error){
+    if(signal?.aborted)throw error;
+    counts.foliageFallbacks=(counts.foliageFallbacks||0)+1;
+   }
+  })());
+  return lodCache.get(key);
+ }
  let lastPublish=performance.now();
- function publishBucket(bucket){
+ async function publishBucket(bucket){
   const {key,category,level,slots}=bucket;
   const batch=progressive&&slots.length>batchLimit?slots.splice(0,batchLimit):slots;
   if(batch===slots)pendingSlots.delete(key);
   lastPublish=performance.now();
-  return addBatch(batch,category,category+' LOD'+level,level);
+  const mesh=await addBatch(batch,category,category+' LOD'+level,level);
+  if(batch[0].distant){
+   // Swapping the tree geometry in place changed close canopy shading after
+   // zooming back in. Keep the original tree draw intact. Ground cover has
+   // many more slots and can reuse its existing instance buffers.
+   const alternate=category==='trees'
+    ?await addBatch(batch.map(s=>({...s,geometry:s.distant})),category,category+' LOD2',2)
+    :null;
+   foliage.add(key,batch,mesh,alternate);
+   counts.lodParts+=batch.length;
+  }
  }
  async function flushBuckets(all=false){
   for(const bucket of pendingSlots.values()){
@@ -124,7 +179,7 @@ export async function loadWorldModels({region,json,status,root,solidMap=false,fl
    // identity draw matrix, so group by the original placement on the XZ plane.
    const spatial=group&&slot.material.alphaMode!=='blend'&&slot.material._passBit!==RenderPassBit.BLENDED_REFRACTION;
    const m=slot.row.matrix;
-   const key=spatial?prefix+':'+Math.floor(m[12]/cellSize)+','+Math.floor(m[14]/cellSize):prefix;
+   const key=spatial?prefix+':'+Math.floor(m[12]/cellSize)+','+Math.floor(m[14]/cellSize)+(slot.distant?':foliage':''):prefix;
    let bucket=pendingSlots.get(key);
    if(!bucket)pendingSlots.set(key,bucket={key,category,level,spatial,slots:[]});
    bucket.slots.push(slot);
@@ -143,7 +198,7 @@ export async function loadWorldModels({region,json,status,root,solidMap=false,fl
  const selected=p=>(!categories||categories.includes(p.kind==='building'?'building':p.category))&&(!bridgesOnly||/bridge/i.test(p.name)&&!/proxy|collision|switch/i.test(p.name));
  const catalogPlacements=bridgesOnly?[]:catalogWorldPlacements(data,catalog).filter(p=>!categories||categories.includes(p.category));for(const p of catalogPlacements)if(p.kind==='fixed')sites.push({name:p.type,matrix:p.matrix});counts.catalogPlacements=catalogPlacements.length;
  function setWarState(state){actorVisibility.setWarState(state);if(appliedVisibilityRevision===actorVisibility.revision)return false;appliedVisibilityRevision=actorVisibility.revision;for(const s of actorSlots)setBatchPasses(s.batch,s.index,actorVisibility.visible(s.actor)&&!s.flag?s.mask:0);for(const s of flagSlots)s.team=catalogStructureOwner({matrix:s.matrix},state)||'NONE';if(flagSlots.length)void flags().catch(error=>{if(!disposed)counts.failed.push({name:'Faction flags',error:String(error)});});counts.warLayout={...actorVisibility.summary};return true;}function setVegetationShadows(enabled){if(vegetationShadows===enabled)return;vegetationShadows=enabled;for(const s of actorSlots)if(isVegetationLayer(s.category)){s.mask=enabled?s.mask|RenderPassBit.SHADOW:s.mask&~RenderPassBit.SHADOW;setBatchPasses(s.batch,s.index,actorVisibility.visible(s.actor)&&!s.flag?s.mask:0);}}
- const result={setVegetationShadows,setWarState,actorVisible:actorVisibility.visible,catalogPlacements,resourceFieldPlacements:resourceFieldPlacements(data),cranePlacements:craneSpawnPlacements({prototypes:data.prototypes.filter(p=>selected(p)&&!catalogBindingFor(p,catalog))}),lodRecords,bridgeRoadSeams,layers,counts,sites,flags,owned,sources,batches,clearanceBatches,lod:null,night:{materials:nightMaterials,emitters},dispose(){if(disposed)return;disposed=true;for(const layer of Object.values(layers))layer.removeFromParent();for(const b of batches)b.destroy();mirroredGeometry.destroy();for(const g of owned)if(!pooledGeometry.has(g))g.destroy(true);for(const lease of geometryLeases)lease.release();for(const layer of Object.values(layers))layer.destroy({children:false});for(const m of variants.values())m.destroy();for(const m of solidMaterials.values())m.destroy();for(const lease of windLeases)lease.release();}};
+ const result={foliageLod:foliage,setVegetationShadows,setWarState,actorVisible:actorVisibility.visible,catalogPlacements,resourceFieldPlacements:resourceFieldPlacements(data),cranePlacements:craneSpawnPlacements({prototypes:data.prototypes.filter(p=>selected(p)&&!catalogBindingFor(p,catalog))}),lodRecords,bridgeRoadSeams,layers,counts,sites,flags,owned,sources,batches,clearanceBatches,lod:null,night:{materials:nightMaterials,emitters},dispose(){if(disposed)return;disposed=true;for(const layer of Object.values(layers))layer.removeFromParent();for(const b of batches)b.destroy();mirroredGeometry.destroy();for(const g of owned)if(!pooledGeometry.has(g))g.destroy(true);for(const lease of geometryLeases)lease.release();for(const layer of Object.values(layers))layer.destroy({children:false});for(const m of variants.values())m.destroy();for(const m of solidMaterials.values())m.destroy();for(const lease of windLeases)lease.release();}};
  if(!sharedActorVisibility)actorVisibility.setWarState(null);onLayout(result);const chosen=data.prototypes.filter(selected).map(p=>filterVegetationPlacements(p,vegetationDensity)).filter(p=>p.placements.length),ordered=progressive?prioritizeRegionPrototypes(chosen,priorityPosition):chosen;
  async function worker(){while(next<ordered.length&&!signal?.aborted){const p=ordered[next++];try{if(catalogBindingFor(p,catalog)){done++;continue;}if(catalogResourceFields&&isResourceFieldPrototype(p)){done++;continue;}if(/\/(?:Back|Front)SwitchMesh$/.test(p.name)){done++;continue;}
   // The dedicated water pass already renders the visible native river. Its
@@ -153,8 +208,17 @@ export async function loadWorldModels({region,json,status,root,solidMap=false,fl
   if(isWaterStencil(p)){counts.waterStencilPlacements+=p.placements.length;done++;continue;}
   const parts=await partsFor(p);if(!parts.length){done++;continue;}const nativeLods=bridgesOnly||!optimize?null:await lodsFor(p,parts),allBounds={min:[Infinity,Infinity,Infinity],max:[-Infinity,-Infinity,-Infinity]};for(const part of parts)for(let a=0;a<3;a++){allBounds.min[a]=Math.min(allBounds.min[a],part.bounds.min[a]);allBounds.max[a]=Math.max(allBounds.max[a],part.bounds.max[a]);}
   const rows=[];for(const input of p.placements){const matrix=p.localMatrix?Array.from(new Matrix4().fromArray(input.matrix).multiply(new Matrix4().fromArray(p.localMatrix)).elements):input.matrix;const c=classify(allBounds,matrix);counts[c]++;if(c!=='outside')rows.push({...input,matrix,c});}if(!rows.length){done++;continue;}bridgeRoadSeams.collect(parts,rows,p.name);if(bridgesOnly){done++;continue;}
+  const distant=foliage&&await distantParts(p,parts);
   const center=allBounds.min.map((v,a)=>(v+allBounds.max[a])/2),half=allBounds.min.map((v,a)=>(allBounds.max[a]-v)/2);for(const row of rows){if(!allBounds.min.every(Number.isFinite)||!allBounds.max.every(Number.isFinite))continue;const m=row.matrix;counts.minY=Math.min(counts.minY,m[1]*center[0]+m[5]*center[1]+m[9]*center[2]+m[13]-Math.abs(m[1])*half[0]-Math.abs(m[5])*half[1]-Math.abs(m[9])*half[2]);counts.maxY=Math.max(counts.maxY,m[1]*center[0]+m[5]*center[1]+m[9]*center[2]+m[13]+Math.abs(m[1])*half[0]+Math.abs(m[5])*half[1]+Math.abs(m[9])*half[2]);}
-  const category=p.kind==='building'?'building':p.category,slots=[],lodSlots=[[],[]],lodBounds={min:[...allBounds.min],max:[...allBounds.max]};for(const level of nativeLods||[])for(const part of level)for(let a=0;a<3;a++){lodBounds.min[a]=Math.min(lodBounds.min[a],part.bounds.min[a]);lodBounds.max[a]=Math.max(lodBounds.max[a],part.bounds.max[a]);}for(const row of rows){const matrix=new Matrix4().fromArray(row.matrix),mirrored=isMirroredTransform(row.matrix);for(const part of parts)for(const shape of part.lampShapes||[]){const e=placeEmitter(shape,row.matrix,category,p.name);if(e){e.owner=row.actor||row.name||p.name+row.matrix.slice(12,15).join();emitters.push(e);}}if(nativeLods&&lodBounds.min.every(Number.isFinite)&&lodBounds.max.every(Number.isFinite)){const c=lodBounds.min.map((v,a)=>(v+lodBounds.max[a])/2),h=lodBounds.min.map((v,a)=>(lodBounds.max[a]-v)/2),m=row.matrix;counts.minY=Math.min(counts.minY,m[1]*c[0]+m[5]*c[1]+m[9]*c[2]+m[13]-Math.abs(m[1])*h[0]-Math.abs(m[5])*h[1]-Math.abs(m[9])*h[2]);counts.maxY=Math.max(counts.maxY,m[1]*c[0]+m[5]*c[1]+m[9]*c[2]+m[13]+Math.abs(m[1])*h[0]+Math.abs(m[5])*h[1]+Math.abs(m[9])*h[2]);}let record=null;if(nativeLods&&row.c==='inside'&&classify(lodBounds,row.matrix)==='inside'){const m=row.matrix,c=allBounds.min.map((v,a)=>(v+allBounds.max[a])/2),radius=Math.hypot(...allBounds.min.map((v,a)=>(allBounds.max[a]-v)/2))*Math.max(Math.hypot(...m.slice(0,3)),Math.hypot(...m.slice(4,7)),Math.hypot(...m.slice(8,11)));record={center:[m[0]*c[0]+m[4]*c[1]+m[8]*c[2]+m[12],m[1]*c[0]+m[5]*c[1]+m[9]*c[2]+m[13],m[2]*c[0]+m[6]*c[1]+m[10]*c[2]+m[14]],radius,category,cover:category==='vegetation'&&/grass|flower|groundcover|nettle|wheat|corn|reed|cattail/i.test(p.name),levels:[[],[],[]]};lodRecords.push(record);for(let l=0;l<2;l++)for(const part of nativeLods[l]){lodSlots[l].push({row,geometry:mirrored?mirroredGeometry.get(part.geometry):part.geometry,material:part.material,matrix,record});counts.lodParts++;}}for(const part of parts){let g=part.geometry,slotMatrix=matrix;if(row.c==='crossing'){const clipped=clipCrossing?await clipCrossing(part.vertices,part.indices,row.matrix,signal):clipWorld(part.vertices,part.indices,row.matrix);if(!clipped.indices.length)continue;g=geometry(clipped.vertices,clipped.indices,part.material.vertexColors);owned.push(g);slotMatrix=new Matrix4();}else if(mirrored)g=mirroredGeometry.get(g);slots.push({geometry:g,material:part.material,matrix:slotMatrix,flag:part.flag,flagName:part.flagName,key:part.key,row,record});counts.triangles+=g.indexBuffer.data.length/3;}}
+  const category=p.kind==='building'?'building':p.category,slots=[],lodSlots=[[],[]],lodBounds={min:[...allBounds.min],max:[...allBounds.max]};for(const level of nativeLods||[])for(const part of level)for(let a=0;a<3;a++){lodBounds.min[a]=Math.min(lodBounds.min[a],part.bounds.min[a]);lodBounds.max[a]=Math.max(lodBounds.max[a],part.bounds.max[a]);}for(const row of rows){const matrix=new Matrix4().fromArray(row.matrix),mirrored=isMirroredTransform(row.matrix);
+   const variant=distant&&row.c==='inside'&&classify(distant.bounds,row.matrix)==='inside'?distant.byName:null;
+   for(const part of parts)for(const shape of part.lampShapes||[]){const e=placeEmitter(shape,row.matrix,category,p.name);if(e){e.owner=row.actor||row.name||p.name+row.matrix.slice(12,15).join();emitters.push(e);}}if(nativeLods&&lodBounds.min.every(Number.isFinite)&&lodBounds.max.every(Number.isFinite)){const c=lodBounds.min.map((v,a)=>(v+lodBounds.max[a])/2),h=lodBounds.min.map((v,a)=>(lodBounds.max[a]-v)/2),m=row.matrix;counts.minY=Math.min(counts.minY,m[1]*c[0]+m[5]*c[1]+m[9]*c[2]+m[13]-Math.abs(m[1])*h[0]-Math.abs(m[5])*h[1]-Math.abs(m[9])*h[2]);counts.maxY=Math.max(counts.maxY,m[1]*c[0]+m[5]*c[1]+m[9]*c[2]+m[13]+Math.abs(m[1])*h[0]+Math.abs(m[5])*h[1]+Math.abs(m[9])*h[2]);}let record=null;if(nativeLods&&row.c==='inside'&&classify(lodBounds,row.matrix)==='inside'){const m=row.matrix,c=allBounds.min.map((v,a)=>(v+allBounds.max[a])/2),radius=Math.hypot(...allBounds.min.map((v,a)=>(allBounds.max[a]-v)/2))*Math.max(Math.hypot(...m.slice(0,3)),Math.hypot(...m.slice(4,7)),Math.hypot(...m.slice(8,11)));record={center:[m[0]*c[0]+m[4]*c[1]+m[8]*c[2]+m[12],m[1]*c[0]+m[5]*c[1]+m[9]*c[2]+m[13],m[2]*c[0]+m[6]*c[1]+m[10]*c[2]+m[14]],radius,category,cover:category==='vegetation'&&/grass|flower|groundcover|nettle|wheat|corn|reed|cattail/i.test(p.name),levels:[[],[],[]]};lodRecords.push(record);for(let l=0;l<2;l++)for(const part of nativeLods[l]){lodSlots[l].push({row,geometry:mirrored?mirroredGeometry.get(part.geometry):part.geometry,material:part.material,matrix,record});counts.lodParts++;}}for(const part of parts){let g=part.geometry,slotMatrix=matrix;if(row.c==='crossing'){const clipped=clipCrossing?await clipCrossing(part.vertices,part.indices,row.matrix,signal):clipWorld(part.vertices,part.indices,row.matrix);if(!clipped.indices.length)continue;g=geometry(clipped.vertices,clipped.indices,part.material.vertexColors);owned.push(g);slotMatrix=new Matrix4();}else if(mirrored)g=mirroredGeometry.get(g);const slot={geometry:g,material:part.material,matrix:slotMatrix,flag:part.flag,flagName:part.flagName,key:part.key,row,record};
+   if(variant){
+    const alternate=variant.get(part.materialName).geometry;
+    slot.distant=mirrored?mirroredGeometry.get(alternate):alternate;
+    slot.plantBounds=allBounds;
+   }
+   slots.push(slot);counts.triangles+=g.indexBuffer.data.length/3;}}
   await collect(slots,category,0,p.name);await collect(lodSlots[0],category,1,p.name+' LOD1');await collect(lodSlots[1],category,2,p.name+' LOD2');counts.parts+=slots.length;
   if(p.kind==='building'||/Bridge/i.test(p.name)||/^(FishingBoat0[123]|FishingBoat_C\/StaticMesh)$/.test(p.name)){for(const row of rows)sites.push({name:p.name,matrix:row.matrix});if(p.kind==='building'&&parts.some(p=>p.flag))counts.flagBuildings+=rows.length;}
   counts.prototypes++;counts.placements+=rows.length;counts.byCategory[category]=(counts.byCategory[category]||0)+rows.length;

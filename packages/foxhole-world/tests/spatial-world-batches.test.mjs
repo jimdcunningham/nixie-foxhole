@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {Container3D,parseGltf,RenderPassBit} from '@pixi/3d';
+import {buildClearanceSampler} from '../authoring/road-tour.mjs';
 import {loadWorldModels} from '../authoring/world-models.mjs';
 
 function prototype(name,category,points){
@@ -106,4 +107,113 @@ test('progress ticks retain sparse cells and publish the largest pending bucket 
   assert.equal(slots.length,1);
   assert.equal(slots[0].batch,world.layers.structures.children[level]);
  }
+});
+
+function foliageOptions(configure){
+ return {
+  foliageLod:true,categories:['trees','vegetation'],configure,
+  json:async path=>path.endsWith('lod-manifest.json')?{assets:Object.fromEntries(
+   ['Pine','Bush'].map(name=>[name+'.glb',{levels:[{index:1,file:'unused.glb'},{index:2,file:name+'-far.glb'}]}])
+  )}:{assets:{}},
+ };
+}
+
+test('distant foliage switches whole batches while preserving source geometry for clearance',async t=>{
+ const requests=[];
+ const world=await load(t,[prototype('Pine','trees',[[0],[2],[500]]),prototype('Bush','vegetation',[[3]])],
+  foliageOptions((path,material)=>{requests.push(path);material.alphaMode='mask';}));
+ assert.deepEqual(requests,['fixture/Pine.glb','Pine-far.glb','fixture/Bush.glb','Bush-far.glb']);
+ assert.equal(world.lodRecords.length,0);
+ assert.equal(world.batches.length,5);
+ const [near,nearLod,remote,remoteLod,bush]=world.batches;
+ assert.deepEqual(world.clearanceBatches,[near,remote,bush]);
+ const treeGeometry=near.items[0].geometry,bushGeometry=bush.items[0].geometry;
+ const bushMaterial=bush.items[0].material,bushPositions=positions(bush);
+ for(const [source,alternate] of [[near,nearLod],[remote,remoteLod]]){
+  assert.deepEqual(positions(source),positions(alternate));
+  assert.equal(source.items[0].material,alternate.items[0].material);
+  assert.notEqual(source.items[0].geometry,alternate.items[0].geometry);
+  assert.equal(source.visible,true);
+  assert.equal(alternate.visible,false);
+ }
+ const full=()=>{
+  assert.equal(near.visible,!nearLod.visible);
+  assert.equal(remote.visible,!remoteLod.visible);
+  assert.equal(bush.visible,true);
+  return [near.visible,remote.visible,bush.items[0].geometry===bushGeometry];
+ };
+ const camera=y=>({position:[0,y,0],height:800,fov:45});
+ assert.equal(world.foliageLod.update(camera(10)),true);
+ assert.deepEqual(full(),[true,false,true]);
+ assert.equal(world.foliageLod.update(camera(130)),false);
+ assert.equal(world.foliageLod.update(camera(200)),true);
+ assert.deepEqual(full(),[false,false,false]);
+ assert.equal(near.items[0].geometry,treeGeometry);
+ assert.equal(bush.clearanceGeometry[0],bushGeometry);
+ assert.equal(bush.items[0].material,bushMaterial);
+ assert.deepEqual(positions(bush),bushPositions);
+ assert.equal(world.foliageLod.update(camera(130)),false);
+ assert.equal(world.foliageLod.update(camera(10)),true);
+ assert.deepEqual(full(),[true,false,true]);
+ world.foliageLod.update({...camera(2000),orthographicHeight:5});
+ assert.deepEqual(full(),[true,true,true]);
+ world.foliageLod.update({...camera(1),orthographicHeight:1000});
+ assert.deepEqual(full(),[false,false,false]);
+ world.foliageLod.update({...camera(2000),full:true});
+ assert.deepEqual(full(),[true,true,true]);
+});
+
+test('road tours use full tree height while the overview displays a smaller mesh',()=>{
+ const tree=y=>({bounds3D:{min:{x:-2,y:0,z:-2},max:{x:2,y,z:2}}});
+ const batch={size:1,items:[{geometry:tree(3)}],clearanceGeometry:[tree(25)],
+  matrices:{offset:0,stride:16,data:new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1])}};
+ const sampler=buildClearanceSampler([batch],()=>0);
+ assert.equal(sampler(0,0),25);
+});
+
+test('optional foliage keeps the original batch for missing variants and blended materials',async t=>{
+ const world=await load(t,[prototype('Pine','trees',[[0]]),prototype('Bush','vegetation',[[300]])],
+  foliageOptions((path,material)=>{
+   if(path==='Bush-far.glb')throw Error('missing');
+   if(path.includes('Pine'))material.alphaMode='blend';
+  }));
+ assert.equal(world.batches.length,2);
+ assert.equal(world.counts.foliageFallbacks,1);
+ assert.equal(world.foliageLod.update({position:[0,500,0],height:800,fov:45}),false);
+ assert.ok(world.batches.every(batch=>batch.visible));
+});
+
+test('split batches in the same cell switch together across a distance threshold',async t=>{
+ const points=[...Array.from({length:512},()=>[250]),[1]];
+ const world=await load(t,[prototype('Pine','trees',points),prototype('Bush','vegetation',points)],foliageOptions());
+ const trees=world.layers.trees.children,plants=world.layers.vegetation.children;
+ assert.equal(trees.length,4);
+ assert.equal(plants.length,2);
+ const full=()=>plants.map(b=>b.items.every((item,i)=>item.geometry===b.clearanceGeometry[i]));
+ const camera={position:[0,0,0],height:800,fov:45};
+ world.foliageLod.update(camera);
+ assert.deepEqual(full(),[true,true]);
+ assert.deepEqual(trees.map(b=>b.visible),[true,false,true,false]);
+ world.foliageLod.update({...camera,position:[0,500,0]});
+ assert.deepEqual(full(),[false,false]);
+ assert.deepEqual(trees.map(b=>b.visible),[false,true,false,true]);
+});
+
+test('missing optional manifest retains the native draw',async t=>{
+ const options=foliageOptions();
+ const unavailable=await load(t,[prototype('Pine','trees',[[300]])],{...options,
+  json:async path=>{if(path.endsWith('lod-manifest.json'))throw Error('missing manifest');return {assets:{}};},
+ });
+ assert.equal(unavailable.batches.length,1);
+ unavailable.foliageLod.update({position:[0,500,0],height:800,fov:45});
+ assert.equal(unavailable.batches[0].visible,true);
+});
+
+test('clipped boundary plants keep the exact clipped geometry even at a distance',async t=>{
+ const crossing=await load(t,[prototype('Pine','trees',[[1091.5]])],foliageOptions());
+ assert.equal(crossing.counts.crossing,1);
+ assert.equal(crossing.batches.length,1);
+ crossing.foliageLod.update({position:[0,500,0],height:800,fov:45});
+ assert.equal(crossing.batches[0].visible,true);
+ assert.equal(crossing.batches[0].lodOnly,false);
 });

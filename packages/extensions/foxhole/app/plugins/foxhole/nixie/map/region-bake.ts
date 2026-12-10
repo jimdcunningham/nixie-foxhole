@@ -50,7 +50,7 @@ export async function bakeFoxholeRegion(
     const world = new FoxholeRegionSceneController({
         ...worldOptions,
         async loadRegion(options) {
-            loaded = await worldOptions.loadRegion(options);
+            loaded = await worldOptions.loadRegion({ ...options, foliageLod: false });
             return loaded;
         },
         onStatus(status) {
