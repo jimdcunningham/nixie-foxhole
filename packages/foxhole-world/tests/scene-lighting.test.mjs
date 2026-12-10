@@ -43,7 +43,8 @@ test('world appearance follows camera scale and restores a prior view calibratio
  try{
   view.camera.position.z=400;view.camera.near=10;view.camera.far=150000;
   sync(true);await flush();assert.equal(view.toneMapping,'aces');
-  assert.equal(view[lightingProfileKey].shadow.cascades,3);
+  assert.equal(view[lightingProfileKey].shadow.cascades,1);
+  view.shadowQuality='high';sync(true);assert.equal(view[lightingProfileKey].shadow.cascades,3);
   assert.equal(view[lightingProfileKey].shadow.maxDistance,2048);
   view.camera.position.z=2000;sync(true);assert.equal(view[lightingProfileKey].shadow.maxDistance,8000);
   view.camera.mode='orthographic';view.camera.orthographicSize=12000;view.camera.zoom=1;
@@ -56,4 +57,14 @@ test('shadow reach covers oblique camera focus without exceeding its far plane',
  assert.equal(worldLightingProfile({camera:{near:300,far:100000,position:{z:10}}}).shadow.maxDistance,45000);
  assert.equal(worldLightingProfile({camera:{near:10000,far:200000,position:{z:100000}}}).shadow.maxDistance,128000);
  assert.equal(worldLightingProfile({camera:{near:100,far:10000,position:{z:10000}}}).shadow.maxDistance,10000);
+});
+
+test('shadow quality budgets cascades without changing reach or cadence',()=>{
+ const camera={near:2,far:50000,position:{z:1000}};
+ for(const [shadowQuality,count] of [['low',1],['medium',1],['high',3],['ultra',3]]){
+  const shadow=worldLightingProfile({camera,shadowQuality}).shadow;
+  assert.equal(shadow.cascades,count);
+  assert.equal(shadow.maxDistance,4000);
+  assert.equal(shadow.update,1);
+ }
 });

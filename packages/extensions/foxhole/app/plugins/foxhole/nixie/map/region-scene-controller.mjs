@@ -8,8 +8,11 @@ const offscreenPassDelayMs=180;
 export function worldLightingProfile(view){
  const camera=view.camera,p=camera?.position,ortho=camera?.mode==='orthographic'?(camera.orthographicSize||0)*(camera.zoom||1):0;
  const reach=Math.min(camera?.far||128000,128000,Math.max(2048,Math.abs(p?.z||0)*4,(camera?.near||0)*150,ortho*4));
+ // The final cascade already covers the full reach. Reserve the extra
+ // near-field shadow passes for users who opt into higher shadow quality.
+ const cascades=view.shadowQuality==='high'||view.shadowQuality==='ultra'?3:1;
  return {sunIntensity:4.5,ambientIntensity:2,environmentIntensity:.55,nightAmbientIntensity:.025,nightEnvironmentIntensity:.025,
-  shadow:{cascades:3,maxDistance:reach,lambda:.7,bias:.00015,normalBias:.8,update:1}};
+  shadow:{cascades,maxDistance:reach,lambda:.7,bias:.00015,normalBias:.8,update:1}};
 }
 import {combineRegionPasses} from './region-render-passes.mjs';
 import {regionIdForKey} from '../../../../../../../foxhole-world/runtime/region-id.mjs';
