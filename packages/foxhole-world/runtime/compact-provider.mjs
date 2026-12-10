@@ -49,11 +49,9 @@ export async function createCompactProvider({baseUrl,entry,solidMap=false,compac
   : JSON.parse(new TextDecoder().decode(await read(entry.manifest)));
  if(manifest.version!==1||manifest.format!=='compact-recipes-v1'||manifest.region!==entry.id)throw Error('Unsupported compact region');
  if(manifest.bundles)attachCompactBundles(manifest);
- let reportedPercent=-1;
- if(retainCompactAssets&&!previewResources)await usage.use('foxhole-world-compact-v1',(manifest.physicalResources||entry.resources||[]).map(compactResourceCacheKey),{onProgress:({completed,total})=>{
-  const percent=total?Math.floor(completed*100/total):100;
-  if(!signal?.aborted&&percent!==reportedPercent){reportedPercent=percent;onProgress({phase:'Preparing region cache',progress:{completed,total,unit:'asset records'},...metrics});}
- }});}catch(error){usage.dispose();throw error;}
+ // The read path leases resources as layers request them. Registering the full
+ // manifest here holds the cache lock even for layers that may never load.
+ }catch(error){usage.dispose();throw error;}
  const pending=new Map(),memo=new Map(),resolvedBinary=new Map(),textureUrls=new Set(),modelPromises=new Map(),texturePromises=new Map(),modelSources=new Set(),imageSources=new Set(),cubes=new Set(),modelImageUrls=new Set(),imagesByModel=new Map(),sourcesByModel=new Map();let serial=0,disposed=false,workersDisposed=true,fatal=null,readyWorkers=0,workers=[],readySet=new WeakSet(),startupTimer,workerGeneration=0,binaryEpoch=0;
  const destroyWorkers=()=>{if(workersDisposed)return;workersDisposed=true;workerGeneration++;clearTimeout(startupTimer);for(const worker of workers)worker.terminate();for(const p of pending.values())p.reject(new DOMException('Region disposed','AbortError'));pending.clear();};
  // Keep every owned asynchronous operation until its cleanup has completed,
