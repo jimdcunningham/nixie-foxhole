@@ -71,11 +71,6 @@ test('declares real Planner migrations through the public SDK', async () => {
     assert.ok(placementOverlay?.type === 'toggle-setting');
     assert.equal(placementOverlay.label, 'Placement Validation');
     assert.notEqual(placementOverlay.accessibleInDev, true);
-    const plannerOverlays = manifest.contributes.menus.filter(row => row.menu === placementOverlay?.menu)
-        .sort((left, right) => (left.order ?? 0) - (right.order ?? 0));
-    const breachIndex = plannerOverlays.findIndex(row => row.type === 'toggle-setting' && row.label === 'Breach Indicators');
-    assert.ok(breachIndex >= 0);
-    assert.equal(plannerOverlays[breachIndex + 1], placementOverlay);
     assert.equal(placementOverlay.settingId, 'nixie.foxhole-planner.debug.placementWarnings');
     assert.ok(manifest.contributes.renderers?.find(renderer => renderer.id === 'foxhole-assets')?.settingIds?.includes('nixie.foxhole-planner.debug.placementWarnings'));
     assert.ok(manifest.contributes.components?.components.some(component => component.id === 'spline-connector'));
@@ -98,20 +93,30 @@ test('Planner overlay menus link to its own Scene V2 renderer settings', async (
     const menus = manifest.contributes.menus;
     const foxhole = menus.find(row => row.type === 'submenu' && row.menu === 'overlays' && row.label === manifest.name && row.icon === 'nx:hexagon-bars');
     assert.ok(foxhole);
+    const plannerItems = menus.filter(row => row.menu === foxhole.id).sort((left, right) => (left.order ?? 0) - (right.order ?? 0));
+    const bunkers = plannerItems[0];
+    assert.ok(bunkers?.type === 'submenu' && bunkers.label === 'Bunkers');
+    assert.notEqual(bunkers.accessibleInDev, true);
+    const bunkerToggles = menus.filter(row => row.type === 'toggle-setting').filter(row => row.menu === bunkers.id)
+        .sort((left, right) => (left.order ?? 0) - (right.order ?? 0));
+    assert.deepEqual(bunkerToggles.map(row => row.label),
+        ['Hide Roofs', 'Hide Roofs on Hover', 'Terrain Clipping', 'Breach Indicators']);
     const ranges = menus.find(row => row.type === 'submenu' && row.menu === foxhole.id && row.label === 'Ranges');
     const experimental = menus.find(row => row.type === 'submenu' && row.menu === foxhole.id && row.label === 'Experimental');
     assert.equal(experimental?.accessibleInDev, true);
     assert.ok(menus.every(row => row.menu !== 'overlays.debug'));
-    const volumes = menus.find(row => row.type === 'submenu' && row.menu === experimental?.id && row.label === 'Structure Volumes');
-    assert.ok(ranges && volumes);
+    assert.ok(experimental);
+    const volumes = plannerItems[plannerItems.indexOf(experimental) + 1];
+    assert.ok(ranges && volumes?.type === 'submenu' && volumes.label === 'Structure Volumes');
+    assert.equal(volumes.accessibleInDev, true);
     const terrainClippingId = 'nixie.foxhole-planner.debug.terrainClipping';
     const terrainClipping = manifest.contributes.settings.find(setting => setting.id === terrainClippingId);
     assert.equal(terrainClipping?.defaultValue, true);
     assert.notEqual(terrainClipping.accessibleInDev, true);
     const terrainClippingMenu = menus.find(row => row.type === 'toggle-setting' && row.settingId === terrainClippingId);
-    assert.equal(terrainClippingMenu?.menu, foxhole.id);
+    assert.equal(terrainClippingMenu?.menu, bunkers.id);
     assert.notEqual(terrainClippingMenu.accessibleInDev, true);
-    for (const [menu, setting] of [[foxhole.id, 'foxhole.structure.hideRoofs'], [foxhole.id, 'foxhole.map.enabled'],
+    for (const [menu, setting] of [[foxhole.id, 'foxhole.map.enabled'],
         [ranges.id, 'foxhole.ranges.artillery'], [volumes.id, 'foxhole.debug.structure.volume.seatTrigger']]) {
         assert.ok(menus.some(row => row.menu === menu && row.type === 'toggle-setting' && row.settingId === setting), setting);
     }

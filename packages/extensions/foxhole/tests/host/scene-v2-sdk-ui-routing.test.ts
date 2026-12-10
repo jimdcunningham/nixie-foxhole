@@ -98,12 +98,15 @@ test('Planner SDK UI retains the bundled War map controls and Blueprint shortcut
     assert.equal(values.get(socketId), false);
     const plannerMenu = registry.getMenuItems('overlays').find(item => item.type === 'submenu' && item.label === 'Foxhole Planner');
     assert.ok(plannerMenu?.type === 'submenu' && plannerMenu.menu);
-    const flags = registry.getMenuItems(plannerMenu.menu).filter(item => item.id && ['foxhole.scene.showFlags', 'foxhole.scene.animateFlags'].includes(item.id));
+    const plannerItems = registry.getMenuItems(plannerMenu.menu);
+    const bunkers = plannerItems[0];
+    assert.ok(bunkers?.type === 'submenu' && bunkers.label === 'Bunkers' && bunkers.menu);
+    const flags = registry.getMenuItems(bunkers.menu).filter(item => item.id && ['foxhole.scene.showFlags', 'foxhole.scene.animateFlags'].includes(item.id));
     assert.deepEqual(flags.map(item => item.type === 'checkbox' && item.label), ['Show Flags', 'Animate Flags']);
     const experimental = registry.getMenuItems(plannerMenu.menu).find(item => item.type === 'submenu' && item.label === 'Experimental');
     assert.ok(experimental?.type === 'submenu' && experimental.menu);
     assert.equal(experimental.accessibleInDev, true);
-    assert.ok(registry.getMenuItems(experimental.menu).some(item => item.id === 'nixie.foxhole-planner.overlay.placement-warnings'));
+    assert.ok(plannerItems.some(item => item.id === 'nixie.foxhole-planner.overlay.placement-warnings'));
     assert.ok(registry.getAllSettingsPageSections().some(section => section.id === 'foxhole'));
     await registry.getCommand('foxhole.map.toggle')!.run({} as never);
     assert.equal(mapCalls, 1);

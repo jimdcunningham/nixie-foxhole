@@ -1379,6 +1379,14 @@
         "icon": "nx:hexagon-bars"
       },
       {
+        "id": "nixie.foxhole-planner.overlays.bunkers",
+        "type": "submenu",
+        "menu": "nixie.foxhole-planner.overlays",
+        "order": -11,
+        "label": "Bunkers",
+        "icon": "ph:wall"
+      },
+      {
         "id": "nixie.foxhole-planner.overlays.ranges",
         "type": "submenu",
         "menu": "nixie.foxhole-planner.overlays",
@@ -1389,9 +1397,9 @@
       {
         "id": "nixie.foxhole-planner.debug.volumes",
         "type": "submenu",
-        "menu": "nixie.foxhole-planner.overlays.experimental",
+        "menu": "nixie.foxhole-planner.overlays",
         "when": "project",
-        "order": 200,
+        "order": -8,
         "label": "Structure Volumes",
         "icon": "ph:cube",
         "accessibleInDev": true
@@ -1410,9 +1418,9 @@
       {
         "id": "nixie.foxhole-planner.menu.structure.breachIndicators",
         "type": "toggle-setting",
-        "menu": "nixie.foxhole-planner.overlays",
+        "menu": "nixie.foxhole-planner.overlays.bunkers",
         "when": "project",
-        "order": 10,
+        "order": 40,
         "label": "Breach Indicators",
         "icon": "ph:shield-warning",
         "settingId": "foxhole.structure.breachIndicators",
@@ -1432,9 +1440,9 @@
       {
         "id": "nixie.foxhole-planner.menu.structure.hideRoofs",
         "type": "toggle-setting",
-        "menu": "nixie.foxhole-planner.overlays",
+        "menu": "nixie.foxhole-planner.overlays.bunkers",
         "when": "project",
-        "order": 30,
+        "order": 10,
         "label": "Hide Roofs",
         "icon": "ph:house-line",
         "settingId": "foxhole.structure.hideRoofs",
@@ -1443,9 +1451,9 @@
       {
         "id": "nixie.foxhole-planner.menu.structure.hideRoofsOnHover",
         "type": "toggle-setting",
-        "menu": "nixie.foxhole-planner.overlays",
+        "menu": "nixie.foxhole-planner.overlays.bunkers",
         "when": "project",
-        "order": 40,
+        "order": 20,
         "label": "Hide Roofs on Hover",
         "icon": "ph:eye",
         "settingId": "foxhole.structure.hideRoofsOnHover",
@@ -1725,9 +1733,9 @@
       {
         "id": "nixie.foxhole-planner.menu.structure.terrainClipping",
         "type": "toggle-setting",
-        "menu": "nixie.foxhole-planner.overlays",
+        "menu": "nixie.foxhole-planner.overlays.bunkers",
         "when": "project",
-        "order": 45,
+        "order": 30,
         "label": "Terrain Clipping",
         "icon": "ph:mountains",
         "settingId": "nixie.foxhole-planner.debug.terrainClipping",
@@ -1980,7 +1988,7 @@
         "id": "nixie.foxhole-planner.overlays.experimental.separator",
         "menu": "nixie.foxhole-planner.overlays",
         "type": "separator",
-        "order": -8,
+        "order": -7,
         "when": "project",
         "accessibleInDev": true
       }

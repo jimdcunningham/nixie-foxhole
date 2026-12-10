@@ -23,15 +23,15 @@ export default defineContribution({
                 })),
             },
         },
-        // The bundled UI can expose host settings in the Planner's SDK submenu.
+        // The bundled UI can expose host settings in the Planner's Bunkers submenu.
         ...[
             { key: 'showFlags', label: 'Show Flags', icon: 'ph:flag' },
             { key: 'animateFlags', label: 'Animate Flags', icon: 'ph:wind' },
         ].map(({ key, label, icon }, index) => {
             const settingId = `nixie.scene.${key}`;
             return {
-                menu: 'sdk-menu:nixie.foxhole-planner:nixie.foxhole-planner.overlays',
-                order: 21 + index,
+                menu: 'sdk-menu:nixie.foxhole-planner:nixie.foxhole-planner.overlays.bunkers',
+                order: 50 + index,
                 item: {
                     id: `foxhole.scene.${key}`,
                     type: 'checkbox' as const,
