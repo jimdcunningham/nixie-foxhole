@@ -1,6 +1,6 @@
 # Spatial Geometry Packing
 
-`scripts/publish-spatial-models.mjs` defaults to the approved `curved50-compact16` profile. Explicit `--geometry-profile=lossless` and `--geometry-profile=precision16` remain available for diagnostics. Compact integer positions/UVs and lower triangle targets are not part of this default.
+`scripts/publish-spatial-models.mjs` defaults to the approved `conservative-256` profile. It exports 3D textures at up to 256 px and retains the current curvature, border, and bounds protections. Explicit `--geometry-profile=lossless` and `--geometry-profile=precision16` remain available for diagnostics.
 
 The authored `assetSelection: "catalog"` policy considers every catalog entry: structures,
 vehicles, aircraft, naval assets, items, and destroyed/breached states. New catalog entries
@@ -54,7 +54,7 @@ node --test tools/foxwatch/scripts/spatial-export-policy.test.mjs tools/foxwatch
 
 `spatial-geometry.mjs` is private authoring-tool code. Its local mirror under the Nixie repository's `tools/experiments/` exists solely for bounded experiments, and the integration check requires the mirror and authored source to match exactly. No browser, host renderer, or public SDK dependency crosses into the packing code.
 
-## Approved Curved-Detail and Compact Profile
+## Previous Curved-Detail and Compact Profile
 
 `curved50-compact16` combines the accepted precision profile with a 50% triangle retention target, 0.1% relative simplifier error limit, locked borders, and attribute weights of 1. It protects connected curved regions no larger than one metre, detected using interpolated normal differences from 1 to 60 degrees. Coincident positions across seams are protected together. The 50% target is a lower retention bound for the simplification request; protection and error limits often keep more triangles. This heuristic does not promise semantic recognition of every valve or circular feature.
 
@@ -102,3 +102,51 @@ Each asset logs check, Blender export, packing, and total wall time. The final s
 exported/reused/failed counts. `tmp/spatial-timing-last.v1.json` saves the latest run, including
 per-asset timings and failure details. `--timing-report=<path>` chooses another report location.
 Timings describe the additional spatial publication stage, not the entire FoxWatch refresh.
+
+## Conservative 256 Catalog Export
+
+The normal FoxWatch 3D export uses `conservative-256` across the catalog. It caps
+model images at 256 px and retains the existing 50% triangle target, curved-detail
+and extrema locks, and compact vector format, with a relative simplifier limit of
+0.006. The previous profile uses 0.001 and a 512 px cap. It can be selected
+explicitly for local comparisons with a separate output and temporary root.
+
+The original WebP GLBs remain available for clients that use the existing model
+contract. The authored `gpuTextureProfile` selects ETC1S for eligible opaque
+color textures in catalog publication, which prepares GPU texture companions
+separately from the original model files.
+Install the Khronos KTX CLI and ensure `ktx --version` runs on the publication
+machine. If it is installed outside PATH, set `FOXWATCH_KTX_ENCODER` to the
+absolute executable path. The publication cache reuses compatible encodes
+across runs based on the raster content and encoder settings.
+
+From the nixie-foxhole checkout, with Blender on PATH:
+
+```powershell
+$source = 'packages/extensions/foxhole/public/foxhole/assets'
+$run = '.tmp/conservative-256'
+New-Item -ItemType Directory -Force "$run/models"
+node tools/foxwatch/scripts/publish-spatial-models.mjs --catalog "$source/manifest.v1.json" --output-root "$run/models" --temporary-root "$run/raw-models" --timing-report "$run/timings.json" --spatial-workers=4
+node tools/foxwatch/run-foxwatch.mjs export-world --world-input tools/foxwatch/tmp/world-prepared --world-regions deadlands --world-assets "$run/world" --world-catalog "$source/models/manifest.v1.json" --conservative-models
+node tools/foxwatch/scripts/prepare-asset-comparison.mjs --baseline $source --models "$run/models" --timing "$run/timings.json" --world "$run/world" --output "$run/bundle"
+```
+
+Use a physical export directory. The comparison assembler copies declared
+catalog files and substitutes native model resources from matching source
+receipts. It preserves the baseline map recipes, updates catalog receipts, and
+validates the world closure before marking the bundle ready.
+For a small trial, use `--only=fortt3,fortcornert3,facilityrefinery1` on the
+model export and `--pilot` on the assembler. A pilot uses baseline catalog
+assets for the unselected entries.
+
+The map publisher uses the prepared world cache. It simplifies eligible opaque
+static scenery and caps eligible color and normal textures at 256 px. It keeps
+the authored alpha-cutout cap, terrain, roads, water, and native foliage LOD
+meshes. The catalog and world exports can run independently. The viewer does
+no additional experimental repacking.
+
+In the Nixie checkout, set `NIXIE_FOXHOLE_DEV_ASSETS_ROOT` to the absolute
+path of the assembled bundle and run `npm run dev` with the local Planner
+extension configured. Clear the variable and restart Studio to select the
+baseline. The startup setting selects both the catalog and the map from the same
+bundle, and the project retains the same asset IDs.

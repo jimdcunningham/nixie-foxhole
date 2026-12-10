@@ -10,6 +10,7 @@ import {bindFoxholeSceneV2Models} from '../../../extensions/foxhole-planner/src/
 import {bindFoxholeModelLayerNodes} from './model-layer-nodes.ts';
 import {createFoxholeFlagAtlasCatalog} from '../../../extensions/foxhole-planner/build/model-flag-metadata.ts';
 import {createFoxholeModelLightCatalog} from '../../../extensions/foxhole-planner/build/model-light-metadata.ts';
+import spatialSettings from '../asset-overrides/spatial-models.json' with {type:'json'};
 
 /** All extraction interpretation happens before Planner builds or clients run. */
 export async function readCatalogSources(assetsRoot, {includeWorld = true} = {}) {
@@ -53,7 +54,9 @@ export async function readCatalogSources(assetsRoot, {includeWorld = true} = {})
     const world = worldPresent ? await buildAssetPublicationInventory({assetsRoot, worldOnly: true}) : null;
     if (world && !world.valid) throw Error('World publication graph is invalid: ' + JSON.stringify(world.issues.slice(0, 10)));
     const maps = createFoxholeSceneV2MapMetadata(await read('maps/map-data.v1.json'), createFoxholeMapTooltipAssets(manifest, generated.assets));
-    return {assets, models, world, omittedOptionalIcons, privateSources: [...privateSources].sort(), buildInputs: ['manifest.v1.json', 'models/manifest.v1.json', 'maps/map-data.v1.json',
+    return {assets, models, world, omittedOptionalIcons, privateSources: [...privateSources].sort(),
+        modelDelivery: {basisProfile: spatialSettings.gpuTextureProfile, cacheRoot: path.resolve(import.meta.dirname,'../tmp/pipeline-cache/v1/catalog-ktx2')},
+        buildInputs: ['manifest.v1.json', 'models/manifest.v1.json', 'maps/map-data.v1.json',
             ...['de','fr','pt','ru','zh'].map(locale => 'localizations/' + locale + '.json')],
         buildInputContents: {'manifest.v1.json': JSON.stringify(manifest)},
         browserImageSources: generated.browserImageSources.map(source),

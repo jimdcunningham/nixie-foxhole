@@ -7,18 +7,21 @@ import {parseNixieProductCatalogV1, resolveNixieProductCatalogResourcesV1} from 
 import {validateTarget, portablePath, fileHash} from '../scripts/asset-pack-publication.mjs';
 import {createBrowserAtlas} from './browser-atlas-images.ts';
 import {readCatalogSources} from './read-catalog-sources.mjs';
+import {prepareModelDelivery} from './model-delivery.mjs';
 import {encodeFoxholeCatalogKeys} from '../../../extensions/foxhole-planner/src/catalog-keys.mjs';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const receipt = bytes => ({sha256: hash(bytes), byteLength: bytes.length});
 const inside = (root, candidate) => {const relative = path.relative(root, candidate); return !relative || !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep);};
 const suffix = mediaType => {
-    const extension = {'image/webp': 'webp', 'model/gltf-binary': 'glb', 'application/json': 'json'}[mediaType];
+    const extension = {'image/webp': 'webp', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/ktx2': 'ktx2',
+        'model/gltf-binary': 'glb', 'application/json': 'json', 'application/octet-stream': 'bin'}[mediaType];
     if (!extension) throw Error('Unsupported catalog object type: ' + mediaType);
     return extension;
 };
 
 /** Prepare shared immutable objects and a pinned catalog; never contacts R2. */
-export async function prepareProductCatalog({assetsRoot, output, target: rawTarget, sources, existingInventory, readExistingObject, atlas = createBrowserAtlas, onProgress = () => {}}) {
+export async function prepareProductCatalog({assetsRoot, output, target: rawTarget, sources, existingInventory, readExistingObject,
+    ktxEncoder = process.env.FOXWATCH_KTX_ENCODER || 'ktx', atlas = createBrowserAtlas, onProgress = () => {}}) {
     const target = validateTarget(rawTarget);
     const existing = existingAssetObjects(existingInventory, target);
     if (target.prefix !== 'foxhole-planner') throw Error('Foxhole publication must use the foxhole-planner prefix');
@@ -37,19 +40,19 @@ export async function prepareProductCatalog({assetsRoot, output, target: rawTarg
     const products = new Map(catalog.products.map(product => [product.id, product]));
     const objects = new Map(), privateFiles = {}; let sourceFiles = 0;
     const privateDeliveries = new Set();
+    async function readSource(source) {
+        if (Buffer.isBuffer(source)) return source;
+        portablePath(source);
+        const actual = await fs.realpath(path.join(root, source));
+        if (!inside(root, actual)) throw Error('Catalog source escapes generated assets');
+        return fs.readFile(actual);
+    }
     async function snapshot(logicalPath, source, mediaType, phase = 'assets') {
         portablePath(logicalPath); sourceFiles++;
-        let bytes;
-        if (Buffer.isBuffer(source)) bytes = source;
-        else {
-            portablePath(source);
-            const actual = await fs.realpath(path.join(root, source));
-            if (!inside(root, actual)) throw Error('Catalog source escapes generated assets');
-            bytes = await fs.readFile(actual);
-        }
+        const bytes = await readSource(source);
         if (bytes.length > 32 * 1024 ** 2) throw Error('Catalog media exceeds the render budget: ' + logicalPath);
         const decoded = receipt(bytes); let key = objectPath(decoded, mediaType);
-        const compressed = mediaType === 'model/gltf-binary' && bytes.length > 1024;
+        const compressed = ['model/gltf-binary','application/octet-stream'].includes(mediaType) && bytes.length > 1024;
         let encoded = compressed ? brotliCompressSync(bytes, {params: {[constants.BROTLI_PARAM_QUALITY]: 5}}) : bytes;
         const candidates = phase === 'assets' ? existing.byIdentity.get(existingAssetIdentity({decodedSha256:decoded.sha256,decodedBytes:decoded.byteLength,mediaType})) ?? [] : [];
         const reused = candidates.find(row => row.key === key)
@@ -106,17 +109,22 @@ export async function prepareProductCatalog({assetsRoot, output, target: rawTarg
         }
     }
     const sharedModels = sources.models.filter(model => model.sharedPart).sort((a,b) => a.id.localeCompare(b.id, 'en'));
+    const modelDeliveryInputs = [];
     for (const [index, model] of sharedModels.entries()) {
-        await shared(model.id, 'shared/models/part-' + String(index + 1).padStart(4, '0') + '.glb', model.path, 'model/gltf-binary');
+        const legacyPath = 'shared/models/part-' + String(index + 1).padStart(4, '0') + '.glb';
+        await shared(model.id, legacyPath, model.path, 'model/gltf-binary');
+        modelDeliveryInputs.push({...model,legacyPath});
     }
     for (const model of sources.models.filter(model => !model.sharedPart)) {
         const product = products.get(model.assetId);
         if (!product) throw Error('Model has no catalog product: ' + model.assetId);
         const variant = model.id === model.assetId ? 'base' : model.id.slice(model.assetId.length + 1);
         if (variant === 'base' && model.id !== model.assetId) throw Error('Model variant collides with base identity');
-        (product.resources.model ??= []).push({...await snapshot('models/' + product.id + '.' + variant + '.glb', model.path, 'model/gltf-binary'), variant,
+        const legacyPath = 'models/' + product.id + '.' + variant + '.glb';
+        (product.resources.model ??= []).push({...await snapshot(legacyPath, model.path, 'model/gltf-binary'), variant,
             ...(model.dependencyIds?.length ? {dependencies: model.dependencyIds} : {})});
-        privateFiles[model.path] = 'models/' + product.id + '.' + variant + '.glb';
+        privateFiles[model.path] = legacyPath;
+        modelDeliveryInputs.push({...model,legacyPath});
     }
     for (let start = 0; start < sources.browserImageSources.length; start += 64) {
         const id = String(start / 64), file = 'shared/icons/browser-' + id + '.webp';
@@ -208,6 +216,44 @@ export async function prepareProductCatalog({assetsRoot, output, target: rawTarg
         catalog.data = {...catalog.data, world: {indexResourcePath: worldIndex.path,
             contentRoot: target.prefix + '/world/', offlineInventoryResourcePath, regionIds}};
     }
+    if (sources.modelDelivery && modelDeliveryInputs.length) {
+        const pending = new Map(), deliveries = new Map();
+        const modelDeliveryV1 = await prepareModelDelivery({models:modelDeliveryInputs,readModel:readSource,
+            temporaryDirectory:path.join(directory,'.model-geometry'), basisProfile:ktxEncoder && sources.modelDelivery.basisProfile,
+            ktxEncoder,cacheRoot:sources.modelDelivery.cacheRoot,
+            async store(bytes,mediaType,dependencies = []) {
+                const key = objectPath(receipt(bytes),mediaType);
+                if (!pending.has(key)) pending.set(key,(async()=>{
+                    const {sourcePath,...pinned} = await snapshot(key,bytes,mediaType);
+                    const resourcePath = sourcePath ?? key;
+                    const row = {path:resourcePath,...pinned,mediaType,dependencies};
+                    const prior = deliveries.get(resourcePath);
+                    if (prior && JSON.stringify(prior) !== JSON.stringify(row)) throw Error('Conflicting split model declaration');
+                    deliveries.set(resourcePath,row);
+                    // Dependency paths are replaced with SDK resource IDs after every receipt is known.
+                    return {id:resourcePath,path:resourcePath};
+                })());
+                return pending.get(key);
+            },
+        });
+        const ids = new Map(catalog.sharedResources.map(({path,id})=>[path,id]));
+        const rows = [...deliveries.values()].sort((a,b) => a.path.localeCompare(b.path,'en'));
+        for (const row of rows) if (!ids.has(row.path)) ids.set(row.path,'d.' + ids.size.toString(36));
+        const existingPaths = new Set(catalog.sharedResources.map(({path})=>path));
+        for (const {dependencies,...row} of rows) {
+            if (existingPaths.has(row.path)) {
+                if (dependencies.length) throw Error('Split plan conflicts with a private catalog resource');
+                continue;
+            }
+            catalog.sharedResources.push({...row,id:ids.get(row.path),
+                ...(dependencies.length ? {dependencies:dependencies.map(name=>{
+                    if (!ids.has(name)) throw Error('Undeclared split model dependency');
+                    return ids.get(name);
+                })} : {}),
+            });
+        }
+        catalog.data = {...catalog.data,modelDeliveryV1};
+    }
     catalog.data = {...catalog.data, privateFiles: Object.fromEntries(Object.entries(privateFiles).sort(([a], [b]) => a.localeCompare(b, 'en')))};
     const normalized = parseNixieProductCatalogV1(JSON.parse(JSON.stringify(encodeFoxholeCatalogKeys(catalog))));
     const decoded = Buffer.from(JSON.stringify(normalized));
@@ -217,7 +263,7 @@ export async function prepareProductCatalog({assetsRoot, output, target: rawTarg
     const completion = Buffer.from(JSON.stringify({schemaVersion: 1, format: 'foxwatch-product-catalog-release-v1', catalog: document, buildInputs}));
     const completionReceipt = await snapshot('completion.json', completion, 'application/json', 'release');
     const release = {url: new URL(objectPath(completionReceipt, 'application/json'), target.publicBaseUrl).href, ...completionReceipt};
-    const rows = [...objects.values()];
+    const rows = [...objects.values()].sort((a,b) => a.key.localeCompare(b.key,'en'));
     const body = {schemaVersion: 1, target, ...(existing.proof ? {reuseInventory:existing.proof} : {}), inventorySha256: document.sha256, release, objects: rows,
         summary: {sourceFiles: sourceFiles - 2, objects: rows.length, bytes: rows.reduce((sum,row) => sum + row.bytes, 0), packs: 1}};
     await fs.writeFile(path.join(directory, 'plan.json'), JSON.stringify({...body, planSha256: hash(Buffer.from(JSON.stringify(body)))}, null, 2) + '\n', {flag: 'wx'});

@@ -22,7 +22,7 @@ const encodeProfiles = new Map([
     ['color-etc1s', { codec: 'basis-lz', quality: 255, compressionLevel: 2, colorOnly: true }],
 ]);
 
-function materialRoles(document) {
+export function spatialTextureMaterialRoles(document) {
     const roles = new Map();
     const visit = (value, known = true) => {
         if (!value || typeof value !== 'object') return;
@@ -46,7 +46,7 @@ function materialRoles(document) {
 
 /** Add optional Basis sources after the existing primary BIN, leaving WebP and geometry byte-for-byte intact. */
 export async function appendSpatialBasisTextures(document, binary, encode) {
-    const roles = materialRoles(document);
+    const roles = spatialTextureMaterialRoles(document);
     const sources = new Map();
     const images = document.images ?? [], views = document.bufferViews ?? [];
     const chunks = [binary];

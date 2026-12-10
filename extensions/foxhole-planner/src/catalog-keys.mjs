@@ -32,7 +32,7 @@ function rewriteKeys(value, names, decode = false) {
 }
 
 // These tables have their own file-path and receipt contracts.
-const sharedMetadata = key => key !== 'world' && key !== 'privateFiles' && key !== 'compactKeys';
+const sharedMetadata = key => key !== 'world' && key !== 'privateFiles' && key !== 'compactKeys' && key !== 'modelDeliveryV1';
 
 /** Only Foxhole-owned metadata is encoded. SDK fields and resource paths stay canonical. */
 export function encodeFoxholeCatalogKeys(catalog) {

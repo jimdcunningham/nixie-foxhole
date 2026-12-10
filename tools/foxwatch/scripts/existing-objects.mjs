@@ -35,7 +35,7 @@ export function existingAssetObjects(inventory, input) {
         if ((!row.key.startsWith(target.prefix+'/objects/') && !row.key.startsWith(target.prefix+'/world/content/'))
             || !/[a-f0-9]{64}/.test(row.key)) continue;
         if(!validHash(row.sha256)||!validHash(row.decodedSha256)||!validSize(row.bytes)||!validSize(row.decodedBytes)
-            || !['image/webp','model/gltf-binary','application/json'].includes(row.mediaType)
+            || !['image/webp','image/png','image/jpeg','image/ktx2','model/gltf-binary','application/json','application/octet-stream'].includes(row.mediaType)
             || ![undefined,'br','gzip'].includes(row.contentEncoding)
             || !/(?:^|,)\s*immutable\s*(?:,|$)/i.test(row.cacheControl??'')) continue;
         const key=identity(row), rows=byIdentity.get(key)??[]; rows.push(row); byIdentity.set(key,rows);
