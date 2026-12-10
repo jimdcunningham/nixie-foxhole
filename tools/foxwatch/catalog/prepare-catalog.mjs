@@ -2,12 +2,13 @@ import {existingAssetObjects,existingAssetIdentity} from '../scripts/existing-ob
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {brotliCompressSync, brotliDecompressSync, gunzipSync, constants} from 'node:zlib';
+import {brotliCompressSync, brotliDecompressSync, gunzipSync} from 'node:zlib';
 import {parseNixieProductCatalogV1, resolveNixieProductCatalogResourcesV1} from '@nixiejs/extension-sdk/scene-v2';
 import {validateTarget, portablePath, fileHash} from '../scripts/asset-pack-publication.mjs';
 import {createBrowserAtlas} from './browser-atlas-images.ts';
 import {readCatalogSources} from './read-catalog-sources.mjs';
 import {prepareModelDelivery} from './model-delivery.mjs';
+import {modelBrotliOptions} from './model-delivery-geometry.mjs';
 import {encodeFoxholeCatalogKeys} from '../../../extensions/foxhole-planner/src/catalog-keys.mjs';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const receipt = bytes => ({sha256: hash(bytes), byteLength: bytes.length});
@@ -53,7 +54,7 @@ export async function prepareProductCatalog({assetsRoot, output, target: rawTarg
         if (bytes.length > 32 * 1024 ** 2) throw Error('Catalog media exceeds the render budget: ' + logicalPath);
         const decoded = receipt(bytes); let key = objectPath(decoded, mediaType);
         const compressed = ['model/gltf-binary','application/octet-stream'].includes(mediaType) && bytes.length > 1024;
-        let encoded = compressed ? brotliCompressSync(bytes, {params: {[constants.BROTLI_PARAM_QUALITY]: 5}}) : bytes;
+        let encoded = compressed ? brotliCompressSync(bytes, modelBrotliOptions) : bytes;
         const candidates = phase === 'assets' ? existing.byIdentity.get(existingAssetIdentity({decodedSha256:decoded.sha256,decodedBytes:decoded.byteLength,mediaType})) ?? [] : [];
         const reused = candidates.find(row => row.key === key)
             ?? candidates.find(row => row.sha256 === hash(encoded) && row.bytes === encoded.length && row.contentEncoding === (compressed ? 'br' : undefined))

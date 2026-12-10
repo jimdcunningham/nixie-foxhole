@@ -120,33 +120,25 @@ machine. If it is installed outside PATH, set `FOXWATCH_KTX_ENCODER` to the
 absolute executable path. The publication cache reuses compatible encodes
 across runs based on the raster content and encoder settings.
 
-From the nixie-foxhole checkout, with Blender on PATH:
+### Prepare and Load a Local Catalog
+
+Run `catalog-prepare` against a configuration whose `assetsRoot` contains the
+complete generated asset tree. This command writes the catalog, its pin, and
+the verified object payload locally. It does not contact storage.
 
 ```powershell
-$source = 'packages/extensions/foxhole/public/foxhole/assets'
-$run = '.tmp/conservative-256'
-New-Item -ItemType Directory -Force "$run/models"
-node tools/foxwatch/scripts/publish-spatial-models.mjs --catalog "$source/manifest.v1.json" --output-root "$run/models" --temporary-root "$run/raw-models" --timing-report "$run/timings.json" --spatial-workers=4
-node tools/foxwatch/run-foxwatch.mjs export-world --world-input tools/foxwatch/tmp/world-prepared --world-regions deadlands --world-assets "$run/world" --world-catalog "$source/models/manifest.v1.json" --conservative-models
-node tools/foxwatch/scripts/prepare-asset-comparison.mjs --baseline $source --models "$run/models" --timing "$run/timings.json" --world "$run/world" --output "$run/bundle"
+node --experimental-transform-types tools/foxwatch/run-foxwatch.mjs catalog-prepare --config <config.json> --output <catalog-directory>
 ```
 
-Use a physical export directory. The comparison assembler copies declared
-catalog files and substitutes native model resources from matching source
-receipts. It preserves the baseline map recipes, updates catalog receipts, and
-validates the world closure before marking the bundle ready.
-For a small trial, use `--only=fortt3,fortcornert3,facilityrefinery1` on the
-model export and `--pilot` on the assembler. A pilot uses baseline catalog
-assets for the unselected entries.
+In the Nixie checkout, configure the local Planner source and run `npm run dev`
+with `NIXIE_FOXHOLE_DEV_ASSETS_ROOT` set to that generated tree and
+`NIXIE_FOXHOLE_DEV_CATALOG_ROOT` set to the prepared catalog directory. Select
+the local Planner extension for the test project. Solid and Wireframe load the
+geometry and any shared mesh ranges. Textured adds the GPU texture where
+supported and uses the separate raster texture for other slots and devices.
+Clear both environment variables and restart Studio to return to the regular
+checkout assets. The project uses the same asset IDs in both modes.
 
-The map publisher uses the prepared world cache. It simplifies eligible opaque
-static scenery and caps eligible color and normal textures at 256 px. It keeps
-the authored alpha-cutout cap, terrain, roads, water, and native foliage LOD
-meshes. The catalog and world exports can run independently. The viewer does
-no additional experimental repacking.
-
-In the Nixie checkout, set `NIXIE_FOXHOLE_DEV_ASSETS_ROOT` to the absolute
-path of the assembled bundle and run `npm run dev` with the local Planner
-extension configured. Clear the variable and restart Studio to select the
-baseline. The startup setting selects both the catalog and the map from the same
-bundle, and the project retains the same asset IDs.
+Use `npm run assets:refresh-world-receipts -- <generated-root>/world` to
+synchronize catalog model hashes after replacing models in a copy of a complete
+generated tree. The map's native scenery has a separate export pipeline.
