@@ -54,6 +54,25 @@ test('immutable excavation snapshots reuse stationary prisms while moved and rem
  }
 });
 
+test('large preview grids reuse storage and reject overflow before overwriting live cells',t=>{
+ const mask=createTerrainExcavationMask({stableVolumes:true});
+ t.after(()=>mask.destroy());
+ const base=Array.from({length:2000},(_,i)=>prism(-150+i%50*6,-120+Math.floor(i/50)*6));
+ mask.set([...base,prism(200,200)],100);
+ const resource=mask.source.resource,grid=new Float32Array(resource.buffer);
+ assert.equal(excavationGridContains(grid,[200,0,200]),true);
+ const before=grid.slice();
+ assert.throws(()=>mask.set(Array(20000).fill(base[0]),100),/storage budget/);
+ assert.deepEqual(grid,before);
+ mask.set([...base,prism(300,300)],100);
+ assert.equal(mask.source.resource,resource);
+ assert.equal(excavationGridContains(grid,[300,0,300]),true);
+ assert.equal(excavationGridContains(grid,[200,0,200]),false);
+ for(const [x,,z] of base.map(points=>points[0]))assert.equal(excavationGridContains(grid,[x+2,0,z+2]),true);
+ mask.set([],100);
+ assert.ok(grid.every(value=>value===0));
+});
+
 test('immutable water stencil snapshots keep closed depths when one triangle moves',t=>{
  const mask=createTerrainExcavationMask({openTop:false,stableVolumes:true});
  t.after(()=>mask.destroy());
