@@ -1,3 +1,38 @@
+import {nativeTerrainPlanes,terrainBoundsVisible} from '../runtime/terrain-chunks.mjs';
+
+// Keep the assembled index buffer (including blend order) intact. Both the
+// cold builder and the road cache already give us spatially grouped parts.
+export function roadShoulderRanges(parts){
+ const chunks=[],ranges=[],planes=new Float64Array(24);
+ let total=0;
+ for(const {p,ix} of parts){
+  if(!ix.length)continue;
+  let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
+  for(let i=0;i<p.length;i+=3){
+   const x=p[i],y=p[i+1],z=p[i+2];
+   x0=Math.min(x0,x);y0=Math.min(y0,y);z0=Math.min(z0,z);
+   x1=Math.max(x1,x);y1=Math.max(y1,y);z1=Math.max(z1,z);
+  }
+  chunks.push({min:[x0,y0,z0],max:[x1,y1,z1],start:total,size:ix.length});
+  total+=ix.length;
+ }
+ return function visibleRanges(worldPlanes,frame){
+  const local=nativeTerrainPlanes(worldPlanes,frame,planes);
+  let previousEnd=-1,range,count=0;
+  for(const chunk of chunks){
+   if(!terrainBoundsVisible(chunk,local))continue;
+   if(chunk.start!==previousEnd){
+    range=ranges[count++]??={start:0,size:0};
+    range.start=chunk.start;range.size=0;
+   }
+   range.size+=chunk.size;
+   previousEnd=chunk.start+chunk.size;
+  }
+  ranges.length=count;
+  return ranges;
+ };
+}
+
 export function shoulderChunk({p,indices,distance,sample}){
  const count=p.length/3,remap=new Int32Array(count).fill(-1),distances=new Float64Array(count),seen=new Uint8Array(count);
  const positions=new Float32Array(p.length),normals=new Float32Array(p.length),uvs=new Float32Array(count*2),keep=new Uint32Array(indices.length);let vertices=0,indexCount=0;
