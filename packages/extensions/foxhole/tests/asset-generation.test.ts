@@ -70,7 +70,7 @@ test('Studio can discover installed regions without fetching world metadata unti
         }
     }
     const source = readFileSync(new URL('../app/utils/asset-delivery.ts', import.meta.url), 'utf8')
-        .replace(/^import .+$/gm, '').replace(/^export /gm, '').replace('import.meta.dev', 'false');
+        .replace(/^import .+$/gm, '').replace(/^export /gm, '').replaceAll('import.meta.dev', 'false');
     const delivery = runInNewContext(stripTypeScriptTypes(source) + '\n({prepareFoxholeAssetGeneration, hasSelectedFoxholeSpatialRegion, foxholeWorldAssetDelivery})', {
         shallowRef: (value: unknown) => ({value}), NixiePersistentExtensionResourceCache: Cache,
         NixieExtensionResourceUsage: class {}, TextEncoder, TextDecoder, crypto,
@@ -90,4 +90,41 @@ test('Studio can discover installed regions without fetching world metadata unti
     assert.deepEqual(Object.keys(first.regions), Object.keys(index.regions));
     assert.equal(requests.filter(url => url === library.worldIndex.url).length, 2, 'one failed attempt and one shared retry');
     assert.equal(requests.includes(library.worldOfflineInventory.url), false);
+});
+
+test('a development world keeps local terrain URLs and lazily resolves its pinned model plan on the Studio mirror', async () => {
+    const origin = 'http://127.0.0.1:3000';
+    const prefix = 'https://assets.example/foxhole-planner/objects/';
+    const endpoint = '/api/nixie/dev/foxhole-catalog-objects/';
+    const path = 'types/structures/refinery/refinery.glb';
+    const object = 'a'.repeat(64) + '.json';
+    let catalogReads = 0;
+    let locations: {resolve(path: string): string; catalogModel?: (path: string, options: {solidMap: boolean}) => {key: string} | undefined} | null = null;
+    const source = readFileSync(new URL('../app/utils/asset-delivery.ts', import.meta.url), 'utf8')
+        .replace(/^import .+$/gm, '').replace(/^export /gm, '').replaceAll('import.meta.dev', 'true');
+    const delivery = runInNewContext(stripTypeScriptTypes(source) + '\n({prepareFoxholeAssetGeneration})', {
+        shallowRef: (value: unknown) => ({value}), URL, window: {location: {origin, href: origin + '/project/test'}},
+        NixiePersistentExtensionResourceCache: class {}, NixieExtensionResourceUsage: class {},
+        createFoxholeAssetGenerationSelector, readFoxholeProductCatalog,
+        createLocalFoxholeAssetDelivery: (base: string) => ({
+            resolve: (name: string) => new URL(name, base).href, world: {loadIndex: async () => ({regions: {deadlands: {}}})},
+        }),
+        createFoxholeCatalogLibrary: () => ({
+            modelDelivery: (name: string) => name === path ? {plan: {url: prefix + object, entry: {sha256: 'a'.repeat(64)}}} : undefined,
+        }),
+        configureWorldAssetLocations: (value: typeof locations) => {locations = value;},
+        installFoxholeAssetLocations() {}, installFoxholeMapData() {}, installFoxholeManifest() {},
+    });
+    const selected = {...generation('local'), distribution: 'development', async readProductCatalog() {
+        catalogReads++;
+        return {baseUrl: 'https://assets.example/', sha256: 'local', text: '{"data":{"modelDeliveryV1":{"version":1}}}'};
+    }};
+    const activate = await delivery.prepareFoxholeAssetGeneration(selected, 'local', {sourcePrefix: prefix, endpoint});
+    assert.equal(locations, null);
+    activate();
+    const installed = locations as unknown as NonNullable<typeof locations>;
+    assert.equal(catalogReads, 1);
+    assert.equal(installed.resolve('world/index.json'), origin + '/foxhole/assets/world/index.json');
+    assert.equal(installed.catalogModel?.(path, {solidMap: true})?.key, JSON.stringify([origin + endpoint + object, 'a'.repeat(64), 'solid', undefined]));
+    assert.equal(installed.catalogModel?.('unknown.glb', {solidMap: true}), undefined);
 });

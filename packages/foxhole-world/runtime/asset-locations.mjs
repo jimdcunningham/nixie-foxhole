@@ -6,3 +6,4 @@ export function resolveWorldAsset(baseUrl,path){return locations?locations.resol
 export function fetchWorldAsset(url,options){return locations?locations.fetch(String(url),options):fetch(url,options);}
 
 export function retainWorldAsset(url){return locations?.retain?.(String(url))??(()=>{});}
+export function resolveWorldCatalogModel(path,options){return locations?.catalogModel?.(path,options);}

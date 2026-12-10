@@ -111,7 +111,23 @@ export function createFoxholeCatalogLibrary(baseUrl, value, verifiedEntries) {
             }
         }
     }
-    return {catalog, files, worldIndex, worldBaseUrl, worldOfflineInventory, worldRegionIds, resolve(path) {
+    const delivery = catalog.data?.modelDeliveryV1;
+    function modelDelivery(path) {
+        const original = files.get(path)?.entry.path;
+        if (!original || delivery?.version !== 1 || !delivery.models || !Object.hasOwn(delivery.models, original)) return;
+        const plan = byPath.get(delivery.models[original]);
+        if (plan?.mediaType !== 'application/json') throw Error('Missing pinned world model plan: ' + path);
+        const dependencies = new Set(plan.dependencies);
+        return {
+            plan: {url: location(plan.sourcePath ?? plan.path), entry: plan},
+            dependency(logical) {
+                const entry = byPath.get(logical);
+                if (!dependencies.has(logical) || !entry) throw Error('Unpinned world model dependency: ' + logical);
+                return {url: location(entry.sourcePath ?? entry.path), entry};
+            },
+        };
+    }
+    return {catalog, files, worldIndex, worldBaseUrl, worldOfflineInventory, worldRegionIds, modelDelivery, resolve(path) {
         const row = files.get(path); if (!row) throw Error('Asset absent from pinned catalog: ' + path);
         return row.url;
     }};

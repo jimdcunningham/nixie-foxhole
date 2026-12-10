@@ -15,7 +15,7 @@ return {lease({load,unload}) {
    if(released)return;released=true;
    for(const [url,record]of held){record.users--;if(record.users)continue;
     // A replacement owner may acquire the same record before its load settles.
-    void record.promise.then(async()=>{if(record.users||records.get(url)!==record)return;records.delete(url);const cleanup=Promise.resolve().then(()=>record.unload(url)).catch(()=>{});retiring.set(url,cleanup);await cleanup;if(retiring.get(url)===cleanup)retiring.delete(url);},()=>{if(!record.users&&records.get(url)===record)records.delete(url);}).catch(()=>{});
+    void record.promise.then(async source=>{if(record.users||records.get(url)!==record)return;records.delete(url);const cleanup=Promise.resolve().then(()=>record.unload(url,source)).catch(()=>{});retiring.set(url,cleanup);await cleanup;if(retiring.get(url)===cleanup)retiring.delete(url);},()=>{if(!record.users&&records.get(url)===record)records.delete(url);}).catch(()=>{});
    }held.clear();
   }
  };

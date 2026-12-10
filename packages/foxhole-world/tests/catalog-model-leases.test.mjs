@@ -47,3 +47,55 @@ test('native catalog owners retain disk usage until their final release',async()
   a.release();assert.equal(active.get('fixture-resident'),1);b.release();assert.equal(active.get('fixture-resident'),0);b.release();assert.equal(active.get('fixture-resident'),0);await flush();
  }finally{configureWorldAssetLocations(null);}
 });
+
+test('world substitutions share split sources by material mode and never request the legacy GLB',async t=>{
+ const events=[],native='types/structures/staticcrane/staticcrane.glb';
+ configureWorldAssetLocations({
+  retain:()=>{throw Error('Legacy source was retained');},
+  catalogModel(path,{solidMap,onAsset,stripTextures}){
+   assert.equal(path,native);
+   const mode=solidMap?'solid':'textured';
+   return {key:'fixture-plan:'+mode,async load(){
+    const document={images:[{uri:'textures/0'}],materials:[{}]};
+    if(solidMap)stripTextures(document);
+    onAsset('plan');
+    onAsset('geometry');
+    if(document.images)onAsset('image');
+    return {source:{document},async release(){events.push('release:'+mode);}};
+   }};
+  },
+ });
+ const options={onAsset:url=>events.push(url),load:async()=>{throw Error('Legacy source was loaded');}};
+ const a=createCatalogModelLease({...options,solidMap:true}),b=createCatalogModelLease({...options,solidMap:true}),c=createCatalogModelLease(options);
+ t.after(()=>{a.release();b.release();c.release();configureWorldAssetLocations(null);});
+ const legacy='https://fixture.test/'+native;
+ const first=await a.get(legacy,native);
+ assert.equal(first,await b.get(legacy,native));
+ assert.deepEqual(events,['plan','geometry']);
+ assert.equal(first.document.images,undefined);
+ assert.notEqual(await c.get(legacy,native),first);
+ assert.deepEqual(events,['plan','geometry','plan','geometry','image']);
+ a.release();await flush();
+ assert.ok(!events.includes('release:solid'));
+ b.release();c.release();await flush();
+ assert.deepEqual(events.slice(-2),['release:solid','release:textured']);
+});
+
+test('a failed split world source uses the shared legacy lease and preserves the solid mode',async t=>{
+ const events=[],url='https://fixture.test/verified-model.glb';
+ configureWorldAssetLocations({
+  retain:key=>{events.push(['retain',key]);return()=>events.push(['release',key]);},
+  catalogModel:()=>({key:'failed-world-model-fixture',async load(){
+   events.push(['split']);
+   throw Error('Split geometry failed verification');
+  }}),
+ });
+ const options={solidMap:true,load:async key=>{events.push(['legacy',key]);return {key};},async unload(key){events.push(['unload',key]);}};
+ const a=createCatalogModelLease(options),b=createCatalogModelLease(options);
+ t.after(()=>{a.release();b.release();configureWorldAssetLocations(null);});
+ const [first,second]=await Promise.all([a.get(url,'model.glb'),b.get(url,'model.glb')]);
+ assert.equal(first,second);
+ assert.deepEqual(events,[['split'],['retain',url],['retain',url],['legacy',url+'#solid-map']]);
+ a.release();b.release();await flush();
+ assert.deepEqual(events.slice(-3),[['release',url],['release',url],['unload',url+'#solid-map']]);
+});

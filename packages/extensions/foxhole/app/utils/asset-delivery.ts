@@ -2,13 +2,20 @@ import {installFoxholeMapData, parseFoxholePublishedMapData} from '../plugins/fo
 import { shallowRef } from 'vue';
 import { NixieExtensionResourceUsage } from '#nixie/utils/nixie-extension-resource-usage.ts';
 import { NixiePersistentExtensionResourceCache } from '#nixie-internal/desktop-extensions/persistent-resource-cache.ts';
+import { readSplitModelDelivery } from '#nixie-internal/app/plugins/nixie/scene-v2/spatial-model-delivery.ts';
+import { selectModelBasisTextureFormat } from '#nixie-internal/app/plugins/nixie/scene-v2/spatial-model-ktx2.ts';
+import type { NixieModelTexturePool } from '#nixie-internal/app/plugins/nixie/scene-v2/spatial-model-textures.ts';
 import { createFoxholeCatalogLibrary, type CatalogReceipt, type FoxholeCatalogLibrary } from '#foxhole-planner-assets/catalog-library.mjs';
 import { configureWorldAssetLocations } from '@nixiejs/foxhole-world/asset-locations';
 import { installFoxholeAssetLocations } from '../plugins/foxhole/nixie/asset-locations.ts';
 import { installFoxholeManifest, foxholeManifestSchema } from '../plugins/foxhole/nixie/manifest.ts';
 import { createLocalFoxholeAssetDelivery } from './local-asset-delivery.ts';
 import { createFoxholeAssetGenerationSelector, readFoxholeProductCatalog, type FoxholeAssetGeneration } from './asset-generation.ts';
-let localDelivery: ReturnType<typeof createLocalFoxholeAssetDelivery> | null = null;
+type WorldAssetLocations = NonNullable<Parameters<typeof configureWorldAssetLocations>[0]>;
+type CatalogModelLoader = NonNullable<WorldAssetLocations['catalogModel']>;
+type LocalFoxholeAssetDelivery = ReturnType<typeof createLocalFoxholeAssetDelivery> & Pick<WorldAssetLocations, 'catalogModel'>;
+type CatalogMirror = {sourcePrefix: string; endpoint: string;};
+let localDelivery: LocalFoxholeAssetDelivery | null = null;
 let publishedLibrary: FoxholeCatalogLibrary | null = null;
 let publishedCatalogHash: string | undefined;
 const revision = shallowRef(0);
@@ -18,6 +25,7 @@ let loadPublishedWorldIndex: WorldIndexLoader | null = null;
 const selectedSpatialRegions = shallowRef<ReadonlySet<string>>(new Set());
 const cache = new NixiePersistentExtensionResourceCache();
 const residentUsage = new NixieExtensionResourceUsage(async (_owner, _generation, hashes) => {await cache.markUsed(hashes);});
+const worldModelPools = new Map<ReturnType<typeof selectModelBasisTextureFormat>, NixieModelTexturePool>();
 const metadataCache = new NixiePersistentExtensionResourceCache(
     async () => typeof caches === 'undefined' ? null : caches.open('nixie.extension-pack-metadata.v1'),
     256 * 1024 * 1024, 128,
@@ -36,6 +44,77 @@ function worldIndexLoader(receipt: CatalogReceipt): WorldIndexLoader {
         const index = await pending;
         signal?.throwIfAborted();
         return index;
+    };
+}
+function createCatalogModelLoader(
+    library: FoxholeCatalogLibrary,
+    generationHash: string,
+    resolveUrl: (url: string) => string = url => url,
+): CatalogModelLoader {
+    return (path, {renderer, solidMap, onAsset, stripTextures}) => {
+        const delivery = library.modelDelivery(path);
+        if (!delivery) return;
+        const device = (renderer as {gpu?: {device?: GPUDevice;};} | undefined)?.gpu?.device;
+        const format = solidMap ? undefined : selectModelBasisTextureFormat(device?.features);
+        const policy = solidMap ? 'solid' : format ? 'gpu' : 'raster';
+        return {
+            key: JSON.stringify([resolveUrl(delivery.plan.url), delivery.plan.entry.sha256, policy, format]),
+            async load() {
+                const retained = new Map<string, () => void>();
+                const releaseObjects = () => {for (const release of retained.values()) release();};
+                try {
+                    const [{Assets}, {glbToGltf}, {NixieModelTexturePool, releasePooledModel}] = await Promise.all([
+                        import('pixi.js'),
+                        import('@pixi/3d'),
+                        import('#nixie-internal/app/plugins/nixie/scene-v2/spatial-model-textures.ts'),
+                    ]);
+                    const split = await readSplitModelDelivery(async id => {
+                        const {url, entry} = id === undefined ? delivery.plan : delivery.dependency(id);
+                        const sourceUrl = resolveUrl(url);
+                        if (!retained.has(entry.sha256)) {
+                            retained.set(entry.sha256, residentUsage.retain('nixie.foxhole-planner.private', generationHash, entry.sha256));
+                            onAsset(sourceUrl);
+                        }
+                        const bytes = await cache.loadVerified(sourceUrl, entry, id === undefined ? 1024 ** 2 : 32 * 1024 ** 2);
+                        return {mimeType: entry.mediaType, bytes: new Uint8Array(bytes)};
+                    });
+                    if (!split) throw new Error('Missing pinned world model plan: ' + path);
+                    const {json, buffers} = glbToGltf(split.bytes.buffer);
+                    if (solidMap) stripTextures(json);
+                    let texturePool = worldModelPools.get(format);
+                    if (!texturePool) {
+                        texturePool = new NixieModelTexturePool(() => format);
+                        worldModelPools.set(format, texturePool);
+                    }
+                    // Studio aliases the private integration and host to the same Pixi3D build.
+                    const model = json as Parameters<NixieModelTexturePool['loadSeparate']>[0];
+                    const source = await texturePool.loadSeparate(model, buffers, Assets.loader, policy, split.textures, split.readImage);
+                    return {
+                        source,
+                        async release() {
+                            try {await releasePooledModel(source);}
+                            finally {releaseObjects();}
+                        },
+                    };
+                } catch (error) {
+                    releaseObjects();
+                    throw error;
+                }
+            },
+        };
+    };
+}
+function createCatalogMirror(mirror: CatalogMirror, origin: string): (url: string) => string {
+    const endpoint = new URL(mirror.endpoint, origin);
+    if (endpoint.origin !== origin || !endpoint.pathname.endsWith('/') || endpoint.search || endpoint.hash) {
+        throw new Error('Invalid local Foxhole catalog mirror.');
+    }
+    return url => {
+        const name = url.startsWith(mirror.sourcePrefix) ? url.slice(mirror.sourcePrefix.length) : '';
+        if (!/^[a-f0-9]{64}\.(?:webp|png|jpg|glb|json|bin|ktx2)$/.test(name)) {
+            throw new Error('Model object is unavailable in the local Foxhole catalog mirror.');
+        }
+        return new URL(name, endpoint).href;
     };
 }
 function activateLocalDelivery(delivery: NonNullable<typeof localDelivery>): void {
@@ -58,9 +137,18 @@ function activateLocalDelivery(delivery: NonNullable<typeof localDelivery>): voi
         // The 2D previews remain available without a local spatial index.
     });
 }
-const prepareGeneration = createFoxholeAssetGenerationSelector(async (generation: FoxholeAssetGeneration & { useLocal?: boolean }) => {
+const prepareGeneration = createFoxholeAssetGenerationSelector(async (generation: FoxholeAssetGeneration & { useLocal?: boolean; mirror?: CatalogMirror }) => {
     if (generation.useLocal) {
-        return { local: createLocalFoxholeAssetDelivery(new URL('/foxhole/assets/', window.location.href).href) } as const;
+        const local: LocalFoxholeAssetDelivery = createLocalFoxholeAssetDelivery(new URL('/foxhole/assets/', window.location.href).href);
+        if (generation.mirror) {
+            const document = await readFoxholeProductCatalog(generation);
+            if (document.catalog.data?.modelDeliveryV1) {
+                const library = createFoxholeCatalogLibrary(document.baseUrl, document.catalog, document.entries);
+                local.catalogModel = createCatalogModelLoader(library, generation.generationHash,
+                    createCatalogMirror(generation.mirror, window.location.origin));
+            }
+        }
+        return {local} as const;
     }
     const document = await readFoxholeProductCatalog(generation);
     const library = createFoxholeCatalogLibrary(document.baseUrl, document.catalog, document.entries);
@@ -94,7 +182,8 @@ const prepareGeneration = createFoxholeAssetGenerationSelector(async (generation
     if (!library || !generation) configureWorldAssetLocations(null);
     else {
         const byUrl = new Map([...library.files.values()].map(location => [location.url, location]));
-        configureWorldAssetLocations({resolve: path => library.resolve(path), retain: url => {
+        configureWorldAssetLocations({resolve: path => library.resolve(path),
+            catalogModel: createCatalogModelLoader(library, generation.generationHash), retain: url => {
             const location = byUrl.get(url);
             if (!location) throw new Error('Unpinned world catalog asset: ' + url);
             return residentUsage.retain('nixie.foxhole-planner.private', generation.generationHash, location.entry.sha256);
@@ -108,10 +197,10 @@ const prepareGeneration = createFoxholeAssetGenerationSelector(async (generation
     installFoxholeMapData(prepared?.mapData ?? null);
     revision.value++;
 });
-export async function prepareFoxholeAssetGeneration(generation: FoxholeAssetGeneration | null, assetMode: unknown): Promise<() => void> {
+export async function prepareFoxholeAssetGeneration(generation: FoxholeAssetGeneration | null, assetMode: unknown, mirror?: CatalogMirror): Promise<() => void> {
     const useLocal = import.meta.dev && assetMode === 'local' && generation?.distribution === 'development';
     try {
-        return await prepareGeneration(generation && { ...generation, useLocal,
+        return await prepareGeneration(generation && { ...generation, useLocal, mirror,
             generationHash: useLocal ? 'local:' + generation.generationHash : generation.generationHash });
     } catch (error) {
         // A development catalog can contain local overrides outside the published

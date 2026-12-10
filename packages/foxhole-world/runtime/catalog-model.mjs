@@ -34,6 +34,7 @@ async function releaseImages(keys){for(const key of keys){const r=images.get(key
 let preparing=0;const waiting=[];
 async function acquire(){if(preparing<4)preparing++;else await new Promise(resolve=>waiting.push(resolve));}
 function release(){const next=waiting.shift();if(next)next();else preparing--;}
+export async function prepareCatalogModel(task){await acquire();try{return await task();}finally{release();}}
 const parser='loadFoxholeCatalogGlb';
 extensions.add({extension:{type:ExtensionType.LoadParser,name:parser},name:parser,
  async load(url,asset){

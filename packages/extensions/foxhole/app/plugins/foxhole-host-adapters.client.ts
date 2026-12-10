@@ -18,7 +18,9 @@ export default defineNuxtPlugin({
     enforce: 'pre',
     dependsOn: ['nixie-registry'],
     async setup(nuxtApp) {
-        const assetMode = useRuntimeConfig().public.foxholeAssetMode;
+        const config = useRuntimeConfig().public;
+        const assetMode = config.foxholeAssetMode;
+        const catalogMirror = config.nixieServerExtensionAssetMirror as {sourcePrefix: string; endpoint: string;} | null | undefined;
         registerNixieSettingsImportIntegration('nixie.foxhole-planner', LegacySettingsImport, text => {
             parseLegacySettings(text, []);
             return true;
@@ -30,7 +32,7 @@ export default defineNuxtPlugin({
             aliases: ['foxhole'],
             prepareGeneration: async generation => {
                 const [activate, activatePreviews] = await Promise.all([
-                    prepareFoxholeAssetGeneration(generation, assetMode),
+                    prepareFoxholeAssetGeneration(generation, assetMode, catalogMirror ?? undefined),
                     prepareFoxholePreviewAssets(generation),
                 ]);
                 return () => {

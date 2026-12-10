@@ -1,25 +1,26 @@
 import {createCatalogModelLease} from './catalog-model-leases.mjs';
 import {loadCatalogModel} from './catalog-model.mjs';
+import {readWorldCatalog} from './load-region-catalog.mjs';
+import {resolveWorldAsset,hasPinnedWorldAssets} from './asset-locations.mjs';
 import {createMirroredGeometryCache} from '../authoring/mirrored-geometry.mjs';
 import {Container3D,Model3D,Mesh3D,Matrix4} from '@pixi/3d';
 
 // Pixi owns the source cache. Model3D instances reuse its geometry/materials;
 // retiring a region destroys placements, while the catalog resource stays reusable.
-export async function loadRegionCranes({baseUrl,root,placements,signal,solidMap=false,compactModelTextures=false,fetcher=fetch,loadModel,scheduleModelTask=task=>task(),publishBatch=build=>build(),getActorVisible=()=>()=>true}){
- const lease=loadModel?null:createCatalogModelLease({compactModelTextures,load:url=>loadCatalogModel(url,{scheduleModelTask,solidMap})});loadModel??=url=>lease.get(solidMap ? new URL('#solid-map',url).href : url);
+export async function loadRegionCranes({baseUrl,root,placements,signal,solidMap=false,compactModelTextures=false,fetcher,loadModel,scheduleModelTask=task=>task(),renderer,onAsset=()=>{},publishBatch=build=>build(),getActorVisible=()=>()=>true}){
  if(!placements.length)return {count:0,destroy(){}};
+ const lease=loadModel?null:createCatalogModelLease({compactModelTextures,solidMap,renderer,onAsset,load:url=>loadCatalogModel(url,{scheduleModelTask,solidMap})});
+ loadModel??=(url,path)=>lease.get(url,path);
  try {
- const base=new URL('../',new URL(baseUrl,globalThis.location?.href)),response=await fetcher(new URL('models/manifest.v1.json',base),{signal,cache:'no-cache'});
- if(!response.ok)throw Error('The catalog crane model is unavailable ('+response.status+').');
- const catalog=await response.json(),descriptor=catalog.assets?.staticcrane;
+ const catalog=await readWorldCatalog({baseUrl,signal,fetcher,onAsset}),descriptor=catalog.assets?.staticcrane;
  if(!descriptor||descriptor.path!=='types/structures/staticcrane/staticcrane.glb'||!['offsetX','offsetY','offsetZ'].every(k=>Number.isFinite(descriptor[k])))throw Error('Invalid stationary crane catalog model');
- const modelUrl=new URL(descriptor.path,base);modelUrl.searchParams.set('v',descriptor.sha256);
- const source=await loadModel(modelUrl.href),parts=descriptor.modelParts?.parts||[],partSources=new Map();
+ const modelUrl=new URL(resolveWorldAsset(baseUrl,descriptor.path));if(descriptor.sha256&&!hasPinnedWorldAssets())modelUrl.searchParams.set('v',descriptor.sha256);
+ const source=await loadModel(modelUrl.href,descriptor.path),parts=descriptor.modelParts?.parts||[],partSources=new Map();
  if(parts.length>128)throw Error('Stationary crane exceeds the shared placement budget');
  await Promise.all(parts.map(async part=>{
   const id=part.resourceId.replace(/^foxhole\.model\./,''),resource=catalog.sharedParts?.[id];
   if(!/^shared\.[a-f0-9]{64}$/.test(id)||!resource||resource.path!=='shared/models/'+id.slice(7)+'.glb')throw Error('Invalid shared crane resource');
-  if(!partSources.has(id))partSources.set(id,loadModel(new URL(resource.path,base).href));
+  if(!partSources.has(id))partSources.set(id,loadModel(resolveWorldAsset(baseUrl,resource.path),resource.path));
   await partSources.get(id);
  }));
  signal?.throwIfAborted();
