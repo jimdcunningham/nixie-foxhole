@@ -65,6 +65,7 @@ export async function bakeFoxholeRegion(
         settings: {
             ...settings,
             regionKeys: [region.id],
+            compactModelTextures: false,
             adaptiveStreaming: false,
             terrainLod: false,
             adaptiveTextures: false,

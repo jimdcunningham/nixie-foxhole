@@ -125,17 +125,30 @@ test('failed geometry requests reject and ignore late worker progress',async()=>
  }finally{provider.destroy();}
 });
 
-test('identical embedded images share decoding across model leases until the last owner releases',async()=>{
- const {webcrypto}=await import('node:crypto');let decoded=0,closed=0;
- const manifest={version:1,format:'compact-recipes-v1',region:'fixture',resources:{},recipes:{},physicalResources:[{path:'a.glb'},{path:'b.glb'}]};
+for(const compactModelTextures of [false,true])test(`scenery shares embedded and external images without shrinking terrain (compact=${compactModelTextures})`,async()=>{
+ const {webcrypto}=await import('node:crypto');const decoded=[];let closed=0;
+ const shared={path:'shared.png'};
+ const manifest={version:1,format:'compact-recipes-v1',region:'fixture',resources:{'fixture/terrain.png':{resource:shared}},recipes:{},physicalResources:[{path:'a.glb'},{path:'b.glb'},shared]};
  class Worker{constructor(){queueMicrotask(()=>this.onmessage?.({data:{kind:'foxhole-worker-ready'}}));}postMessage(m){queueMicrotask(()=>this.onmessage({data:{id:m.id,result:new Uint8Array([1,2,3]).buffer}}));}terminate(){}}
- class ImageSource{constructor(o){Object.assign(this,o);this.style={};}}
+ class ImageSource{constructor(o){Object.assign(this,o);this.style={};}destroy(){this.destroyed=true;}}
  class Texture{constructor(o){Object.assign(this,o);}destroy(){this.source.destroyed=true;}}
  const create=runInNewContext(source,{retainFireStaticMaterials,retainContainedWaterMaterials,crypto:webcrypto,Uint8Array,Array,createTransferLedger,createWorldCacheLease,compactResourceCacheKey,recipeKey,roadKey,createSourceLeasePool,restoreNativeSmallWaterMaterials,restoreNativeFoliageMasks,restoreNativeHowitzerSurfaces,location:{href:'https://fixture.test/'},performance,URL,Worker,Map,Set,Promise,AbortController,DOMException,setTimeout,clearTimeout,queueMicrotask,TextDecoder,TextEncoder,console,ImageSource,Texture,
- glbToGltf:()=>({json:{materials:[],buffers:[{byteLength:3}],bufferViews:[{buffer:0,byteLength:3}],images:[{bufferView:0}]},buffers:[new Uint8Array([1,2,3]).buffer]}),
- normalizeMeshopt:async()=>{},retainModelMaterialNames:s=>s,decodeWorldImage:async()=>{decoded++;return{close(){closed++;}};},parseGltf:async(_j,_b,textures)=>({textures,destroy(){}}),fetchCompactResource:async()=>new TextEncoder().encode(JSON.stringify(manifest)).buffer});
- const p=await create({baseUrl:'https://fixture.test/world/',entry:{id:'fixture',manifest:{path:'manifest'}}}),a=p.createModelLease(),b=p.createModelLease();
- const [x,y]=await Promise.all([a.get('https://fixture.test/world/a.glb'),b.get('https://fixture.test/world/b.glb')]);assert.equal(decoded,1);assert.equal(x.textures[0],y.textures[0]);a.release();await new Promise(r=>setTimeout(r,0));assert.equal(closed,0);b.release();await new Promise(r=>setTimeout(r,0));assert.equal(closed,1);p.destroy();
+ glbToGltf:()=>({json:{materials:[],buffers:[{byteLength:3}],bufferViews:[{buffer:0,byteLength:3}],images:[{bufferView:0},{uri:'shared.png'}]},buffers:[new Uint8Array([1,2,3]).buffer]}),
+ normalizeMeshopt:async()=>{},retainModelMaterialNames:s=>s,decodeWorldImage:async(_bytes,_alpha,compact)=>{decoded.push(compact);return{close(){closed++;}};},parseGltf:async(_j,_b,textures)=>({textures,destroy(){}}),fetchCompactResource:async()=>new TextEncoder().encode(JSON.stringify(manifest)).buffer});
+ const p=await create({compactModelTextures,baseUrl:'https://fixture.test/world/',entry:{id:'fixture',manifest:{path:'manifest'}}}),a=p.createModelLease(),b=p.createModelLease();
+ try{
+  const terrain=await p.texture('fixture/terrain.png');
+  const [x,y]=await Promise.all([a.get('https://fixture.test/world/a.glb'),b.get('https://fixture.test/world/b.glb')]);
+  assert.deepEqual(decoded,compactModelTextures?[false,true,true]:[false,false]);
+  assert.equal(x.textures[0],y.textures[0]);
+  assert.equal(x.textures[1],y.textures[1]);
+  assert.equal(x.textures[1]===terrain,!compactModelTextures);
+  a.release();await new Promise(r=>setTimeout(r,0));assert.equal(closed,0);
+  b.release();await new Promise(r=>setTimeout(r,0));assert.equal(closed,compactModelTextures?2:1);
+  assert.equal(await p.texture('fixture/terrain.png'),terrain);
+  assert.ok(!terrain.source.destroyed);
+ }finally{p.destroy();await p.whenDisposed();}
+ assert.equal(closed,decoded.length);
 });
 
 for (const sharded of [false, true]) test(`terrain preview (${sharded?'separate':'inline'} receipts) defers the full manifest`,async()=>{

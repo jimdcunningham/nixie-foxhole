@@ -258,6 +258,7 @@ export type FoxholeWorldLayerKey = typeof FOXHOLE_WORLD_LAYER_DEFINITIONS[number
 export interface FoxholeMapSettings {
     worldMapVisible: boolean;
     worldLayers: Record<FoxholeWorldLayerKey, boolean>;
+    compactModelTextures: boolean;
     modelLod: boolean;
     terrainLod: boolean;
     adaptiveTextures: boolean;
@@ -324,6 +325,7 @@ export interface FoxholeMapSettings {
 }
 
 export const FOXHOLE_MAP_SETTING_KEYS = {
+    compactModelTextures: 'foxhole.map.compactModelTextures',
     modelLod: 'foxhole.map.modelLod',
     terrainLod: 'foxhole.map.terrainLod',
     adaptiveTextures: 'foxhole.map.adaptiveTextures',
@@ -875,6 +877,7 @@ export const foxholeMapUserSettings: readonly UserSettingDefinition[] = withSett
     ),
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.frustumCulling, 'Map Culling', 'Skip drawing map assets outside each camera view without unloading assets or changing model detail.', 'ph:bounding-box', 238, true, { persist: 'local' }),
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.adaptiveStreaming, 'Adaptive Streaming', 'Load nearby assets and unload distant assets. Model and terrain detail are controlled separately. Changing this reloads selected regions.', 'ph:arrows-clockwise', 237, false, { persist: 'local' }),
+    createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.compactModelTextures, 'Compact Scenery Textures', 'Limit textures on map models to 256 pixels to save memory. Placed objects and terrain keep their own detail settings. Changing this reloads selected regions.', 'ph:images', 245, true, { persist: 'local' }),
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.modelLod, 'Map Model LOD', 'Reduce distant map model detail, including catalog models. Off keeps source geometry. Changing this reloads selected regions.', 'ph:cube', 240, false, { persist: 'local' }),
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.terrainLod, 'Terrain LOD', 'Simplify distant terrain geometry and refine it near the camera. Off keeps source geometry. Changing this reloads selected regions.', 'ph:mountains', 241, false, { persist: 'local' }),
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.adaptiveTextures, 'Adaptive Terrain Textures', 'Resize detailed terrain textures with camera distance. Off keeps source resolution. Plain and map surfaces are unaffected. Changing this reloads selected regions.', 'ph:image', 242, false, { persist: 'local' }),
@@ -984,6 +987,7 @@ export function readFoxholeMapSettings(
         solidWaterOverlays: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.solidWaterOverlays, false),
         devMultiRegion3d: import.meta.dev && readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.devMultiRegion3d, false),
         terrainSurface: savedTerrainSurface === 'map' ? 'map' : 'native',
+        compactModelTextures: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.compactModelTextures, true),
         modelLod: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.modelLod, false),
         terrainLod: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.terrainLod, false),
         adaptiveTextures: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.adaptiveTextures, false),

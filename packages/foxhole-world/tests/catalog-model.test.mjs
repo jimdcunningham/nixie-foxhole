@@ -20,8 +20,19 @@ test('catalog models share embedded pixels and retain them until all owners unlo
  view.setUint32(0,0x46546c67,true);view.setUint32(4,2,true);view.setUint32(8,input.length,true);view.setUint32(12,length,true);view.setUint32(16,0x4e4f534a,true);input.fill(32,20,20+length);input.set(json,20);view.setUint32(20+length,4,true);view.setUint32(24+length,0x004e4942,true);input.set([1,2,3,4],28+length);
  const code=(await readFile(new URL('../runtime/catalog-model.mjs',import.meta.url),'utf8')).replace(/^import .*;\r?\n/gm,'').replaceAll('export ','');
  class ImageSource{constructor(o){Object.assign(this,o)}}class Texture{constructor(o){Object.assign(this,o)}destroy(){this.source.destroyed=true}}
- runInNewContext(code,{crypto:webcrypto,Uint8Array,Map,WeakMap,ArrayBuffer,DataView,TextEncoder,TextDecoder,ImageSource,Texture,Assets:{},ExtensionType:{LoadParser:1},extensions:{add(p){parser=p}},fetchWorldAsset:async()=>({ok:true,arrayBuffer:async()=>input.buffer}),glbToGltf,normalizeMeshopt:async json=>{if(alternate){json.samplers=[{wrapS:33071}];json.textures[0].sampler=0;}},decodeWorldImage:async()=>{decodes++;return{close(){closed++}}},parseGltf:async(j,b,t)=>({textures:t,destroy(){}})});
- const [a,b]=await Promise.all([parser.load('a'),parser.load('b')]);assert.equal(decodes,1);assert.equal(a.textures[0],b.textures[0]);alternate=true;const c=await parser.load('c');assert.equal(decodes,2);assert.notEqual(a.textures[0],c.textures[0]);await parser.unload(a);assert.equal(closed,0);await parser.unload(b);assert.equal(closed,1);await parser.unload(c);assert.equal(closed,2);
+ const fetched=[];
+ runInNewContext(code,{crypto:webcrypto,Uint8Array,Map,WeakMap,ArrayBuffer,DataView,TextEncoder,TextDecoder,ImageSource,Texture,Assets:{},ExtensionType:{LoadParser:1},extensions:{add(p){parser=p}},fetchWorldAsset:async url=>{fetched.push(url);return{ok:true,arrayBuffer:async()=>input.buffer};},glbToGltf,normalizeMeshopt:async json=>{if(alternate){json.samplers=[{wrapS:33071}];json.textures[0].sampler=0;}},decodeWorldImage:async(_bytes,_alpha,compact)=>{decodes++;return{compact,close(){closed++}}},parseGltf:async(j,b,t)=>({textures:t,destroy(){}})});
+ const [a,b]=await Promise.all([parser.load('a'),parser.load('b')]);
+ assert.equal(decodes,1);assert.equal(a.textures[0],b.textures[0]);
+ const [smallA,smallB]=await Promise.all([parser.load('a#scenery-256'),parser.load('b#scenery-256')]);
+ assert.deepEqual(fetched,['a','b','a','b'],'cache fragments never reach the asset fetcher');
+ assert.equal(decodes,2);assert.equal(smallA.textures[0],smallB.textures[0]);
+ assert.equal(smallA.textures[0].source.resource.compact,true);
+ assert.equal(a.textures[0].source.resource.compact,false);
+ alternate=true;const c=await parser.load('c');assert.equal(decodes,3);assert.notEqual(a.textures[0],c.textures[0]);
+ await parser.unload(a);assert.equal(closed,0);await parser.unload(b);assert.equal(closed,1);
+ await parser.unload(c);assert.equal(closed,2);
+ await parser.unload(smallB);assert.equal(closed,2);await parser.unload(smallA);assert.equal(closed,3);
 });
 
 

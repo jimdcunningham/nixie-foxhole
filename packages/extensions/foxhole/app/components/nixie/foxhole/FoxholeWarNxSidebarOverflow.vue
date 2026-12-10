@@ -50,6 +50,17 @@ const items = computed<ResolvedMenuItem[]>(() => [
     },
     {
         type: 'checkbox',
+        label: 'Compact Scenery Textures',
+        icon: 'ph:images',
+        checked: mapSettings.value.compactModelTextures,
+        closeOnClick: false,
+        adminOnly: false,
+        disabled: false,
+        visible: true,
+        onClick: () => settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.compactModelTextures, !mapSettings.value.compactModelTextures, { reason: 'foxhole-war-nx:compact-model-textures' }),
+    },
+    {
+        type: 'checkbox',
         label: 'Map Model LOD',
         icon: 'ph:cube',
         checked: mapSettings.value.modelLod,
