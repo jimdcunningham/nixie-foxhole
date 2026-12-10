@@ -42,7 +42,7 @@ export async function createSpatialModelExporter(options) {
     const policy = resolveSpatialExportPolicy(config, catalog, { only: only.length ? only : undefined, geometryProfile: option('geometry-profile') });
     const categories = args.flatMap((arg, index) => arg.startsWith('--category=') ? arg.slice(11).split(',')
         : arg === '--category' ? (args[index + 1] ?? '').split(',') : []).map(value => value.trim().toLowerCase()).filter(Boolean);
-    const { geometryProfile } = policy;
+    const { geometryProfile, maxTextureSize } = policy;
     const targets = policy.targets.filter(id => !categories.length || categories.includes(catalog.assets.find(asset => asset.id === id).categoryId));
     if (policy.skipped.length) console.log(`Skipping spatial assets outside the intact asset allowlist: ${policy.skipped.join(', ')}`);
     if (config.unitsPerMetre !== 32 || ![512, 1024].includes(config.maxTextureSize)) throw new Error('Invalid authored spatial export profile');
@@ -69,7 +69,7 @@ export async function createSpatialModelExporter(options) {
     const dependencies = new SpatialDependencies(sourceRoot);
     const pipelineSha256 = createHash('sha256');
     for (const path of sourceFiles) pipelineSha256.update(await readFile(path));
-    const sharedOptions = { dependencies, settings: { geometryProfile, maxTextureSize: config.maxTextureSize,
+    const sharedOptions = { dependencies, settings: { geometryProfile, maxTextureSize,
         webpQuality: config.webpQuality, versions, pipelineSha256: pipelineSha256.digest('hex') } };
     const canonicalPublications = new Map();
     const availableSharedParts = options.sharedParts ?? {};
@@ -124,7 +124,7 @@ export async function createSpatialModelExporter(options) {
         await writeJsonAtomic(preparedPath, prepared.document);
         if (!args.includes('--repack-existing')) await run(blender, ['--background', '--threads', '2', '--python-exit-code', '1', '--python',
             resolve(foxwatchRoot, 'blender/export_scene_model.py'), '--', '--foxwatch-root', foxwatchRoot, '--asset-root', sourceRoot,
-            '--scene', preparedPath, '--slice', slice, ...(canonical ? ['--canonical-part'] : []), '--max-texture-size', String(config.maxTextureSize), '--output', path, '--temp-dir', temporaryRoot]);
+            '--scene', preparedPath, '--slice', slice, ...(canonical ? ['--canonical-part'] : []), '--max-texture-size', String(maxTextureSize), '--output', path, '--temp-dir', temporaryRoot]);
         return { bytes: await readFile(path), exported: JSON.parse(await readFile(`${path}.json`, 'utf8')) };
     }
     async function publish(id, asset, scenePath, raw, groundReference, assembly) {
@@ -157,7 +157,7 @@ export async function createSpatialModelExporter(options) {
         for (const [index, view] of (document.bufferViews ?? []).entries()) {
             let content = binary.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength);
             if (imageViews.has(index)) {
-                content = await sharp(content).resize(config.maxTextureSize, config.maxTextureSize, { fit: 'inside', withoutEnlargement: true }).webp({ quality: config.webpQuality, alphaQuality: 100, effort: 6 }).toBuffer();
+                content = await sharp(content).resize(maxTextureSize, maxTextureSize, { fit: 'inside', withoutEnlargement: true }).webp({ quality: config.webpQuality, alphaQuality: 100, effort: 6 }).toBuffer();
                 imageViews.get(index).mimeType = 'image/webp';
             }
             const padding = Buffer.alloc((4 - length % 4) % 4);
@@ -203,7 +203,7 @@ export async function createSpatialModelExporter(options) {
             ...(compression.compactVertexOptimization ? { sourceTriangles: exported.triangles, compactVertexOptimization: compression.compactVertexOptimization } : {}),
             bytes: glb.length, sha256: createHash('sha256').update(glb).digest('hex'),
             source: { sceneSha256: createHash('sha256').update(await readFile(scenePath)).digest('hex'), unitsPerMetre: 32,
-                maxTextureSize: config.maxTextureSize, webpQuality: config.webpQuality } };
+                maxTextureSize, webpQuality: config.webpQuality } };
     }
     // The coordinator runs this once before starting workers. Its promise map coalesces
     // repeated sources across the selected hosts without parallel Blender exports.
@@ -299,7 +299,7 @@ export async function createSpatialModelExporter(options) {
             inputs.push({ path, hash: createHash('sha256').update(await readFile(path)).digest('hex') });
         }
         const settings = { geometryProfile, unitsPerMetre: config.unitsPerMetre,
-            maxTextureSize: config.maxTextureSize, webpQuality: config.webpQuality, includeUpgrades: config.includeUpgrades,
+            maxTextureSize, webpQuality: config.webpQuality, includeUpgrades: config.includeUpgrades,
             grounded: !!(config.groundAllVehicles && asset.isVehicle || config.groundedVehicles?.includes(id)), groundReference: config.placementGroundReferences?.[id],
             codeName: asset.codeName, upgrades, repack };
         const identity = cache.identity(id, inputs, settings, outputIds.map(outputId => resolve(outputRoot, spatialModelPath(asset, outputId))));

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 
 export const APPROVED_SPATIAL_GEOMETRY_PROFILE = 'curved50-compact16';
-const profiles = ['lossless', 'precision16', APPROVED_SPATIAL_GEOMETRY_PROFILE];
+export const CONSERVATIVE_SPATIAL_GEOMETRY_PROFILE = 'conservative-256';
+const profiles = ['lossless', 'precision16', APPROVED_SPATIAL_GEOMETRY_PROFILE, CONSERVATIVE_SPATIAL_GEOMETRY_PROFILE];
 
 export function resolveSpatialExportPolicy(config, catalog, { only, geometryProfile } = {}) {
     assert.equal(config.schemaVersion, 1);
@@ -20,7 +21,9 @@ export function resolveSpatialExportPolicy(config, catalog, { only, geometryProf
     const selectedProfile = geometryProfile ?? config.geometryProfile ?? APPROVED_SPATIAL_GEOMETRY_PROFILE;
     assert.ok(profiles.includes(selectedProfile), `Unknown geometry profile: ${selectedProfile}`);
     const requested = only?.map(id => id.trim().toLowerCase()).filter(Boolean);
-    return { geometryProfile: selectedProfile, allowedIds: new Set(ids),
+    return { geometryProfile: selectedProfile,
+        maxTextureSize: selectedProfile === CONSERVATIVE_SPATIAL_GEOMETRY_PROFILE ? 256 : config.maxTextureSize,
+        allowedIds: new Set(ids),
         targets: ids.filter(id => !requested || requested.includes(id)),
         skipped: requested?.filter(id => !ids.includes(id)) ?? [] };
 }

@@ -1,3 +1,4 @@
+import { APPROVED_SPATIAL_GEOMETRY_PROFILE, CONSERVATIVE_SPATIAL_GEOMETRY_PROFILE } from './spatial-export-policy.mjs';
 /** Private FoxWatch geometry packing helpers, mirrored locally for bounded experiments. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -571,7 +572,7 @@ function compactVertexVectors(model) {
 
 /** Opt-in packing for a baked, embedded, uncompressed static glTF. */
 export async function optimizeSpatialGeometry(document, binary, profile = 'precision16') {
-    assert.ok(['precision16', 'curved50-compact16'].includes(profile), `Unknown geometry profile: ${profile}`);
+    assert.ok(['precision16', APPROVED_SPATIAL_GEOMETRY_PROFILE, CONSERVATIVE_SPATIAL_GEOMETRY_PROFILE].includes(profile), `Unknown geometry profile: ${profile}`);
     assert.ok(!document.skins?.length && !document.animations?.length, 'Precision packing requires a baked static model.');
     assert.ok(document.buffers?.length === 1 && !document.buffers[0].uri, 'Precision packing requires one embedded input buffer.');
     const views = document.bufferViews.map(view => {
@@ -581,9 +582,10 @@ export async function optimizeSpatialGeometry(document, binary, profile = 'preci
             && start + view.byteLength <= binary.length, 'Input view is outside its embedded buffer.');
         return Buffer.from(binary.subarray(start, start + view.byteLength));
     });
-    const compact = profile === 'curved50-compact16';
+    const compact = profile !== 'precision16';
     const model = optimize({ doc: document, views }, { positionBits: 16, vectorBits: 12, uvBits: 16,
-        ...(compact ? { simplify: 0.5, protectCurves: true, attributeWeight: 1 } : {}) });
+        ...(compact ? { simplify: 0.5, protectCurves: true, attributeWeight: 1,
+            error: profile === CONSERVATIVE_SPATIAL_GEOMETRY_PROFILE ? 0.006 : 0.001 } : {}) });
     const compactVertexOptimization = compact ? compactVertexVectors(model) : undefined;
     const bytes = pack(model);
     const jsonLength = bytes.readUInt32LE(12);

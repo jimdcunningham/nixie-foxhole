@@ -8,7 +8,8 @@
   "includeUpgrades": true,
   "groundedVehicles": [],
   "categoryIds": [],
-  "geometryProfile": "curved50-compact16",
+  "geometryProfile": "conservative-256",
+  "gpuTextureProfile": "color-etc1s",
   "assetSelection": "catalog",
   "groundAllVehicles": true
 }

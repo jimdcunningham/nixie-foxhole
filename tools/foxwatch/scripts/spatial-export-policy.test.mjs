@@ -17,6 +17,15 @@ test('default packing is the approved profile and --only narrows the explicit al
     assert.equal(resolveSpatialExportPolicy(config, catalog, { geometryProfile: 'lossless' }).geometryProfile, 'lossless');
 });
 
+test('conservative geometry caps active model textures at 256 px and opts into ETC1S companions', () => {
+    const authored = JSON.parse(readFileSync(new URL('../asset-overrides/spatial-models.json', import.meta.url)));
+    const policy = resolveSpatialExportPolicy(authored, catalog);
+    assert.equal(policy.geometryProfile, 'conservative-256');
+    assert.equal(policy.maxTextureSize, 256);
+    assert.equal(authored.gpuTextureProfile, 'color-etc1s');
+    assert.equal(resolveSpatialExportPolicy(authored, catalog, { geometryProfile: 'curved50-compact16' }).maxTextureSize, 512);
+});
+
 test('out-of-scope assets, destroyed/breached IDs and unknown profiles cannot enter the export', () => {
     for (const id of ['ship', 'refinerydestroyed', 'refinerybreached', 'unknown']) {
         assert.throws(() => resolveSpatialExportPolicy({ ...config, assets: [id] }, catalog));
