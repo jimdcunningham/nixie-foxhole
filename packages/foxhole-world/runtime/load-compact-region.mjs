@@ -98,7 +98,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
  const weatherMaterial=m=>{for(const [key,value]of Object.entries(weatherTextures))if(key in m.textures)m.textures[key]=value;weatherMaterials.push(m);m.data.surfaceWeather=[0,0,0,0];return m;};
  let terrainOverlays={rdz:false,topo:false};
  let retirement,refinement,streamRetirements=[];let resolveDisposal,rejectDisposal;const disposal=new Promise((resolve,reject)=>{resolveDisposal=resolve;rejectDisposal=reject;});void disposal.catch(()=>{});
- let sample,sampleWater,sourceWaterMaxHeight,releasePreparation,releaseEnvironmentPreparation,roadCacheReady;
+ let sample,sampleWater,sourceWaterMaxHeight,releasePreparation,releaseEnvironmentPreparation;
  let nativeGroundTerrain, nativeGroundWater;
  function terrainGeometry(parsed){const p=parsed.view(0),n=parsed.view(1),indices=parsed.view(2),uv=new Float32Array(p.length/3*2);for(let i=0;i<p.length/3;i++){uv[i*2]=(p[i*3]+WIDTH/2)/WIDTH;uv[i*2+1]=(HEIGHT/2-p[i*3+2])/HEIGHT;}return geo(new Geometry3D({positions:p,normals:n,indices,uvs:uv,quantizeNormals:false}));}
  // Progressive publication is independent of camera-driven residency. Retain
@@ -348,7 +348,10 @@ async function loadRoads(seamsReady,ctx){
   const texture=solidMap?async()=>undefined:ctx.texture;
   roads=new Container3D({label:'Roads'});roads.visible=false;ctx.root.addChild(roads);targets.roads=[ctx.root];
   const decalRoot=new Container3D({label:'Native Road Decals'});roads.addChild(decalRoot);
-  const meta=await json(region+'/roads/render.json'),cached=await roadCacheReady;
+  // Every cached road and shoulder view references the same packed buffer.
+  // Keep it local to assembly so only the finished geometry survives the load.
+  const [meta,bytes]=await completeLoadTasks([json(region+'/roads/render.json'),provider.readRoadAssembly()]);
+  const cached=bytes?unpackRoadAssembly(bytes):null;
   const [vb,ib]=cached?[]:await Promise.all([zipped(region+'/roads/render-vertices.bin.gz'),zipped(region+'/roads/render-indices.bin.gz')]);
   const verts=cached?null:new Float32Array(vb),ix=cached?null:new Uint32Array(ib),materials=new Map();
   for(const[key,d]of Object.entries(meta.materials)){
@@ -465,7 +468,7 @@ async function loadRoads(seamsReady,ctx){
    weather:{needed:()=>false,load:solidMap?async()=>{}:weather},
    bridges:{needed:()=>false,load:taskSignal=>models('bridges',taskSignal,true),unload:()=>modelGroups.get('bridges')?.dispose?.()},
    ...Object.fromEntries(worldModelLayers.map(key=>[key,{needed:f=>enabled(f,key),load:taskSignal=>streamModels(key,taskSignal),unload:()=>retireModels(key)}])),
-   roads:{needed:f=>enabled(f,'roads'),dependencies:['weather','bridges'],load:async taskSignal=>{const ctx=taskContext(taskSignal,'Transport');try{roadCacheReady=provider.readRoadAssembly().then(bytes=>bytes?unpackRoadAssembly(bytes):null);await loadRoads(modelGroups.get('bridges').world.bridgeRoadSeams,ctx);taskSignal.throwIfAborted();framePreparation?.prepare();refresh();retireRoads=()=>{targets.roads=[];roadShoulders.clear?.();ctx.rollback();};}catch(error){targets.roads=[];roadShoulders.parts=[];ctx.rollback();throw error;}},unload:()=>{retireRoads?.();retireRoads=null;}},
+   roads:{needed:f=>enabled(f,'roads'),dependencies:['weather','bridges'],load:async taskSignal=>{const ctx=taskContext(taskSignal,'Transport');try{await loadRoads(modelGroups.get('bridges').world.bridgeRoadSeams,ctx);taskSignal.throwIfAborted();framePreparation?.prepare();refresh();retireRoads=()=>{targets.roads=[];roadShoulders.clear?.();ctx.rollback();};}catch(error){targets.roads=[];roadShoulders.parts=[];ctx.rollback();throw error;}},unload:()=>{retireRoads?.();retireRoads=null;}},
    decals:{needed:f=>!solidMap&&enabled(f,'decals'),dependencies:['weather','bridges'],load:async taskSignal=>{const ctx=taskContext(taskSignal,'Surface Decals');let detail;try{detail=await loadDetails('decals',taskSignal,{decals:true,puddles:false,effects:false});await loadRoadDecals({region,...ctx,root:ctx.root,terrain:sample,hexBit,weatherSurfaceBit,weatherMaterial,groundBit:excavationMask.bit,bridgeRoadSeams:modelGroups.get('bridges').world.bridgeRoadSeams,includeRails:false});taskSignal.throwIfAborted();targets.decals=[ctx.root];framePreparation?.prepare();refresh();retireDecals=()=>{detail?.dispose();targets.decals=[];ctx.rollback();};}catch(error){detail?.dispose();targets.decals=[];ctx.rollback();throw error;}},unload:()=>{retireDecals?.();retireDecals=null;}},
    puddles:{needed:f=>!solidMap&&enabled(f,'puddles'),dependencies:['weather'],load:taskSignal=>loadDetails('puddles',taskSignal,{decals:false,puddles:true,effects:false}),unload:()=>detailGroups.get('puddles')?.dispose()},
    ...Object.fromEntries(effectLayers.map(category=>[category+'Effects',{needed:f=>!solidMap&&enabled(f,'effects')&&enabled(f,category),load:taskSignal=>loadDetails(category+'Effects',taskSignal,{decals:false,puddles:false,effects:true},category),unload:()=>detailGroups.get(category+'Effects')?.dispose()}])),

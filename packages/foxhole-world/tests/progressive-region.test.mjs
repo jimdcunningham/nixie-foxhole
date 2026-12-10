@@ -31,7 +31,7 @@ import {createRegionLayerVisibility} from '../runtime/region-layer-visibility.mj
 const deferred=()=>{let resolve;const promise=new Promise(done=>{resolve=done;});return{promise,resolve};};
 const source=readFileSync(new URL('../runtime/load-compact-region.mjs',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export async function','async function')+'\nloadCompactRegion;';
 
-function fixture(progressive,layers,{adaptiveStreaming=progressive,modelLod=adaptiveStreaming,terrainLod=adaptiveStreaming,adaptiveTextures=false,waterGeometry=false,previewTerrain=false,prebuiltMap=false,deferTerrainDetail=false,homeRegion=false,deferEnvironment=false,deferCatalog=false,failModels=false,disposalGates=null,containedSurface=false}={}){
+function fixture(progressive,layers,{adaptiveStreaming=progressive,modelLod=adaptiveStreaming,terrainLod=adaptiveStreaming,adaptiveTextures=false,waterGeometry=false,previewTerrain=false,prebuiltMap=false,deferTerrainDetail=false,homeRegion=false,deferEnvironment=false,deferCatalog=false,failModels=false,disposalGates=null,containedSurface=false,readRoadAssembly=async()=>({}),unpackRoadAssembly=()=>({chunks:[]})}={}){
  const containedMaterials=[];const catalogGate=deferred();let catalogRequests=0,catalogDisposed=0;
  const surface=deferred(),models=deferred(),visible=deferred(),layout=deferred(),previewShown=deferred(),environmentGate=deferred(),environmentStarted=deferred(),states=[],progressEvents=[],requests=[],detailRequests=[],modelRequests=[],modelPolicies=[],terrainPolicies=[],texturePolicies=[],stageNames=[],updates={model:0,terrain:0,textures:0};let partial,root,terrainPass,firstVisibleRequests,disposed=0,finished=0;
  class Container {
@@ -47,7 +47,7 @@ function fixture(progressive,layers,{adaptiveStreaming=progressive,modelLod=adap
  class Pass {constructor(){this.visible=true;}destroy(){}}
  class Terrain extends Pass {whenDisposed(){return disposalGates?.terrain.promise||Promise.resolve();}constructor(){super();terrainPass=this;this.planning=createTerrainPlanningOverlays();if(previewTerrain)this.loadProgressive=async(_region,geometry,options,{onPreview})=>{this.current={geometry,qualityCap:128};onPreview();previewShown.resolve();await surface.promise;options.signal.throwIfAborted();this.current={geometry,qualityCap:Infinity};};}setPlanningOverlays(options,state){return this.planning.set(options,state);}destroy(){this.planning.destroy();}async load(_region,geometry,options){texturePolicies.push({descriptor:!!options.terrainDescriptor,pool:!!options.texturePool});options.status('Loading terrain textures');await surface.promise;this.current={geometry};}updateQuality(){updates.textures++;}}
  class Shoulders extends Pass {constructor(){super();this.summary={sourceTriangles:0};}async prepare(){}finish(){}}
- const provider={terrainDescriptor:()=>({}),metrics:{},json:async path=>{requests.push(path);return path.endsWith('roads/tour-source.json')?{curves:[{id:'road',mesh:'road',points:[[0,8,0],[400,8,0]]}]}:path.endsWith('terrain.json')?{min:[0,8,0],max:[1,8,1],components:[{name:'fixture',size:2,offset:0}]}:path.endsWith('world.json')?{prototypes:[{name:'House',file:'house.gltf',kind:'building',category:'building',placements:[{actor:'house',matrix:[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}]}]}:path.endsWith('flags.json')?[]:path.endsWith('roads/render.json')?{materials:{},chunks:[]}:{};},binary:async path=>{requests.push(path);return path.endsWith('terrain.bin')?new Float32Array([0,8,0,1,8,0,0,8,1,1,8,1]).buffer:path;},zipped:async()=>new ArrayBuffer(0),texture:async()=>({}),environment:async()=>{environmentStarted.resolve();if(deferEnvironment)await environmentGate.promise;return {};},readRoadAssembly:async()=>({}),writeRoadAssembly:async()=>{},stage(name){stageNames.push(name);},report(){},url:path=>path,trackExternalAsset(){},async measure(_name,fn){return fn();},finish(){finished++;return{readyMs:100};},whenDisposed(){return disposalGates?.provider.promise||Promise.resolve();},destroy(){disposed++;}};
+ const provider={terrainDescriptor:()=>({}),metrics:{},json:async path=>{requests.push(path);return path.endsWith('roads/tour-source.json')?{curves:[{id:'road',mesh:'road',points:[[0,8,0],[400,8,0]]}]}:path.endsWith('terrain.json')?{min:[0,8,0],max:[1,8,1],components:[{name:'fixture',size:2,offset:0}]}:path.endsWith('world.json')?{prototypes:[{name:'House',file:'house.gltf',kind:'building',category:'building',placements:[{actor:'house',matrix:[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}]}]}:path.endsWith('flags.json')?[]:path.endsWith('roads/render.json')?{materials:{},chunks:[]}:{};},binary:async path=>{requests.push(path);return path.endsWith('terrain.bin')?new Float32Array([0,8,0,1,8,0,0,8,1,1,8,1]).buffer:path;},zipped:async()=>new ArrayBuffer(0),texture:async()=>({}),environment:async()=>{environmentStarted.resolve();if(deferEnvironment)await environmentGate.promise;return {};},readRoadAssembly,writeRoadAssembly:async()=>{},stage(name){stageNames.push(name);},report(){},url:path=>path,trackExternalAsset(){},async measure(_name,fn){return fn();},finish(){finished++;return{readyMs:100};},whenDisposed(){return disposalGates?.provider.promise||Promise.resolve();},destroy(){disposed++;}};
  if(prebuiltMap){provider.previewTerrain=async()=>{requests.push('prebuilt mesh');return 'preview.glb';};provider.texture=async path=>{requests.push(path);return {};};}
  const load=runInNewContext(source,{createFireStaticResolver,createFireStaticMaterial,createRockSnowBlendResolver,createContainedWaterResolver,createTerrainMapImageSource,prepareAtlasRetirement:()=>{},prepareWaterSurfaceDepth,prepareVegetationWindShadows,createVegetationWind,normalizeWorldModelLayers,worldModelLayers,waterSurfaceSampler,regionGroundHeightRange,sampleRegionTopSurface,modelCells,createModelCellStream,RoadTour,buildRoadNetwork,buildClearanceSampler,performance,AbortController,AbortSignal,DOMException,Float64Array,Float32Array,Uint32Array,ArrayBuffer,Map,Set,Math,Promise,
   createNativeWaterMaterial:async({extraBits})=>({material:new Material({extraBits})}),createCompactProvider:async()=>provider,Container3D:Container,Geometry3D:Geometry,Material3D:Material,Mesh3D:Mesh,
@@ -55,7 +55,7 @@ function fixture(progressive,layers,{adaptiveStreaming=progressive,modelLod=adap
   catalogLightBudgetFor,effectLayers,setRegionFrustumCulling,createWorldActorVisibility,buildTerrainPreview,terrainTexturePoolFor:()=>({}),createChunkedTerrainLod:options=>{terrainPolicies.push(options.adaptive);const chunks=createChunkedTerrainLod(options),update=chunks.update.bind(chunks);chunks.update=(...args)=>{updates.terrain++;return update(...args);};return chunks;},createRegionRevealQueue,createRegionLayerVisibility,completeLoadTasks,createLayerDemand,craneSpawnPlacements:()=>[],catalogBindingFor:()=>null,loadRailGeometry:async()=>({}),
   createRegionFramePreparation:()=>({frame:new Float32Array([0,0,32,0]),prepare(){}}),framedMaterialBits:bits=>bits,
   parseGlb:path=>({json:{accessors:[{max:[1,8,1]}]},view:index=>index===2?new Uint32Array(path.includes('water')&&!waterGeometry?[]:[0,1,2]):new Float32Array([0,0,0,1,0,0,0,0,1])}),WIDTH:2184,HEIGHT:1890,heightSampler:()=>()=>8,
-  packWeatherSurfaceTextures:()=>({destroy(){}}),unpackRoadAssembly:()=>({chunks:[]}),packRoadAssembly:()=>new Uint8Array(),
+  packWeatherSurfaceTextures:()=>({destroy(){}}),unpackRoadAssembly,packRoadAssembly:()=>new Uint8Array(),
   buildRegionShell:homeRegion?buildHexShell:()=>({positions:new Float32Array(),normals:new Float32Array(),indices:new Uint32Array()}),shellDepthBit:{name:"shell"},REGION_SHELL_COLOR:0x191919,weatherSurfaceBit:{name:"weather"},
   prepareRegionEnvironment:()=>()=>{},prepareFirstFrameMaterials:()=>()=>{},renderedModelGeometries,readWorldCatalog:async()=>({}),
   loadWorldModels:async({root:modelsRoot,onLayout,signal,categories,optimize,progressive:publication,prepareMaterials})=>{if(containedSurface&&categories?.includes("structures")){const source=retainContainedWaterMaterials({materials:[{}]},{materials:[{extras:{foxholeMaterialFamily:"puddles",foxholeMaterialSource:"War/Water.uasset"},pbrMetallicRoughness:{baseColorFactor:[.01,.01,.01,.9],roughnessFactor:.1}}]});const overrides=await prepareMaterials(source);containedMaterials.push([...overrides.values()][0].material);}modelPolicies.push({optimize,publication});modelRequests.push(categories||['bridges']);const world={layers:Object.fromEntries((categories||['infrastructure']).map(key=>[key,new Container()])),counts:{failed:[],lodFailures:[]},owned:[],sites:[],catalogPlacements:[],cranePlacements:[],bridgeRoadSeams:{},setWarState(state){states.push(state);return true;},actorVisible:()=>true,lod:{update(){updates.model++;}},dispose(){}};for(const layer of Object.values(world.layers))modelsRoot.addChild(layer);onLayout(world);layout.resolve();await models.promise;signal.throwIfAborted();if(failModels)throw Error("native fixture failed");return world;},
@@ -141,6 +141,26 @@ test('disabling a late layer drains its tasks before stopping workers and can be
  scene.setLayers({...terrainWater,building:true});await f.layout.promise;const count=f.finished;scene.setLayers(terrainWater);
  let idle=false;const drained=scene.whenLayersReady().then(()=>idle=true);await new Promise(resolve=>setTimeout(resolve,0));assert.equal(idle,false);assert.equal(f.finished,count,'workers cannot stop while cancelled consumers are still draining');
  f.models.resolve();await drained;assert.equal(scene.root.children.some(c=>c.label==='World building'),false);scene.setLayers({...terrainWater,building:true});await scene.whenLayersReady();assert.equal(f.modelRequests.length,2);scene.destroy();
+});
+
+test('resident transport releases the packed road assembly while finished roads are live',{skip:!globalThis.gc},async()=>{
+ let weak;
+ const f=fixture(true,{...terrainWater,roads:true},{
+  adaptiveStreaming:false,
+  readRoadAssembly:async()=>{
+   const bytes=new ArrayBuffer(1024*1024);
+   weak=new WeakRef(bytes);return bytes;
+  },
+  // Like the production unpacker, these views borrow the whole cache body.
+  unpackRoadAssembly:bytes=>({chunks:[],view:new Float32Array(bytes)}),
+ });
+ f.models.resolve();f.surface.resolve();const scene=await f.pending;
+ try{
+  assert.ok(weak);
+  for(let i=0;i<5;i++){await new Promise(resolve=>setImmediate(resolve));globalThis.gc();}
+  assert.equal(weak.deref(),undefined);
+  assert.ok(scene.root.children.some(child=>child.label==='Transport'&&!child.destroyed));
+ }finally{scene.destroy();await scene.whenDisposed();}
 });
 
 test('road tour metadata loads on demand without enabling road or model layers',async()=>{
