@@ -307,6 +307,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
   try{taskSignal.throwIfAborted();const manifest=bridgesOnly?undefined:await catalog();
    const visibilityData=await metadata();initializeActorVisibility(visibilityData);
    group.world=await loadWorldModels({solidMap,flagSurfacePass:true,region,json:async id=>{taskSignal.throwIfAborted();const value=await modelJson(id);taskSignal.throwIfAborted();return value;},status,root:ctx.root,assetUrl:provider.url,loadModel:ctx.model,signal:taskSignal,batchLayout:'category',catalogResourceFields:true,catalog:manifest,worldData:cellData||await metadata(),visibilityData,actorVisibility:sharedActorVisibility,categories:bridgesOnly?undefined:[category],bridgesOnly,progressive,optimize:modelLod,vegetationDensity,vegetationShadows,windMaterials,prepareMaterials,priorityPosition,
+    spatialBatches:!cellData,
     publishBatch:build=>publishStaticBatch(()=>{taskSignal.throwIfAborted();return build();}),
     clipCrossing:clipping&&initialComplete&&cellData?clipStreamedModel:undefined,
     onLayout(world){

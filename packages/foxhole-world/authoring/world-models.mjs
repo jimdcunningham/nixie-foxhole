@@ -28,7 +28,9 @@ import{isWaterStencil}from'./water-stencil.mjs';
 function geometry(v,indices,keepColors=true){const positions=new Float32Array(v.length*3),normals=new Float32Array(v.length*3),uvs=new Float32Array(v.length*2),colors=keepColors?new Float32Array(v.length*4):undefined;for(let i=0;i<v.length;i++){const p=v[i];for(let j=0;j<3;j++){positions[i*3+j]=p[j];normals[i*3+j]=p[j+3];}uvs[i*2]=p[6];uvs[i*2+1]=p[7];if(colors)for(let j=0;j<4;j++)colors[i*4+j]=p[j+12];}return new Geometry3D({positions,normals,uvs,...(colors?{colors}:{}),indices,quantizeNormals:false});}
 export {attributeReader} from './geometry-attributes.mjs';
 
-export async function loadWorldModels({region,json,status,root,solidMap=false,flagTexture,teamAt,batchLayout='category',assetUrl=url=>url,loadModel=url=>Assets.load(url),signal,concurrency=24,catalogResourceFields=false,catalog,progressive=false,optimize=true,vegetationDensity='full',vegetationShadows=true,windMaterials,prepareMaterials,priorityPosition,onLayout=()=>{},publishBatch=build=>build(),categories,bridgesOnly=false,worldData,visibilityData,actorVisibility:sharedActorVisibility,flagSurfacePass=false,clipCrossing}){
+const spatialLayers=new Set(['trees','vegetation','rocks','structures']);
+const cellSize=300,batchLimit=512;
+export async function loadWorldModels({region,json,status,root,solidMap=false,flagTexture,teamAt,batchLayout='category',spatialBatches=true,assetUrl=url=>url,loadModel=url=>Assets.load(url),signal,concurrency=24,catalogResourceFields=false,catalog,progressive=false,optimize=true,vegetationDensity='full',vegetationShadows=true,windMaterials,prepareMaterials,priorityPosition,onLayout=()=>{},publishBatch=build=>build(),categories,bridgesOnly=false,worldData,visibilityData,actorVisibility:sharedActorVisibility,flagSurfacePass=false,clipCrossing}){
  const [data,lodManifest,nightManifest]=await Promise.all([Promise.resolve(worldData||json(`${region}/world.json`)).then(normalizeWorldModelLayers),!optimize||new URLSearchParams(location.search).has("atlasBake")?Promise.resolve({assets:{}}):json(`${region}/lod-manifest.json`),json(`${region}/night-materials.json`)]),layers={};for(const k of worldModelLayers){layers[k]=new Container3D({label:k});root.addChild(layers[k]);}
  // Legacy component and rock exports mark embedded foliage opaque and use an
  // RGB-only copy of its albedo. Reuse alpha from an explicitly masked native
@@ -91,9 +93,44 @@ export async function loadWorldModels({region,json,status,root,solidMap=false,fl
  if(prepareMaterials)for(const [original,replacement]of await prepareMaterials(source,p))overrides.set(original,replacement);
  let parts=flatten(source,p,overrides.size?overrides:null);if(windMaterials){const lease=windMaterials.acquire(p,parts);windLeases.push(lease);parts=lease.parts;}counts.resources++;return parts;})();partsCache.set(key,promise);return promise;}
  async function lodsFor(p,base){const entry=lodManifest.assets[p.file];if(!entry||p.kind==='building'||!['vegetation','trees','structures','rocks'].includes(p.category))return null;const key=p.file+JSON.stringify(p.anchor||null)+!!(eligibleNightPrototype(p.name)&&nightManifest.assets[p.file]);if(lodCache.has(key))return lodCache.get(key);const promise=(async()=>{try{const materialMap=new Map(base.map(part=>[part.materialName,part.material])),levels=[];for(const level of entry.levels){const source=await loadModel(assetUrl(level.file));sources.push({source,url:assetUrl(level.file)});const parts=flatten(source,p,materialMap);if(parts.some(part=>!materialMap.has(part.materialName)))throw Error('LOD material cannot be matched to native full-detail material');levels.push(parts);counts.lodResources++;}return levels;}catch(e){counts.lodFailures.push({name:p.name,error:String(e)});return null;}})();lodCache.set(key,promise);return promise;}
- let lastPublish=0;
- async function flushBuckets(all=false){for(const [key,slots]of pendingSlots){while(slots.length&&(all||slots.length>=512)){const [category,level]=key.split(':');await addBatch(slots.splice(0,progressive?512:slots.length),category,category+' LOD'+level,+level);}}}
- async function collect(slots,category,level,label){if(!slots.length)return;if(batchLayout==='prototype'){await addBatch(slots,category,label,level);return;}const key=category+':'+level;if(!pendingSlots.has(key))pendingSlots.set(key,[]);const bucket=pendingSlots.get(key);for(const slot of slots)bucket.push(slot);if(progressive){await flushBuckets();if(performance.now()-lastPublish>50){lastPublish=performance.now();await flushBuckets(true);}}}
+ let lastPublish=performance.now();
+ function publishBucket(bucket){
+  const {key,category,level,slots}=bucket;
+  const batch=progressive&&slots.length>batchLimit?slots.splice(0,batchLimit):slots;
+  if(batch===slots)pendingSlots.delete(key);
+  lastPublish=performance.now();
+  return addBatch(batch,category,category+' LOD'+level,level);
+ }
+ async function flushBuckets(all=false){
+  for(const bucket of pendingSlots.values()){
+   while(pendingSlots.get(bucket.key)===bucket&&(all||bucket.slots.length>=batchLimit))await publishBucket(bucket);
+  }
+  // Let sparse cells fill across prototypes. A progress tick reveals at most
+  // one substantial partial batch, using the chosen bucket's own layer and LOD.
+  if(all||performance.now()-lastPublish<50)return;
+  let largest;
+  for(const bucket of pendingSlots.values()){
+   if(bucket.spatial&&bucket.slots.length<64)continue;
+   if(!largest||bucket.slots.length>largest.slots.length)largest=bucket;
+  }
+  if(largest)await publishBucket(largest);
+ }
+ async function collect(slots,category,level,label){
+  if(!slots.length)return;
+  if(batchLayout==='prototype'){await addBatch(slots,category,label,level);return;}
+  const prefix=category+':'+level,group=progressive&&spatialBatches&&spatialLayers.has(category);
+  for(const slot of slots){
+   // Only opaque/cutout scenery can change order. Clipped parts have an
+   // identity draw matrix, so group by the original placement on the XZ plane.
+   const spatial=group&&slot.material.alphaMode!=='blend'&&slot.material._passBit!==RenderPassBit.BLENDED_REFRACTION;
+   const m=slot.row.matrix;
+   const key=spatial?prefix+':'+Math.floor(m[12]/cellSize)+','+Math.floor(m[14]/cellSize):prefix;
+   let bucket=pendingSlots.get(key);
+   if(!bucket)pendingSlots.set(key,bucket={key,category,level,spatial,slots:[]});
+   bucket.slots.push(slot);
+  }
+  if(progressive)await flushBuckets();
+ }
  const variants=new Map();let flagGeneration=0;async function flags(teamOverride='live'){
   const generation=++flagGeneration;
   for(const s of flagSlots){const team=teamOverride==='live'?s.team:teamOverride;
