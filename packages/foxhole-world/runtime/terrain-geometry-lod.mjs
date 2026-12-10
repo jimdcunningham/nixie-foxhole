@@ -15,8 +15,15 @@ export function terrainGeometryStep(camera,bounds,spacing=1){
 /** Preserve component transforms, the final row/column and native fine topology. */
 export async function buildTerrainLod(meta,source,step,{signal,yieldWork=yieldTask,repeatGrid=false,onComponent}={}){
  if(!TERRAIN_GEOMETRY_STEPS.includes(step))throw Error('Invalid terrain geometry step');
- let vertices=0,triangles=0;
- for(const c of meta.components){if(!Number.isInteger(c.size)||c.size<2||c.offset<0||(c.offset+c.size*c.size)*3>source.length)throw Error('Invalid terrain component');const n=axisFor(c.size,step).length;vertices+=n*n+(step>1?8*n:0);triangles+=2*(n-1)**2+(step>1?8*(n-1):0);}
+ let vertices=0,triangles=0,packedPositions=step===1&&source instanceof Float32Array;
+ for(const c of meta.components){
+  if(!Number.isInteger(c.size)||c.size<2||c.offset<0||(c.offset+c.size*c.size)*3>source.length)throw Error('Invalid terrain component');
+  packedPositions&&=c.offset===vertices;
+  const n=axisFor(c.size,step).length;vertices+=n*n+(step>1?8*n:0);triangles+=2*(n-1)**2+(step>1?8*(n-1):0);
+ }
+ // In source order, the full-detail render geometry and height sampler can
+ // read the same positions. Reordered chunks and meshes with skirts copy.
+ packedPositions&&=source.length===vertices*3;
  // Identically sized landscapes repeat the same topology. WebGPU can address
  // runs of these grids with baseVertex, using one 16-bit index template.
  const firstSize=meta.components[0]?.size;
@@ -24,12 +31,12 @@ export async function buildTerrainLod(meta,source,step,{signal,yieldWork=yieldTa
  const indices=repeat
   ?new Uint16Array(Math.min(meta.components.length,Math.floor(65536/(firstSize*firstSize)))*6*(firstSize-1)**2)
   :new Uint32Array(triangles*3);
- const positions=new Float32Array(vertices*3),normals=new Float32Array(vertices*3);let vo=0,io=0,slice=performance.now();
+ const positions=packedPositions?source:new Float32Array(vertices*3),normals=new Float32Array(vertices*3);let vo=0,io=0,slice=performance.now();
  for(const c of meta.components){
   signal?.throwIfAborted();const axis=axisFor(c.size,step),n=axis.length,base=vo;
   const at=(x,y,k)=>source[(c.offset+y*c.size+x)*3+k];
   for(const y of axis)for(const x of axis){
-   const p=vo++*3;for(let k=0;k<3;k++)positions[p+k]=at(x,y,k);
+   const p=vo++*3;if(!packedPositions)for(let k=0;k<3;k++)positions[p+k]=at(x,y,k);
    const x0=Math.max(0,x-1),x1=Math.min(c.size-1,x+1),y0=Math.max(0,y-1),y1=Math.min(c.size-1,y+1);
    const ux=at(x1,y,0)-at(x0,y,0),uy=at(x1,y,1)-at(x0,y,1),uz=at(x1,y,2)-at(x0,y,2),vx=at(x,y1,0)-at(x,y0,0),vy=at(x,y1,1)-at(x,y0,1),vz=at(x,y1,2)-at(x,y0,2);
    const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;let len=Math.hypot(nx,ny,nz);if(ny<0)len=-len;normals[p]=len?nx/len:0;normals[p+1]=len?ny/len:1;normals[p+2]=len?nz/len:0;

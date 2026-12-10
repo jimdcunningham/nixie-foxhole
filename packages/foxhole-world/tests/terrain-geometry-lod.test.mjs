@@ -4,6 +4,19 @@ import {buildTerrainLod,terrainGeometryStep,createTerrainGeometryLod} from '../r
 import {buildMesh} from '../authoring/mesh.mjs';
 function fixture(size=64){const source=new Float32Array(size*size*3);for(let z=0;z<size;z++)for(let x=0;x<size;x++)source.set([10+x*1.5,Math.sin(x/8)+z*.2,-20+z*2],(z*size+x)*3);return {source,meta:{min:[10,-5,-20],max:[10+(size-1)*1.5,20,-20+(size-1)*2],components:[{name:'translated-scaled',size,offset:0}]}};}
 test('fine display geometry preserves the native recipe positions, normals and triangle topology',async()=>{const {meta,source}=fixture(8),mesh=await buildTerrainLod(meta,source,1),native=buildMesh(meta,source,1);assert.deepEqual(mesh.positions,native.positions);assert.deepEqual(mesh.normals,native.normals);assert.deepEqual(mesh.indices,native.indices);});
+test('full-detail terrain shares packed positions but copies reordered components',async()=>{
+ const {meta,source:first}=fixture(8),source=new Float32Array(first.length*2);
+ source.set(first);source.set(first.map((value,index)=>index%3===0?value+100:value),first.length);
+ const components=[...meta.components,{name:'translated',size:8,offset:64}];
+ const packed=await buildTerrainLod({...meta,components},source,1);
+ assert.equal(packed.positions,source);
+ const reordered={...meta,components:components.toReversed()};
+ const mesh=await buildTerrainLod(reordered,source,1),native=buildMesh(reordered,source,1);
+ assert.notEqual(mesh.positions.buffer,source.buffer);
+ assert.deepEqual(mesh.positions,native.positions);
+ assert.deepEqual(mesh.normals,native.normals);
+ assert.deepEqual(mesh.indices,native.indices);
+});
 test('coarse geometry stays bounded, retains final component edges and closes skirts below the surface',async()=>{const {meta,source}=fixture(),mesh=await buildTerrainLod(meta,source,32);assert.equal(mesh.triangles,24);assert.equal(mesh.positions.length/3,33);assert.deepEqual([...mesh.positions.subarray(24,27)],[...source.subarray(source.length-3)]);assert.ok([...mesh.normals].every(Number.isFinite));assert.ok(Math.min(...Array.from(mesh.positions).filter((_,i)=>i%3===1))<meta.min[1]);assert.ok(mesh.bytes<2000);assert.equal(source[0],10);});
 test('component offsets and transformed source positions survive coarse selection',async()=>{const a=fixture(8),source=new Float32Array(a.source.length*2);source.set(a.source);source.set(a.source,a.source.length);for(let i=a.source.length;i<source.length;i+=3){source[i]+=100;source[i+2]*=-1;}const meta={...a.meta,components:[...a.meta.components,{name:'mirrored',size:8,offset:64}]};const mesh=await buildTerrainLod(meta,source,32);assert.equal(mesh.triangles,20);assert.ok(Array.from(mesh.positions).some((v,i)=>i%3===0&&v===110));});
 test('geometry quality follows perspective and orthographic pixel coverage, with finite fallback',()=>{const bounds={min:[-100,0,-100],max:[100,50,100]};assert.equal(terrainGeometryStep({position:[0,50000,0],height:800,fov:45},bounds),32);assert.equal(terrainGeometryStep({position:[0,51,0],height:800,fov:45},bounds),1);assert.equal(terrainGeometryStep({position:[0,0,0],height:800,orthographicHeight:6400},bounds),16);assert.equal(terrainGeometryStep(null,bounds),32);});
