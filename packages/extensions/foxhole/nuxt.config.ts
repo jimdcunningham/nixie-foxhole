@@ -9,6 +9,7 @@ const currentDir = dirname(fileURLToPath(import.meta.url));
 const enableScheduledTasks = process.env.FOXHOLE_BUILD_SCHEDULED_TASKS === 'true';
 // Local delivery is a development-only opt-in shared with the SDK watcher.
 const localAssets = process.env.NODE_ENV === 'development' && process.env.NIXIE_FOXHOLE_ASSET_MODE === 'bundled';
+const alternateAssets = localAssets && process.env.NIXIE_FOXHOLE_DEV_ASSETS_ROOT?.trim();
 
 function readBooleanEnv(value: string | undefined, fallback = false): boolean {
   const normalized = String(value ?? '').trim().toLowerCase();
@@ -67,7 +68,12 @@ export default defineNuxtConfig({
   },
   hooks: {
     'nitro:config'(config) {
-      if (!localAssets) config.publicAssets = withoutLocalAssetPublicDirectory(config.publicAssets ?? [], join(currentDir, 'public'));
+      if (!localAssets || alternateAssets) {
+        config.publicAssets = withoutLocalAssetPublicDirectory(config.publicAssets ?? [], join(currentDir, 'public'));
+      }
+      if (alternateAssets) {
+        config.publicAssets = [{ dir: alternateAssets, baseURL: '/foxhole/assets', fallthrough: true }, ...config.publicAssets ?? []];
+      }
     },
   },
   routeRules: {

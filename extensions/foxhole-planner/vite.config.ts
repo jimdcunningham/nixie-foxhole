@@ -60,7 +60,7 @@ function catalogPlugin(development: boolean): Plugin {
                     }
                 }
             }
-            const local = development || this.meta.watchMode ? await readLocalAssetCatalog(
+            const local = (development || this.meta.watchMode) && !process.env.NIXIE_FOXHOLE_DEV_ASSETS_ROOT ? await readLocalAssetCatalog(
                 resolve(extensionRoot, '.tmp/local-asset-catalog'), authored, pin.baseUrl, path => this.addWatchFile(path)) : null;
             localFiles = local?.files;
             let generated = local?.manifest;
