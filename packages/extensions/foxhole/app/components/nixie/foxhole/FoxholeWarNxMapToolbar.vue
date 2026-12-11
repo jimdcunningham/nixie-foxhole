@@ -10,6 +10,9 @@ import NxSearchInput from '#nixie/components/NxSearchInput.vue';
 import NxTooltip from '#nixie/components/NxTooltip.vue';
 import { useNixieRuntime } from '#nixie/composables/useNixieRuntime.ts';
 import { useNixieSettingsStore } from '#nixie/stores/settings.ts';
+import { showNxToast } from '#nixie/composables/useNxToast.ts';
+import { requestNixieExtensionDialog } from '#nixie/../desktop-extensions/dialog-session.ts';
+import { useNixieDesktopExtensionState } from '#nixie/../desktop-extensions/runtime.ts';
 import { focusFoxholeMapSearchEntry } from '#foxhole/composables/foxholeMapNavigation.ts';
 import { FOXHOLE_MAP_REGIONS } from '#foxhole/plugins/foxhole/nixie/map/constants.ts';
 import {
@@ -30,6 +33,11 @@ import type {
 
 const runtime = useNixieRuntime();
 const settingsStore = useNixieSettingsStore();
+const extensionState = useNixieDesktopExtensionState();
+const pickerExtension = computed(() => extensionState.value?.extensions.find(extension =>
+    extension.manifest.id === 'nixie.foxhole-planner' && extension.enabledForActiveProject && extension.runtimeAvailable
+    && extension.approvedCapabilities.includes('ui.dialog')
+    && extension.activeManifest?.contributes.dialogs?.some(dialog => dialog.id === 'regions')));
 
 /** `null` = collapsed toolbar search; string (including '') = open. */
 const searchQuery = ref<string | null>(null);
@@ -120,6 +128,29 @@ function onRegionKeysChange(nextRegionKeys: string[]): void {
         [FOXHOLE_MAP_SETTING_KEYS.regionKeys]: serializeFoxholeMapStringList(nextRegionKeys),
         [FOXHOLE_MAP_SETTING_KEYS.enabled]: true,
     }, 'foxhole-war-nx:region-keys');
+}
+
+async function selectRegions(): Promise<void> {
+    const extension = pickerExtension.value;
+    if (!extension || !runtime.canEdit.value) return;
+    const projectId = runtime.projectId.value;
+    const regions = FOXHOLE_MAP_REGIONS.map(region => ({
+        key: region.key, name: region.name, textureKey: region.textureKey, x: region.gridCoord.x, y: region.gridCoord.y,
+    }));
+    try {
+        const result = await requestNixieExtensionDialog(extension, 'regions', { regions, regionKeys: [...mapSettings.value.regionKeys] });
+        if (result.status !== 'applied' || !runtime.canEdit.value || runtime.projectId.value !== projectId
+            || pickerExtension.value?.generationHash !== extension.generationHash) return;
+        const value = result.value;
+        const validKeys = new Set(FOXHOLE_MAP_REGIONS.map(region => region.key));
+        if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray(value.regionKeys)
+            || !value.regionKeys.every((key): key is string => typeof key === 'string' && validKeys.has(key))) {
+            throw new Error('The region picker returned an invalid selection.');
+        }
+        onRegionKeysChange([...new Set(value.regionKeys)]);
+    } catch {
+        showNxToast({ kind: 'error', title: 'Select Regions', message: 'Couldn’t open or apply the region picker.' });
+    }
 }
 
 function toggleMapEnabled(): void {
@@ -332,10 +363,25 @@ watch(() => mapSettings.value.enabled, enabled => {
                     </div>
 
                     <div class="foxhole-war-nx-map-toolbar__regions">
+                        <NxButton
+                            v-if="pickerExtension"
+                            class="foxhole-war-nx-map-toolbar__region-picker"
+                            variant="secondary"
+                            size="sm"
+                            :disabled="!runtime.canEdit.value"
+                            aria-label="Select regions"
+                            @click="selectRegions"
+                        >
+                            <span class="foxhole-war-nx-map-toolbar__region-label">
+                                {{ mapSettings.regionKeys.length ? `${mapSettings.regionKeys.length} Selected` : 'Select regions...' }}
+                            </span>
+                            <NxIcon name="ph:caret-right" size="sm" class="foxhole-war-nx-map-toolbar__region-chevron" aria-hidden="true" />
+                        </NxButton>
                         <NxMultiSelect
+                            v-else
                             :modelValue="mapSettings.regionKeys"
                             :options="regionMultiSelectOptions"
-                            placeholder="Select Regions..."
+                            placeholder="Select regions..."
                             searchable
                             clearable
                             commitOnClose
@@ -407,10 +453,33 @@ watch(() => mapSettings.value.enabled, enabled => {
 }
 
 .foxhole-war-nx-map-toolbar__regions :deep(.nx-multi-select),
-.foxhole-war-nx-map-toolbar__regions :deep(.nx-field) {
+.foxhole-war-nx-map-toolbar__regions :deep(.nx-field),
+.foxhole-war-nx-map-toolbar__region-picker {
     flex: 1 1 auto;
     width: 100%;
     min-width: 0;
+}
+
+.foxhole-war-nx-map-toolbar__region-picker {
+    justify-content: space-between;
+    text-align: left;
+}
+
+.foxhole-war-nx-map-toolbar__region-picker:hover:not(:disabled) {
+    color: var(--nx-text-heading);
+}
+
+.foxhole-war-nx-map-toolbar__region-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.foxhole-war-nx-map-toolbar__region-chevron {
+    flex: 0 0 auto;
+    margin-inline-end: calc(-1 * var(--nx-space-1));
+    color: inherit;
 }
 
 .foxhole-war-nx-map-toolbar__search-field {

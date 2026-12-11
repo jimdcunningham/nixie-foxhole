@@ -1,0 +1,151 @@
+.foxhole-region-picker {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    color: #e8e8e8;
+    color-scheme: dark;
+    background: #141414;
+    font: 13px Jost, system-ui, sans-serif;
+}
+.foxhole-region-picker__map {
+    display: grid;
+    position: relative;
+    border-radius: 8px;
+    background: #282d2a url('/region-picker/WorldMapBG.webp') center / cover;
+    box-shadow: inset 0 0 clamp(60px, 18vw, 160px) rgb(0 0 0 / 88%);
+    overflow: hidden;
+}
+.foxhole-region-picker__instructions {
+    position: absolute;
+    inset: 12px 12px auto;
+    z-index: 5;
+    pointer-events: none;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    font-size: clamp(11px, 2vw, 14px);
+    line-height: 1.55;
+}
+.foxhole-region-picker__instructions > div {
+    display: grid;
+    align-content: start;
+    justify-items: start;
+    gap: 11px;
+}
+.foxhole-region-picker__instructions > div:last-child { justify-items: end; }
+.foxhole-region-picker__instructions p {
+    position: relative;
+    box-sizing: border-box;
+    max-width: 255px;
+    margin: 0;
+    padding: 6px 12px;
+    color: white;
+    background: rgb(0 0 0 / 60%);
+}
+.foxhole-region-picker__instructions p::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto auto 0;
+    border-bottom: 10px solid transparent;
+    border-left: 10px solid #ff8f00;
+}
+.foxhole-region-picker__stage {
+    display: grid;
+    place-items: center;
+    container-type: size;
+}
+.foxhole-region-picker__hexes {
+    position: relative;
+    width: min(98cqw, calc(93cqh * var(--hex-map-width) / var(--hex-map-height)));
+    aspect-ratio: var(--hex-map-width) / var(--hex-map-height);
+}
+.foxhole-region-picker__outlines {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+    z-index: 2;
+}
+.foxhole-region-picker__outlines path {
+    fill: none;
+    stroke: rgb(0 0 0 / 10%);
+    stroke-width: .8px;
+    stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
+}
+.foxhole-region-picker__outlines path:last-child {
+    stroke: rgb(255 255 255 / 85%);
+    stroke-width: 4px;
+}
+.foxhole-region-picker__hex {
+    --hex-shape: polygon(0 50%, 25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%);
+    position: absolute;
+    pointer-events: none;
+    display: grid;
+    place-items: center;
+    color: white;
+    font-size: clamp(8px, 1.4cqw, 12px);
+    line-height: 1.1;
+}
+.foxhole-region-picker__tile {
+    position: absolute;
+    inset: 0;
+    clip-path: var(--hex-shape);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    pointer-events: auto;
+    cursor: pointer;
+}
+.foxhole-region-picker__tile img,
+.foxhole-region-picker__tile::after {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+.foxhole-region-picker__tile img {
+    width: 100%;
+    height: 100%;
+}
+.foxhole-region-picker__tile::after {
+    content: '';
+    transition: background-color 125ms ease;
+}
+.foxhole-region-picker__label {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    z-index: 3;
+    pointer-events: none;
+    white-space: nowrap;
+    text-shadow: 0 0 5px rgb(0 0 0 / 55%);
+    transition: font-size 125ms ease, text-shadow 125ms ease;
+}
+.foxhole-region-picker__hex.is-muted .foxhole-region-picker__tile::after { background-color: rgb(0 0 0 / 25%); }
+.foxhole-region-picker__tile:is(:hover, :focus-visible) { z-index: 1; }
+.foxhole-region-picker__hex:is(.is-selected, :has(.foxhole-region-picker__tile:is(:hover, :focus-visible))) .foxhole-region-picker__tile::after { background-color: rgb(255 255 255 / 13%); }
+.foxhole-region-picker__hex:is(.is-selected, :has(.foxhole-region-picker__tile:is(:hover, :focus-visible))) .foxhole-region-picker__label {
+    z-index: 4;
+    font-size: 1.25em;
+    text-shadow: 0 0 3px rgb(0 0 0 / 75%);
+}
+.foxhole-region-picker__tile:focus-visible::before {
+    content: '';
+    position: absolute;
+    inset: 3px;
+    z-index: 1;
+    pointer-events: none;
+    background: white;
+    clip-path: polygon(evenodd,
+        0 50%, 25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%,
+        2px 50%, calc(25% + 1px) 1.5px, calc(75% - 1px) 1.5px, calc(100% - 2px) 50%,
+        calc(75% - 1px) calc(100% - 1.5px), calc(25% + 1px) calc(100% - 1.5px), 2px 50%);
+}
+@media (prefers-reduced-motion: reduce) {
+    .foxhole-region-picker__tile::after,
+    .foxhole-region-picker__label { transition: none; }
+}

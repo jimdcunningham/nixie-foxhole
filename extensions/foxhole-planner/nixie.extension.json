@@ -11,6 +11,7 @@
   "capabilities": [
     "ui.toolbar",
     "ui.panel",
+    "ui.dialog",
     "ui.command",
     "editor.scene.read",
     "editor.selection.read",
@@ -133,6 +134,7 @@
     ]
   },
   "contributes": {
+    "dialogs": [{ "id": "regions", "title": "Select Regions", "size": "wide", "searchPlaceholder": "Search regions…", "choiceList": true }],
     "panels": [
       {
         "id": "statistics",
