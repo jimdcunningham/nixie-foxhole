@@ -137,7 +137,6 @@ test('a GPU profile with no encoder cannot emit a production pin', async t => {
         models:[{id:'item',assetId:'item',path:'model.glb'}],metadata:{},data:{},
         modelDelivery:{basisProfile:'color-etc1s'},browserImageSources:[],modifications:[],visuals:[],maps:{resources:[]}};
     await assert.rejects(prepareProductCatalog({assetsRoot,output,sources,target,
-        ktxEncoder:path.join(root,'missing-ktx')}),{code:'ENOENT'});
-    await assert.rejects(fs.access(path.join(output,'extension-pin.json')),{code:'ENOENT'});
-    await assert.rejects(fs.access(path.join(output,'plan.json')),{code:'ENOENT'});
+        ktxEncoder:path.join(root,'missing-ktx')}),{code:'ENOENT',message:/Khronos KTX CLI not found/});
+    await assert.rejects(fs.access(output),{code:'ENOENT'});
 });

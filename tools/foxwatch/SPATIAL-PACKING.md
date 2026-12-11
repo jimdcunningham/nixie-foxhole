@@ -116,8 +116,10 @@ contract. The authored `gpuTextureProfile` selects ETC1S for eligible opaque
 color textures in catalog publication, which prepares GPU texture companions
 separately from the original model files.
 Install the Khronos KTX CLI and ensure `ktx --version` runs on the publication
-machine. If it is installed outside PATH, set `FOXWATCH_KTX_ENCODER` to the
-absolute executable path. The publication cache reuses compatible encodes
+machine. For a checkout-local tool, set `ktxEncoder` in `asset-publication.json`
+to the absolute or checkout-relative executable path. `FOXWATCH_KTX_ENCODER`
+can also supply an executable path when the configuration omits it.
+The publication cache reuses compatible encodes
 across runs based on the raster content and encoder settings.
 
 ### Prepare and Load a Local Catalog

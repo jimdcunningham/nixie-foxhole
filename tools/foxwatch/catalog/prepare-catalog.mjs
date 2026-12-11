@@ -7,7 +7,7 @@ import {parseNixieProductCatalogV1, resolveNixieProductCatalogResourcesV1} from 
 import {validateTarget, portablePath, fileHash} from '../scripts/asset-pack-publication.mjs';
 import {createBrowserAtlas} from './browser-atlas-images.ts';
 import {readCatalogSources} from './read-catalog-sources.mjs';
-import {prepareModelDelivery} from './model-delivery.mjs';
+import {createModelTextureEncoder,prepareModelDelivery} from './model-delivery.mjs';
 import {modelBrotliOptions} from './model-delivery-geometry.mjs';
 import {encodeFoxholeCatalogKeys} from '../../../extensions/foxhole-planner/src/catalog-keys.mjs';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -30,8 +30,12 @@ export async function prepareProductCatalog({assetsRoot, output, target: rawTarg
     await fs.mkdir(path.dirname(directory), {recursive: true});
     const parent = await fs.realpath(path.dirname(directory));
     if (inside(root, path.join(parent, path.basename(directory))) || inside(directory, root)) throw Error('Catalog snapshot must be outside generated input assets');
-    await fs.mkdir(directory);
     sources ??= await readCatalogSources(root);
+    const basisProfile = sources.modelDelivery?.basisProfile;
+    const basisEncode = ktxEncoder && basisProfile && sources.models.length
+        ? await createModelTextureEncoder(basisProfile, ktxEncoder, sources.modelDelivery.cacheRoot)
+        : undefined;
+    await fs.mkdir(directory);
     const objectPath = (pinned, type) => target.prefix + '/objects/' + pinned.sha256 + '.' + suffix(type);
     const catalog = {catalogSchemaVersion: 1, resourceDefaults: {
         icon: {pathTemplate: target.prefix + '/objects/{sha256}.webp', resourcePathTemplate: 'icons/{id}.webp', variant: 'default', mediaType: 'image/webp'},
@@ -220,8 +224,7 @@ export async function prepareProductCatalog({assetsRoot, output, target: rawTarg
     if (sources.modelDelivery && modelDeliveryInputs.length) {
         const pending = new Map(), deliveries = new Map();
         const modelDeliveryV1 = await prepareModelDelivery({models:modelDeliveryInputs,readModel:readSource,
-            temporaryDirectory:path.join(directory,'.model-geometry'), basisProfile:ktxEncoder && sources.modelDelivery.basisProfile,
-            ktxEncoder,cacheRoot:sources.modelDelivery.cacheRoot,
+            temporaryDirectory:path.join(directory,'.model-geometry'), basisEncode,
             async store(bytes,mediaType,dependencies = []) {
                 const key = objectPath(receipt(bytes),mediaType);
                 if (!pending.has(key)) pending.set(key,(async()=>{

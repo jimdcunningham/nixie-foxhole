@@ -109,8 +109,11 @@ function opaqueBasis(bytes) {
     return dfd + 44 <= bytes.length && bytes.readUInt16LE(dfd + 10) === 40 && !(bytes[dfd + 31] & 15);
 }
 
-async function createEncoder(profile, binary, cacheRoot) {
-    const encoder = await createSpatialBasisEncoder(binary, {profile});
+export async function createModelTextureEncoder(profile, binary, cacheRoot) {
+    const encoder = await createSpatialBasisEncoder(binary, {profile}).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        throw Object.assign(new Error('Khronos KTX CLI not found. Set ktxEncoder in the FoxWatch publication config or set FOXWATCH_KTX_ENCODER to its executable path.', {cause: error}), {code: error.code});
+    });
     const pending = new Map();
     if (cacheRoot) await fs.mkdir(cacheRoot, {recursive:true});
     // Bound encoders even when the first catalog model references many textures.
@@ -155,11 +158,10 @@ async function createEncoder(profile, binary, cacheRoot) {
 }
 
 /** Pin optional replacement plans alongside unchanged, self-contained legacy GLBs. */
-export async function prepareModelDelivery({models, readModel, store, temporaryDirectory, basisProfile, ktxEncoder, cacheRoot}) {
+export async function prepareModelDelivery({models, readModel, store, temporaryDirectory, basisEncode}) {
     const modelsByPath = {};
     const geometries = new Map();
     const prepared = [];
-    const basisEncode = basisProfile && await createEncoder(basisProfile, ktxEncoder, cacheRoot);
     const scratchFiles = new Set();
     await fs.mkdir(temporaryDirectory);
     try {

@@ -118,10 +118,12 @@ async function writeAtomic(file, value) {
 }
 export async function readPublicationConfig(file, repoRoot) {
     const config = JSON.parse(await fs.readFile(file, 'utf8'));
-    if (Object.keys(config).some(key => !['schemaVersion', 'assetsRoot', 'outputRoot', 'target', 'concurrency', 'credentialEnvFile', 'credentialFile'].includes(key))
-        || config.schemaVersion !== 1 || !config.assetsRoot || !config.outputRoot) throw new Error('Invalid asset publication config');
+    if (Object.keys(config).some(key => !['schemaVersion', 'assetsRoot', 'outputRoot', 'target', 'concurrency', 'credentialEnvFile', 'credentialFile', 'ktxEncoder'].includes(key))
+        || config.schemaVersion !== 1 || !config.assetsRoot || !config.outputRoot
+        || (config.ktxEncoder !== undefined && (typeof config.ktxEncoder !== 'string' || !config.ktxEncoder.trim()))) throw new Error('Invalid asset publication config');
     validateTarget(config.target);
-    return {...config, assetsRoot: path.resolve(repoRoot, config.assetsRoot), outputRoot: path.resolve(repoRoot, config.outputRoot)};
+    return {...config, assetsRoot: path.resolve(repoRoot, config.assetsRoot), outputRoot: path.resolve(repoRoot, config.outputRoot),
+        ktxEncoder: config.ktxEncoder && path.resolve(repoRoot, config.ktxEncoder)};
 }
 export async function runAssetPublicationCommand(command, args, repoRoot = process.cwd()) {
     const {values} = parseArgs({args, options: {config: {type: 'string'}, plan: {type: 'string'}, output: {type: 'string'}, upload: {type: 'boolean'}, help: {type: 'boolean'}}});
@@ -141,7 +143,8 @@ export async function runAssetPublicationCommand(command, args, repoRoot = proce
         let prepared;
         try {
             const existingInventory = await inspectExistingAssetObjects({target:config.target,transport:storage,concurrency:config.concurrency ?? 8,onProgress});
-            prepared = await prepareProductCatalog({assetsRoot: config.assetsRoot, output, target: config.target, onProgress, existingInventory, readExistingObject:key=>storage.readEncoded(key)});
+            prepared = await prepareProductCatalog({assetsRoot: config.assetsRoot, output, target: config.target, onProgress, existingInventory,
+                ktxEncoder: config.ktxEncoder, readExistingObject:key=>storage.readEncoded(key)});
             await fs.writeFile(path.join(prepared.directory,'existing-objects.json'),JSON.stringify(existingInventory,null,2)+'\n',{flag:'wx'});
         } finally {storage.close();}
         const {plan} = await readPublicationPlan(prepared.planPath);

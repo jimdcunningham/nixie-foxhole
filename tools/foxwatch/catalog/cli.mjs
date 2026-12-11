@@ -11,7 +11,7 @@ export async function runCatalogPreparation(args = process.argv.slice(2)) {
     const config = await readPublicationConfig(path.resolve(root, values.config ?? 'tools/foxwatch/local/asset-publication.json'), root);
     const releaseLock = acquireProcessLock(path.join(root, 'tools/foxwatch/tmp/foxwatch-refresh.lock.json'), 'FoxWatch product catalog preparation');
     try {
-        const prepared = await prepareProductCatalog({assetsRoot: config.assetsRoot, target: config.target,
+        const prepared = await prepareProductCatalog({assetsRoot: config.assetsRoot, target: config.target, ktxEncoder: config.ktxEncoder,
             output: path.resolve(values.output ?? path.join(config.outputRoot, 'catalog-' + Date.now())),
             onProgress: progress => {if (progress.objects % 100 === 0) console.log(JSON.stringify(progress));}});
         console.log(JSON.stringify({status: 'prepared-offline', publicationReady: false, ...prepared}));
