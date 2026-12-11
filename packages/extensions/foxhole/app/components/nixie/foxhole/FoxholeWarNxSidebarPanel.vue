@@ -37,7 +37,7 @@ const canAccessWarTimeline = computed(() => {
 
         <FoxholeWarNxMapToolbar v-if="activeTab === 'map'" />
 
-        <div class="foxhole-war-nx-panel__body nx-panel-body">
+        <div class="foxhole-war-nx-panel__body nx-panel-body" :class="{ 'foxhole-war-nx-panel__body--map': activeTab === 'map' }">
             <FoxholeWarNxMapTab v-if="activeTab === 'map'" />
             <FoxholeWarNxLiveTab v-else-if="activeTab === 'live'" />
             <FoxholeWarNxPulseTab v-else-if="activeTab === 'pulse'" />
@@ -56,6 +56,10 @@ const canAccessWarTimeline = computed(() => {
     height: 100%;
     min-height: 0;
     overflow: hidden;
+}
+
+.foxhole-war-nx-panel__body--map {
+    padding: 0;
 }
 </style>
 

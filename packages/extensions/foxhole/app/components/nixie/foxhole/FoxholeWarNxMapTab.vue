@@ -870,13 +870,14 @@ const mapModVisibilityDisabled = computed(() => (
 </script>
 
 <template>
-    <div class="nixie-sidebar-form">
+    <div class="nixie-sidebar-form nixie-sidebar-form--tree nixie-sidebar-form--sticky-sections">
         <template v-for="group in layerGroups" :key="group.heading">
             <NixieSidebarFormSection
                 v-if="isSceneV2Active && group.heading === 'Improved Map Mod'"
                 title="2.5D / 3D Layers"
                 sectionKey="foxhole-war-nx.map.world-layers"
                 collapsible
+                treeLayout
                 :defaultOpen="true"
             >
                 <template #actions>
@@ -931,6 +932,7 @@ const mapModVisibilityDisabled = computed(() => (
                 :title="getLayerGroupTitle(group)"
                 :sectionKey="getLayerGroupSectionKey(group)"
                 collapsible
+                treeLayout
                 :defaultOpen="getLayerGroupDefaultOpen(group)"
             >
                 <template v-if="group.heading === 'Labels' || group.heading === 'Layers'" #actions>
@@ -962,6 +964,7 @@ const mapModVisibilityDisabled = computed(() => (
             title="Custom Map Mod"
             sectionKey="foxhole-war-nx.map.custom-map-mod"
             collapsible
+            treeLayout
             :defaultOpen="true"
         >
             <template #actions>
@@ -1097,6 +1100,7 @@ const mapModVisibilityDisabled = computed(() => (
             :title="formatCategoryLabel(categoryKey)"
             :sectionKey="`foxhole-war-nx.map.icons.${categoryKey}`"
             collapsible
+            treeLayout
             :defaultOpen="true"
         >
             <template #actions>
@@ -1131,6 +1135,7 @@ const mapModVisibilityDisabled = computed(() => (
             title="Dev Region Tour"
             sectionKey="foxhole-war-nx.map.region-tour"
             collapsible
+            treeLayout
             :defaultOpen="true"
         >
             <div class="foxhole-war-nx-map-tab__road-tour" role="group" aria-label="Dev Region Tour">
