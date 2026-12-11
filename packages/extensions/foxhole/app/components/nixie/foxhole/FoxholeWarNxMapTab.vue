@@ -870,7 +870,7 @@ const mapModVisibilityDisabled = computed(() => (
 </script>
 
 <template>
-    <div class="nixie-sidebar-form nixie-sidebar-form--tree nixie-sidebar-form--sticky-sections">
+    <div class="foxhole-war-nx-map-form nixie-sidebar-form nixie-sidebar-form--tree nixie-sidebar-form--sticky-sections">
         <template v-for="group in layerGroups" :key="group.heading">
             <NixieSidebarFormSection
                 v-if="isSceneV2Active && group.heading === 'Improved Map Mod'"
@@ -1161,6 +1161,10 @@ const mapModVisibilityDisabled = computed(() => (
 </template>
 
 <style scoped>
+.foxhole-war-nx-map-form :deep(.nx-tree-row.is-section-root .nx-tree-row__actions .nixie-sidebar-row__action.is-active:not(:hover, :focus-visible, [aria-expanded='true'])::after) {
+    background-color: transparent;
+}
+
 .foxhole-war-nx-map-tab__layer-controls {
     display: grid;
     gap: var(--nx-space-1);
