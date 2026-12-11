@@ -288,7 +288,7 @@ watch(() => mapSettings.value.enabled, enabled => {
             variant="secondary"
             sidebar
             :expanded="searchOpen"
-            :overflowVisible="searchOpen"
+            overflowVisible
         >
             <template #main>
                 <template v-if="searchOpen">
@@ -335,7 +335,7 @@ watch(() => mapSettings.value.enabled, enabled => {
                         <NxMultiSelect
                             :modelValue="mapSettings.regionKeys"
                             :options="regionMultiSelectOptions"
-                            placeholder="All Regions"
+                            placeholder="Select Regions..."
                             searchable
                             clearable
                             commitOnClose
