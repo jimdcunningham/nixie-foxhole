@@ -53,6 +53,14 @@ const mapSettings = computed(() => readFoxholeMapSettings(
 const searchOpen = computed(() => searchQuery.value !== null);
 const searchActive = computed(() => (searchQuery.value ?? '').trim().length > 0);
 
+const regionPickerLabel = computed(() => {
+    const { regionKeys } = mapSettings.value;
+    if (regionKeys.length === 1) {
+        return FOXHOLE_MAP_REGIONS.find(region => region.key === regionKeys[0])?.name ?? '1 Selected';
+    }
+    return regionKeys.length ? `${regionKeys.length} Selected` : 'Select regions...';
+});
+
 const regionMultiSelectOptions = computed<NxMultiSelectOption[]>(() => [...FOXHOLE_MAP_REGIONS]
     .sort((left, right) => left.name.localeCompare(right.name))
     .map(region => ({
@@ -369,11 +377,11 @@ watch(() => mapSettings.value.enabled, enabled => {
                             variant="secondary"
                             size="sm"
                             :disabled="!runtime.canEdit.value"
-                            aria-label="Select regions"
+                            :aria-label="mapSettings.regionKeys.length ? `Select regions, ${regionPickerLabel}` : 'Select regions'"
                             @click="selectRegions"
                         >
                             <span class="foxhole-war-nx-map-toolbar__region-label">
-                                {{ mapSettings.regionKeys.length ? `${mapSettings.regionKeys.length} Selected` : 'Select regions...' }}
+                                {{ regionPickerLabel }}
                             </span>
                             <NxIcon name="ph:caret-right" size="sm" class="foxhole-war-nx-map-toolbar__region-chevron" aria-hidden="true" />
                         </NxButton>
