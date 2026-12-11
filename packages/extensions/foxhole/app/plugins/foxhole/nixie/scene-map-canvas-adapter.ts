@@ -324,17 +324,15 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             bakeController = null;
         }
     };
-    if (import.meta.dev) {
-        regionBakeAction.value = Object.assign(bake, {
-            cacheInputs: (key: string) => JSON.stringify([
-                'rock-snow-material-v4',
-                mapSettings.value,
-                getFoxholeRegionPosition(FOXHOLE_MAP_REGIONS.find(region => region.key === key)!),
-                plugin.getSpatialWarState(key),
-                context.app.renderer.name,
-            ]),
-        });
-    }
+    regionBakeAction.value = Object.assign(bake, {
+        cacheInputs: (key: string) => JSON.stringify([
+            'rock-snow-material-v4',
+            mapSettings.value,
+            getFoxholeRegionPosition(FOXHOLE_MAP_REGIONS.find(region => region.key === key)!),
+            plugin.getSpatialWarState(key),
+            context.app.renderer.name,
+        ]),
+    });
     return {
         documentRendererIds: ['planning-map', 'planning-grid'],
         ownsViewportConstraints: true,
@@ -471,7 +469,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
         destroy() {
             terrainMarquee.destroy();
             bakeController?.abort();
-            if (import.meta.dev && regionBakeAction.value === bake) regionBakeAction.value = null;
+            if (regionBakeAction.value === bake) regionBakeAction.value = null;
             unsubscribeViewpoints();
             roadTour?.destroy();
             if (plannerRoadTourActions.value === roadTour) {

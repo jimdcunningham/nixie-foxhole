@@ -7,16 +7,21 @@ import { downloadNxBlob } from '#nixie/utils/nx-download.ts';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import NixieSidebarFormSection from '#nixie/components/nixie/NixieSidebarFormSection.vue';
 import NxButton from '#nixie/components/NxButton.vue';
+import NxIcon from '#nixie/components/NxIcon.vue';
 import NxIconButton from '#nixie/components/NxIconButton.vue';
+import NxMenu from '#nixie/components/NxMenu.vue';
 import NxProgress from '#nixie/components/NxProgress.vue';
 import NxSelect from '#nixie/components/NxSelect.vue';
 import NxToggleGrid from '#nixie/components/NxToggleGrid.vue';
+import NxTooltip from '#nixie/components/NxTooltip.vue';
 import type { NxToggleGridOption, NxToggleGridOptionClick } from '#nixie/components/NxToggleGrid.vue';
 import { requestNxConfirmDialog } from '#nixie/composables/useNxConfirmDialog.ts';
+import { useNixieInspectorFormSectionCollapse } from '#nixie/composables/useNixieInspectorFormSectionCollapse.ts';
 import { showNxToast } from '#nixie/composables/useNxToast.ts';
 import { useNixieEditorDocumentSessionOptional } from '#nixie/composables/useNixieEditorDocumentSession.ts';
 import { useNixieRuntime } from '#nixie/composables/useNixieRuntime.ts';
 import { useNixieSettingsStore } from '#nixie/stores/settings.ts';
+import { actionMenuItem, separatorMenuItem } from '#nixie/utils/nx-resolved-menu-builders.ts';
 import {
     FOXHOLE_MAP_ICON_CATEGORY_KEYS,
     FOXHOLE_MAP_LAYER_DEFINITIONS,
@@ -70,6 +75,15 @@ const runtimeConfig = useRuntimeConfig();
 const assetsBaseUrl = createFoxholeAssetsBaseUrl(runtimeConfig.app.baseURL);
 const mapModStore = getFoxholeMapModStore();
 const mapModFileInput = ref<HTMLInputElement | null>(null);
+const mapModSectionKey = 'foxhole-war-nx.map.custom-map-mod';
+const mapModSectionOpen = useNixieInspectorFormSectionCollapse(mapModSectionKey, true);
+const mapModMenuOpen = ref(false);
+const mapModMenuTrigger = ref<HTMLElement | null>(null);
+let mapTabDisposed = false;
+const mapModMenuPosition = computed(() => {
+    const bounds = mapModMenuTrigger.value?.getBoundingClientRect();
+    return bounds ? { x: bounds.right, y: bounds.bottom, anchorTop: bounds.top } : null;
+});
 const mapModEpoch = ref(0);
 const pakImportStatus = shallowRef<FoxholeMapModImportProgress>({ ...mapModStore.pakImportStatus });
 
@@ -84,6 +98,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+    mapTabDisposed = true;
     fullMapController?.abort();
     unsubscribeMapMod?.();
     unsubscribeMapMod = null;
@@ -423,6 +438,7 @@ async function onMapModFilesSelected(event: Event): Promise<void> {
         return;
     }
 
+    mapModSectionOpen.value = true;
     if (pakFile) {
         await importMapModPakFile(pakFile);
         return;
@@ -484,7 +500,7 @@ async function refreshBakeCacheAvailability(): Promise<void> {
 }
 
 onMounted(() => {
-    if (import.meta.dev) void refreshBakeCacheAvailability();
+    void refreshBakeCacheAvailability();
 });
 
 async function clearBakeCache(): Promise<void> {
@@ -517,7 +533,16 @@ async function clearBakeCache(): Promise<void> {
 
 async function exportFullMap(): Promise<void> {
     const bake = regionBakeAction.value;
-    if (!bake || regionBakePending.value || clearingBakeCache.value || isPakImportActive.value) return;
+    if (!bake || !canExportFullMap.value) return;
+    const confirmed = await requestNxConfirmDialog({
+        title: 'Export the full map mod?',
+        message: 'This bakes every region and creates a Foxhole .pak and a PNG archive. It can take several minutes. Keep Studio open until the export finishes.',
+        confirmLabel: 'Export Full Map Mod',
+        cancelLabel: 'Cancel',
+    });
+    if (!confirmed || mapTabDisposed || !canExportFullMap.value || regionBakeAction.value !== bake) return;
+
+    mapModSectionOpen.value = true;
     const controller = new AbortController();
     fullMapController = controller;
     regionBakePending.value = true;
@@ -555,7 +580,8 @@ async function exportFullMap(): Promise<void> {
 }
 async function downloadRegionBake(scale: 1 | 2) {
     const bake = regionBakeAction.value;
-    if (!bake || regionBakePending.value) return;
+    if (!bake || !canBakeRegion.value) return;
+    mapModSectionOpen.value = true;
     regionBakePending.value = true;
     try {
         const { png, filename } = await bake(scale);
@@ -867,6 +893,15 @@ const mapModImportLabel = computed(() => (
 const mapModVisibilityDisabled = computed(() => (
     mapModControlsDisabled.value || !hasImportedMapMod.value
 ));
+const mapModBusy = computed(() => isPakImportActive.value || regionBakePending.value || clearingBakeCache.value);
+const canExportFullMap = computed(() => Boolean(regionBakeAction.value) && mapSettings.value.enabled && !mapModBusy.value);
+const canBakeRegion = computed(() => canExportFullMap.value && mapSettings.value.regionKeys.length === 1 && !standalonePreview.value);
+const mapModMenuItems = computed(() => [
+    actionMenuItem('Bake Region PNG (2048 × 1776)', () => downloadRegionBake(1), { icon: 'ph:image', disabled: !canBakeRegion.value }),
+    actionMenuItem('Bake Region PNG (4096 × 3552)', () => downloadRegionBake(2), { icon: 'ph:image', disabled: !canBakeRegion.value }),
+    separatorMenuItem(),
+    actionMenuItem('Export Full Map Mod', exportFullMap, { icon: 'ph:export', disabled: !canExportFullMap.value }),
+]);
 </script>
 
 <template>
@@ -886,10 +921,11 @@ const mapModVisibilityDisabled = computed(() => (
                         :icon="mapSettings.worldMapVisible ? 'ph:eye' : 'ph:eye-slash'"
                         :label="worldMapVisibilityLabel"
                         :tooltip="worldMapVisibilityLabel"
+                        tooltipPosition="right"
                         variant="bare"
                         size="sm"
                         :disabled="mapControlsDisabled"
-                        :active="!mapSettings.worldMapVisible"
+                        :active="mapSettings.worldMapVisible"
                         @click="setBoolean(FOXHOLE_MAP_SETTING_KEYS.worldMapVisible, !mapSettings.worldMapVisible)"
                     />
                 </template>
@@ -941,10 +977,11 @@ const mapModVisibilityDisabled = computed(() => (
                         :icon="isLayerGroupVisible(group) ? 'ph:eye' : 'ph:eye-slash'"
                         :label="getLayerGroupVisibilityLabel(group)"
                         :tooltip="getLayerGroupVisibilityLabel(group)"
+                        tooltipPosition="right"
                         variant="bare"
                         size="sm"
                         :disabled="mapControlsDisabled"
-                        :active="!isLayerGroupVisible(group)"
+                        :active="isLayerGroupVisible(group)"
                         @click="toggleLayerGroupVisibility(group)"
                     />
                 </template>
@@ -961,68 +998,61 @@ const mapModVisibilityDisabled = computed(() => (
         </template>
 
         <NixieSidebarFormSection
+            v-model="mapModSectionOpen"
             title="Custom Map Mod"
-            sectionKey="foxhole-war-nx.map.custom-map-mod"
+            :sectionKey="mapModSectionKey"
             collapsible
             treeLayout
             :defaultOpen="true"
         >
             <template #actions>
+                <span ref="mapModMenuTrigger" @pointerdown.stop>
+                    <NxTooltip text="Map Export Options" position="bottom">
+                        <NxButton
+                            class="nixie-sidebar-row__action"
+                            :class="{ 'is-active': mapModMenuOpen }"
+                            size="sm"
+                            variant="bare"
+                            iconOnly
+                            aria-label="Map Export Options"
+                            aria-haspopup="menu"
+                            :aria-expanded="mapModMenuOpen"
+                            @click.stop="mapModMenuOpen = !mapModMenuOpen"
+                        >
+                            <NxIcon name="ph:export" size="sm" aria-hidden="true" />
+                        </NxButton>
+                    </NxTooltip>
+                </span>
+                <NxMenu
+                    v-if="mapModMenuOpen && mapModMenuPosition"
+                    :position="mapModMenuPosition"
+                    :triggerElement="mapModMenuTrigger"
+                    horizontalAlign="end"
+                    :items="mapModMenuItems"
+                    anchorToTrigger
+                    @close="mapModMenuOpen = false"
+                />
                 <NxIconButton
                     class="nixie-sidebar-row__action"
                     :icon="mapSettings.modded ? 'ph:eye' : 'ph:eye-slash'"
                     :label="mapSettings.modded ? 'Hide Mod' : 'Show Mod'"
                     :tooltip="mapSettings.modded ? 'Hide Mod' : 'Show Mod'"
+                    tooltipPosition="right"
                     variant="bare"
                     size="sm"
                     :disabled="mapModVisibilityDisabled"
-                    :active="!mapSettings.modded"
+                    :active="mapSettings.modded"
                     @click="toggleModdedLayer"
                 />
             </template>
 
             <div class="nixie-sidebar-form-dense foxhole-war-nx-map-tab__mod-panel">
-                <template v-if="!modProgress && regionBakeAction && mapSettings.enabled && mapSettings.regionKeys.length === 1 && !standalonePreview">
-                    <NxButton
-                        variant="secondary"
-                        size="sm"
-                        :label="regionBakePending ? 'Baking Region…' : 'Bake Region PNG (2048 × 1776)'"
-                        :disabled="regionBakePending"
-                        @click="downloadRegionBake(1)"
-                    />
-                    <NxButton
-                        variant="secondary"
-                        size="sm"
-                        label="Bake Region PNG (4096 × 3552)"
-                        :disabled="regionBakePending"
-                        @click="downloadRegionBake(2)"
-                    />
-                    <NxDivider />
-                </template>
-                <div
-                    v-if="!modProgress"
-                    class="nx-toggle-grid foxhole-war-nx-map-tab__mod-actions"
-                    role="group"
-                    aria-label="Custom Map Mod Actions"
-                >
-                    <NxButton
-                        variant="secondary"
-                        size="sm"
-                        :label="mapModImportLabel"
-                        :disabled="mapModControlsDisabled"
-                        @click="openMapModFilePicker"
-                    />
-                    <NxButton
-                        variant="danger"
-                        size="sm"
-                        label="Delete Mod"
-                        :disabled="mapModControlsDisabled || !hasImportedMapMod"
-                        @click="deleteMapMod"
-                    />
+                <div v-if="!modProgress" class="nx-toggle-grid foxhole-war-nx-map-tab__mod-actions" role="group" aria-label="Custom Map Mod Actions">
+                    <NxButton size="sm" :label="mapModImportLabel" :disabled="mapModControlsDisabled || mapModBusy" @click="openMapModFilePicker" />
+                    <NxButton size="sm" variant="danger" label="Delete Mod" :disabled="mapModVisibilityDisabled || mapModBusy" @click="deleteMapMod" />
                 </div>
-
                 <div
-                    v-else
+                    v-if="modProgress"
                     class="foxhole-war-nx-map-tab__mod-progress"
                     role="status"
                     aria-live="polite"
@@ -1060,39 +1090,23 @@ const mapModVisibilityDisabled = computed(() => (
                     </div>
                 </div>
 
-                <template v-if="!modProgress && regionBakeAction && mapSettings.enabled">
-                    <NxButton
-                        variant="secondary"
-                        size="sm"
-                        label="Export Full Map Mod"
-                        :disabled="regionBakePending || clearingBakeCache"
-                        @click="exportFullMap"
-                    />
-                    <div v-if="fullMapResult" class="foxhole-war-nx-map-tab__mod-panel">
-                        <NxDivider />
-                        <NxButton label="Download Map Pak" size="sm" @click="downloadNxBlob(fullMapResult.pak, 'War-WindowsNoEditor_NixieFullMap.pak')" />
-                        <NxButton label="Download PNG Archive" size="sm" @click="downloadNxBlob(fullMapResult.archive, 'Nixie-Foxhole-Region-PNGs.zip')" />
-                        <p role="status" class="foxhole-war-nx-map-tab__mod-result-status">Full map bake finished in {{ (fullMapResult.elapsedMs / 60000).toFixed(1) }} min.</p>
-                    </div>
-                    <NxButton
-                        variant="danger"
-                        size="sm"
-                        v-if="hasCachedMapBakes"
-                        :label="clearingBakeCache ? 'Clearing Cached Map Bakes…' : 'Clear Cached Map Bakes'"
-                        :disabled="regionBakePending || clearingBakeCache"
-                        @click="clearBakeCache"
-                    />
+                <p v-else-if="regionBakePending" role="status" class="foxhole-war-nx-map-tab__mod-result-status">Baking region…</p>
+                <template v-else-if="fullMapResult">
+                    <NxButton label="Download Map Pak" size="sm" @click="downloadNxBlob(fullMapResult.pak, 'War-WindowsNoEditor_NixieFullMap.pak')" />
+                    <NxButton label="Download PNG Archive" size="sm" @click="downloadNxBlob(fullMapResult.archive, 'Nixie-Foxhole-Region-PNGs.zip')" />
+                    <p role="status" class="foxhole-war-nx-map-tab__mod-result-status">Full map bake finished in {{ (fullMapResult.elapsedMs / 60000).toFixed(1) }} min.</p>
                 </template>
-                <input
-                    ref="mapModFileInput"
-                    class="foxhole-war-nx-map-tab__mod-file-input"
-                    type="file"
-                    accept=".pak,.png,image/png"
-                    multiple
-                    @change="onMapModFilesSelected"
-                >
+                <NxButton
+                    v-if="!modProgress && hasCachedMapBakes"
+                    size="sm"
+                    variant="danger"
+                    :label="clearingBakeCache ? 'Clearing Cached Map Bakes…' : 'Clear Cached Map Bakes'"
+                    :disabled="mapModBusy"
+                    @click="clearBakeCache"
+                />
             </div>
         </NixieSidebarFormSection>
+        <input ref="mapModFileInput" type="file" accept=".pak,.png,image/png" multiple hidden @change="onMapModFilesSelected">
 
         <NixieSidebarFormSection
             v-for="categoryKey in FOXHOLE_MAP_ICON_CATEGORY_KEYS"
@@ -1109,10 +1123,11 @@ const mapModVisibilityDisabled = computed(() => (
                     :icon="isIconCategoryEnabled(categoryKey) ? 'ph:eye' : 'ph:eye-slash'"
                     :label="isIconCategoryEnabled(categoryKey) ? 'Hide Category' : 'Show Category'"
                     :tooltip="isIconCategoryEnabled(categoryKey) ? 'Hide Category' : 'Show Category'"
+                    tooltipPosition="right"
                     variant="bare"
                     size="sm"
                     :disabled="mapIconsDisabled"
-                    :active="!isIconCategoryEnabled(categoryKey)"
+                    :active="isIconCategoryEnabled(categoryKey)"
                     @click="toggleIconCategory(categoryKey, !isIconCategoryEnabled(categoryKey))"
                 />
             </template>
@@ -1194,6 +1209,10 @@ const mapModVisibilityDisabled = computed(() => (
     gap: var(--nx-space-1);
 }
 
+.foxhole-war-nx-map-tab__icon-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 30px), 1fr));
+}
+
 .foxhole-war-nx-map-tab__icon-grid.is-category-muted {
     opacity: 0.45;
 }
@@ -1218,8 +1237,6 @@ const mapModVisibilityDisabled = computed(() => (
 .foxhole-war-nx-map-tab__mod-actions :deep(.nx-btn) {
     width: 100%;
     min-width: 0;
-    min-height: var(--nx-control-height-sm);
-    height: 100%;
 }
 
 .foxhole-war-nx-map-tab__mod-progress {
@@ -1295,7 +1312,4 @@ const mapModVisibilityDisabled = computed(() => (
     max-width: 100%;
 }
 
-.foxhole-war-nx-map-tab__mod-file-input {
-    display: none;
-}
 </style>
