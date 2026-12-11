@@ -139,7 +139,7 @@ export const foxholeStructureDebugSettings = withSettingsPageSection([
         description: 'Show footprint overlap and missing foundation warnings on Foxhole structures.',
         icon: 'ph:warning',
         group: FOXHOLE_STRUCTURE_DEBUG_SETTING_GROUP,
-        defaultValue: false,
+        defaultValue: true,
     },
     {
         id: FOXHOLE_STRUCTURE_DEBUG_SETTING_IDS.lineOfSight,

@@ -833,7 +833,7 @@
         "group": "foxhole.debug",
         "scope": "user",
         "type": "boolean",
-        "defaultValue": false
+        "defaultValue": true
       },
       {
         "id": "nixie.foxhole-planner.debug.foundationSupport",

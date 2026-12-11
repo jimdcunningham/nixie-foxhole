@@ -64,7 +64,7 @@ test('declares real Planner migrations through the public SDK', async () => {
     assert.ok(manifest.contributes.renderers?.some(renderer => renderer.id === 'foxhole-assets'));
     assert.ok(manifest.contributes.renderers?.find(renderer => renderer.id === 'foxhole-assets')?.settingIds?.includes('foxhole.structure.lineOfSight'));
     const placementWarnings = manifest.contributes.settings.find(setting => setting.id === 'nixie.foxhole-planner.debug.placementWarnings');
-    assert.equal(placementWarnings?.defaultValue, false);
+    assert.equal(placementWarnings?.defaultValue, true);
     assert.notEqual(placementWarnings?.accessibleInDev, true);
     const placementOverlay = manifest.contributes.menus.find(menu => menu.id === 'nixie.foxhole-planner.overlay.placement-warnings');
     assert.equal(placementOverlay?.menu, 'nixie.foxhole-planner.overlays');
