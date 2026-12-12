@@ -11,6 +11,25 @@ import { resolveFoxholeConnectorDisplaySockets } from '../src/scene-v2-connector
 import type { FoxholeSceneV2SplineConnectorData } from '../src/scene-v2-spline-connectors.ts';
 import { inspectFoxholeSceneV2SplineConnector, inspectFoxholeSceneV2Structure } from '../src/scene-v2-inspector.ts';
 
+test('catalog search combines names, aliases and plurals while respecting filters', () => {
+    const search = (query: string, settings: Record<string, string | boolean> = {}) =>
+        listFoxholeSceneV2Products({ contractVersion: 1, query, settings, offset: 0, limit: 50 })
+            .items.map(item => item.product.id).sort();
+    const light = ['asset.submarinelightc', 'asset.submarinelightw'];
+    for (const query of ['light submarine', 'Light Submarines', 'mini sub', 'mini-subs', 'minisubs']) {
+        assert.deepEqual(search(query), light, query);
+    }
+    assert.deepEqual(search('subs'), ['asset.largeshipsubmarinec', 'asset.largeshipsubmarinew', ...light]);
+    assert.deepEqual(search('Hodari submarine'), [light[1]]);
+    assert.deepEqual(search('mini subs', { 'foxhole.assets.filter.faction': 'c' }), [light[0]]);
+    assert.deepEqual(search('mini subs', { 'foxhole.assets.filter.tier': '1' }), []);
+    assert.deepEqual(search('torpedo bombers'), ['asset.aircrafttorpedoc', 'asset.aircrafttorpedow']);
+    assert.deepEqual(search('half-track motorcycles'), ['asset.motorcycle2intelc', 'asset.motorcycle2intelw']);
+    assert.deepEqual(search('mini torpedoes'), ['asset.minitorpedoammo']);
+    assert.ok(search('factories').includes('asset.factory'));
+    assert.deepEqual(search('bmats'), ['asset.cloth']);
+});
+
 test('searches the full published Foxhole asset catalog through a bounded provider page', () => {
     const firstPage = listFoxholeSceneV2Products({
         contractVersion: 1,

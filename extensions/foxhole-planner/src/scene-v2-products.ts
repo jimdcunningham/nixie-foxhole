@@ -1,4 +1,5 @@
 import { spreadsheetFields } from './spreadsheet-fields.ts';
+import { resolveFoxholeCatalogSearchAliases } from './catalog-search-aliases.ts';
 import { localizedFoxholeCatalog, foxholeLocalization } from './catalog-localization.ts';
 import { isFoxholeMaintenanceTunnel, normalizeFoxholeMaintenanceFilters } from './maintenance-supply.ts';
 import { getFoxholeSceneV2ModelComponentData } from './scene-v2-models.ts';
@@ -26,7 +27,13 @@ interface AssetProductEntry {
 function catalogEntries(dictionary: Record<string, FoxholeSceneV2AssetMetadata>) {
 const assets: AssetProductEntry[] = Object.entries(
     dictionary,
-).map(([assetId, metadata]) => ({ assetId, metadata }))
+).map(([assetId, metadata]) => {
+    // Include newly authored aliases even when the pinned catalog predates them.
+    const aliases = resolveFoxholeCatalogSearchAliases(assetId);
+    return { assetId, metadata: aliases.length
+        ? { ...metadata, keywords: [...new Set([...metadata.keywords, ...aliases])] }
+        : metadata };
+})
     .sort((left, right) => left.metadata.label.localeCompare(right.metadata.label));
 const upgrades: AssetProductEntry[] = assets.flatMap(({ assetId, metadata }) => Object.entries(metadata.modifications)
     .flatMap(([slotId, slot], slotIndex) => Object.entries(slot.variants).flatMap(([variantId, variant], variantIndex) => variant.isUpgrade
@@ -168,22 +175,46 @@ type CatalogQuery = NixieProductQueryV1 & {
 };
 type CatalogResult = NixieProductResultV1 & { categories?: { name: string | null; order?: number; }[]; };
 
+function catalogSearch(query: string) {
+    const needle = query.trim().toLocaleLowerCase();
+    const terms = (needle.match(/[\p{L}\p{N}]+/gu) ?? []).map(term => {
+        // Only match singular forms as whole words, so "subs" won't find "submachine".
+        const singular = /^[a-z]{3,}s$/.test(term) && !term.endsWith('ss') ? term.slice(0, -1) : undefined;
+        const alternate = term.endsWith('ies') ? term.slice(0, -3) + 'y'
+            : /(?:ch|sh|ss|x|o)es$/.test(term) ? term.slice(0, -2) : undefined;
+        return { term, singular, alternate };
+    });
+    function matches(value: string) {
+        const text = value.toLocaleLowerCase();
+        if (!terms.length) return text.includes(needle);
+        let words: string[] | undefined;
+        return terms.every(({ term, singular, alternate }) => {
+            // The common abbreviation also prefixes "Unstable Substances".
+            if (term === 'subs') return text.includes('submarine');
+            if (text.includes(term)) return true;
+            if (!singular) return false;
+            words ??= text.match(/[\p{L}\p{N}]+/gu) ?? [];
+            return words.includes(singular) || (!!alternate && words.includes(alternate));
+        });
+    }
+    return ({ assetId, metadata }: AssetProductEntry) => {
+        if (!needle) return true;
+        // Category keywords are also baked into the catalog. Keep them separate
+        // so "track foundation" doesn't match every track under Foundations.
+        const { label, category, categoryLabel, keywords } = metadata;
+        return matches([label, assetId, ...keywords.filter(key => key !== category && key !== categoryLabel)].join('\n'))
+            || matches(category) || (!!categoryLabel && matches(categoryLabel));
+    };
+}
+
 export function listFoxholeSceneV2Products(query: CatalogQuery): CatalogResult {
     const { assets, upgrades, dictionary } = catalogForQuery(query.settings, query.locale);
     const scope = query.scope;
-    const needle = query.query.toLocaleLowerCase();
-    const terms = needle.match(/[\p{L}\p{N}]+/gu) ?? [];
     const candidates = query.settings?.['foxhole.assets.filter.upgrades'] === true ? [...assets, ...upgrades] : assets;
     const filtered = candidates.filter(({ assetId, metadata }) => !query.settings || matchesFoxholeSceneV2ProductFilters(metadata, query.settings, assetId))
         .filter(({ metadata }) => scope?.kind !== 'category' || (metadata.categoryLabel ?? metadata.category) === scope.name)
         .filter(({ assetId, productId }) => scope?.kind !== 'product' || (productId ?? `asset.${assetId}`) === scope.id)
-        .filter(({ assetId, metadata }) => !needle || (
-            [metadata.label, metadata.category, metadata.categoryLabel ?? '', assetId, ...metadata.keywords]
-                .some(value => {
-                    const text = value.toLocaleLowerCase();
-                    return text.includes(needle) || (terms.length > 1 && terms.every(term => text.includes(term)));
-                })
-        ));
+        .filter(catalogSearch(query.query));
     if (scope?.kind === 'categories') {
         const categories = new Map<string, number>();
         for (const { metadata } of filtered) {
