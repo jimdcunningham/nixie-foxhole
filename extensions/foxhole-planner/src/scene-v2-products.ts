@@ -1,3 +1,4 @@
+import { spreadsheetFields } from './spreadsheet-fields.ts';
 import { localizedFoxholeCatalog, foxholeLocalization } from './catalog-localization.ts';
 import { isFoxholeMaintenanceTunnel, normalizeFoxholeMaintenanceFilters } from './maintenance-supply.ts';
 import { getFoxholeSceneV2ModelComponentData } from './scene-v2-models.ts';
@@ -162,6 +163,7 @@ export function matchesFoxholeSceneV2ProductFilters(metadata: FoxholeSceneV2Asse
 
 // Optional category fields also compile against the older standalone SDK.
 type CatalogQuery = NixieProductQueryV1 & {
+    spreadsheet?: true;
     scope?: { kind: 'categories'; } | { kind: 'category'; name: string | null; } | { kind: 'product'; id: string; };
 };
 type CatalogResult = NixieProductResultV1 & { categories?: { name: string | null; order?: number; }[]; };
@@ -283,6 +285,8 @@ export function listFoxholeSceneV2Products(query: CatalogQuery): CatalogResult {
                 label: metadata.label,
                 category: metadata.categoryLabel ?? metadata.category,
                 keywords: metadata.keywords,
+                ...(query.spreadsheet && scope?.kind === 'product'
+                    ? { fields: spreadsheetFields(assetId, metadata, selections?.map(s=>s.variantId) ?? [], resourcesByCode) } : {}),
                 ...(metadata.browserIcon
                     ? { presentation: {
                         icon: metadata.browserIcon, preview: metadata.browserPreview,
