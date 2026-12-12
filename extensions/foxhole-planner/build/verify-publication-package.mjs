@@ -1,4 +1,4 @@
-import {catalogInputPath, readCatalogPin, verifyCatalogInput} from './prepare-catalog-input.mjs';
+import {loadPlannerCatalog} from './prepare-catalog-input.mjs';
 import {buildRuntimeCatalog} from './runtime-catalog.mjs';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -7,9 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {verifyNixieExtensionPackage} from '@nixiejs/extension-package';
 export async function verifyRemotePublicationPackage(packageFile) {
     const verified = await verifyNixieExtensionPackage(packageFile);
-    const pin = await readCatalogPin();
-    const source = await fs.readFile(catalogInputPath());
-    verifyCatalogInput(source, pin.catalog);
+    const {pin, bytes: source} = await loadPlannerCatalog();
     const runtime = buildRuntimeCatalog(source);
     const catalogs = verified.manifest.contributes.productCatalogs ?? [];
     const declaration = catalogs.find(catalog => catalog.id === 'foxhole.catalog');

@@ -1,34 +1,23 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { NixieExtensionManifestV1 } from '@nixiejs/extension-sdk';
-import { parseNixieProductCatalogV1, resolveNixieProductCatalogResourcesV1, resolveNixieResourceV1 } from '@nixiejs/extension-sdk/scene-v2';
-import { createCatalogRuntimeManifest } from './catalog-runtime-manifest.ts';
+import type { NixieExtensionManifestV1, NixieProductCatalogV1 } from '@nixiejs/extension-sdk';
+import { resolveNixieProductCatalogResourcesV1, resolveNixieResourceV1 } from '@nixiejs/extension-sdk/scene-v2';
 
-export async function readLocalAssetCatalog(directory: string, authored: NixieExtensionManifestV1, baseUrl: string,
+export async function bindLocalResources(directory: string, manifest: NixieExtensionManifestV1, catalog: NixieProductCatalogV1,
     watch: (path: string) => void) {
     const selectionPath = join(directory, 'resources.json');
-    const selection = await readFile(selectionPath, 'utf8').catch(error => {
-        if (error.code !== 'ENOENT') throw error;
-        return null;
-    });
-    if (selection === null) return null;
     watch(selectionPath);
+    const selection = await readFile(selectionPath, 'utf8');
     const resourceIds: unknown = JSON.parse(selection);
     if (!Array.isArray(resourceIds) || !resourceIds.length || new Set(resourceIds).size !== resourceIds.length
         || resourceIds.some(id => typeof id !== 'string')) throw Error('Expected unique local Planner resource IDs');
 
-    const catalogPath = join(directory, 'catalog.v1.json');
-    watch(catalogPath);
-    const bytes = await readFile(catalogPath);
     const sha256 = (content: Buffer) => createHash('sha256').update(content).digest('hex');
-    const catalog = parseNixieProductCatalogV1(JSON.parse(bytes.toString('utf8')));
-    const manifest = createCatalogRuntimeManifest(authored, catalog, { baseUrl,
-        catalog: { sha256: sha256(bytes), byteLength: bytes.length } });
     const receipts = new Map(resolveNixieProductCatalogResourcesV1(catalog).assets.map(asset => [asset.path, asset]));
     const files = new Map<string, Buffer>();
+    const declarations = manifest.contributes.resources ??= [];
     for (const id of resourceIds) {
-        const declarations = manifest.contributes.resources;
         const resource = resolveNixieResourceV1(declarations, manifest.contributes.resourceTemplates ?? [], id);
         const receipt = resource && receipts.get(resource.path);
         const extension = receipt?.mediaType === 'model/gltf-binary' ? 'glb' : receipt?.mediaType === 'image/webp' ? 'webp' : null;
@@ -48,5 +37,5 @@ export async function readLocalAssetCatalog(directory: string, authored: NixieEx
         if (index < 0) declarations.push(local);
         else declarations[index] = local;
     }
-    return { bytes, manifest, files };
+    return files;
 }

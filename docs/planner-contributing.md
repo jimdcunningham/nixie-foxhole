@@ -30,15 +30,17 @@ They reuse verified cached files. These ignored inputs stay out of commits and
 the extension archive. Ordinary runtime images/models are fetched by Studio's
 verified asset cache as needed, so initial media use needs network access.
 
-For a local asset preview, put a complete `catalog.v1.json` and a `resources.json`
-array of qualified model or texture resource IDs in
-`extensions/foxhole-planner/.tmp/local-asset-catalog`. Put each listed file in the
-`resources` subfolder as `<catalog SHA-256>.glb` or `<catalog SHA-256>.webp`.
-The dev watcher verifies these files against the catalog and packages them with
-each rebuild. Other catalog resources still use their catalog delivery paths.
-Use `npm run build -- --mode development` for a one-off preview build. Remove
-`resources.json` and rebuild to switch back to the normal catalog. The default
-production build uses the pinned publication catalog.
+Builds, the dev watcher and tests use the same catalog selected by the release
+pin. Missing or stale cached catalogs are refreshed after the replacement
+passes integrity checks. Explicit catalog files must match their pin.
+
+To preview local media, set `NIXIE_FOXHOLE_PREVIEW_RESOURCES` to a directory
+relative to the Planner extension or an absolute path. Include a `resources.json`
+array of qualified model or texture IDs and their files in
+`resources/<resource SHA-256>.glb` or `resources/<resource SHA-256>.webp`.
+The watcher and `npm run build -- --mode development` verify these files against
+the active catalog. A catalog in the preview directory is ignored. Unset the
+variable and restart the watcher to stop previewing media.
 
 ## Load Your Build in Studio
 

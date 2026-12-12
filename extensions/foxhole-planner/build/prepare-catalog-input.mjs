@@ -29,6 +29,7 @@ export function verifyCatalogInput(bytes, receipt) {
     if (!matchesReceipt(bytes, receipt)) throw Error('Catalog input integrity mismatch');
 }
 export async function prepareCatalogInput({pin, output, localFile, fetcher = fetch, readOnly = false}) {
+    if (pin.catalog.byteLength > 16 * 1024 ** 2) throw Error('Catalog input exceeds 16 MiB');
     const base = new URL(pin.baseUrl), location = new URL(pin.catalog.url);
     if (location.origin !== base.origin || !location.pathname.startsWith(base.pathname)) throw Error('Catalog input is outside its pinned origin/namespace');
     const existing = await fs.readFile(output).catch(error => {if (!readOnly && error.code === 'ENOENT') return null; throw error;});

@@ -3,15 +3,14 @@ import {resolve, dirname} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {defineConfig, normalizePath, type Plugin} from 'vite';
 import {parseNixieExtensionManifestV1} from '@nixiejs/extension-sdk';
-import {parseNixieProductCatalogV1, parseNixieProductProviderV1, parseNixieResourceV1} from '@nixiejs/extension-sdk/scene-v2';
-import {verifyCatalogInput, readCatalogPin, catalogInputPath, catalogPinPath} from './build/prepare-catalog-input.mjs';
+import {parseNixieProductProviderV1, parseNixieResourceV1} from '@nixiejs/extension-sdk/scene-v2';
+import {loadPlannerCatalog, catalogPinPath} from './build/prepare-catalog-input.mjs';
 import {buildRuntimeCatalog} from './build/runtime-catalog.mjs';
 import {createCatalogRuntimeManifest} from './build/catalog-runtime-manifest.ts';
 import {publishCompletedBuild} from './build/completed-build-publisher.ts';
-import {readLocalAssetCatalog} from './build/local-asset-catalog.ts';
+import {bindLocalResources} from './build/local-asset-catalog.ts';
 
 const extensionRoot = fileURLToPath(new URL('./', import.meta.url));
-const inputFile = catalogInputPath();
 const ASSETS = '#foxhole-scene-v2-assets', MAPS = '#foxhole-scene-v2-maps';
 const catalogKeys = normalizePath(fileURLToPath(new URL('./src/catalog-keys.mjs', import.meta.url)));
 const catalogSource = normalizePath(fileURLToPath(new URL('./src/runtime-catalog-source.ts', import.meta.url)));
@@ -29,7 +28,9 @@ function catalogPlugin(development: boolean): Plugin {
         name: 'foxwatch-packaged-catalog', enforce: 'pre',
         async buildStart() {
             await writeFile(marker, 'Building extension output\n');
-            const pin = await readCatalogPin();
+            this.addWatchFile(catalogPinPath());
+            const {pin, inputFile, catalog, bytes} = await loadPlannerCatalog();
+            this.addWatchFile(inputFile);
             const authoredSource = JSON.parse(await readFile(new URL('./nixie.extension.json', import.meta.url), 'utf8'));
             const parseHostManifest: typeof parseNixieExtensionManifestV1 = hostSdk
                 ? (await import(pathToFileURL(resolve(hostSdk, 'packages/extension-sdk/dist/index.js')).href)).parseNixieExtensionManifestV1
@@ -60,20 +61,12 @@ function catalogPlugin(development: boolean): Plugin {
                     }
                 }
             }
-            const local = (development || this.meta.watchMode) && !process.env.NIXIE_FOXHOLE_DEV_ASSETS_ROOT ? await readLocalAssetCatalog(
-                resolve(extensionRoot, '.tmp/local-asset-catalog'), authored, pin.baseUrl, path => this.addWatchFile(path)) : null;
-            localFiles = local?.files;
-            let generated = local?.manifest;
-            const raw = local?.bytes ?? await readFile(inputFile);
-            if (!local) verifyCatalogInput(raw, pin.catalog);
-            runtime = buildRuntimeCatalog(raw);
-            if (!generated) {
-                const catalog = parseNixieProductCatalogV1(JSON.parse(raw.toString('utf8')));
-                if (catalog.releaseRoot && new URL(catalog.releaseRoot + 'catalog.v1.json', pin.baseUrl).href !== pin.catalog.url) throw new Error('Catalog differs from its pinned asset release.');
-                generated = createCatalogRuntimeManifest(authored, catalog, {...pin, catalog: runtime.receipt});
-                this.addWatchFile(inputFile);
-            }
-            Object.assign(generated.contributes.productCatalogs![0]!.document, runtime.receipt);
+            runtime = buildRuntimeCatalog(bytes);
+            const generated = createCatalogRuntimeManifest(authored, catalog, {...pin, catalog: runtime.receipt});
+            const preview = process.env.NIXIE_FOXHOLE_PREVIEW_RESOURCES?.trim();
+            localFiles = preview && (development || this.meta.watchMode)
+                ? await bindLocalResources(resolve(extensionRoot, preview), generated, catalog, path => this.addWatchFile(path))
+                : undefined;
             const providers = generated.contributes.productProviders;
             const assetProvider = providers?.findIndex(provider => provider.id === 'assets') ?? -1;
             if (providers && assetProvider !== -1) {
@@ -84,7 +77,6 @@ function catalogPlugin(development: boolean): Plugin {
             }
             manifest = JSON.stringify(parseHostManifest(generated)) + '\n';
             this.addWatchFile(fileURLToPath(new URL('./nixie.extension.json', import.meta.url)));
-            this.addWatchFile(catalogPinPath());
         },
         shouldTransformCachedModule({id}) {return id === '\0' + ASSETS || id === '\0' + MAPS;},
         resolveId(id) {

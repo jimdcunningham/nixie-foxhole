@@ -7,7 +7,6 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const planner = join(root, 'extensions/foxhole-planner');
 const [command, ...flags] = process.argv.slice(2);
 const npmCli = process.env.npm_execpath;
-const catalog = join(root, 'packages/extensions/foxhole/public/foxhole/assets/catalog.v1.json');
 const env = {...process.env};
 // Contributor checks use the checked-in release pin and the public fixture location.
 for (const name of ['NIXIE_FOXHOLE_CATALOG_FILE', 'NIXIE_FOXHOLE_CATALOG_PIN_FILE', 'NIXIE_FOXHOLE_ASSETS_ROOT']) {
@@ -53,7 +52,6 @@ try {
     } else if (command === 'fixtures') {
         await fixtures();
     } else if (command === 'dev') {
-        await realpath(catalog).catch(() => { throw new Error('Run npm run setup:planner before starting the watcher.'); });
         await script('dev');
     } else {
         await script('lint');
