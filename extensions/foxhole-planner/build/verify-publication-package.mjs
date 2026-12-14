@@ -27,7 +27,15 @@ export async function verifyRemotePublicationPackage(packageFile) {
         && resource.path === 'dist/icons/power-output.png' && !resource.assetPack);
     const powerIconSha256 = powerIcon && createHash('sha256')
         .update(await fs.readFile(new URL('../public/icons/power-output.png', import.meta.url))).digest('hex');
+    // Pin the picker UI separately from the full-resolution remote game textures.
+    // This digest covers sorted "dist/region-picker/<name>:<sha256>" lines, joined with LF.
+    const picker = verified.metadata.files.filter(file => file.path.startsWith('dist/region-picker/'));
+    const receipt = picker.map(file => file.path + ':' + file.sha256).sort().join('\n');
+    if (createHash('sha256').update(receipt).digest('hex') !== 'f83c26bfeb284122acf202425a6d37b562738ad0f13c10fed63171908d2aeae6') {
+        throw Error('Planner region picker images differ from the reviewed thumbnails and background.');
+    }
     if (verified.metadata.files.some(file => /\.(?:glb|webp|png|jpe?g|dds|ktx2?)$/i.test(file.path)
+        && !picker.includes(file)
         && !(file.path === powerIcon?.path && file.sha256 === powerIconSha256))) {
         throw Error('Planner package must not contain game model or image bytes.');
     }
