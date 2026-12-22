@@ -220,7 +220,8 @@ function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
         polygon.bCheckForObstructions !== false && !polygon.ignoreMask) });
     const landscape = authored.filter(polygon => polygon.bCheckForLandscape === true);
     const needsSupport = requiresFoundationSupport(asset);
-    const supportFootprints = landscape.length ? landscape : authored.filter(polygon => polygon.bCheckForLandscape !== false);
+    // Unmarked collision outlines in a packed catalog must not override procedural support.
+    const supportFootprints = landscape;
     const factor = proceduralSupportFactors.get(asset.codeName?.toLowerCase() ?? '');
     if (needsSupport && !supportFootprints.length && factor !== undefined) {
         const useArea = asset.structureVolumes?.find(volume => volume.category === 'useArea');
@@ -232,6 +233,9 @@ function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
             });
             supportFootprints.push({ ...footprint, shape });
         }
+    }
+    if (needsSupport && !supportFootprints.length) {
+        supportFootprints.push(...authored.filter(polygon => polygon.bCheckForLandscape !== false));
     }
     const supportPolygons = needsSupport ? foxholeFootprintPolygons({ footprintPolygons: supportFootprints }) : [];
     const foundationSurfaces = foxholeFoundationBuildSurfaces(asset).map(surface => surface.polygon);
