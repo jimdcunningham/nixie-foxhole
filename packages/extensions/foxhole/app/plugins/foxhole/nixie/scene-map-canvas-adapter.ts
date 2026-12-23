@@ -454,6 +454,18 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             return false;
         },
         groundAvailable: () => world.active,
+        overlayRevision() {
+            let revision = '';
+            for (const [id, record] of world.records) revision += id + ':' + (record.scene?.roadRevision ?? 0) + ';';
+            return revision;
+        },
+        overlayElevation(x: number, y: number) {
+            for (const record of world.records.values()) {
+                const height = record.scene?.sampleRoad?.(x, y);
+                if (height != null) return height;
+            }
+            return null;
+        },
         groundElevation: (x, y) => world.sampleGround(x, y),
         groundRevision: () => world.groundRevision,
         groundMaximum: () => world.groundMaximum,

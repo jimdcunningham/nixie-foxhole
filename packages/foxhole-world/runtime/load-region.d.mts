@@ -19,6 +19,8 @@ export interface BakedRegionEntry {
 export interface BakedRegion {
     readonly placementReady?: boolean;
     readonly placementRevision?: number;
+    readonly roadRevision?: number | string;
+    sampleRoad?(x: number, y: number): number | null;
     intersectsRoad?(polygon: readonly { x: number; y: number }[]): boolean;
     blocksPlacement?(polygon: readonly { x: number; y: number }[], assets?: ReadonlyMap<string, { footprintPolygons?: readonly { shape: readonly number[] }[] }>, subjectKind?: string): boolean;
     root: Container3D;

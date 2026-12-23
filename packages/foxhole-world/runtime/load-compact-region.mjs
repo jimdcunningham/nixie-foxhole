@@ -184,6 +184,8 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
  let roadHit,placementData,blockers,obstacles,placementAssets,placementRevision=0;
  const scene={get placementReady(){return !!placementData;},
   get placementRevision(){return placementRevision;},
+  get roadRevision(){return !disposed&&layerFlags.roads!==false&&roadHit?groundSampleId(roadHit):0;},
+  sampleRoad(x,y){return !disposed&&layerFlags.roads!==false&&roadHit?roadHit.elevation(x,y):null;},
   intersectsRoad(polygon){return !!roadHit?.(polygon);},
   blocksPlacement(polygon,assets,subjectKind){
    if(!placementData)return false;

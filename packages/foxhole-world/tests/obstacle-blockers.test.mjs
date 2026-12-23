@@ -68,3 +68,11 @@ test('road index respects board transform and leaves triangle gaps open',()=>{
  assert.equal(hit(box(170,130)),false);
  assert.equal(hit(box(110,210)),false);
 });
+
+test('road overlay samples the sloped road crown in scene coordinates',()=>{
+ const groups=new Map([['road',{p:[0,1,0,2,3,0,0,2,-2],ix:[0,1,2]}]]);
+ const hit=roadMeshBlockers([{groups}],{x:100,y:200,scale:10});
+ assert.equal(hit.elevation(105,205),17.5);
+ assert.equal(hit.elevation(120,200),30);
+ assert.equal(hit.elevation(118,218),null);
+});

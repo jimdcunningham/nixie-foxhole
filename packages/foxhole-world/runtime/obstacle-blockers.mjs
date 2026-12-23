@@ -124,11 +124,11 @@ export function roadMeshBlockers(chunks,frame){
     if(fn(i+65536*j))return true;
   return false;
  }
- // Keep tight runs of adjacent triangles. Copy only horizontal positions
+ // Keep tight runs of adjacent triangles. Copy only positions
  // and indices, so a cached assembly cannot pin normal and texture buffers.
  for(const {groups} of chunks)for(const [,{p,ix}] of groups){
-  const xy=new Float32Array(p.length/3*2),indices=new Uint32Array(ix);
-  for(let i=0,j=0;i<p.length;i+=3){xy[j++]=p[i];xy[j++]=-p[i+2];}
+  const z=new Float32Array(p.length/3),xy=new Float32Array(p.length/3*2),indices=new Uint32Array(ix);
+  for(let i=0,j=0;i<p.length;i+=3){z[i/3]=p[i+1]*frame.scale;xy[j++]=p[i];xy[j++]=-p[i+2];}
   for(let start=0;start<indices.length;start+=96){
    const end=Math.min(indices.length,start+96);
    let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity;
@@ -137,7 +137,7 @@ export function roadMeshBlockers(chunks,frame){
     l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);
    }
    if(!Number.isFinite(l+r+t+b))continue;
-   const run={xy,indices,start,end,l,r,t,b};
+   const run={xy,z,indices,start,end,l,r,t,b};
    visit(l,r,t,b,key=>{
     if(!cells.has(key))cells.set(key,[]);
     cells.get(key).push(run);
@@ -145,7 +145,7 @@ export function roadMeshBlockers(chunks,frame){
   }
  }
  const tri=[{},{},{}];
- return (polygon,kind)=>{
+ const hit=(polygon,kind)=>{
   if(polygon.length<3||allowsRoadCrossing(kind))return false;
   const {l,r,t,b}=bounds(polygon);
   if(!Number.isFinite(l+r+t+b))return false;
@@ -177,4 +177,26 @@ export function roadMeshBlockers(chunks,frame){
   }
   return visit(l,r,t,b,check);
  };
+ // Reuse the placement index for ground artwork without changing snapping.
+ hit.elevation=(x,y)=>{
+  const runs=cells.get(Math.floor(x/size)+65536*Math.floor(y/size));
+  if(!runs)return null;
+  const u=(x-frame.x)/frame.scale,v=(y-frame.y)/frame.scale;
+  let height=null;
+  for(const {xy,z,indices,start,end,l,r,t,b} of runs){
+   if(x<l||x>r||y<t||y>b)continue;
+   for(let i=start;i<end;i+=3){
+    const a=indices[i],d=indices[i+1],e=indices[i+2];
+    const ax=xy[a*2],ay=xy[a*2+1],dx=xy[d*2]-ax,dy=xy[d*2+1]-ay,ex=xy[e*2]-ax,ey=xy[e*2+1]-ay;
+    const det=dx*ey-dy*ex;
+    if(Math.abs(det)<1e-10)continue;
+    const f=((u-ax)*ey-(v-ay)*ex)/det,g=(dx*(v-ay)-dy*(u-ax))/det;
+    if(f<-1e-7||g<-1e-7||f+g>1.0000001)continue;
+    const h=z[a]+f*(z[d]-z[a])+g*(z[e]-z[a]);
+    if(Number.isFinite(h)&&(height===null||h>height))height=h;
+   }
+  }
+  return height;
+ };
+ return hit;
 }
