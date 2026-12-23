@@ -350,7 +350,6 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
         },
         updateSpatialPresentation({ view, mode, deltaMS }) {
             if (destroyed) return;
-            contourLabels.hide();
             // Planning artwork and region bounds exist before remote world delivery.
             // Handle the region once, before world delivery can change the view.
             const settings = mapSettings.value;
@@ -382,7 +381,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             const selected = foxholeWorldAssetDelivery();
             if (!selected) {
                 if (delivery) {retireWorld(); delivery = null; world = createWorld(); roadTour?.stop();}
-                return;
+                return contourLabels.hide(world);
             }
             if (selected.revision !== delivery?.revision) {
                 retireWorld();
@@ -398,7 +397,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
                     worldRetirementStatus = status;
                     reportWorldProgress({ phase: status === 'waiting' ? 'Waiting for the previous map to stop\u2026' : 'idle' });
                 }
-                return;
+                return contourLabels.hide(world);
             }
             worldRetirementStatus = null;
             world.sync({ view, mode, deltaMS, wind: context.wind?.(), settings: { ...settings, regionKeys: regions.map(region => region.key) }, regions: regions.map(region => ({
@@ -407,8 +406,10 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             if (settings.enabled && settings.grid) {
                 plugin.updateGridCamera(mode === '3d' ? view : null, (x, y) => Math.max(0, world.sampleGround(x, y) ?? 0));
             }
-            if (settings.enabled && settings.worldMapVisible && settings.terrainTopo && mode !== 'flat') {
+            if (settings.enabled && settings.worldMapVisible && settings.terrainTopo && settings.terrainTopoLabels && mode !== 'flat') {
                 contourLabels.update(view, world);
+            } else {
+                contourLabels.hide(world);
             }
             roadTour?.update(deltaMS);
         },

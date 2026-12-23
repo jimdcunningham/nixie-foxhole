@@ -274,6 +274,7 @@ export interface FoxholeMapSettings {
     frustumCulling: boolean;
     terrainRdz: boolean;
     terrainTopo: boolean;
+    terrainTopoLabels: boolean;
     solidMap: boolean;
     wireframe: boolean;
     waterOverlaySettingId: string;
@@ -342,6 +343,7 @@ export const FOXHOLE_MAP_SETTING_KEYS = {
     frustumCulling: 'foxhole.map.frustumCulling',
     terrainRdz: 'foxhole.map.terrainRdz',
     terrainTopo: 'foxhole.map.terrainTopo',
+    terrainTopoLabels: 'foxhole.map.terrainTopoLabels',
     solidWaterOverlays: 'foxhole.map.solidWaterOverlays',
     texturedWaterOverlays: 'foxhole.map.texturedWaterOverlays',
     wireframeWaterOverlays: 'foxhole.map.wireframeWaterOverlays',
@@ -897,7 +899,8 @@ export const foxholeMapUserSettings: readonly UserSettingDefinition[] = withSett
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.wireframeWaterOverlays, 'Water Overlays (Wireframe)', 'Continue map overlays across water in Wireframe view.', 'ph:drop', 262, false, { persist: 'local' }),
     { ...createStringUserSetting(FOXHOLE_MAP_SETTING_KEYS.terrainSurface, 'Terrain Surface', 'Choose map-image or detailed terrain. Map images follow the enabled custom map mod, with processed maps for missing regions. Changing the surface mode reloads selected regions.', 'ph:mountains', 238, 'native'), persist: 'local' },
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.terrainRdz, 'Terrain RDZ', 'Shade the 150 m rapid decay zone on terrain, with known 50 m resource and world-base exemptions. Conditional border-base protection is not included.', 'ph:warning-circle', 256, false, { persist: 'local' }),
-    createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.terrainTopo, 'Terrain Contours', 'Show 1 m and 5 m contours with stronger 10 m and 50 m lines. Labels show elevation in metres. Crowded lines fade. In Solid view, water reveals the seabed.', 'ph:mountains', 257, false, { persist: 'local' }),
+    createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.terrainTopoLabels, 'Topo Labels', 'Show elevation in metres along visible terrain contours.', 'ph:text-t', 263, false, { persist: 'local' }),
+    createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.terrainTopo, 'Terrain Contours', 'Show 1 m and 5 m contours with stronger 10 m and 50 m lines. Crowded lines fade. In Solid view, water reveals the seabed.', 'ph:mountains', 257, false, { persist: 'local' }),
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.mapLabelsVisible, 'Map Labels', 'Show the selected map labels.', 'ph:eye', 258, true, { persist: 'local' }),
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.mapOverlaysVisible, 'Map Overlays', 'Show the selected map overlays.', 'ph:eye', 259, true, { persist: 'local' }),
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.worldMapVisible, '3D Map', 'Show the 3D map in 2.5D and 3D views. Turn off to use the flat map.', 'ph:eye', 260, true, { persist: 'local' }),
@@ -990,6 +993,7 @@ export function readFoxholeMapSettings(
     const resolved: FoxholeMapSettings = {
         terrainRdz: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.terrainRdz, false),
         terrainTopo: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.terrainTopo, false),
+        terrainTopoLabels: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.terrainTopoLabels, false),
         solidMap: materialStyle !== 'textured',
         wireframe: materialStyle === 'wireframe',
         waterOverlaySettingId,

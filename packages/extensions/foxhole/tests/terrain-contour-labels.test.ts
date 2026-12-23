@@ -26,7 +26,6 @@ test('pan and zoom retain the current crossing across terrain tile replacements'
         setContourLabels: (items: typeof gaps) => { gaps = items; } };
     const world = { records: new Map([['region', { scene, position: { x: 0, y: 0 } }]]) };
     const update = () => {
-        labels.hide();
         labels.update(view as any, world as any);
         return gaps.map(g => g.x);
     };
@@ -38,8 +37,14 @@ test('pan and zoom retain the current crossing across terrain tile replacements'
         assert.deepEqual(update(), [10.1]);
         pan = -1.2;
         assert.deepEqual(update(), [110]);
+        assert.equal(stage.children[1]?.visible, true);
+        labels.hide(world as any);
+        assert.equal(stage.children[1]?.visible, false);
+        assert.deepEqual(gaps, []);
+        assert.deepEqual(update(), [110]);
         anchors = [];
         assert.deepEqual(update(), []);
+        assert.equal(stage.children[1]?.visible, false);
     } finally {
         labels.destroy();
         stage.destroy({ children: true });

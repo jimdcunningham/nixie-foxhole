@@ -962,7 +962,7 @@ const mapModMenuItems = computed(() => [
                         :options="terrainOverlayOptions"
                         :disabled="mapControlsDisabled"
                         aria-label="Terrain Overlays"
-                        title="RDZ shows the 150 m border zone and known 50 m resource/world-base exemptions. Conditional border-base protection is not included. Topo labels show elevation in metres, including below sea level. Solid water reveals seabed contours."
+                        title="RDZ shows the 150 m border zone and known 50 m resource/world-base exemptions. Conditional border-base protection is not included. Enable Topo Labels in the Foxhole War menu to see elevations in metres. Solid water reveals seabed contours."
                         @update:model-value="onTerrainOverlaysChange"
                     />
                 </div>

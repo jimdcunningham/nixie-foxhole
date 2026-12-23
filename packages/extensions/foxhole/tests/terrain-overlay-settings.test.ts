@@ -11,6 +11,20 @@ test('terrain overlays default off and stay independent of raster RDZ and asset 
  const legacy=readFoxholeMapSettings({},id=>id===FOXHOLE_MAP_SETTING_KEYS.rdz?true:undefined);assert.equal(legacy.rdz,true);assert.equal(legacy.terrainRdz,false);
 });
 
+test('topo labels are opt-in and persist independently from contour visibility', () => {
+    const keys = FOXHOLE_MAP_SETTING_KEYS;
+    const values: Record<string, boolean> = { [keys.terrainTopo]: true };
+    const read = () => readFoxholeMapSettings({}, id => values[id]);
+    assert.equal(isFoxholeMapUserSettingKey(keys.terrainTopoLabels), true);
+    assert.equal(read().terrainTopoLabels, false);
+    values[keys.terrainTopoLabels] = true;
+    assert.equal(read().terrainTopo, true);
+    assert.equal(read().terrainTopoLabels, true);
+    values[keys.terrainTopo] = false;
+    assert.equal(read().terrainTopo, false);
+    assert.equal(read().terrainTopoLabels, true);
+});
+
 test('rendering appearance controls default independently and read persisted local preferences',()=>{
  const defaults=readFoxholeMapSettings({},()=>undefined);
  assert.equal(defaults.softShadows,true);assert.equal(defaults.shadowStrength,'light');assert.equal(defaults.vegetationShadows,true);assert.equal(defaults.waterReflections,true);

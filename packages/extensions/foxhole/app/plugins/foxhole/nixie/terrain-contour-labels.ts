@@ -18,25 +18,25 @@ export class TerrainContourLabels {
 
     private readonly retained = new Map<number, Label>();
 
-    private clearGaps(world: FoxholeRegionSceneController) {
+    hide(world: FoxholeRegionSceneController) {
+        this.layer.visible = false;
+        if (!this.retained.size) return;
         this.retained.clear();
         for (const { scene } of world.records.values()) scene?.setContourLabels?.([]);
     }
 
-    hide() { this.layer.visible = false; }
-
     update(view: View3D, world: FoxholeRegionSceneController) {
         const { camera, parent, width, height } = view;
-        if (!parent || !view.visible || !width || !height) return;
+        if (!parent || !view.visible || !width || !height) return this.hide(world);
         const vp = camera.viewport;
         const w = width * vp.width, h = height * vp.height;
-        if (!w || !h) return;
+        if (!w || !h) return this.hide(world);
         camera.computeProjection(w / h, this.projection);
         this.cameraView.getInverse(camera.getGlobalTransform(this.cameraView));
         // Screen annotations are useful looking down at a map. At ground
         // level they would float over the skyline and through nearer hills.
         const pitch = Math.abs(this.cameraView.elements[10]);
-        if (pitch < 0.4) return this.clearGaps(world);
+        if (pitch < 0.4) return this.hide(world);
         const m = this.combined.multiplyMatrices(this.projection, this.cameraView).elements;
         const scale = Math.hypot(m[0], m[4], m[8]) * w * 16;
         const groups: Label[][] = [[], [], []];
@@ -98,12 +98,12 @@ export class TerrainContourLabels {
             }
         }
 
+        if (!placed.length) return this.hide(world);
         this.retained.clear();
         for (const label of placed) this.retained.set(label.level, label);
         for (const { scene } of world.records.values()) {
             scene?.setContourLabels?.(placed.filter(p => p.scene === scene).map(p => p.gap));
         }
-        if (!placed.length) return;
         if (this.layer.parent !== parent) parent.addChildAt(this.layer, parent.getChildIndex(view) + 1);
         this.layer.position.set(view.x + (vp.x-view.anchor.x)*width, view.y + (vp.y-view.anchor.y)*height);
         this.layer.visible = true;
