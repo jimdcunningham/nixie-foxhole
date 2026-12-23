@@ -92,3 +92,13 @@ test('map coverage handles all town tiers, safe houses, relics, duplicates and d
     assert.deepEqual(worldBaseCoverage([...sites, ...sites]).map(site => site.radius), [100,150,150,150,150]);
     assert.deepEqual(worldBaseCoverage([sites[0]!, { ...sites[0]!, flags: 4 }]), []);
 });
+
+test('offline King’s Cage provides town bases and safe houses without war data', async () => {
+    const { worldBaseCoverage } = await import('../src/maintenance-supply.ts');
+    const sites = JSON.parse(readFileSync(new URL('../../../packages/foxhole-world/runtime/base-sites.json', import.meta.url), 'utf8'));
+    const markers = sites.kingscage.map(([iconType, x, z]: [number, number, number]) =>
+        ({ iconType, x: .5 + x / 2184, y: .5 - z / 1890 }));
+    const coverage = worldBaseCoverage(markers);
+    assert.equal(coverage.filter(site => site.radius === 150).length, 3);
+    assert.equal(coverage.filter(site => site.radius === 100).length, 4);
+});

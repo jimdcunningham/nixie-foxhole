@@ -29,7 +29,7 @@ export function worldBaseCoverage(icons: readonly { iconType: string | number; f
     const sites = new Map<string, { x: number; y: number; radius: number }>();
     for (const { iconType, flags, x, y } of icons) {
         const type = Number(iconType);
-        const id = type === 35 ? 'garrisonstation' : type === 45 ? 'relicbase1'
+        const id = type === 35 ? 'garrisonstation' : type >= 45 && type <= 47 ? 'relicbase1'
             : type >= 56 && type <= 58 ? 'townbase' + (type - 55) : undefined;
         const radius = baseProviderRadius(id);
         if (!radius || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) continue;

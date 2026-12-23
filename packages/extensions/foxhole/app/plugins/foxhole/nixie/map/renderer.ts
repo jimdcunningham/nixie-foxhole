@@ -1,3 +1,5 @@
+import { regionIdForKey } from './region-scene-controller.mjs';
+import baseSites from '../../../../../../../foxhole-world/runtime/base-sites.json';
 import { worldBaseCoverage } from '../../../../../../../../extensions/foxhole-planner/src/maintenance-supply.ts';
 import { FOXHOLE_RANGE_OVERLAY_DEFINITIONS } from '../range-settings.ts';
 import { RDZ_WIDTH, rdzExemptions } from '../../../../../../../foxhole-world/authoring/terrain-overlay-policy.mjs';
@@ -1935,8 +1937,11 @@ export class FoxholeMapRenderer {
 
     private syncBaseCoverage(view: FoxholeMapRegionView, settings: FoxholeMapSettingsSnapshot,
         icons: FoxholeMapServerRegionData['icons']): void {
+        const fallback = (baseSites as Record<string, number[][]>)[regionIdForKey(view.region.key)] ?? [];
         const sites = view.container.visible && (settings.garrisonCoverage || settings.supplyCoverage)
-            ? worldBaseCoverage([...view.region.staticIcons, ...(icons?.items ?? [])]) : [];
+            ? worldBaseCoverage([...view.region.staticIcons, ...(icons?.items ?? fallback.map(([type, x, z]) => ({
+                iconType: type!, x: .5 + x! * 32 / FOXHOLE_REGION_WIDTH, y: .5 - z! * 32 / FOXHOLE_REGION_HEIGHT,
+            })))]) : [];
         const signature = JSON.stringify([sites, settings.garrisonCoverage, settings.supplyCoverage, settings.spatialWorldData]);
         if (view.coverage?.signature === signature) return;
         view.coverage?.graphic.destroy();
