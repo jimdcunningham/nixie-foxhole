@@ -380,8 +380,8 @@ test('contained water follows region animation, reflection preferences and ownin
  scene.update({deltaMS:500});assert.equal(material.data.waterTime,1,'retired water stops receiving animation writes');
 });
 
-test('prebuilt map terrain paints with RDZ before loading the full terrain source',async()=>{
- const f=fixture(true,{...terrainWater,water:false},{prebuiltMap:true,deferEnvironment:true});
+for(const solidMap of [true,false])test('prebuilt map terrain paints with RDZ before loading the full terrain source, solid='+solidMap,async()=>{
+ const f=fixture(true,{...terrainWater,water:false},{solidMap,prebuiltMap:true,deferEnvironment:true});
  f.surface.resolve();
  const scene=await f.visible.promise;
  scene.setPlanningOverlays({rdz:true});

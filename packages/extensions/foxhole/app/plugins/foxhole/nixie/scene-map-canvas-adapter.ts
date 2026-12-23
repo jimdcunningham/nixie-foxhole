@@ -310,7 +310,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             const source = {
                 id: regionIdForKey(region.key),
                 position: getFoxholeRegionPosition(region),
-                terrainMapImage: !settings.solidMap && settings.terrainSurface === 'map' ? plugin.getSpatialMapImage?.(region.key) : null,
+                terrainMapImage: settings.terrainSurface === 'map' ? plugin.getSpatialMapImage?.(region.key) : null,
                 warState: plugin.getSpatialWarState(region.key),
                 planningOverlays: { waterOverlays: settings.waterOverlays },
             };
@@ -402,7 +402,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             }
             worldRetirementStatus = null;
             world.sync({ view, mode, deltaMS, wind: context.wind?.(), settings: { ...settings, regionKeys: regions.map(region => region.key) }, regions: regions.map(region => ({
-                id: regionIdForKey(region.key), position: getFoxholeRegionPosition(region), terrainMapImage: !settings.solidMap && settings.terrainSurface === 'map' ? plugin.getSpatialMapImage?.(region.key) : null, warState: plugin.getSpatialWarState(region.key), planningOverlays: { ...plugin.getSpatialPlanningOverlays?.(region.key), waterOverlays: settings.waterOverlays },
+                id: regionIdForKey(region.key), position: getFoxholeRegionPosition(region), terrainMapImage: settings.terrainSurface === 'map' ? plugin.getSpatialMapImage?.(region.key) : null, warState: plugin.getSpatialWarState(region.key), planningOverlays: { ...plugin.getSpatialPlanningOverlays?.(region.key), waterOverlays: settings.waterOverlays },
             })) });
             if (settings.enabled && settings.worldMapVisible && settings.terrainTopo && mode !== 'flat') {
                 contourLabels.update(view, world);

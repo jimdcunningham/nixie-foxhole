@@ -75,7 +75,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
  const availableLayers=flags=>homeRegion?{...flags,roads:false,decals:false,puddles:false,effects:false}:flags;
  if(homeRegion){layers=availableLayers(layers);adaptiveTextures=false;}
  if(homePreview)solidMap=true;
- if(solidMap)terrainSurface='plain';
+ if(solidMap&&terrainSurface!=='map')terrainSurface='plain';
  const provider=await createCompactProvider({baseUrl,entry,solidMap,compactModelTextures,signal,onProgress,scheduleModelTask,retainCompactAssets,deferTerrainDetail}),{json,binary,zipped,texture}=provider,region=entry.id,root=new Container3D({label:'Foxhole Region '+entry.id,eventMode:'none'}),ownedGeometry=new Set(),ownedMaterial=new Set(),excavationMask=createTerrainExcavationMask({stableVolumes:Boolean(frame)}),waterMask=createTerrainExcavationMask({openTop:false,stableVolumes:Boolean(frame)});let weatherMaterials=[];const containedWater=new Set(),fireMaterials=new Set();const shellWalls=[];let shellEdgeFlags=[];
  const nativeGroundCutouts=new WeakMap(),nativeWaterStencils=new WeakMap();
  // Map assets own their authored LOD; host placed-object simplification must not replace it.
