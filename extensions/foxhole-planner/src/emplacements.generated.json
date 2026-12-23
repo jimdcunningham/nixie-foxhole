@@ -1,5 +1,6 @@
 {
   "sha256": "ae21660cef879b3f8f58faf038f818af706f8da52cbdb89c50ba4d3acb9ed6e0",
+  "runtimeSha256": "c32b5df2d465b30959cee05462fdb92938b0a8f03fba87d5fdcd81fecd4717a2",
   "products": {
     "emplacedaac": {
       "isEmplacedWeapon": true
