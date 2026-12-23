@@ -167,3 +167,22 @@ test('subpixel instanced grass skips whole batches in solid and textured views',
   }finally{world?.dispose();root.destroy({children:true});sources.forEach(source=>source.destroy());}
  }}finally{globalThis.location=saved;}
 });
+
+test('missing or incomplete optional LOD metadata keeps source scenery visible',async()=>{
+ for(const manifest of [null,{}, {assets:{'tree.gltf':{levels:[{file:'only-one.gltf'}]}}}]){
+  const root=new Container3D(),sources=[];
+  const prototypes=[{name:'Pine01',category:'trees',kind:'environment',file:'tree.gltf',placements:[{matrix:identity}]}];
+  let world;
+  try{
+   world=await loadWorldModels({region:'fixture',root,status(){},worldData:{prototypes},optimize:true,
+    json:async path=>{
+     if(!path.endsWith('lod-manifest.json'))return {assets:{}};
+     if(!manifest)throw Error('missing optional manifest');
+     return manifest;
+    },loadModel:async()=>{const source=await triangle();sources.push(source);return source;}});
+   assert.deepEqual(world.counts.failed,[]);
+   assert.equal(world.batches.length,1);
+   assert.equal(world.batches[0].visible,true);
+  }finally{world?.dispose();root.destroy({children:true});sources.forEach(source=>source.destroy());}
+ }
+});

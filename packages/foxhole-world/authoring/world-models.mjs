@@ -41,9 +41,14 @@ export async function loadWorldModels({region,json,status,root,solidMap=false,fl
   &&!bridgesOnly&&categories?.some(isVegetationLayer)?createFoliageLod():null;
  async function readLods(){
   if((!optimize&&!foliage)||new URLSearchParams(globalThis.location?.search).has('atlasBake'))return {assets:{}};
-  try{return await json(`${region}/lod-manifest.json`);}
+  try{
+   const manifest=await json(`${region}/lod-manifest.json`);
+   return manifest?.assets?manifest:{assets:{}};
+  }
   catch(error){
-   if(!foliage||signal?.aborted)throw error;
+   // Older packages may lack the optional levels. A missing manifest
+   // must not prevent source models or their blockers from loading.
+   if(signal?.aborted||error?.name==='AbortError')throw error;
    return {assets:{}};
   }
  }
@@ -121,12 +126,12 @@ export async function loadWorldModels({region,json,status,root,solidMap=false,fl
  const overrides=(peer?nativeMaterialOverrides(source,peer,await partsFor(peer)):null)||new Map();
  if(prepareMaterials)for(const [original,replacement]of await prepareMaterials(source,p))overrides.set(original,replacement);
  let parts=flatten(source,p,overrides.size?overrides:null);if(windMaterials){const lease=windMaterials.acquire(p,parts);windLeases.push(lease);parts=lease.parts;}counts.resources++;return parts;})();partsCache.set(key,promise);return promise;}
- async function lodsFor(p,base){const entry=lodManifest.assets[p.file];if(!entry||p.kind==='building'||!['vegetation','trees','structures','rocks'].includes(p.category))return null;const key=p.file+JSON.stringify(p.anchor||null)+!!(eligibleNightPrototype(p.name)&&nightManifest.assets[p.file]);if(lodCache.has(key))return lodCache.get(key);const promise=(async()=>{try{const materialMap=new Map(base.map(part=>[part.materialName,part.material])),levels=[];for(const level of entry.levels){const source=await loadModel(assetUrl(level.file));sources.push({source,url:assetUrl(level.file)});const parts=flatten(source,p,materialMap);if(parts.some(part=>!materialMap.has(part.materialName))){
+ async function lodsFor(p,base){const entry=lodManifest.assets[p.file];if(entry?.levels?.length!==2||p.kind==='building'||!['vegetation','trees','structures','rocks'].includes(p.category))return null;const key=p.file+JSON.stringify(p.anchor||null)+!!(eligibleNightPrototype(p.name)&&nightManifest.assets[p.file]);if(lodCache.has(key))return lodCache.get(key);const promise=(async()=>{try{const materialMap=new Map(base.map(part=>[part.materialName,part.material])),levels=[];for(const level of entry.levels){const source=await loadModel(assetUrl(level.file));sources.push({source,url:assetUrl(level.file)});const parts=flatten(source,p,materialMap);if(parts.some(part=>!materialMap.has(part.materialName))){
    // Some authored LODs (King's Cage street lamps) use a different
    // material set. Keep the validated original instead of losing the cell.
    counts.lodMaterialFallbacks.push({name:p.name,file:level.file});
    return null;
-  }levels.push(parts);counts.lodResources++;}return levels;}catch(e){counts.lodFailures.push({name:p.name,error:String(e)});return null;}})();lodCache.set(key,promise);return promise;}
+  }if(!parts.length)return null;levels.push(parts);counts.lodResources++;}return levels;}catch(e){counts.lodFailures.push({name:p.name,error:String(e)});return null;}})();lodCache.set(key,promise);return promise;}
  // Only load the smallest native mesh. A failed optional variant must never
  // prevent the original layer from loading or make an authored part disappear.
  async function distantParts(p,base){
