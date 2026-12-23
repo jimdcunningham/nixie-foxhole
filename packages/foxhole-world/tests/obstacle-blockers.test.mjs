@@ -46,3 +46,16 @@ test('compound walls follow the rotated actor and per-instance component overrid
  assert.ok(!blocked(box(4,2)));
  assert.ok(!blocked(box(19,0)));
 });
+
+test('world road crossings respect gate exceptions without bypassing walls',()=>{
+ const roadCurves=[{points:[[-4,0,0],[4,0,0],[4,0,10]]}];
+ const blocked=obstacleBlockers({prototypes:[],roadCurves},frame);
+ for(const point of [box(0,0),box(4,-4)]){
+  assert.ok(blocked(point,'FortT1'));
+  assert.ok(blocked(point,'TrenchT3'));
+  for(const kind of ['GateT1','GateT2','GateT3','TrenchConnectorT2','FirePitT1','Signpost'])assert.ok(!blocked(point,kind));
+ }
+ assert.ok(!blocked(box(1,-4),'FortT1'));
+ const wall=mesh('Towns/Walls/CoverFullStoneWall2');
+ assert.ok(obstacleBlockers({prototypes:[wall],roadCurves},frame)(box(2,0),'GateT2'));
+});

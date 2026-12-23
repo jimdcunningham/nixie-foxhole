@@ -174,12 +174,12 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
  let placementData,blockers,obstacles,placementAssets,placementRevision=0;
  const scene={get placementReady(){return !!placementData;},
   get placementRevision(){return placementRevision;},
-  blocksPlacement(polygon,assets){
+  blocksPlacement(polygon,assets,subjectKind){
    if(!placementData)return false;
    if((blockers??=treeBlockers(placementData,frame))(polygon))return true;
    if(assets!==placementAssets){placementAssets=assets;obstacles=null;}
    obstacles??=obstacleBlockers(placementData,frame,actorVisible,assets,scene.sampleGround);
-   return obstacles(polygon);
+   return obstacles(polygon,subjectKind);
   },
   root,passes,whenDisposed:()=>disposal,combinedPasses:{terrain:passes[0],shoulders:passes[1]},sharedPasses:{surfaceDecals:passes[2],ambientOcclusion:passes[3],colorFinish:passes[4]},metrics:provider.metrics,get environment(){return environment;},get sites(){return [...modelGroups.values()].flatMap(group=>group.world?.sites||[]);},scene:{get counts(){const counts={failed:[],lodFailures:[],byCategory:{},catalog:{visible:0,byAsset:{}}};for(const [key,group]of modelGroups){if(key==='bridges')continue;for(const [name,value]of Object.entries(group.world?.counts||{})){if(name==='minY')counts.minY=Math.min(counts.minY??Infinity,value);else if(name==='maxY')counts.maxY=Math.max(counts.maxY??-Infinity,value);else if(typeof value==='number')counts[name]=(counts[name]||0)+value;else if(Array.isArray(value))counts[name]=[...(counts[name]||[]),...value];else if(name==='byCategory')Object.assign(counts.byCategory,value);else if(name==='catalog'){counts.catalog.visible+=value.visible||0;for(const [asset,n]of Object.entries(value.byAsset||{}))counts.catalog.byAsset[asset]=(counts.catalog.byAsset[asset]||0)+n;}}}return counts;}},
   get renderBounds(){
@@ -297,7 +297,20 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
  }
  let catalogReady,worldData,effectMetadataReady,retireRoads,retireDecals;const modelMetadata=new Map();
  const modelJson=id=>{if(!/\/(?:lod-manifest|night-materials)\.json$/.test(id))return json(id);if(!modelMetadata.has(id))modelMetadata.set(id,json(id).catch(error=>{modelMetadata.delete(id);throw error;}));return modelMetadata.get(id);};
- const metadata=()=>worldData??=json(region+'/world.json').then(normalizeWorldModelLayers).then(data=>{if(frame)placementData=data;return data;});
+ const metadata=()=>worldData??=json(region+'/world.json').then(normalizeWorldModelLayers).then(data=>{
+  if(frame){
+   placementData=data;
+   // Road validation can arrive after the first render. Do not block terrain
+   // on optional tour data from an older region bundle.
+   if(!homeRegion&&provider.hasResource(region+'/roads/tour-source.json')){
+    json(region+'/roads/tour-source.json').then(source=>{
+     if(signal.aborted)return;
+     placementData={...data,roadCurves:source.curves};obstacles=null;placementRevision++;
+    }).catch(error=>{if(!signal.aborted)console.warn('Road validation unavailable',error);});
+   }
+  }
+  return data;
+ });
  async function weather(taskSignal){
   const entries=Object.entries({weatherSnow:'snow',weatherBump:'normal',weatherMask:'mask',weatherNoise:'noise'}),loaded=new Array(entries.length);let next=0,failed=false;
   // Limit concurrent image decoding, and drain both workers before cleanup on error.

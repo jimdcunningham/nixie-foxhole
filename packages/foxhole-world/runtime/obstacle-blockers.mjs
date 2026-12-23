@@ -45,18 +45,23 @@ function bounds(points){
  return {l,r,t,b};
 }
 
+// bIgnoreBuiltRoads is for constructed roads. Native road exceptions
+// follow https://foxhole.wiki.gg/wiki/Road until an equivalent field is
+// exported. Trench connectors can convey upgrades across a road.
+const allowsRoadCrossing=kind=>/^(?:gatet[123]|barbedwirespline|sandbag(?:half|full)spline|tankstop|firepitt[12]|signpost|deployedtripod|trenchconnectort[123]|infantrymineproxy|tankmineproxy)$/i.test(kind??'');
+
 // Build once per region. Do not fill gaps between separate pieces of masonry
 // or infer collisions from a visual bounding box, roofs or interaction zones.
 export function obstacleBlockers(data,frame,visible=()=>true,assets=new Map(),ground=()=>null){
  const cells=new Map(),size=32*frame.scale;
- function add(points,actor,solid){
-  if(points.length<3)return;
+ function add(points,actor,solid,road=false){
+  if(points.length<(road?2:3))return;
   const {l,r,t,b}=bounds(points);
-  if(!Number.isFinite(l+r+t+b)||l===r||t===b)return;
-  const item={l,r,t,b,actor,shape:solid?hull(points):points,
+  if(!Number.isFinite(l+r+t+b)||(!road&&(l===r||t===b)))return;
+  const item={l,r,t,b,actor,road,shape:solid?hull(points):points,
     low:solid?Math.min(...points.map(p=>p.z)):-Infinity,
     high:solid?Math.max(...points.map(p=>p.z)):Infinity};
-  if(item.shape.length<3)return;
+  if(!road&&item.shape.length<3)return;
   for(let x=Math.floor(l/size);x<=Math.floor(r/size);x++)
    for(let y=Math.floor(t/size);y<=Math.floor(b/size);y++){
     const key=x+','+y;
@@ -86,12 +91,23 @@ export function obstacleBlockers(data,frame,visible=()=>true,assets=new Map(),gr
    }
   }
  }
- return polygon=>{
+ // Native road splines give a centre line but no verified no-build width.
+ // Do not infer blocked shoulders from the translucent road mesh.
+ for(const curve of data.roadCurves??[]){
+  let prev;
+  for(const [x,,z] of curve.points){
+   const point={x:frame.x+x*frame.scale,y:frame.y-z*frame.scale};
+   if(prev)add([prev,point],null,false,true);
+   prev=point;
+  }
+ }
+ return (polygon,subjectKind)=>{
   if(polygon.length<3)return false;
   const {l,r,t,b}=bounds(polygon);
   if(!Number.isFinite(l+r+t+b))return false;
   const hit=item=>{
    if(item.l>=r||item.r<=l||item.t>=b||item.b<=t||item.actor&&!visible(item.actor))return false;
+   if(item.road&&allowsRoadCrossing(subjectKind))return false;
    if(Number.isFinite(item.low)){
     const height=ground((Math.max(l,item.l)+Math.min(r,item.r))/2,(Math.max(t,item.t)+Math.min(b,item.b))/2);
     if(height!=null&&(item.high<height||item.low>height+2*frame.scale))return false;
