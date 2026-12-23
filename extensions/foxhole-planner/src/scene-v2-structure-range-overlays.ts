@@ -1,4 +1,4 @@
-import { resolveFoxholeMaintenanceRanges } from './maintenance-supply.ts';
+import { baseProviderRadius, resolveFoxholeMaintenanceRanges } from './maintenance-supply.ts';
 import type { NixieExtensionGraphicsCommandV1, NixieExtensionRenderNodeV1, NixieSpatialVolumeV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { FoxholeSceneV2AssetMetadata, FoxholeSceneV2StructureRange } from './scene-v2-asset-metadata.ts';
 import { isFoxholeStructureRangeVisible, foxholeStructureRangeColor } from './structure-range-settings.ts';
@@ -118,7 +118,14 @@ export function renderFoxholeStructureRangeOverlays(asset: FoxholeSceneV2AssetMe
     }
     const always: NixieExtensionRenderNodeV1[] = [], selected: NixieExtensionRenderNodeV1[] = [];
     const projected = new Set(renderFoxholeStructureFiringVolumes(asset, settings, appearance).map(volume => Number(volume.id.match(/^firing-volume-(\d+)/)?.[1])));
-    for (const [index, range] of resolveFoxholeMaintenanceRanges(asset.codeName, asset.ranges ?? [], maintenanceFilters).entries()) {
+    const ranges: FoxholeSceneV2StructureRange[] = resolveFoxholeMaintenanceRanges(asset.codeName, asset.ranges ?? [], maintenanceFilters);
+    const radius = baseProviderRadius(asset.codeName);
+    if (radius) {
+        for (const type of ['garrison', 'preventDecay']) {
+            if (!ranges.some(range => range.type === type)) ranges.push({ type, max: radius });
+        }
+    }
+    for (const [index, range] of ranges.entries()) {
         if (!isFoxholeStructureRangeVisible(range, settings, true, asset.isVehicle === true)) {
             continue;
         }

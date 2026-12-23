@@ -52,3 +52,36 @@ test('the real tunnel renderer consumes the saved maintenance component', async 
     assert.match(JSON.stringify(plan), /"radius":544/);
     assert.ok(!JSON.stringify(plan).includes('"radius":3200'));
 });
+
+import { baseProviderRadii } from '../src/maintenance-supply.ts';
+import { inspectFoxholeSceneV2Structure } from '../src/scene-v2-inspector.ts';
+import assets from '#foxhole-scene-v2-assets';
+import { readFileSync } from 'node:fs';
+import { parseNixieInspectorResultV1, parseNixieInspectorProviderV1 } from '@nixiejs/extension-sdk/scene-v2';
+
+test('base overlays, bounded inspector groups and upkeep use the same provider radius', () => {
+    const manifest = JSON.parse(readFileSync(new URL('../nixie.extension.json', import.meta.url), 'utf8'));
+    const provider = parseNixieInspectorProviderV1(manifest.contributes.inspectorProviders.find(p => p.systemId === 'inspect.structure'));
+    for (const [assetId, radius] of Object.entries(baseProviderRadii)) {
+        assert.equal(provider.nearby?.radiusByValue?.radii[assetId], radius * 32);
+        const appearance = { destroyed: false, packaged: false };
+        for (const key of ['garrison', 'supply']) {
+            const nodes = renderFoxholeStructureRangeOverlays(assets[assetId], { ['foxhole.ranges.' + key]: true,
+                'foxhole.ranges.selectionOnly': false }, appearance);
+            assert.ok(JSON.stringify(nodes).includes('"radius":' + radius * 32), assetId);
+        }
+        const subject = { entityId: 'base', revision: 1, components: [
+            { ownerId: 'nixie.foxhole-planner', componentId: 'asset', version: 1, definitionAvailable: true,
+                data: { assetId, catalogId: 'foxhole.structures' } },
+        ] };
+        const result = inspectFoxholeSceneV2Structure({ contractVersion: 1, subject, nearby: {
+            origin: { x: 0, y: 0 }, truncated: false, entities: [], groups: [{ values: ['maintenancetunnel', false, false], count: 3 }],
+        } } as Parameters<typeof inspectFoxholeSceneV2Structure>[0]);
+        const tab = parseNixieInspectorResultV1(result).layout?.tabs.find(tab => tab.id === 'coverage');
+        assert.equal(tab?.readouts?.[0]?.rows[0]?.value, radius + ' m');
+        assert.ok(JSON.stringify(tab).includes('x3'));
+        const base = { ...tunnel, assetId };
+        const neighbor = { ...tunnel, id: 'near', x: tunnel.x + radius * 32 };
+        assert.equal(resolveFoxholeMaintenanceCoverage(base, [neighbor, { ...neighbor, id: 'far', x: neighbor.x + 1 }], {}).structures.length, 2);
+    }
+});

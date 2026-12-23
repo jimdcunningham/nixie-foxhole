@@ -2,7 +2,7 @@ import { foxholeColorLabel } from './color-label.ts';
 import { FOXHOLE_BOARD_UNITS_PER_METRE } from './scene-v2-footprints.ts';
 import { foxholeLocalization, localizedFoxholeCatalog } from './catalog-localization.ts';
 import { foxholeProductionRecords, resolveFoxholeRecipePowerDelta, resolveFoxholeSdkProductionOrderLimit } from './production-statistics.ts';
-import { FOXHOLE_MAINTENANCE_CATEGORIES, includesFoxholeMaintenanceNeighbor, isFoxholeMaintenanceTunnel, normalizeFoxholeMaintenanceFilters, resolveFoxholeMaintenanceCoverage } from './maintenance-supply.ts';
+import { baseProviderRadius, FOXHOLE_MAINTENANCE_CATEGORIES, includesFoxholeMaintenanceNeighbor, isFoxholeMaintenanceTunnel, normalizeFoxholeMaintenanceFilters, resolveFoxholeMaintenanceCoverage } from './maintenance-supply.ts';
 import { NIXIE_INSPECTOR_MAX_BYTES, parseNixieInspectorResultV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { NixieComponentJsonObjectV1, NixieInspectorFieldV1,
     NixieInspectorActionV1, NixieInspectorReadoutV1, NixieInspectorRequestV1, NixieInspectorResultV1 } from '@nixiejs/extension-sdk/scene-v2';
@@ -134,7 +134,7 @@ function supplyReadouts(request: NixieInspectorRequestV1, filters: unknown): Nix
     if (!nearby || nearby.truncated) {
         return [{ title: 'Coverage', rows: [], hint: nearby?.truncated
             ? 'Too many nearby structures to calculate upkeep and coverage.'
-            : 'Select one placed tunnel to inspect coverage.' }];
+            : 'Select one placed supply provider to inspect coverage.' }];
     }
     function projectAsset(key: unknown, destroyed: unknown, packaged: unknown) {
         const asset = typeof key === 'string' && Object.hasOwn(assets, key) ? assets[key] : undefined;
@@ -184,7 +184,7 @@ function supplyReadouts(request: NixieInspectorRequestV1, filters: unknown): Nix
     })).sort((left, right) => left.label.localeCompare(right.label));
     const supply = assets.maintenancesupplies;
     return [
-        { title: 'Upkeep', hint: 'Estimated upkeep, including this tunnel. Other supply sources can change actual consumption.',
+        { title: 'Upkeep', hint: 'Estimated upkeep, including this structure. Other supply sources can change actual consumption.',
             rows: [{ label: supply?.label ?? 'Maintenance Supplies', image: supply?.browserIcon, valueTone: 'cost',
                 value: '~' + suppliesPerHour.toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' / hour' }] },
         { title: 'Coverage', rows },
@@ -467,6 +467,14 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
     ].filter(tab => tab.componentIds.some(componentId => (data(componentId) !== undefined || (componentId === 'maintenance-supply' && supplyDefaults))
         && (componentId === 'maintenance-supply' || componentId === 'spline-connector'
             || result.get(componentId)?.some(field => !field.hidden))));
+    const radius = baseProviderRadius(assetId);
+    if (radius && !asset.isDestroyed && !data('appearance')?.destroyed && !data('appearance')?.packaged) {
+        tabs.push({ id: 'coverage', label: 'Supply', componentIds: [], readouts: [
+            { title: 'Planning Ranges', rows: [{ label: 'Garrison', value: radius + ' m' }, { label: 'Supply', value: radius + ' m' }],
+                hint: 'AI requires an active garrison. Upgrade and spawn requirements are not simulated.' },
+            ...supplyReadouts(request, undefined),
+        ] });
+    }
     if (asset.isRailVehicle) {
         const storage = tabs.findIndex(tab => tab.id === 'storage');
         tabs.splice(storage < 0 ? tabs.length : storage, 0, { id: 'controls', label: 'Controls', componentIds: [],

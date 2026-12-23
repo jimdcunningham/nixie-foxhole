@@ -2197,7 +2197,7 @@
         "matchComponentId": "asset",
         "componentIds": ["asset","appearance","modification","cargo","production-order","socket-attachments","maintenance-supply","spline-connector","model"],
         "related": {"referenceComponentIds":["socket-attachments","spline-connector"],"componentIds":["asset","socket-attachments","spline-connector"]},
-        "nearby": {"radius":3200,"radiusFrom":{"componentId":"maintenance-supply","propertyId":"range","scale":32},"componentIds":["asset","appearance"],"groupBy":[{"componentId":"asset","propertyId":"assetId"},{"componentId":"appearance","propertyId":"destroyed"},{"componentId":"appearance","propertyId":"packaged"}],"when":{"propertyId":"assetId","value":"maintenancetunnel"}}
+        "nearby": {"radius":4800,"radiusFrom":{"componentId":"maintenance-supply","propertyId":"range","scale":32},"componentIds":["asset","appearance"],"groupBy":[{"componentId":"asset","propertyId":"assetId"},{"componentId":"appearance","propertyId":"destroyed"},{"componentId":"appearance","propertyId":"packaged"}],"radiusByValue":{"componentId":"asset","propertyId":"assetId","radii":{"fortbaset1":2560,"fortbaset2":2560,"fortbaset3":2560,"forwardbase1":2560,"garrisonstation":3200,"townclargegarrisongs1":3200,"townbase1":4800,"townbase2":4800,"townbase3":4800,"relicbase1":4800,"relicbase2":4800,"relicbase3":4800,"maintenancetunnel":3200}}}
       },
       {
         "contractVersion": 1,

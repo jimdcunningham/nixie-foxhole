@@ -11,6 +11,20 @@ const categoryAliases: Record<string, string> = {
     defenses: 'defense', entrenchments: 'bunker', factories: 'facility', harvesters: 'mining', foundations: 'foundation',
 };
 
+// Planning radii in metres (Foxhole Wiki, individual base pages). These show
+// potential coverage without inferring faction, spawn activity or base upgrades.
+export const baseProviderRadii: Readonly<Record<string, number>> = {
+    fortbaset1: 80, fortbaset2: 80, fortbaset3: 80, forwardbase1: 80,
+    garrisonstation: 100, townclargegarrisongs1: 100,
+    townbase1: 150, townbase2: 150, townbase3: 150,
+    relicbase1: 150, relicbase2: 150, relicbase3: 150,
+};
+
+export function baseProviderRadius(key: unknown): number | undefined {
+    const id = typeof key === 'string' ? key.toLowerCase() : '';
+    return Object.hasOwn(baseProviderRadii, id) ? baseProviderRadii[id] : undefined;
+}
+
 export function isFoxholeMaintenanceTunnel(key: unknown): boolean {
     return typeof key === 'string' && key.replaceAll('_', '').toLowerCase() === 'maintenancetunnel';
 }
@@ -81,7 +95,8 @@ export function resolveFoxholeMaintenanceCoverage(
     if (!tunnel.operational) {
         return { structures: [], suppliesPerHour: 0 };
     }
-    const { range, exclusions } = normalizeFoxholeMaintenanceFilters(filters);
+    const radius = baseProviderRadius(tunnel.assetId);
+    const { range, exclusions } = radius ? { range: radius, exclusions: [] as string[] } : normalizeFoxholeMaintenanceFilters(filters);
     const unique = new Map([[tunnel.id, tunnel], ...candidates.map(candidate => [candidate.id, candidate] as const)]);
     const structures = [...unique.values()].filter(candidate => candidate.operational && (
         candidate.id === tunnel.id || (includesFoxholeMaintenanceNeighbor(candidate, exclusions)
