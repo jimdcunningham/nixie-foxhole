@@ -55,6 +55,13 @@ test('an icon texture that finishes after its region closes cannot restore stale
     await pending;
     assert.equal(view.liveIconsVersion, null);
     assert.equal(view.liveIconsBuildId, 2);
+
+    war.availableMapKeys = ['GodcroftsHex'];
+    const offline = { ...state, baseSiteIcons: () => [{ iconType: 1 }], loadMapIconTexture: () => texture };
+    const building = syncRegionIcons.call(offline, view, undefined);
+    assert.equal(view.liveIconsVersion, 'static');
+    clearRegionIcons.call(offline, view);
+    await building;
 });
 
 test('a cache load completing after canvas teardown cannot resume the retired renderer', async () => {

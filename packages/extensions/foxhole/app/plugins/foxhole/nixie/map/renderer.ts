@@ -208,7 +208,7 @@ interface FoxholeMapRegionView {
     casualtyLabelSignature: string;
     hasCasualtyLabelData: boolean;
     liveLabelsVersion: number | null;
-    liveIconsVersion: number | null;
+    liveIconsVersion: number | 'static' | 'unversioned' | null;
     liveIconsBuildId: number;
 }
 
@@ -1940,13 +1940,18 @@ export class FoxholeMapRenderer {
         return (1 / Math.max(this.context.getZoom(), 0.0001)) < FoxholeMapRenderer.GRID_MAX_BASE_ZOOM;
     }
 
+    private baseSiteIcons(regionKey: string) {
+        const sites = (baseSites as Record<string, number[][]>)[regionIdForKey(regionKey)] ?? [];
+        return sites.map(([type, x, z]) => ({
+            iconType: type!, x: .5 + x! * 32 / FOXHOLE_REGION_WIDTH, y: .5 - z! * 32 / FOXHOLE_REGION_HEIGHT,
+            teamId: undefined, flags: undefined,
+        }));
+    }
+
     private syncBaseCoverage(view: FoxholeMapRegionView, settings: FoxholeMapSettingsSnapshot,
         icons: FoxholeMapServerRegionData['icons']): void {
-        const fallback = (baseSites as Record<string, number[][]>)[regionIdForKey(view.region.key)] ?? [];
         const sites = view.container.visible && (settings.garrisonCoverage || settings.supplyCoverage)
-            ? worldBaseCoverage([...view.region.staticIcons, ...(icons?.items ?? fallback.map(([type, x, z]) => ({
-                iconType: type!, x: .5 + x! * 32 / FOXHOLE_REGION_WIDTH, y: .5 - z! * 32 / FOXHOLE_REGION_HEIGHT,
-            })))]) : [];
+            ? worldBaseCoverage([...view.region.staticIcons, ...(icons?.items ?? this.baseSiteIcons(view.region.key))]) : [];
         const zoom = settings.spatialWorldData ? 0 : Math.max(this.context.getZoom(), .0001);
         const signature = JSON.stringify([sites, settings.garrisonCoverage, settings.supplyCoverage, zoom]);
         if (view.coverage?.signature === signature) return;
@@ -2332,7 +2337,9 @@ export class FoxholeMapRenderer {
         if (!icons && view.liveIconsVersion !== null) {
             return;
         }
-        const nextVersion = typeof icons?.version === 'number' ? icons.version : null;
+        // null means unbuilt. Offline regions can still draw bundled landmarks
+        // and surveyed bases without assuming any live ownership.
+        const nextVersion = typeof icons?.version === 'number' ? icons.version : icons ? 'unversioned' : 'static';
         if (view.liveIconsVersion === nextVersion) {
             return;
         }
@@ -2344,7 +2351,7 @@ export class FoxholeMapRenderer {
         const settings = this.context.readMapSettings();
         const regionIcons = [
             ...view.region.staticIcons,
-            ...(icons?.items ?? []),
+            ...(icons?.items ?? this.baseSiteIcons(view.region.key)),
         ];
         for (const iconData of regionIcons) {
             const iconMeta = FOXHOLE_MAP_ICONS[String(iconData.iconType)];
