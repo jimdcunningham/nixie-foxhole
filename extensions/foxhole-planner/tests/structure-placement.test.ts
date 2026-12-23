@@ -307,3 +307,26 @@ test('tower and pillbox terrain checks follow the oriented base, excluding exten
         assert.equal(collectFoxholeInvalidPlacements([placed, entity('second', id, 400, -200)], assets).size, 0);
     }
 });
+
+test('moving either trench endpoint updates mapped obstruction and the red 3D material', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    for (const id of ['trenchconnectort1','trenchconnectort2','trenchconnectort3']) {
+        const trench = entity('test', id, 400, -200, Math.PI / 2);
+        const data = { foxholeKey:id, startX:0, startY:0, startRotation:0, endX:220, endY:0, endRotation:0,
+            minLength:80, maxLength:256, minRadius:0, maxRadius:0, maxBuffer:0, curveT:1, blueprint:false };
+        trench.components.push({ownerId:'nixie.foxhole-planner', componentId:'spline-connector', version:1, definitionAvailable:true, data});
+        const blocked = () => collectFoxholeInvalidPlacements([trench], assets,
+            polygon => foxholePointInPolygon({x:400,y:-32},polygon)).has('test');
+        assert.equal(foxholeTerrainSubject(trench, assets), true);
+        assert.equal(blocked(), true, id);
+        const render = () => renderFoxholeSceneV2Entity(trench, {contractVersion:1, entities:[trench],
+            settings:{[FOXHOLE_PLACEMENT_WARNING_SETTING_ID]:true, 'nixie.scene.invalidPlacement':blocked()}});
+        assert.equal(render().spatial?.modelMaterial?.color, FOXHOLE_SPATIAL_INVALID_COLOR);
+        data.endX = 90;
+        assert.notEqual(render().spatial?.modelMaterial?.color, FOXHOLE_SPATIAL_INVALID_COLOR);
+        assert.equal(blocked(), false, id);
+        data.endX = 220;
+        data.startX = 200;
+        assert.equal(blocked(), false, id);
+    }
+});

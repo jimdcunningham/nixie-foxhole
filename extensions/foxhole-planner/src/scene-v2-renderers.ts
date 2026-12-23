@@ -870,7 +870,9 @@ function renderFoxholeSceneV2EntityPlan(
             && !appearance.packaged && splineAsset
             && !hasFoxholePlacedSplineFoundationSupport(entity, spatialResolved, splineAsset, context.entities, assetMetadataById);
         // Check the resolved placement once so flat and spatial views agree.
-        const invalid = overstretched || unsupportedSpline || (trench ? !isTrenchConnectorViable(start, end)
+        const treeBlocked = trench && settings[FOXHOLE_PLACEMENT_WARNING_SETTING_ID] === true
+            && settings['nixie.scene.invalidPlacement'] === true && !appearance.destroyed && !appearance.packaged;
+        const invalid = overstretched || unsupportedSpline || treeBlocked || (trench ? !isTrenchConnectorViable(start, end)
             : resolved.foxholeKey !== 'powerline' && isFoxholeSplineConnectorInvalid(resolved, splineAsset));
         const volumes = overstretched ? undefined : renderFoxholeSplineVolumeOverlays(spatialResolved, splineAsset, settings ?? {}, appearance);
         const planarVolumes = volumes?.planar.length && (['startX', 'startY', 'startRotation', 'endX', 'endY', 'endRotation'] as const)
