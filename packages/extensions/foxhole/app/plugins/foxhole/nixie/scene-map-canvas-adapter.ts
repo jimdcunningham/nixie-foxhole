@@ -429,6 +429,13 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             }
             return revision;
         },
+        intersectsRoad(polygon) {
+            if (context.viewMode() !== '3d' || !mapSettings.value.enabled || !mapSettings.value.worldMapVisible) return false;
+            for (const record of world.records.values()) {
+                if (record.scene?.intersectsRoad?.(polygon)) return true;
+            }
+            return false;
+        },
         blocksPlacement(polygon, subjectKind?: string) {
             if (context.viewMode() !== '3d' || !mapSettings.value.enabled || !mapSettings.value.worldMapVisible) return false;
             for (const record of world.records.values()) {

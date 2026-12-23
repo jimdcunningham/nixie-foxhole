@@ -58,6 +58,7 @@ test('road shoulders catch first rotated corner contact and preserve crossing ex
   assert.ok(hit(box(0,0),'FortT1'));
   assert.equal(hit(box(0,0),'GateT2'),false);
   assert.equal(hit(box(0,0),'TrenchConnectorT3'),false);
+  assert.equal(hit(box(0,0),'TrenchConnectorBuildSite'),false);
  }
 });
 test('road index respects board transform and leaves triangle gaps open',()=>{

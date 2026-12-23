@@ -17,7 +17,7 @@ export function renderPlanarTrench(
     settings: Readonly<Record<string, unknown>>,
 ): NixieExtensionRenderMeshV1[] {
     const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
-    const invalid = !isTrenchConnectorViable(start, end);
+    const invalid = !isTrenchConnectorViable(start, end, settings['nixie.scene.roadCrossing'] === true);
     const tint = invalid ? 0xff4444 : data.blueprint ? 0x335cff : foxholeBakedTint(data.tint);
     const brightness = foxholePlanarBrightness(data.brightness, data.blueprint);
 

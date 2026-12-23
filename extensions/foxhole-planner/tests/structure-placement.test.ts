@@ -4,7 +4,7 @@ import test from 'node:test';
 import { parseNixieExtensionRenderPlanV1, SPLINE_PATH_INVALID_TINT } from '@nixiejs/extension-sdk/scene-v2';
 import type { NixieComponentEntitySnapshotV1 as Entity, NixieExtensionRenderNodeV1 } from '@nixiejs/extension-sdk/scene-v2';
 import {
-    collectFoxholeInvalidPlacements,
+    collectFoxholeRoadCrossings, collectFoxholeInvalidPlacements,
     foxholeTerrainSubject,
     FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
     resolveFoxholeStructurePlacement,
@@ -365,5 +365,33 @@ test('dig sites use native overlap and obstruction boxes while moving', () => {
         const plan = renderFoxholeSceneV2Entity(site, {contractVersion:1,entities:[site],
             settings:{[FOXHOLE_PLACEMENT_WARNING_SETTING_ID]:true,'nixie.scene.invalidPlacement':true}});
         assert.equal(plan.spatial?.modelMaterial?.color,FOXHOLE_SPATIAL_INVALID_COLOR,id);
+    }
+});
+
+test('attached connectors over mapped roads show only end frames and do not excavate', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    for (const id of ['trenchconnectort1','trenchconnectort2','trenchconnectort3','trenchconnectorbuildsite']) {
+        const trench = entity('span', id, 400, -200, Math.PI / 2);
+        const data = { foxholeKey:id, startX:0, startY:0, startRotation:0, endX:220, endY:0, endRotation:0,
+            minLength:80,maxLength:256,minRadius:0,maxRadius:0,maxBuffer:0,curveT:1,blueprint:false,
+            startSocketName:'BackSocket',endSocketName:'FrontSocket',startAttachmentNodeId:'left' };
+        trench.components.push({ownerId:'nixie.foxhole-planner',componentId:'spline-connector',version:1,definitionAvailable:true,data});
+        const scene=[trench,entity('left','fortt1',400,-300),entity('right','fortt1',400,120)];
+        const crosses = () => collectFoxholeRoadCrossings(scene,assets,
+            p => foxholePointInPolygon({x:400,y:-90},p)).has('span');
+        assert.equal(crosses(),false,id);
+        const roadBlocked = () => collectFoxholeInvalidPlacements(scene,assets,
+            (_,kind) => !kind).has('span');
+        assert.ok(roadBlocked(),id);
+        trench.components.push({ownerId:'nixie.foxhole-planner',componentId:'socket-attachments',version:1,definitionAvailable:true,
+            data:{attachments:[{localSocketName:'FrontSocket',targetEntityId:'right',targetSocketName:'BackSocket'}]}});
+        assert.ok(crosses(),id);
+        assert.equal(roadBlocked(),false,id);
+        assert.equal(collectFoxholeRoadCrossings(scene,assets,()=>false).size,0);
+        const render = (crossing:boolean) => parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(trench,
+            {contractVersion:1,entities:scene,settings:{'nixie.scene.roadCrossing':crossing}})).spatial!;
+        assert.deepEqual(render(true).nodes.map(node=>node.id),['dig-site-start','dig-site-end']);
+        assert.equal(render(true).groundCutouts?.length ?? 0,0);
+        assert.ok(render(false).nodes.length>2,id);
     }
 });

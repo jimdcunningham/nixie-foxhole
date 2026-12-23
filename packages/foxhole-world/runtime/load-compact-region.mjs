@@ -176,6 +176,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
  let roadHit,placementData,blockers,obstacles,placementAssets,placementRevision=0;
  const scene={get placementReady(){return !!placementData;},
   get placementRevision(){return placementRevision;},
+  intersectsRoad(polygon){return !!roadHit?.(polygon);},
   blocksPlacement(polygon,assets,subjectKind){
    if(!placementData)return false;
    if((blockers??=treeBlockers(placementData,frame))(polygon))return true;

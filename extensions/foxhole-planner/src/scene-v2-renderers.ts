@@ -24,6 +24,7 @@ import { structuralGroundCutouts } from './scene-v2-ground-cutouts.ts';
 import { foxholeSceneV2ConnectorEndpoints, useFoxholeConnectorOverstretchPreview } from './scene-v2-connector-path.ts';
 import { renderFoxholeSpatialConnector } from './scene-v2-spatial-connectors.ts';
 import { renderPlanarTrench } from './scene-v2-planar-trench.ts';
+import { renderSpatialTrenchDigSite } from './scene-v2-spatial-trench.ts';
 import { isTrenchConnector, isTrenchConnectorViable } from './trench-connector.ts';
 import { trenchEndRotationTarget } from './trench-end-rotation.ts';
 import { readRailPathSocket } from './rail-path-sockets.ts';
@@ -872,14 +873,17 @@ function renderFoxholeSceneV2EntityPlan(
         // Check the resolved placement once so flat and spatial views agree.
         const treeBlocked = trench && settings[FOXHOLE_PLACEMENT_WARNING_SETTING_ID] === true
             && settings['nixie.scene.invalidPlacement'] === true && !appearance.destroyed && !appearance.packaged;
-        const invalid = overstretched || unsupportedSpline || treeBlocked || (trench ? !isTrenchConnectorViable(start, end)
+        const buried = trench && !overstretched && !appearance.destroyed && settings?.['nixie.scene.roadCrossing'] === true;
+        const invalid = overstretched || unsupportedSpline || treeBlocked || (trench ? !isTrenchConnectorViable(start, end, buried)
             : resolved.foxholeKey !== 'powerline' && isFoxholeSplineConnectorInvalid(resolved, splineAsset));
         const volumes = overstretched ? undefined : renderFoxholeSplineVolumeOverlays(spatialResolved, splineAsset, settings ?? {}, appearance);
         const planarVolumes = volumes?.planar.length && (['startX', 'startY', 'startRotation', 'endX', 'endY', 'endRotation'] as const)
             .some(key => resolved[key] !== spatialResolved[key])
             ? renderFoxholeSplineVolumeOverlays(resolved, splineAsset, settings ?? {}, appearance).planar
             : volumes?.planar;
-        let spatial = !appearance.destroyed ? renderFoxholeSpatialConnector(entity, spatialResolved, splineAsset, settings ?? {}, context.entities, overstretched) : undefined;
+        let spatial = buried
+            ? renderSpatialTrenchDigSite(spatialResolved, assetMetadataById.trenchconnectorbuildsite, true)
+            : !appearance.destroyed ? renderFoxholeSpatialConnector(entity, spatialResolved, splineAsset, settings ?? {}, context.entities, overstretched) : undefined;
         if (volumes?.spatial.length) {
             spatial ??= { contractVersion: 1, supplementModel: true, nodes: [] };
             spatial.nodes.push(...volumes.spatial.slice(0, 64 - spatial.nodes.length));

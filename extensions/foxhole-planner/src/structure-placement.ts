@@ -360,6 +360,7 @@ function preparePlacementScene(
     let projection: ReturnType<typeof createFoxholeSpatialProjection> | undefined;
     let context: NixieEntityRendererContextV1 | undefined;
     let catalog: Record<string, FoxholeSceneV2AssetMetadata> | undefined;
+    const connectedSpans = new Set<string>();
     function trenchPolygon(entry: FoxholePlacementSceneEntry) {
         const { entity, asset } = entry;
         if (!asset || !isTrenchConnector(asset.codeName)) return undefined;
@@ -380,6 +381,7 @@ function preparePlacementScene(
         const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
         if (Math.hypot(end.x - start.x, end.y - start.y) < 1e-6) return undefined;
         const { back, front } = trenchConnectedEnds(data);
+        if (back && front) connectedSpans.add(entity.entityId);
         const polygon = trenchFloorPolygon(start, end, sceneV2TrenchLayers(asset), back, front);
         const frame = projection;
         return polygon.map(p => {
@@ -506,7 +508,7 @@ function preparePlacementScene(
         }
         return { overlapEntityIds, requiresFoundation, foundationSupported };
     }
-    return { entries, nearby, state, matrices };
+    return { entries, nearby, state, matrices, connectedSpans };
 }
 
 /** Project the foundation checks into entity-local overlay coordinates. */
@@ -554,16 +556,32 @@ export function prepareFoxholeFoundationSupportNeighbors(entities: readonly Nixi
 }
 
 
-/** Evaluate warnings once per scene snapshot, using neighboring FoxWatch footprints. */
+export function foxholeCrossingSubject(entity: NixieComponentEntitySnapshotV1) {
+    const data = componentData(entity, 'nixie.foxhole-planner', 'spline-connector') as unknown as FoxholeSceneV2SplineConnectorData | undefined;
+    return isTrenchConnector(data?.foxholeKey);
+}
+
+export function collectFoxholeRoadCrossings(entities: readonly NixieComponentEntitySnapshotV1[],
+    assets: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>, intersects: (polygon: readonly FoxholeSceneV2Point[]) => boolean) {
+    const crossings = new Set<string>();
+    const { entries, connectedSpans } = preparePlacementScene(entities, id => assets.get(id));
+    for (const id of connectedSpans) {
+        if (entries.get(id)?.polygons?.some(intersects)) crossings.add(id);
+    }
+    return crossings;
+}
+
 export function collectFoxholeInvalidPlacements(entities: readonly NixieComponentEntitySnapshotV1[],
     assets: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>,
     blocksPlacement?: (polygon: readonly FoxholeSceneV2Point[], subjectKind?: string) => boolean): ReadonlySet<string> {
-    const { entries, state } = preparePlacementScene(entities, id => assets.get(id));
+    const { entries, state, connectedSpans } = preparePlacementScene(entities, id => assets.get(id));
     const invalid = new Set<string>();
     for (const [id, entry] of entries) {
         const placement = state(entry, true);
+        // Only a connector attached at both ends qualifies for the road exemption.
+        const kind = entry.spline && !connectedSpans.has(id) ? undefined : entry.asset?.codeName;
         if (placement.overlapEntityIds.length || !placement.foundationSupported
-            || (blocksPlacement && foxholeTerrainSubject(entry.entity, assets) && worldFootprints(entry).some(p => blocksPlacement(p, entry.asset?.codeName)))) invalid.add(id);
+            || (blocksPlacement && foxholeTerrainSubject(entry.entity, assets) && worldFootprints(entry).some(p => blocksPlacement(p, kind)))) invalid.add(id);
     }
     return invalid;
 }

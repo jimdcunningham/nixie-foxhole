@@ -48,7 +48,7 @@ function bounds(points){
 // bIgnoreBuiltRoads is for constructed roads. Native road exceptions
 // follow https://foxhole.wiki.gg/wiki/Road until an equivalent field is
 // exported. Trench connectors can convey upgrades across a road.
-const allowsRoadCrossing=kind=>/^(?:gatet[123]|barbedwirespline|sandbag(?:half|full)spline|tankstop|firepitt[12]|signpost|deployedtripod|trenchconnectort[123]|infantrymineproxy|tankmineproxy)$/i.test(kind??'');
+const allowsRoadCrossing=kind=>/^(?:gatet[123]|barbedwirespline|sandbag(?:half|full)spline|tankstop|firepitt[12]|signpost|deployedtripod|trenchconnector(?:t[123]|buildsite)|infantrymineproxy|tankmineproxy)$/i.test(kind??'');
 
 // Build once per region. Do not fill gaps between separate pieces of masonry
 // or infer collisions from a visual bounding box, roofs or interaction zones.
