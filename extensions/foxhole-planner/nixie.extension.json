@@ -839,7 +839,7 @@
       {
         "id": "nixie.foxhole-planner.debug.placementWarnings",
         "name": "Foxhole Structure Placement Warnings",
-        "description": "Show footprint overlap and missing foundation warnings on Foxhole structures.",
+        "description": "Show overlapping structures, missing foundations and mapped tree or stump obstructions in 3D.",
         "group": "foxhole.debug",
         "scope": "user",
         "type": "boolean",

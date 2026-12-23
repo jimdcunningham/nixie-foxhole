@@ -460,12 +460,14 @@ export function prepareFoxholeFoundationSupportNeighbors(entities: readonly Nixi
 
 /** Evaluate warnings once per scene snapshot, using neighboring FoxWatch footprints. */
 export function collectFoxholeInvalidPlacements(entities: readonly NixieComponentEntitySnapshotV1[],
-    assets: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>): ReadonlySet<string> {
+    assets: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>,
+    blocksPlacement?: (polygon: readonly FoxholeSceneV2Point[]) => boolean): ReadonlySet<string> {
     const { entries, state } = preparePlacementScene(entities, id => assets.get(id));
     const invalid = new Set<string>();
     for (const [id, entry] of entries) {
         const placement = state(entry, true);
-        if (placement.overlapEntityIds.length || !placement.foundationSupported) invalid.add(id);
+        if (placement.overlapEntityIds.length || !placement.foundationSupported
+            || (blocksPlacement && entry.local && worldFootprints(entry).some(blocksPlacement))) invalid.add(id);
     }
     return invalid;
 }

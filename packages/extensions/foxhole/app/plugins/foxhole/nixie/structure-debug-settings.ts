@@ -136,7 +136,7 @@ export const foxholeStructureDebugSettings = withSettingsPageSection([
         scope: 'user' as const,
         type: 'boolean' as const,
         name: 'Foxhole Structure Placement Warnings',
-        description: 'Show footprint overlap and missing foundation warnings on Foxhole structures.',
+        description: 'Show overlapping structures, missing foundations and mapped tree or stump obstructions in 3D.',
         icon: 'ph:warning',
         group: FOXHOLE_STRUCTURE_DEBUG_SETTING_GROUP,
         defaultValue: true,

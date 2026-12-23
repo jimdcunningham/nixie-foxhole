@@ -132,6 +132,7 @@ test('the shared footprint pass colors both unconnected assets across grid cells
     const right = entity('right', 'facilitypowerdiesel', 390, 0, 2 * Math.PI / 3);
     const other = entity('other', 'facilitypowerdiesel', 1000);
     const scene = [left, right, other];
+    assert.deepEqual(collectFoxholeInvalidPlacements([other], assets, points => points.some(p => p.x > 900)), new Set(['other']));
     assert.deepEqual(collectFoxholeInvalidPlacements(scene, assets), new Set(['left', 'right']));
     attach(left, right, 'FrontFortSocket', 'BackFortSocket');
     assert.deepEqual(collectFoxholeInvalidPlacements(scene, assets), new Set());

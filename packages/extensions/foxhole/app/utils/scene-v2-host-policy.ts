@@ -21,9 +21,9 @@ export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
     rail: foxholeRailPresentation,
     placementWarnings: {
         settingId: FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
-        invalidEntities(entities) {
+        invalidEntities(entities, blocksPlacement) {
             const assets = readFoxholePreviewAssetsVersion();
-            return assets.size ? collectFoxholeInvalidPlacements(entities, assets) : undefined;
+            return assets.size ? collectFoxholeInvalidPlacements(entities, assets, blocksPlacement) : undefined;
         },
     },
     rendererNeighbors: {

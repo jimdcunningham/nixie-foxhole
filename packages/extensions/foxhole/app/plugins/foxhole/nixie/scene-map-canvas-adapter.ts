@@ -420,6 +420,21 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             }
             return strength;
         },
+        placementRevision() {
+            if (context.viewMode() !== '3d' || !mapSettings.value.enabled || !mapSettings.value.worldMapVisible) return '';
+            let revision = '';
+            for (const [id, record] of world.records) {
+                if (record.scene?.placementReady) revision += id + ';';
+            }
+            return revision;
+        },
+        blocksPlacement(polygon) {
+            if (context.viewMode() !== '3d' || !mapSettings.value.enabled || !mapSettings.value.worldMapVisible) return false;
+            for (const record of world.records.values()) {
+                if (record.scene?.blocksPlacement?.(polygon)) return true;
+            }
+            return false;
+        },
         groundAvailable: () => world.active,
         groundElevation: (x, y) => world.sampleGround(x, y),
         groundRevision: () => world.groundRevision,
