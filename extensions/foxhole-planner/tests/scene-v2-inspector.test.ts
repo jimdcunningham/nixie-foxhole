@@ -487,3 +487,12 @@ test('structures without appearance declare defaults for shared appearance editi
     validateNixieInspectorResultV1(result, provider, manifest.contributes.components!.components, request);
     assert.deepEqual(result.components.find(component => component.componentId === 'appearance')?.initialData, {});
 });
+
+test('modification faces read clockwise from the front', async () => {
+    const { modificationFace } = await import('../src/scene-v2-inspector.ts');
+    const names = ['Back','BackLeft','BackRight','Front','FrontLeft','FrontRight','Left','Right'];
+    assert.deepEqual(names.map(n => modificationFace(n+'DefenseModSlot')).sort((a,b) => a.order-b.order).map(f => f.text),
+        ['Front Defense','Front Right Defense','Right Defense','Back Right Defense','Back Defense',
+            'Back Left Defense','Left Defense','Front Left Defense']);
+    assert.ok(modificationFace('RightFrontModSlot').order < modificationFace('RightBackModSlot').order);
+});

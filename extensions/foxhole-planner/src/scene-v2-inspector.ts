@@ -57,6 +57,16 @@ const PRODUCTION_OUTPUT_SHORTHAND = new Map([
     ['facilitymaterials1', 'CMats'],
     ['concrete', 'ConMats'],
 ]);
+const clockwiseFaces = ['front', 'frontright', 'rightfront', 'right', 'rightmiddle', 'rightback',
+    'backright', 'back', 'backleft', 'leftback', 'left', 'leftmiddle', 'leftfront', 'frontleft'];
+
+export function modificationFace(name: string) {
+    const text = name.replace(/(?:mod)?slot$/iu, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim();
+    const direction = text.match(/^(?:front|right|back|left)(?: (?:front|right|back|left|middle))?\b/i)?.[0];
+    const index = clockwiseFaces.indexOf(direction?.replace(' ', '').toLowerCase() ?? '');
+    return { text, order: index < 0 ? clockwiseFaces.length : index };
+}
+
 function label(value: string, maxLength = 128): string {
     return value.replace(/\p{Cc}/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, maxLength).trimEnd();
 }
@@ -234,7 +244,9 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
         ? [{ slotId: selection.slotId, variantId: selection.variantId }] : []);
     const relationshipActions = createFoxholeInspectorRelationships(assets)(request, String(assetId));
     const availableModification = buildFoxholeInspectorModificationAvailability(request, assets);
-    const modifications = Object.entries(asset.modifications).flatMap(([slotId, slot]) => Object.entries(slot.variants)
+    const modifications = Object.entries(asset.modifications)
+        .sort(([a, first], [b, second]) => modificationFace(first.name ?? a).order - modificationFace(second.name ?? b).order)
+        .flatMap(([slotId, slot]) => Object.entries(slot.variants)
         .filter(([variantId, variant]) => availableModification(slot, variant) && !hasFoxholeSameWallModificationConflict(slot, variantId, asset.modifications, wallSelections)
             && !hasFoxholeModificationTypeConflict(slot, variantId, asset.modifications, wallSelections))
         .map(([variantId, variant]) => {
@@ -253,7 +265,7 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
                 ...(description ? { description } : {}), ...(costs.length ? { costs } : {}),
                 ...(variant.isUpgrade ? {} : { tileGroup: {
                     id: `${variantId}:${name}`.slice(0, 128),
-                    itemLabel: label((slot.name ?? slotId).replace(/(?:mod)?slot$/iu, '')) || 'Upgrade',
+                    itemLabel: label(modificationFace(slot.name ?? slotId).text) || 'Upgrade',
                 } }),
             };
         }));
