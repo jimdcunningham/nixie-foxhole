@@ -25,7 +25,7 @@ import { foxholeSceneV2ConnectorEndpoints, useFoxholeConnectorOverstretchPreview
 import { renderFoxholeSpatialConnector } from './scene-v2-spatial-connectors.ts';
 import { renderPlanarTrench } from './scene-v2-planar-trench.ts';
 import { renderSpatialTrenchDigSite } from './scene-v2-spatial-trench.ts';
-import { isTrenchConnector, isTrenchConnectorViable } from './trench-connector.ts';
+import { isTrenchConnector, isTrenchConnectorBuildSite, isTrenchConnectorViable } from './trench-connector.ts';
 import { trenchEndRotationTarget } from './trench-end-rotation.ts';
 import { readRailPathSocket } from './rail-path-sockets.ts';
 import { resolveFoxholeSpatialSplineAttachments } from './scene-v2-spatial-attachments.ts';
@@ -882,7 +882,7 @@ function renderFoxholeSceneV2EntityPlan(
             ? renderFoxholeSplineVolumeOverlays(resolved, splineAsset, settings ?? {}, appearance).planar
             : volumes?.planar;
         let spatial = buried
-            ? renderSpatialTrenchDigSite(spatialResolved, assetMetadataById.trenchconnectorbuildsite, true)
+            ? renderSpatialTrenchDigSite(spatialResolved, assetMetadataById.trenchconnectorbuildsite, !isTrenchConnectorBuildSite(resolved.foxholeKey))
             : !appearance.destroyed ? renderFoxholeSpatialConnector(entity, spatialResolved, splineAsset, settings ?? {}, context.entities, overstretched) : undefined;
         if (volumes?.spatial.length) {
             spatial ??= { contractVersion: 1, supplementModel: true, nodes: [] };

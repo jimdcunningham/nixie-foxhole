@@ -368,7 +368,7 @@ test('dig sites use native overlap and obstruction boxes while moving', () => {
     }
 });
 
-test('attached connectors over mapped roads show only end frames and do not excavate', () => {
+test('road crossings show full dig sites and only end frames after construction without excavating', () => {
     const assets = new Map(Object.entries(foxholeSceneV2Assets));
     for (const id of ['trenchconnectort1','trenchconnectort2','trenchconnectort3','trenchconnectorbuildsite']) {
         const trench = entity('span', id, 400, -200, Math.PI / 2);
@@ -390,7 +390,9 @@ test('attached connectors over mapped roads show only end frames and do not exca
         assert.equal(collectFoxholeRoadCrossings(scene,assets,()=>false).size,0);
         const render = (crossing:boolean) => parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(trench,
             {contractVersion:1,entities:scene,settings:{'nixie.scene.roadCrossing':crossing}})).spatial!;
-        assert.deepEqual(render(true).nodes.map(node=>node.id),['dig-site-start','dig-site-end']);
+        assert.deepEqual(render(true).nodes.map(node=>node.id), id === 'trenchconnectorbuildsite'
+            ? ['dig-site-start','dig-site-end','dig-site-rope-1','dig-site-rope-2']
+            : ['dig-site-start','dig-site-end'], id);
         assert.equal(render(true).groundCutouts?.length ?? 0,0);
         assert.ok(render(false).nodes.length>2,id);
     }
