@@ -639,7 +639,8 @@ const solidAssetColors = new Map<string, number>([
 function foxholeSolidColor(asset: FoxholeSceneV2AssetMetadata): number {
     if (asset.foundationBuildSurfaces?.length) return 0xa99372;
     if (asset.isBunker) return 0x9ba68e;
-    if (asset.isRailVehicle || /rail(?:way)?track/i.test(asset.codeName)) return 0x99849f;
+    if (asset.isRailVehicle) return 0x99849f;
+    if (/rail(?:way)?track/i.test(asset.codeName)) return 0x525c64;
     if (asset.isVehicle) return asset.faction === 'w' ? 0x8299b4 : asset.faction === 'c' ? 0x859d74 : 0x9da7ae;
     return solidAssetColors.get(asset.category) ?? (asset.isFacility ? 0xc79a70 : 0xb9a996);
 }

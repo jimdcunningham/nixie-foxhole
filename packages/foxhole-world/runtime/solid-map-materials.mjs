@@ -6,9 +6,21 @@ export const solidMapColors = Object.freeze({
     vegetation: 0x799d68,
     infrastructure: 0x9c8874,
     road: 0xc9ab77,
-    rail: 0x746578,
+    rail: 0x525c64,
+    railTie: 0x777d81,
+    railBed: 0xaeb3b6,
     water: 0x4d8799,
 });
+
+// FoxWatch's rail mesh groups use native Unreal material paths. Separate
+// the rail head, sleepers and ballast without changing other bridge meshes.
+export function solidRailColor(material) {
+    switch (material.split('.').at(-1).toLowerCase()) {
+        case 'preplacedrailwaytie': return solidMapColors.railTie;
+        case 'preplacedrailwaytrackbed': return solidMapColors.railBed;
+        default: return solidMapColors.rail;
+    }
+}
 
 // Only map-owned model documents pass through here. Keep material names for
 // geometry grouping, but remove image references before scheduling any decode.

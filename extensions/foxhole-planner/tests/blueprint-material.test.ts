@@ -44,6 +44,29 @@ test('foundation and facility assets suggest different colors while retaining bl
     assert.ok(!Object.hasOwn(render('facilityrefinery1', false) ?? {}, 'modelSolidColor'));
 });
 
+test('placed rail tracks use graphite in solid view without recoloring rolling stock or blueprints', () => {
+    const settings = { 'nixie.scene.modelSolidColor': true };
+    for (const foxholeKey of ['railtrackspline', 'railtracksplinefoundation', 'smallrailtracksplinebiarc', 'cranerailtrackspline']) {
+        const entity: NixieComponentEntitySnapshotV1 = { entityId: foxholeKey, revision: 1, components: [
+            { ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1, definitionAvailable: true,
+                data: createFoxholeSceneV2SplineProductData(foxholeKey, metadata[foxholeKey]!.connector!) },
+        ] };
+        const render = () => renderFoxholeSceneV2Entity(entity, { contractVersion: 1, entities: [entity], settings }).spatial;
+        const hint = render();
+        assert.ok(hint && 'modelSolidColor' in hint && hint.modelSolidColor === 0x525c64, foxholeKey);
+        assert.equal(hint.modelMaterial, undefined);
+        assert.ok(!Object.hasOwn(renderFoxholeSceneV2Entity(entity).spatial ?? {}, 'modelSolidColor'));
+        entity.components[0]!.data.blueprint = true;
+        assert.equal(render()?.modelMaterial?.color, 0x333f70);
+    }
+    const train: NixieComponentEntitySnapshotV1 = { entityId: 'train', revision: 1, components: [
+        { ownerId: 'nixie.foxhole-planner', componentId: 'asset', version: 1, definitionAvailable: true,
+            data: { catalogId: 'foxhole.structures', assetId: 'trainengine' } },
+    ] };
+    const vehicle = renderFoxholeSceneV2Entity(train, { contractVersion: 1, entities: [train], settings }).spatial;
+    assert.ok(vehicle && 'modelSolidColor' in vehicle && vehicle.modelSolidColor === 0x99849f);
+});
+
 test('model blueprints request solid lit materials while flat artwork keeps its established blue tint', () => {
     const entity = (blueprint: boolean): NixieComponentEntitySnapshotV1 => ({ entityId: 'blue-refinery', revision: 1,
         components: [{ ownerId: 'nixie.foxhole-planner', componentId: 'asset', version: 1, definitionAvailable: true,
