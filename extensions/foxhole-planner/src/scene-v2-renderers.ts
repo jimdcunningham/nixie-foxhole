@@ -1045,6 +1045,7 @@ function renderFoxholeSceneV2EntityPlan(
     const hiddenModelNodes = !structural && renderedLayers.has('building-texture') ? [] : Object.entries((assetMetadata as FoxholeModelLayerMetadata).modelLayerNodes ?? {})
         .flatMap(([layerId, names]) => renderedLayers.has(`structure-layer-${layerId}`) ? [] : names);
     hiddenModelNodes.push(...occupiedTrenchDirtNodes(assetMetadata.codeName, occupiedTags));
+    const wirePoses: NonNullable<NixieSpatialPlanV1['modelNodeTransforms']>[number][] = [];
     if (structural?.modifications) {
         const active = !appearance.destroyed && !appearance.packaged ? selectedFoxholeSceneV2Modifications(entity,assetMetadata)
             .filter(entry=>!entry.variant.isUpgrade && (settings?.['foxhole.structure.hideRoofs']!==true || !isFoxholeRoofModification(entry.variant))) : [];
@@ -1052,6 +1053,24 @@ function renderFoxholeSceneV2EntityPlan(
             const selected=active.some(entry=>entry.slotId===part.slotId&&entry.variantId===part.variantId);
             const blocked=part.replacesLayers.some(id=>!renderedLayers.has('structure-layer-'+id));
             if(!selected||blocked)hiddenModelNodes.push(...part.nodeNames);
+            // The packed wire assembly is rigid, anchored at the first corner
+            // and aimed along its tangent. Center it on the octagon face.
+            if (selected && !blocked && part.variantId === 'barbedwire' && /^trenchempt[123]$/.test(assetId)) {
+                const slot = assetMetadata.modifications[part.slotId];
+                const end = slot?.splineEnd;
+                if (slot && end) {
+                    const angle = slot.rotation + Math.atan2(1, 330);
+                    const yaw = angle - Math.atan2(end.y - slot.y, end.x - slot.x);
+                    const half = Math.hypot(330, 1) / 200;
+                    const x = slot.x / 32 + half * Math.cos(angle);
+                    const z = slot.y / 32 + half * Math.sin(angle);
+                    for (const nodeName of part.nodeNames) wirePoses.push({
+                        nodeName, rotation: [0, yaw, 0],
+                        translation: [(slot.x + end.x) / 64 - x * Math.cos(yaw) - z * Math.sin(yaw),
+                            0, (slot.y + end.y) / 64 + x * Math.sin(yaw) - z * Math.cos(yaw)],
+                    });
+                }
+            }
             if(selected)for(const id of part.replacesLayers)hiddenModelNodes.push(...structural.layers[id]??[]);
         }
     }
@@ -1079,6 +1098,9 @@ function renderFoxholeSceneV2EntityPlan(
     if (hiddenModelNodes.length) {
         placementSpatial = { contractVersion: 1, supplementModel: true, nodes: [], ...placementSpatial,
             hiddenModelNodes: [...new Set(hiddenModelNodes)] };
+    }
+    if (wirePoses.length) {
+        placementSpatial = { contractVersion: 1, supplementModel: true, nodes: [], ...placementSpatial, modelNodeTransforms: wirePoses };
     }
     if (settings['nixie.scene.modelNodeTransforms'] === true && railPose) {
         placementSpatial = { contractVersion: 1, supplementModel: true, nodes: [], ...placementSpatial, modelNodeTransforms: railPose };
