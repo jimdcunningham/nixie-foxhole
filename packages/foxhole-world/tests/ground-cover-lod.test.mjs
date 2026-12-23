@@ -120,3 +120,20 @@ test('small cover visibility dimensions never lower the native detail level of v
  assert.equal(chooseLod({...tuft,distance:2,orthographicHeight:10000}),2);
  assert.equal(chooseLod({...tuft,distance:900,cover:false}),2);
 });
+
+test('mixed grass cells retain visibility and medium-detail hysteresis when zooming',()=>{
+ const records=[.10,.104].map(tinyRadius=>({...cover,center:[0,0,0],radius:1,tinyRadius,levels:[[],[],[]]}));
+ const lod=createDistanceLod(records,0);
+ function zoom(pixels){
+  lod.update({position:[0,500,0],height:800,orthographicHeight:1600/pixels,force:true});
+  return records.map(r=>r.level);
+ }
+ assert.deepEqual(zoom(24),[1,1]);
+ assert.deepEqual(zoom(15),[1,1],'keep medium detail down to the lower transition');
+ assert.deepEqual(zoom(13),[2,2]);
+ assert.deepEqual(zoom(6.9),[-1,2],'only the smaller tuft crosses the hide threshold');
+ assert.deepEqual(zoom(8),[-1,2],'mixed cells retain independent visibility history');
+ assert.deepEqual(zoom(10),[2,2]);
+ assert.deepEqual(zoom(17),[2,2]);
+ assert.deepEqual(zoom(20),[1,1]);
+});
