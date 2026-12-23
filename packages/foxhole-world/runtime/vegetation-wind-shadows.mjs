@@ -16,7 +16,7 @@ function windBit(material){
  const gpuHeader='struct FoxholeShadowWind {'+shape+'}\nfn foxholeShadowTexel(t:u32)->vec4<f32>{let width=textureDimensions(uFoliageMaterialStore).x;return bitcast<vec4<f32>>(textureLoad(uFoliageMaterialStore,vec2<i32>(i32(t%width),i32(t/width)),0));}';
  const glHeader='struct FoxholeShadowWind {vec4 foliageWind;vec4 foliageUp;vec4 foliageShape;vec4 foliageView;float foliageScale;};\nvec4 foxholeShadowTexel(int t){int width=textureSize(uFoliageMaterialStore,0).x;return uintBitsToFloat(texelFetch(uFoliageMaterialStore,ivec2(t%width,t/width),0));}';
  const read=gpu=>(gpu?'let material = ':'FoxholeShadowWind material = ')+'FoxholeShadowWind('+offsets.map(offset=>'foxholeShadowTexel('+(gpu?'renderable.materialIndex*16u+':'int(indexLanes.y)*16+')+offset+(gpu?'u':'')+')').join(',')+','+Number(scale).toFixed(8)+');\n';
- bit={name:'foxholeWindShadow:'+key,gpu:{vertex:{header:gpuHeader,afterTransform:read(true)+vegetationWindTransform(true,{normal:false,project:false})}},gl:{vertex:{header:glHeader,afterTransform:read(false)+vegetationWindTransform(false,{normal:false,project:false})}}};bits.set(key,bit);return bit;
+ bit={name:'foxholeWindShadow:'+key,gpu:{vertex:{header:gpuHeader,afterTransform:read(true)+vegetationWindTransform(true,{normal:false,project:false,shadow:true})}},gl:{vertex:{header:glHeader,afterTransform:read(false)+vegetationWindTransform(false,{normal:false,project:false,shadow:true})}}};bits.set(key,bit);return bit;
 }
 function installPass(view,pass){
  if(!pass?.descriptor?.shaderDescriptor||passes.has(pass))return;

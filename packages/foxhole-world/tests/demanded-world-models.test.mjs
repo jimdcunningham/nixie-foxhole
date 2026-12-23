@@ -53,6 +53,16 @@ test('vegetation shadow changes preserve colour passes and hidden actor state',a
  const prototypes=[{name:'Bush',kind:'environment',category:'vegetation',file:'bush.gltf',placements:[{actor:'bush',matrix:identity}]}];
  try{world=await loadWorldModels({region:'fixture',root,vegetationShadows:false,optimize:false,actorVisibility:policy,status(){},teamAt:()=> 'NONE',json:async path=>path.endsWith('world.json')?{prototypes}:{assets:{}},loadModel:async()=>{const source=await triangle();sources.push(source);return source;}});
   assert.deepEqual([...masks.values()],[RenderPassBit.OPAQUE]);world.setVegetationShadows(true);assert.deepEqual([...masks.values()],[RenderPassBit.OPAQUE|RenderPassBit.SHADOW]);
+  world.updateDecorativeVisibility({position:[0,120,0]});
+  assert.deepEqual([...masks.values()],[RenderPassBit.OPAQUE]);
+  world.setVegetationShadows(false);world.setVegetationShadows(true);
+  assert.deepEqual([...masks.values()],[RenderPassBit.OPAQUE]);
+  world.updateDecorativeVisibility({position:[0,15,0]});
+  assert.deepEqual([...masks.values()],[RenderPassBit.OPAQUE|RenderPassBit.SHADOW]);
+  world.updateDecorativeVisibility({position:[0,800,0],orthographicHeight:140});
+  assert.deepEqual([...masks.values()],[RenderPassBit.OPAQUE]);
+  world.updateDecorativeVisibility({position:[0,800,0],orthographicHeight:30});
+  assert.deepEqual([...masks.values()],[RenderPassBit.OPAQUE|RenderPassBit.SHADOW]);
   visible=false;world.setWarState({});world.setVegetationShadows(false);world.setVegetationShadows(true);assert.deepEqual([...masks.values()],[0]);
   visible=true;world.setWarState({});assert.deepEqual([...masks.values()],[RenderPassBit.OPAQUE|RenderPassBit.SHADOW]);world.setVegetationShadows(false);world.setWarState({});assert.deepEqual([...masks.values()],[RenderPassBit.OPAQUE]);
  }finally{BatchedMesh3D.prototype.setItemActive=original;world?.dispose();root.destroy({children:true});sources.forEach(source=>source.destroy());globalThis.location=saved;}
@@ -65,6 +75,9 @@ test('tree, nature and blueprint rock requests load only their own native meshes
   const root=new Container3D(),sources=[],requests=[];let world;
   try{world=await loadWorldModels({region:'fixture',root,categories:[category],optimize:false,status(){},teamAt:()=> 'NONE',json:async path=>path.endsWith('world.json')?{prototypes}:{assets:{}},loadModel:async path=>{requests.push(path);const source=await triangle();sources.push(source);return source;}});
    assert.deepEqual(requests,['fixture/'+file]);assert.deepEqual(world.counts.failed,[]);assert.equal(world.layers[category].children.length,1);assert.equal(world.counts.placements,1);
+   world.updateDecorativeVisibility({position:[0,500,0]});
+   const batch=world.batches[0].batch;
+   assert.equal(batch.drawLists[RenderPassBit.SHADOW]?.view.count??0,category==='vegetation'?0:1);
   }finally{world?.dispose();root.destroy({children:true});sources.forEach(source=>source.destroy());}
  }}finally{globalThis.location=saved;}
 });
