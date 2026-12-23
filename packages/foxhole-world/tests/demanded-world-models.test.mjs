@@ -131,3 +131,39 @@ test('Rocks requests natural ice and underwater meshes while Props keeps masonry
   }finally{world?.dispose();root.destroy({children:true});sources.forEach(source=>source.destroy());}
  }}finally{globalThis.location=saved;}
 });
+
+test('subpixel instanced grass skips whole batches in solid and textured views',async()=>{
+ const saved=globalThis.location;globalThis.location={search:''};
+ try{for(const solidMap of [true,false]){
+  const root=new Container3D(),sources=[];
+  const grass={name:'GrassBlades',kind:'environment',category:'vegetation',file:'grass.gltf',
+   materials:[{name:'Paint',masked:true}],placements:[{actor:'blade',instanced:true,matrix:identity}]};
+  const camera={position:[0,1000,0],height:800,orthographicHeight:1600,force:true};
+  const assets={'grass.gltf':{levels:[{file:'medium.gltf'},{file:'distant.gltf'}]}};
+  const load=prototypes=>loadWorldModels({region:'fixture',root,solidMap,status(){},worldData:{prototypes},
+   json:async path=>path.endsWith('lod-manifest.json')?{assets}:{assets:{}},loadModel:async()=>{const source=await triangle();sources.push(source);return source;}});
+  let world;
+  try{
+   world=await load([grass]);
+   assert.deepEqual(world.counts.failed,[]);
+   const [row]=world.lodRecords;
+   assert.equal(row.tinyRadius,row.radius/3,'flat cards retain a footprint guard');
+   world.lod.update(camera);
+   assert.equal(row.level,-1);
+   assert.deepEqual(world.batches.map(b=>b.visible),[false,false,false],'skip entire batches before color and depth passes');
+   world.lod.update({...camera,orthographicHeight:800});
+   assert.equal(row.level,2,'wider cards reappear despite a flat silhouette');
+   world.lod.update({...camera,orthographicHeight:40});
+   assert.equal(row.level,0,'nearby detail uses the original geometry');
+   world.lod.update({...camera,tinyCover:false});
+   assert.equal(row.level,2,'disabling subpixel culling retains small detail');
+   world.dispose();
+   const tilted=[0,1,0,0,-1,0,0,0,0,0,1,0,0,0,0,1];
+   world=await load([{...grass,placements:[...grass.placements,{matrix:tilted,instanced:true},{matrix:identity}]},
+    {...grass,materials:[{name:'Paint',masked:false}]}]);
+   world.lod.update(camera);
+   assert.deepEqual(world.lodRecords.map(r=>r.level),[-1,2,2,2],'tilted, non-instanced and opaque plants retain geometry');
+   assert.deepEqual(world.batches.map(b=>b.visible),[false,false,true],'mixed batches stay visible for non-cover slots');
+  }finally{world?.dispose();root.destroy({children:true});sources.forEach(source=>source.destroy());}
+ }}finally{globalThis.location=saved;}
+});
