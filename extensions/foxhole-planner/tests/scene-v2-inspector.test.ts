@@ -494,5 +494,7 @@ test('modification faces read clockwise from the front', async () => {
     assert.deepEqual(names.map(n => modificationFace(n+'DefenseModSlot')).sort((a,b) => a.order-b.order).map(f => f.text),
         ['Front Defense','Front Right Defense','Right Defense','Back Right Defense','Back Defense',
             'Back Left Defense','Left Defense','Front Left Defense']);
+    assert.equal(modificationFace('BPTrenchConnectorRoofModSlot').text, 'Trench Connector Roof');
+    assert.ok(modificationFace('AngleDefenseModSlot').order < modificationFace('RightDefenseModSlot').order);
     assert.ok(modificationFace('RightFrontModSlot').order < modificationFace('RightBackModSlot').order);
 });

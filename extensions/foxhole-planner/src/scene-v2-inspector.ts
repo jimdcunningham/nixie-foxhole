@@ -57,12 +57,12 @@ const PRODUCTION_OUTPUT_SHORTHAND = new Map([
     ['facilitymaterials1', 'CMats'],
     ['concrete', 'ConMats'],
 ]);
-const clockwiseFaces = ['front', 'frontright', 'rightfront', 'right', 'rightmiddle', 'rightback',
+const clockwiseFaces = ['front', 'angle', 'frontright', 'rightfront', 'right', 'rightmiddle', 'rightback',
     'backright', 'back', 'backleft', 'leftback', 'left', 'leftmiddle', 'leftfront', 'frontleft'];
 
 export function modificationFace(name: string) {
-    const text = name.replace(/(?:mod)?slot$/iu, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim();
-    const direction = text.match(/^(?:front|right|back|left)(?: (?:front|right|back|left|middle))?\b/i)?.[0];
+    const text = name.replace(/^BP(?=[A-Z])/, '').replace(/(?:mod|modification)?slot(?:component)?$/iu, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim();
+    const direction = text.match(/^(?:front|right|back|left|angle)(?: (?:front|right|back|left|middle))?\b/i)?.[0];
     const index = clockwiseFaces.indexOf(direction?.replace(' ', '').toLowerCase() ?? '');
     return { text, order: index < 0 ? clockwiseFaces.length : index };
 }
