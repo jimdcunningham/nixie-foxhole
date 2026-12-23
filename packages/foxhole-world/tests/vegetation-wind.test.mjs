@@ -39,6 +39,18 @@ test('world foliage uses leased animation materials for full detail and LOD with
  const root=new Container3D(),wind=createVegetationWind(),matrix=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];let world;
  try{world=await loadWorldModels({region:'fixture',root,windMaterials:wind,status(){},teamAt:()=> 'NONE',worldData:{prototypes:[{...p,name:'Bush01',file:'bush.gltf',materials:[{name:'Leaves',masked:true}],placements:[{matrix}]}]},json:async id=>id.endsWith('/lod-manifest.json')?{assets:{'bush.gltf':{levels:[{file:'lod1.glb'},{file:'lod2.glb'}]}}}:{assets:{}},loadModel:async()=>source});
  assert.deepEqual(world.counts.failed,[]);assert.deepEqual(world.counts.lodFailures,[]);assert.equal(wind.size,1);const material=world.batches[0].items[0].material;assert.ok(world.batches.every(batch=>batch.items[0].material===material));assert.notEqual(material,source.materials[0]);assert.deepEqual([...points],[0,0,0,0,2,0,1,2,0]);
+ const far={position:[0,500,0],height:900,fov:45,force:true};
+ const near={...far,position:[0,5,0]};
+ world.updateDecorativeVisibility(far);
+ world.lod.update(far);
+ assert.ok(world.batches.every(batch=>!batch.visible));
+ world.updateDecorativeVisibility(near);
+ world.lod.update(near);
+ assert.deepEqual(world.batches.map(batch=>batch.visible),[true,false,false]);
+ world.updateDecorativeVisibility({...far,orthographicHeight:20});
+ assert.equal(world.batches[0].visible,true);
+ world.updateDecorativeVisibility({...near,orthographicHeight:300});
+ assert.ok(world.batches.every(batch=>!batch.visible));
  world.dispose();world=null;assert.equal(wind.size,0);assert.equal(material.destroyed,true);
  }finally{world?.dispose();wind.destroy();root.destroy({children:true});source.destroy();globalThis.location=saved;}
 });

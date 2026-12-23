@@ -1,4 +1,5 @@
 import {MESH3D_LANE_VISIBILITY} from '@pixi/3d';
+import {setLodBatchVisible} from './decorative-visibility.mjs';
 import {uploadLodVisibility} from './lod-visibility-upload.mjs';
 export function chooseLod({distance,radius,tinyRadius=radius,height,fov,category,cover,previous=0,tinyCover=true,orthographicHeight=null}){
  return chooseLodValues(distance,radius,orthographicHeight?height/orthographicHeight:height/(2*Math.tan(fov*Math.PI/360)),category,cover,previous,tinyCover,!!orthographicHeight,tinyRadius);
@@ -103,7 +104,7 @@ export function createDistanceLod(records,sourceTriangles){
  }
  const dirty=new Map(),activeBatches=new Map(),counts=[records.length,0,0];let lastTime=-Infinity,hasPosition=false,lastX=0,lastY=0,lastZ=0,lastSpan=null,lastHeight=null,lastProjection=null,lastFull=null,lastTinyCover=null,report={},selectedTriangles=sourceTriangles,hidden=0;
  for(const r of records){for(const s of r.levels[0]){setLodSlotVisible(s.batch,s.index,true,dirty);if(!activeBatches.has(s.batch))activeBatches.set(s.batch,s.batch.size);}r.level=0;r.triangles=r.levels.map(slots=>slots.reduce((sum,s)=>sum+s.triangles,0));for(const level of [1,2])for(const s of r.levels[level]){setLodSlotVisible(s.batch,s.index,false,dirty);if(!activeBatches.has(s.batch))activeBatches.set(s.batch,0);}}
- flush(dirty);for(const [b,count]of activeBatches)b.visible=count>0;
+ flush(dirty);for(const [b,count]of activeBatches)setLodBatchVisible(b,count>0);
  const {cells,bounds,levels}=buildLodCells(records);
  function update({position,height,fov,orthographicHeight=null,full=false,tinyCover=true,now=performance.now(),force=false}){
   // Scalar camera state avoids per-cell arrays and string keys on every frame.
@@ -141,7 +142,7 @@ export function createDistanceLod(records,sourceTriangles){
       setLodSlotVisible(s.batch,s.index,false,dirty);
       const count=activeBatches.get(s.batch)-1;
       activeBatches.set(s.batch,count);
-      if(!count)s.batch.visible=false;
+      if(!count)setLodBatchVisible(s.batch,false);
      }
     }
     if(level<0)hidden++;
@@ -151,7 +152,7 @@ export function createDistanceLod(records,sourceTriangles){
       setLodSlotVisible(s.batch,s.index,true,dirty);
       const count=activeBatches.get(s.batch);
       activeBatches.set(s.batch,count+1);
-      if(!count)s.batch.visible=true;
+      if(!count)setLodBatchVisible(s.batch,true);
      }
     }
     r.level=level;changed++;

@@ -1,4 +1,4 @@
-import {decorativeShadowReach} from './decorative-visibility.mjs';
+import {decorativeShadowReach,decorativeReachExpression} from './decorative-visibility.mjs';
 import {Material3D} from '@pixi/3d';
 
 export function vegetationWindTransform(gpu,{normal=true,project=true,shadow=false}={}){const m='material.',decl=(name,value)=>gpu?'let '+name+' = '+value+';':'float '+name+' = '+value+';',vec=gpu?'vec3<f32>':'vec3';return [
@@ -19,7 +19,7 @@ export function vegetationWindTransform(gpu,{normal=true,project=true,shadow=fal
  // Larger shrubs remain legible farther away than low ground cover.
  'if (material.foliageView.w >= 0.0) {',
  decl('fwDistance','mix(distance(modelMatrix[3].xyz,material.foliageView.xyz)/material.foliageScale,material.foliageView.w,step(0.0001,material.foliageView.w))'),
- decl('fwReach',shadow?decorativeShadowReach.toFixed(1):'96.0 + 48.0 * clamp(material.foliageShape.y - 0.5,0.0,3.0)'),
+ decl('fwReach',shadow?decorativeShadowReach.toFixed(1):decorativeReachExpression),
  decl('fwSize','1.0 - smoothstep(fwReach*'+(shadow?'0.75':'0.5')+',fwReach,fwDistance)'),
  'worldPosition = '+(gpu?'vec4<f32>':'vec4')+'(modelMatrix[3].xyz+(worldPosition.xyz-modelMatrix[3].xyz)*fwSize,worldPosition.w);',
  '}',

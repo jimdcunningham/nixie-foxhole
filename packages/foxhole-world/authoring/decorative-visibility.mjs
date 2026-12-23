@@ -3,7 +3,51 @@
 export const decorativeShadowReach=56;
 const cellSize=16;
 
-export function decorativeShadows(applyVisibility){
+// Keep the shader and CPU submission boundary in sync.
+const baseReach=96,extraPerMetre=48;
+export const decorativeReachExpression=baseReach.toFixed(1)+' + '+extraPerMetre.toFixed(1)+' * clamp(material.foliageShape.y - 0.5,0.0,3.0)';
+
+// A batch can cross a native LOD boundary while invisible. Record the latest
+// LOD decision so returning to the field never revives an inactive level.
+const faded=new WeakMap();
+export function setLodBatchVisible(batch,visible){
+ if(faded.has(batch))faded.set(batch,visible);
+ else batch.visible=visible;
+}
+function updateBatch({batch,min,max,reach},camera){
+ const [x,y,z]=camera.position;
+ const dx=Math.max(min[0]-x,x-max[0],0),dy=Math.max(min[1]-y,y-max[1],0),dz=Math.max(min[2]-z,z-max[2],0);
+ const hidden=camera.orthographicHeight?camera.orthographicHeight>=reach:dx*dx+dy*dy+dz*dz>=reach*reach;
+ if(hidden===faded.has(batch))return;
+ if(hidden){
+  faded.set(batch,batch.visible);
+  batch.visible=false;
+ }else{
+  batch.visible=faded.get(batch);
+  faded.delete(batch);
+ }
+}
+
+export function decorativeVisibility(applyVisibility){
+ const batches=[];
+ function addBatch(batch,slots){
+  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+  let reach=0;
+  for(const {matrix,material} of slots){
+   // Mixed or rigid batches must retain every non-fading plant.
+   const height=material.data?.foliageShape?.[1];
+   if(!Number.isFinite(height))return;
+   reach=Math.max(reach,baseReach+extraPerMetre*Math.max(0,Math.min(3,height-.5)));
+   for(let i=0;i<3;i++){
+    const value=matrix.elements[12+i];
+    min[i]=Math.min(min[i],value);
+    max[i]=Math.max(max[i],value);
+   }
+  }
+  const entry={batch,min,max,reach};
+  batches.push(entry);
+  if(camera)updateBatch(entry,camera);
+ }
  const cells=new Map();
  let camera;
  function active(cell){
@@ -34,6 +78,7 @@ export function decorativeShadows(applyVisibility){
   if(camera&&view.orthographicHeight===camera.orthographicHeight&&
     (view.orthographicHeight||(x===camera.position[0]&&y===camera.position[1]&&z===camera.position[2])))return;
   camera={position:[x,y,z],orthographicHeight:view.orthographicHeight};
+  for(const entry of batches)updateBatch(entry,camera);
   for(const cell of cells.values()){
    const next=active(cell);
    if(next===cell.active)continue;
@@ -41,5 +86,5 @@ export function decorativeShadows(applyVisibility){
    for(const slot of cell.slots)applyVisibility(slot);
   }
  }
- return {add,update};
+ return {add,addBatch,update};
 }
