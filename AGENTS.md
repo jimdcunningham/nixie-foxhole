@@ -1,0 +1,4 @@
+# Foxhole Planner and FoxWatch
+
+- For Foxhole gameplay behavior, start with FoxWatch. Inspect native blueprints, inherited defaults, components and data tables before adding Planner logic. Trace values through extraction, manifest compaction, product metadata and the actual pinned catalog. Fix missing fields upstream and regenerate derived data. Never substitute hand-maintained asset lists, name patterns or guessed dimensions for extractable facts.
+- Test coverage against generated data across all applicable families and tiers, including negative cases. Check the actual editor interaction. A test repeating an implementation list cannot establish coverage. If a value is unavailable, record what was checked, cite the evidence, label estimates and isolate the fallback with a removal condition. Keep editor preferences and interaction thresholds separate from game rules.
