@@ -42,3 +42,23 @@ test('world foliage uses leased animation materials for full detail and LOD with
  world.dispose();world=null;assert.equal(wind.size,0);assert.equal(material.destroyed,true);
  }finally{world?.dispose();wind.destroy();root.destroy({children:true});source.destroy();globalThis.location=saved;}
 });
+
+test('only decorative placements track camera distance, even in calm weather',()=>{
+ const wind=createVegetationWind({enabled:false,frame:{x:100,y:40,scale:32}});
+ const source=new Material3D();
+ const bush=wind.acquire(p,[part(source)],{decorative:true});
+ const tree=wind.acquire({...p,category:'trees'},[part(source)]);
+ const grass=wind.acquire(p,[part(source)]);
+ try{
+  wind.update(0,null,{position:[2,3,4]});
+  const view=lease=>Array.from(lease.parts[0].material.data.foliageView);
+  assert.deepEqual(view(bush),[164,88,96,0]);
+  assert.equal(view(tree)[3],-1);
+  assert.equal(view(grass)[3],-1);
+  wind.update(0,null,{position:[2,300,4],orthographicHeight:55});
+  assert.deepEqual(view(bush),[0,0,0,55]);
+  assert.equal(view(tree)[3],-1);
+ }finally{
+  bush.release();tree.release();grass.release();wind.destroy();source.destroy();
+ }
+});

@@ -7,14 +7,14 @@ import {vegetationWindTransform} from '../authoring/vegetation-wind.mjs';
 const views=new WeakSet(),passes=new WeakSet(),bits=new Map(),templates=new WeakMap();
 const storeBit={name:'foxholeWindShadowStore',bindings:{global:{uFoliageMaterialStore:{type:'texture_2d<u32>',visibility:'vertex'}}}};
 function windBit(material){
- const offsets=['foliageWind','foliageUp','foliageShape'].map(name=>{
+ const offsets=['foliageWind','foliageUp','foliageShape','foliageView'].map(name=>{
   const value=material.data[name],offset=(value.byteOffset-material.data._f32.byteOffset)/16;
   if(!Number.isInteger(offset)||value.length!==4)throw Error('Unsupported foliage shadow material layout');return offset;
  }),scale=material.data.foliageScale,key=[...offsets,scale].join(':');
  let bit=bits.get(key);if(bit)return bit;
- const shape='foliageWind:vec4<f32>,foliageUp:vec4<f32>,foliageShape:vec4<f32>,foliageScale:f32';
+ const shape='foliageWind:vec4<f32>,foliageUp:vec4<f32>,foliageShape:vec4<f32>,foliageView:vec4<f32>,foliageScale:f32';
  const gpuHeader='struct FoxholeShadowWind {'+shape+'}\nfn foxholeShadowTexel(t:u32)->vec4<f32>{let width=textureDimensions(uFoliageMaterialStore).x;return bitcast<vec4<f32>>(textureLoad(uFoliageMaterialStore,vec2<i32>(i32(t%width),i32(t/width)),0));}';
- const glHeader='struct FoxholeShadowWind {vec4 foliageWind;vec4 foliageUp;vec4 foliageShape;float foliageScale;};\nvec4 foxholeShadowTexel(int t){int width=textureSize(uFoliageMaterialStore,0).x;return uintBitsToFloat(texelFetch(uFoliageMaterialStore,ivec2(t%width,t/width),0));}';
+ const glHeader='struct FoxholeShadowWind {vec4 foliageWind;vec4 foliageUp;vec4 foliageShape;vec4 foliageView;float foliageScale;};\nvec4 foxholeShadowTexel(int t){int width=textureSize(uFoliageMaterialStore,0).x;return uintBitsToFloat(texelFetch(uFoliageMaterialStore,ivec2(t%width,t/width),0));}';
  const read=gpu=>(gpu?'let material = ':'FoxholeShadowWind material = ')+'FoxholeShadowWind('+offsets.map(offset=>'foxholeShadowTexel('+(gpu?'renderable.materialIndex*16u+':'int(indexLanes.y)*16+')+offset+(gpu?'u':'')+')').join(',')+','+Number(scale).toFixed(8)+');\n';
  bit={name:'foxholeWindShadow:'+key,gpu:{vertex:{header:gpuHeader,afterTransform:read(true)+vegetationWindTransform(true,{normal:false,project:false})}},gl:{vertex:{header:glHeader,afterTransform:read(false)+vegetationWindTransform(false,{normal:false,project:false})}}};bits.set(key,bit);return bit;
 }
