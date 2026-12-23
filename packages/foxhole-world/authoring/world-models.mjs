@@ -23,7 +23,7 @@ import {BridgeRoadSeams} from './bridge-road-seams.mjs';
 import{eligibleNightPrototype,emitterShapes,placeEmitter}from'./night-light-policy.mjs';
 import {createFoliageLod} from './foliage-lod.mjs';
 import{createDistanceLod,setLodSlotVisible}from'./distance-lod.mjs';
-import{uploadLodVisibility}from'./lod-visibility-upload.mjs';
+import {createVisibilityQueue} from'./lod-visibility-upload.mjs';
 import{Assets}from'pixi.js';
 import{Container3D,Model3D,Mesh3D,Geometry3D,Material3D,Matrix4,BatchedMesh3D,RenderPassBit}from'@pixi/3d';
 import{bounds,classify,clipWorld}from'./world-geometry.mjs';
@@ -77,14 +77,14 @@ export async function loadWorldModels({region,json,status,root,solidMap=false,fl
  const counts={prototypes:0,resources:0,placements:0,parts:0,inside:0,crossing:0,outside:0,triangles:0,minY:Infinity,maxY:-Infinity,byCategory:{},failed:[],flagBuildings:0,riverPlacementsInWaterPass:0,waterStencilPlacements:0,hiddenLightEffectParts:0,lodResources:0,lodParts:0,lodFailures:[],lodMaterialFallbacks:[]},bridgeRoadSeams=new BridgeRoadSeams(),sources=[],owned=[],batches=[],flagSlots=[],sites=[],partsCache=new Map(),lodCache=new Map(),lodRecords=[],clearanceBatches=[],mirroredGeometry=createMirroredGeometryCache(),pooledGeometry=new Set(),geometryLeases=[],windLeases=[],nightMaterials=new Map(),emitters=[];const pendingSlots=new Map();let next=0,done=0,lastStatus=0,disposed=false;
  async function addBatch(slots,category,label,level=0){return publishBatch(()=>{const batch=new BatchedMesh3D({size:slots.length,cull:'gpu',label});batch.lodOnly=level>0;if(progressive&&level>0)batch.visible=level===2&&!foliage;
   const plants=category==='vegetation'?vegetation.create(batch,slots.length):null;
-  const dirty=new Map();for(let i=0;i<slots.length;i++){const s=slots[i],mask=(s.material._passBit===RenderPassBit.BLENDED_REFRACTION?RenderPassBit.BLENDED_REFRACTION:(s.material.alphaMode==='blend'?RenderPassBit.TRANSPARENT:RenderPassBit.OPAQUE)|(!s.material._extraBits?.some(bit=>bit.name.startsWith('foxholeNativeFireStatic'))&&(!isVegetationLayer(category)||vegetationShadows)?RenderPassBit.SHADOW:0));batch.setGeometryAt(i,s.geometry);batch.setMaterialAt(i,s.material);batch.setMatrixAt(i,s.matrix);batch.items[i].receiveShadow=true;
+  const dirty=createVisibilityQueue();for(let i=0;i<slots.length;i++){const s=slots[i],mask=(s.material._passBit===RenderPassBit.BLENDED_REFRACTION?RenderPassBit.BLENDED_REFRACTION:(s.material.alphaMode==='blend'?RenderPassBit.TRANSPARENT:RenderPassBit.OPAQUE)|(!s.material._extraBits?.some(bit=>bit.name.startsWith('foxholeNativeFireStatic'))&&(!isVegetationLayer(category)||vegetationShadows)?RenderPassBit.SHADOW:0));batch.setGeometryAt(i,s.geometry);batch.setMaterialAt(i,s.material);batch.setMatrixAt(i,s.matrix);batch.items[i].receiveShadow=true;
    if(plants)vegetation.add(plants,i,s,mask);
    else{
     const slot={batch,index:i,actor:s.row?.actor,flag:s.flag,category,mask};
     actorSlots.push(slot);
     applyVisibility(slot);
    }
-   if(s.record){s.record.levels[level].push({batch,index:i,triangles:s.geometry.indexBuffer.data.length/3});if(progressive){const near=priorityPosition&&Math.hypot(...s.record.center.map((value,i)=>value-priorityPosition[i]))-s.record.radius<180;setLodSlotVisible(batch,i,level===(near?0:2),dirty);}}if(s.flag)flagSlots.push({batch,index:i,source:s.material,name:s.flagName,key:s.key,matrix:s.row.matrix,actor:s.row.actor,team:teamAt(s.row.matrix[12],s.row.matrix[14])});}for(const [changed,[min,max,rows]]of dirty){uploadLodVisibility(changed.batch.storeBuffer,min,max,rows);changed.batch._visibilityDirtyId++;}if(plants)vegetation.addBatch(batch,slots);
+   if(s.record){s.record.levels[level].push({batch,index:i,triangles:s.geometry.indexBuffer.data.length/3});if(progressive){const near=priorityPosition&&Math.hypot(...s.record.center.map((value,i)=>value-priorityPosition[i]))-s.record.radius<180;setLodSlotVisible(batch,i,level===(near?0:2),dirty);}}if(s.flag)flagSlots.push({batch,index:i,source:s.material,name:s.flagName,key:s.key,matrix:s.row.matrix,actor:s.row.actor,team:teamAt(s.row.matrix[12],s.row.matrix[14])});}dirty.flush();if(plants)vegetation.addBatch(batch,slots);
   layers[category]?.addChild(batch);batches.push(batch);if(level===0)clearanceBatches.push(batch);return batch;});}
  const solidMaterials=new Map();
  function solidMaterial(prototype){

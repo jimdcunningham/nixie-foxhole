@@ -1,6 +1,6 @@
 import {MESH3D_LANE_VISIBILITY} from '@pixi/3d';
 import {setLodBatchVisible} from './decorative-visibility.mjs';
-import {uploadLodVisibility} from './lod-visibility-upload.mjs';
+import {createVisibilityQueue} from './lod-visibility-upload.mjs';
 export function chooseLod({distance,radius,tinyRadius=radius,height,fov,category,cover,previous=0,tinyCover=true,orthographicHeight=null}){
  return chooseLodValues(distance,radius,orthographicHeight?height/orthographicHeight:height/(2*Math.tan(fov*Math.PI/360)),category,cover,previous,tinyCover,!!orthographicHeight,tinyRadius);
 }
@@ -40,9 +40,8 @@ export function setLodSlotVisible(batch,index,visible,dirty){
  const store=batch.batch.storeBuffer,row=item._storeIndex;
  if(store.stride!==24||MESH3D_LANE_VISIBILITY!==19)throw Error('Unsupported Pixi 3D slot layout');
  item._worldVisible=value;store.u32Data[row*store.stride+MESH3D_LANE_VISIBILITY]=value;
- const span=dirty.get(batch);if(span){span[0]=Math.min(span[0],row);span[1]=Math.max(span[1],row);span[2].push(row);}else dirty.set(batch,[row,row,[row]]);
+ dirty.mark(batch,row);
 }
-function flush(dirty){for(const [batch,[min,max,rows]]of dirty){uploadLodVisibility(batch.batch.storeBuffer,min,max,rows);batch.batch._visibilityDirtyId++;}}
 // Keep native placement decisions unchanged. Each cell shares a proximity
 // policy and a radius band. Group grass more finely by its visibility
 // radius since many tufts sit just above or below the subpixel threshold.
@@ -125,9 +124,9 @@ export function createDistanceLod(records,sourceTriangles,retainRecords=true){
   const report={mode:'native',eligiblePlacements:0,full:0,medium:0,distant:0,subpixelCover:0,sourceTriangles,selectedTriangles:sourceTriangles,changedPlacements:0,selectionCpuMs:0,note:'No native LOD candidates; source geometry retained.'};
   return {update:({full=false}={})=>{report.mode=full?'full':'native';return false;},snapshot:()=>report};
  }
- const dirty=new Map(),activeBatches=new Map(),counts=[records.length,0,0];let lastTime=-Infinity,hasPosition=false,lastX=0,lastY=0,lastZ=0,lastSpan=null,lastHeight=null,lastProjection=null,lastFull=null,lastTinyCover=null,report={},selectedTriangles=sourceTriangles,hidden=0;
+ const dirty=createVisibilityQueue(),activeBatches=new Map(),counts=[records.length,0,0];let lastTime=-Infinity,hasPosition=false,lastX=0,lastY=0,lastZ=0,lastSpan=null,lastHeight=null,lastProjection=null,lastFull=null,lastTinyCover=null,report={},selectedTriangles=sourceTriangles,hidden=0;
  for(const r of records){for(const s of r.levels[0]){setLodSlotVisible(s.batch,s.index,true,dirty);if(!activeBatches.has(s.batch))activeBatches.set(s.batch,s.batch.size);}if(retainRecords){r.level=0;r.triangles=r.levels.map(slots=>slots.reduce((sum,s)=>sum+s.triangles,0));}for(const level of [1,2])for(const s of r.levels[level]){setLodSlotVisible(s.batch,s.index,false,dirty);if(!activeBatches.has(s.batch))activeBatches.set(s.batch,0);}}
- flush(dirty);for(const [b,count]of activeBatches)setLodBatchVisible(b,count>0);
+ dirty.flush();for(const [b,count]of activeBatches)setLodBatchVisible(b,count>0);
  const {cells,bounds,levels,offsets,triangles,batches,slotBatch,slotIndex}=buildLodCells(records,retainRecords);
  const active=Int32Array.from(batches,b=>activeBatches.get(b));
  function select(span,visible){
@@ -145,7 +144,6 @@ export function createDistanceLod(records,sourceTriangles,retainRecords=true){
   if(!force&&sameView&&(full||moved<.01&&!scaleChanged||now-lastTime<150&&moved<5))return false;
   const started=performance.now(),projection=orthographicHeight?height/orthographicHeight:height/(2*Math.tan(fov*Math.PI/360));
   const x=position[0],y=position[1],z=position[2],orthographic=!!orthographicHeight;
-  dirty.clear();
   let changed=0,checked=0;
   for(const cell of cells){
    if(full?cell.level===0:unchanged(cell,x,y,z,projection,tinyCover,orthographic))continue;
@@ -185,7 +183,7 @@ export function createDistanceLod(records,sourceTriangles,retainRecords=true){
    }
    cell.level=common;
   }
-  flush(dirty);lastTime=now;lastHeight=height;lastProjection=projectionKey;lastFull=full;lastTinyCover=tinyCover;lastSpan=orthographicHeight;lastX=position[0];lastY=position[1];lastZ=position[2];hasPosition=true;report={mode:full?'full':'native',eligiblePlacements,full:counts[0],medium:counts[1],distant:counts[2],subpixelCover:hidden,sourceTriangles,selectedTriangles,checkedPlacements:checked,changedPlacements:changed,selectionCpuMs:performance.now()-started,note:'Selected resident triangle candidates before frustum culling; nearby source geometry and native texture resolutions retained.'};return changed>0;
+  dirty.flush();lastTime=now;lastHeight=height;lastProjection=projectionKey;lastFull=full;lastTinyCover=tinyCover;lastSpan=orthographicHeight;lastX=position[0];lastY=position[1];lastZ=position[2];hasPosition=true;report={mode:full?'full':'native',eligiblePlacements,full:counts[0],medium:counts[1],distant:counts[2],subpixelCover:hidden,sourceTriangles,selectedTriangles,checkedPlacements:checked,changedPlacements:changed,selectionCpuMs:performance.now()-started,note:'Selected resident triangle candidates before frustum culling; nearby source geometry and native texture resolutions retained.'};return changed>0;
  }
  return{update,snapshot:()=>report};
 }
