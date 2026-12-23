@@ -14,6 +14,7 @@ import {normalizeWorldModelLayers,worldModelLayers} from '../authoring/world-mod
 import {setRegionFrustumCulling} from './frustum-culling.mjs';
 import {createWorldActorVisibility} from '../authoring/world-actor-visibility.mjs';
 import {modelCells,createModelCellStream} from './model-cells.mjs';
+import {obstacleBlockers} from './obstacle-blockers.mjs';
 import {treeBlockers} from './tree-blockers.mjs';
 import {RoadTour,buildRoadNetwork,buildClearanceSampler} from '../authoring/road-tour.mjs';
 import {createChunkedTerrainLod} from './terrain-chunks.mjs';
@@ -170,9 +171,16 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
   if(batch instanceof BatchedMesh3D)batch[Symbol.for('nixie.spatial.static-forward-batch')]=true;
   return batch;
  });
- let placementData,blockers;
+ let placementData,blockers,obstacles,placementAssets,placementRevision=0;
  const scene={get placementReady(){return !!placementData;},
-  blocksPlacement(polygon){return !!placementData&&(blockers??=treeBlockers(placementData,frame))(polygon);},
+  get placementRevision(){return placementRevision;},
+  blocksPlacement(polygon,assets){
+   if(!placementData)return false;
+   if((blockers??=treeBlockers(placementData,frame))(polygon))return true;
+   if(assets!==placementAssets){placementAssets=assets;obstacles=null;}
+   obstacles??=obstacleBlockers(placementData,frame,actorVisible,assets,scene.sampleGround);
+   return obstacles(polygon);
+  },
   root,passes,whenDisposed:()=>disposal,combinedPasses:{terrain:passes[0],shoulders:passes[1]},sharedPasses:{surfaceDecals:passes[2],ambientOcclusion:passes[3],colorFinish:passes[4]},metrics:provider.metrics,get environment(){return environment;},get sites(){return [...modelGroups.values()].flatMap(group=>group.world?.sites||[]);},scene:{get counts(){const counts={failed:[],lodFailures:[],byCategory:{},catalog:{visible:0,byAsset:{}}};for(const [key,group]of modelGroups){if(key==='bridges')continue;for(const [name,value]of Object.entries(group.world?.counts||{})){if(name==='minY')counts.minY=Math.min(counts.minY??Infinity,value);else if(name==='maxY')counts.maxY=Math.max(counts.maxY??-Infinity,value);else if(typeof value==='number')counts[name]=(counts[name]||0)+value;else if(Array.isArray(value))counts[name]=[...(counts[name]||[]),...value];else if(name==='byCategory')Object.assign(counts.byCategory,value);else if(name==='catalog'){counts.catalog.visible+=value.visible||0;for(const [asset,n]of Object.entries(value.byAsset||{}))counts.catalog.byAsset[asset]=(counts.catalog.byAsset[asset]||0)+n;}}}return counts;}},
   get renderBounds(){
    if(!frame)return null;
@@ -188,7 +196,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
    if(!loading&&!demand?.busy&&!streamingBusy())provider.finish();return tour;
   },
   setShellEdges(visible){shellEdgeFlags=visible;shellWalls.forEach((wall,i)=>wall.visible=visible[i]!==false);},
-  setWarState(state){if(state===warState)return;warState=state;syncPlanningOverlays();applyWarState();},
+  setWarState(state){if(state===warState)return;warState=state;placementRevision++;syncPlanningOverlays();applyWarState();},
   setTerrainMapImage(loader){if(!terrainMapImage.set(loader)||terrainSurface!=='map')return Promise.resolve(false);return liveTerrainPass.updateMapTexture(terrainMapImage.read);},
   setPlanningOverlays(options={}){const waterChanged=terrainOverlays.solidWater!==options.solidWater;terrainOverlays=options;syncPlanningOverlays(waterChanged);},
   setModelLights(enabled){if(enabled!==modelLights){modelLights=enabled;catalogLights.invalidate();}},

@@ -1,0 +1,106 @@
+import profiles from './obstacle-collision.json' with {type:'json'};
+
+// Native X,Y,Z map to renderer X,Z,-Y. The board reverses renderer Z.
+function projected(m,x,y,z,frame){
+ return {x:frame.x+frame.scale*(m[12]+m[0]*x-m[8]*y+m[4]*z),
+         y:frame.y-frame.scale*(m[14]+m[2]*x-m[10]*y+m[6]*z),
+         z:frame.scale*(m[13]+m[1]*x-m[9]*y+m[5]*z)};
+}
+const cross=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+function hull(points){
+ points.sort((a,b)=>a.x-b.x||a.y-b.y);
+ function side(list){
+  const chain=[];
+  for(const p of list){
+   while(chain.length>1&&cross(chain.at(-2),chain.at(-1),p)<=0)chain.pop();
+   chain.push(p);
+  }
+  chain.pop();return chain;
+ }
+ return side(points).concat(side(points.reverse()));
+}
+function contains(shape,p){
+ let inside=false;
+ for(let i=0,j=shape.length-1;i<shape.length;j=i++){
+  const a=shape[i],b=shape[j];
+  if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)inside=!inside;
+ }
+ return inside;
+}
+function overlap(a,b){
+ if(a.some(p=>contains(b,p))||b.some(p=>contains(a,p)))return true;
+ for(let i=0;i<a.length;i++){
+  const p=a[i],q=a[(i+1)%a.length];
+  for(let j=0;j<b.length;j++){
+   const u=b[j],v=b[(j+1)%b.length];
+   if(cross(p,q,u)*cross(p,q,v)<0&&cross(u,v,p)*cross(u,v,q)<0)return true;
+  }
+ }
+ return false;
+}
+function bounds(points){
+ let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity;
+ for(const {x,y} of points){l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);}
+ return {l,r,t,b};
+}
+
+// Build once per region. Do not fill gaps between separate pieces of masonry
+// or infer collisions from a visual bounding box, roofs or interaction zones.
+export function obstacleBlockers(data,frame,visible=()=>true,assets=new Map(),ground=()=>null){
+ const cells=new Map(),size=32*frame.scale;
+ function add(points,actor,solid){
+  if(points.length<3)return;
+  const {l,r,t,b}=bounds(points);
+  if(!Number.isFinite(l+r+t+b)||l===r||t===b)return;
+  const item={l,r,t,b,actor,shape:solid?hull(points):points,
+    low:solid?Math.min(...points.map(p=>p.z)):-Infinity,
+    high:solid?Math.max(...points.map(p=>p.z)):Infinity};
+  if(item.shape.length<3)return;
+  for(let x=Math.floor(l/size);x<=Math.floor(r/size);x++)
+   for(let y=Math.floor(t/size);y<=Math.floor(b/size);y++){
+    const key=x+','+y;
+    if(!cells.has(key))cells.set(key,[]);
+    cells.get(key).push(item);
+   }
+ }
+ for(const p of data.prototypes){
+  const shapes=profiles[p.path?.split('.')[0]];
+  const id=p.catalogBinding?.asset;
+  const floors=id&&p.catalogBinding.kind==='fixed'&&p.category==='building'
+   ? (assets.get(id)?.footprintPolygons??assets.get(id.replace(/^destroyed/,''))?.footprintPolygons) : undefined;
+  if(!shapes&&!floors)continue;
+  for(const {matrix:m,actor} of p.placements){
+   for(const vertices of shapes??[]){
+    const points=[];
+    for(let i=0;i<vertices.length;i+=3)points.push(projected(m,vertices[i]/100,vertices[i+1]/100,vertices[i+2]/100,frame));
+    add(points,actor,true);
+   }
+   for(const {shape} of floors??[]){
+    const points=[];
+    for(let i=0;i<shape.length;i+=2)points.push(projected(m,shape[i],shape[i+1],0,frame));
+    add(points,actor,false);
+   }
+  }
+ }
+ return polygon=>{
+  if(polygon.length<3)return false;
+  const {l,r,t,b}=bounds(polygon);
+  if(!Number.isFinite(l+r+t+b))return false;
+  const hit=item=>{
+   if(item.l>=r||item.r<=l||item.t>=b||item.b<=t||item.actor&&!visible(item.actor))return false;
+   if(Number.isFinite(item.low)){
+    const height=ground((Math.max(l,item.l)+Math.min(r,item.r))/2,(Math.max(t,item.t)+Math.min(b,item.b))/2);
+    if(height!=null&&(item.high<height||item.low>height+2*frame.scale))return false;
+   }
+   return overlap(item.shape,polygon);
+  };
+  if(r-l>128*size||b-t>128*size){
+   for(const list of cells.values())if(list.some(hit))return true;
+   return false;
+  }
+  for(let x=Math.floor(l/size);x<=Math.floor(r/size);x++)
+   for(let y=Math.floor(t/size);y<=Math.floor(b/size);y++)
+    if(cells.get(x+','+y)?.some(hit))return true;
+  return false;
+ };
+}

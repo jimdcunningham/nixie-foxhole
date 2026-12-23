@@ -17,6 +17,9 @@ export interface BakedRegionEntry {
     downloadBytes: number;
 }
 export interface BakedRegion {
+    readonly placementReady?: boolean;
+    readonly placementRevision?: number;
+    blocksPlacement?(polygon: readonly { x: number; y: number }[], assets?: ReadonlyMap<string, { footprintPolygons?: readonly { shape: readonly number[] }[] }>): boolean;
     root: Container3D;
     refineTerrain?(): Promise<void>;
     passes: Pass3D[];

@@ -1,3 +1,4 @@
+import { readFoxholePreviewAssetsVersion } from '../../../utils/scene-v2-preview-assets.ts';
 import { subscribeSceneViewpointRestore } from '#nixie/plugins/nixie/scene-viewpoints.ts';
 import { beginShellProgressJob, finishShellProgressJob, updateShellProgressJob } from '#nixie/utils/nixie-shell-progress-queue.ts';
 import { dismissNxToast, showNxToast } from '#nixie/composables/useNxToast.ts';
@@ -424,14 +425,14 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             if (context.viewMode() !== '3d' || !mapSettings.value.enabled || !mapSettings.value.worldMapVisible) return '';
             let revision = '';
             for (const [id, record] of world.records) {
-                if (record.scene?.placementReady) revision += id + ';';
+                if (record.scene?.placementReady) revision += id + (record.scene.placementRevision || '') + ';';
             }
             return revision;
         },
         blocksPlacement(polygon) {
             if (context.viewMode() !== '3d' || !mapSettings.value.enabled || !mapSettings.value.worldMapVisible) return false;
             for (const record of world.records.values()) {
-                if (record.scene?.blocksPlacement?.(polygon)) return true;
+                if (record.scene?.blocksPlacement?.(polygon, readFoxholePreviewAssetsVersion())) return true;
             }
             return false;
         },

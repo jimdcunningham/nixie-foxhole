@@ -33,7 +33,7 @@ test('the War map adapter uses ECS counts, pointer, camera and lifetime instead 
             return summaryGroups;
         },
         regionBakeAction: { value: null }, FoxholeTerrainMarquee: class { destroy() {} }, FoxholeRegionSceneController: class { constructor(options: { manageEnvironment?: boolean; }) { assert.equal(options.manageEnvironment, false); return world; } },
-        selectedSpatialRegions, regionIdForKey,
+        selectedSpatialRegions, regionIdForKey, readFoxholePreviewAssetsVersion: () => new Map(),
         hasSelectedFoxholeSpatialRegion: (key: string) => key === 'HomeRegionC' && homeAvailable.value,
         plannerRoadTourActions: shallowRef(null), plannerRoadTourStatus: shallowRef({}),
         FOXHOLE_MAP_REGIONS: [{key:"WestgateHex"},{key:"OriginHex"},{key:"HomeRegionC",standalone:true},{key:"BasinSionnachHex"}],

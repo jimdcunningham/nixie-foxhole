@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {obstacleBlockers} from '../runtime/obstacle-blockers.mjs';
+
+const frame={x:0,y:0,scale:1};
+const matrix=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+const box=(x,y,d=.1)=>[{x:x-d,y:y-d},{x:x+d,y:y-d},{x:x+d,y:y+d},{x:x-d,y:y+d}];
+const mesh=path=>({path:'War/Content/Meshes/Environment/'+path+'.uasset',placements:[{matrix,actor:'wall'}]});
+test('native wall segments follow individual instance angles, height and actor visibility',()=>{
+ const wall=mesh('Towns/Walls/CoverFullStoneWall2');
+ wall.placements.push({actor:'bend',matrix:[0,0,-1,0,0,1,0,0,1,0,0,0,4,0,0,1]});
+ let visible=true,height=0;
+ const blocked=obstacleBlockers({prototypes:[wall]},frame,actor=>actor==='wall'||visible,undefined,()=>height);
+ assert.ok(blocked(box(2,0)));
+ assert.ok(blocked(box(4,2)));
+ assert.ok(!blocked(box(2,2)));
+ assert.ok(blocked(box(2,0,5)));
+ assert.ok(blocked([{x:1,y:-1},{x:1.1,y:-1},{x:1.1,y:1},{x:1,y:1}]));
+ visible=false;assert.ok(!blocked(box(4,2)));
+ height=9;assert.ok(!blocked(box(2,0)));
+});
+test('native rocks, catalog base footprints and houses block but decorative props do not',()=>{
+ const catalog={category:'building',catalogBinding:{kind:'fixed',asset:'townbase1'},placements:[{matrix}]};
+ const assets=new Map([['townbase1',{footprintPolygons:[{shape:[0,1,2,1,2,3,0,3]}]}]]);
+ const check=p=>obstacleBlockers({prototypes:[p]},frame,undefined,assets);
+ assert.ok(check(catalog)(box(1,2)));assert.ok(!check(catalog)(box(1,-2)));
+ assert.ok(check(mesh('Props/Rock01'))(box(0,0,2)));
+ assert.ok(check(mesh('Houses/House02'))(box(0,0)));
+ assert.ok(!check(mesh('Props/Barrel_01'))(box(0,0)));
+});
