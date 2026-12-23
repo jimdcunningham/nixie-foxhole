@@ -962,7 +962,7 @@ const mapModMenuItems = computed(() => [
                         :options="terrainOverlayOptions"
                         :disabled="mapControlsDisabled"
                         aria-label="Terrain Overlays"
-                        title="RDZ shows the 150 m border zone and known 50 m resource/world-base exemptions. Conditional border-base protection is not included. Topo shows 5 m contours, stronger 10 m and 50 m lines, and 1 m detail up close. Crowded lines fade."
+                        title="RDZ shows the 150 m border zone and known 50 m resource/world-base exemptions. Conditional border-base protection is not included. Topo shows elevation in blue near and below sea level, green on low ground, and ochre to rust higher up. Solid water reveals seabed contours."
                         @update:model-value="onTerrainOverlaysChange"
                     />
                 </div>

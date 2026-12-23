@@ -301,6 +301,15 @@ test('water overlays respect initial style, toggle in place and leave terrain ov
   };
   try{
    check(solidMap);
+   const initial=[material.alphaMode,material.alpha,material.baseColor];
+   scene.setPlanningOverlays({...options,waterOverlays:solidMap,topo:true});check(solidMap);
+   if(solidMap){
+    assert.equal(material.alphaMode,'blend');assert.ok(material.alpha>0&&material.alpha<1);
+    scene.setLayers({...terrainWater,terrain:false});assert.equal(material.alphaMode,'opaque');
+    scene.setLayers(terrainWater);assert.equal(material.alphaMode,'blend');
+   }else assert.deepEqual([material.alphaMode,material.alpha,material.baseColor],initial);
+   scene.setPlanningOverlays({...options,waterOverlays:solidMap});
+   assert.deepEqual([material.alphaMode,material.alpha,material.baseColor],initial);
    scene.setPlanningOverlays({...options,waterOverlays:!solidMap});check(!solidMap);
    scene.setWarState({items:[]});check(!solidMap);
    scene.setPlanningOverlays({...options,waterOverlays:solidMap});check(solidMap);
