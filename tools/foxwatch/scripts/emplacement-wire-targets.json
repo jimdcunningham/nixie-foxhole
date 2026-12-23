@@ -1,0 +1,50 @@
+{
+  "BackDefenseModSlot": {
+    "x": -500,
+    "z": -206,
+    "yaw": 112.49996,
+    "target": "BackRightDefenseModSlot"
+  },
+  "BackLeftDefenseModSlot": {
+    "x": -206,
+    "z": -500,
+    "yaw": 157.50003,
+    "target": "BackDefenseModSlot"
+  },
+  "BackRightDefenseModSlot": {
+    "x": -500,
+    "z": 206,
+    "yaw": 67.50003,
+    "target": "RightDefenseModSlot"
+  },
+  "FrontDefenseModSlot": {
+    "x": 500,
+    "z": 206,
+    "yaw": -67.50003,
+    "target": "FrontLeftDefenseModSlot"
+  },
+  "FrontLeftDefenseModSlot": {
+    "x": 500,
+    "z": -206,
+    "yaw": -112.49996,
+    "target": "LeftDefenseModSlot"
+  },
+  "FrontRightDefenseModSlot": {
+    "x": 206,
+    "z": 500,
+    "yaw": -22.49997,
+    "target": "FrontDefenseModSlot"
+  },
+  "LeftDefenseModSlot": {
+    "x": 206,
+    "z": -500,
+    "yaw": -157.50003,
+    "target": "BackLeftDefenseModSlot"
+  },
+  "RightDefenseModSlot": {
+    "x": -206,
+    "z": 500,
+    "yaw": 22.49997,
+    "target": "FrontRightDefenseModSlot"
+  }
+}

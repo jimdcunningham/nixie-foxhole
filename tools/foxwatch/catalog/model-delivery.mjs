@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createSpatialBasisEncoder, packSpatialGlb, spatialTextureMaterialRoles } from '../scripts/spatial-basis-textures.mjs';
+import { fitEmplacementWire } from '../scripts/emplacement-wire.mjs';
 import { planSharedGeometry } from './model-delivery-geometry.mjs';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -167,6 +168,7 @@ export async function prepareModelDelivery({models, readModel, store, temporaryD
     try {
         for (const model of models) {
             const { doc, bin } = readGlb(await readModel(model.path));
+            fitEmplacementWire(doc);
             const roles = spatialTextureMaterialRoles(doc);
             const textures = await Promise.all((doc.textures ?? []).map(async (texture,index) => {
                 const rasterIndex = texture.extensions?.EXT_texture_webp?.source ?? texture.source;

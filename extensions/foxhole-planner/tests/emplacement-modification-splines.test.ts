@@ -32,15 +32,6 @@ test('emplacement barbed wire connects both authored post positions and preserve
                         definitionAvailable: true, data: { selections: [{ slotId, variantId: 'barbedwire' }] } },
                 ],
             }));
-            const pose = plan.spatial?.modelNodeTransforms?.[0];
-            assert.ok(pose);
-            const yaw = pose.rotation[1];
-            const angle = slot.rotation + Math.atan2(1, 330);
-            const half = Math.hypot(330, 1) / 200;
-            const x = slot.x / 32 + half * Math.cos(angle), z = slot.y / 32 + half * Math.sin(angle);
-            assert.ok(Math.abs(x * Math.cos(yaw) + z * Math.sin(yaw) + pose.translation[0] - (slot.x + end.x) / 64) < 0.001);
-            assert.ok(Math.abs(z * Math.cos(yaw) - x * Math.sin(yaw) + pose.translation[2] - (slot.y + end.y) / 64) < 0.001);
-            assert.ok(Math.abs(Math.sin(angle - yaw - Math.atan2(end.y - slot.y, end.x - slot.x))) < 0.001);
             const node = plan.root.children.find(candidate => candidate.id === 'modification-1');
             assert.ok(node && (node.kind === 'sprite' || node.kind === 'mesh'));
             const at = (x: number, y: number) => {

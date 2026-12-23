@@ -12,6 +12,7 @@ import { SpatialDependencies, SpatialModelCache } from './spatial-model-cache.mj
 import { writeJsonAtomic } from './pipeline-core.mjs';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
+import { fitEmplacementWire } from './emplacement-wire.mjs';
 import { prepareSpatialStructureScene, prepareSpatialStructureModifications, spatialStructureProfile } from './spatial-structure-profiles.mjs';
 import { orientSpatialStandaloneSpline, spatialConnectorProfile, prepareSpatialConnectorScene } from './spatial-connector-profiles.mjs';
 import { prepareSpatialReferenceScene } from './spatial-reference-models.mjs';
@@ -58,7 +59,7 @@ export async function createSpatialModelExporter(options) {
         .filter(name => name.endsWith('.py') && !name.startsWith('test_'))
         .map(name => resolve(foxwatchRoot, 'blender', name));
     sourceFiles.push(...['spatial-model-engine.mjs', 'spatial-model-paths.mjs', 'spatial-shared-parts.mjs', 'spatial-export-catalog.mjs',
-        'spatial-export-policy.mjs', 'spatial-blueprint-lights.mjs', 'spatial-structure-profiles.mjs', 'spatial-trench-profiles.mjs',
+        'spatial-export-policy.mjs', 'spatial-blueprint-lights.mjs', 'spatial-structure-profiles.mjs', 'emplacement-wire.mjs', 'emplacement-wire-targets.json', 'spatial-trench-profiles.mjs',
         'spatial-connector-profiles.mjs', 'spatial-reference-models.mjs', 'spatial-geometry.mjs', 'spatial-meshopt.mjs', 'spatial-gltf-geometry.mjs', 'modification-storage-policy.mjs']
         .map(name => resolve(foxwatchRoot, 'scripts', name)));
     const versions = { blender: blenderVersion, sharp: sharp.versions,
@@ -181,6 +182,7 @@ export async function createSpatialModelExporter(options) {
         const anchor = { version: 1, ...exported.sceneDimensions, offsetX: center[0] * 32, offsetY: -center[1] * 32, offsetZ: (center[2] - groundZ) * 32 };
         document.asset.extras = shared ? {} : { ...document.asset.extras, nixieModelAnchor: anchor,
             nixieBlueprintOrigin: { version: 1, x: 0, y: 0, z: -groundZ * 32 }, ...(structuralProfile ? { nixieStructuralProfile: structuralProfile } : {}), ...(assembly ? { nixieModelAssembly: assembly } : {}), ...(exported.modelParts ? { nixieModelParts: exported.modelParts } : {}) };
+        fitEmplacementWire(document);
         let json = Buffer.from(JSON.stringify(document));
         json = Buffer.concat([json, Buffer.alloc((4 - json.length % 4) % 4, 32)]);
         const header = Buffer.alloc(20);
