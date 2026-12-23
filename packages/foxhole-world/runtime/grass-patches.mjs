@@ -68,24 +68,30 @@ export function grassPatches({cells,varieties},sample,density='full',frame=null)
  // width, wind and camera movement between selections.
  const scratch=new Float64Array(24),previous=new Float64Array(24);
  const bins=Array.from({length:128},()=>[]);
+ // Landscape grass compares selection identity to skip unchanged uploads.
+ // Alternate two lists so the last selection stays valid during an update.
+ let spare=null;
  let cache=new Map(),rows=null,lastX,lastZ,lastSpan,hadPlanes=false;
  return camera=>{
   const [x,y,z]=camera.position;
   const ortho=camera.orthographicHeight;
   const span=ortho||Math.abs(y-(sample(x,z)??0));
   if(!Number.isFinite(span)||span>=reach){
-   if(rows){cache.clear();rows=null;for(const bin of bins)bin.length=0;}
+   if(rows){cache.clear();rows=spare=null;for(const bin of bins)bin.length=0;}
    return null;
   }
   const planes=nativeTerrainPlanes(camera.planes,frame,scratch);
   const scale=frame?.[2]??1;
-  const moved=planes&&planes.some((v,i)=>Math.abs(v-previous[i])>scale*(i%4===3 ? .8 : .01));
+  let moved=false;
+  if(planes)for(let i=0;i<24;i++){
+   if(Math.abs(planes[i]-previous[i])>scale*(i%4===3 ? .8 : .01)){moved=true;break;}
+  }
   if(rows&&hadPlanes===!!planes&&!moved&&Math.abs(span-lastSpan)<1.25
      &&Math.hypot(x-lastX,z-lastZ)<(planes ? .8 : 2))return rows;
   if(planes)previous.set(planes);
   hadPlanes=!!planes;lastX=x;lastZ=z;lastSpan=span;
-  const next=new Map(),cx=Math.floor(x/side),cy=Math.floor(-z/side);
-  for(const bin of bins)bin.length=0;
+  const next=new Map(),selection=spare||[],cx=Math.floor(x/side),cy=Math.floor(-z/side);
+  let count=0;
   for(let i=cx-radius;i<=cx+radius;i++)for(let j=cy-radius;j<=cy+radius;j++){
    const mx=(i+.5)*side,mz=-(j+.5)*side;
    if((mx-x)**2+(mz-z)**2>(reach+3)**2)continue;
@@ -110,12 +116,18 @@ export function grassPatches({cells,varieties},sample,density='full',frame=null)
     if(item.chance>=coverage)continue;
     const score=item.chance/coverage;
     const size=fade(.65,1,score)*fade(45,reach,distance)*fade(66,reach,span);
-    if(size>.01)bins[Math.floor(score*bins.length)].push({point:item.point,matrix:item.matrix,path:item.path,fade:size});
+    if(size>.01){
+     const row=selection[count++]??{};
+     row.point=item.point;row.matrix=item.matrix;row.path=item.path;row.fade=size;
+     bins[Math.floor(score*bins.length)].push(row);
+    }
    }
   }
   cache=next;
-  rows=[];
-  for(const bin of bins){for(const row of bin)rows.push(row);bin.length=0;}
+  spare=rows;rows=selection;
+  let index=0;
+  for(const bin of bins){for(const row of bin)rows[index++]=row;bin.length=0;}
+  rows.length=index;
   return rows;
  };
 }

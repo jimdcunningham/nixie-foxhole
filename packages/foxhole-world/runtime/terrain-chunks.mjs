@@ -1,5 +1,5 @@
 import {createContourFilter} from './terrain-contour-filter.mjs';
-import {buildTerrainLod,terrainGeometryStep,TERRAIN_GEOMETRY_STEPS} from './terrain-geometry-lod.mjs';
+import {buildTerrainLod,terrainDistance,terrainGeometryStep,TERRAIN_GEOMETRY_STEPS} from './terrain-geometry-lod.mjs';
 import {terrainGeometryBudgetFor} from './terrain-geometry-budget.mjs';
 
 export function terrainLodAllocation(components,step,contours=false){let vertices=0,triangles=0;for(const c of components){const n=Math.ceil((c.size-1)/step)+1;vertices+=n*n+(step>1?8*n:0);triangles+=2*(n-1)**2+(step>1?8*(n-1):0);}return {vertices,triangles,bytes:vertices*(contours?28:24)+triangles*12};}
@@ -32,7 +32,6 @@ export function terrainBoundsVisible(bounds,planes){
  if(!planes)return true;
  for(let i=0;i<24;i+=4){const a=planes[i],b=planes[i+1],c=planes[i+2];const reach=a*(a>=0?bounds.max[0]:bounds.min[0])+b*(b>=0?bounds.max[1]:bounds.min[1])+c*(c>=0?bounds.max[2]:bounds.min[2])+planes[i+3];if(reach<-.01)return false;}return true;
 }
-const distanceTo=(bounds,p)=>Math.hypot(...bounds.min.map((lo,i)=>Math.max(lo-p[i],0,p[i]-bounds.max[i])));
 
 // A resident region keeps all its vertices, even when only a few components
 // intersect the camera. Bounds come from the actual rendered positions. A
@@ -156,19 +155,21 @@ export function createChunkedTerrainLod({meta,source,create,release,createView,r
  return {stats,initialize:()=>track(initialize()),get frustumCulling(){return frustumCulling;},set frustumCulling(value){frustumCulling=value;},
   update(camera,visible=true,topo=false){
    if(!adaptive||disposed||!base||!camera?.position)return;const time=now();if(time-lastUpdate<50)return;lastUpdate=time;
-   const planes=nativeTerrainPlanes(camera.planes,frame,planeScratch),candidates=[];
-   for(const chunk of chunks){const onScreen=visible&&terrainBoundsVisible(chunk.bounds,planes),distance=distanceTo(chunk.bounds,camera.position);chunk.priority=onScreen?1/(1+distance):0;
+   const planes=nativeTerrainPlanes(camera.planes,frame,planeScratch);
+   let candidate;
+   for(const chunk of chunks){const onScreen=visible&&terrainBoundsVisible(chunk.bounds,planes),distance=onScreen?terrainDistance(chunk.bounds,camera.position):0;chunk.priority=onScreen?1/(1+distance):0;
     // A coarse silhouette is sufficient for shading but erases hills and
     // inlets from contour maps. Keep filtered detail within the same budget.
-    const wanted=onScreen?Math.min(topo?2:32,terrainGeometryStep(camera,chunk.bounds,chunk.spacing)):32;
+    const wanted=onScreen?Math.min(topo?2:32,terrainGeometryStep(camera,chunk.bounds,chunk.spacing,distance)):32;
     chunk.wanted=wanted;chunk.fine?.token.touch(chunk.priority);
     if(wanted!==chunk.candidate){chunk.candidate=wanted;chunk.since=time;if(pending?.chunk===chunk&&pending.step!==wanted)pending.controller.abort();}
     if(time-chunk.since<(wanted<(chunk.fine?.step||32)?200:800))continue;
     if(wanted===32){drop(chunk);drop(chunk,'spare');continue;}
     if(chunk.spare?.step===wanted){activate(chunk,chunk.spare);stats.cacheHits++;continue;}
-    if(chunk.fine?.step!==wanted&&time>=chunk.retryAt)candidates.push(chunk);
+    if(chunk.fine?.step!==wanted&&time>=chunk.retryAt&&(!candidate||chunk.priority>candidate.priority))candidate=chunk;
    }
-   if(!pending&&candidates.length){candidates.sort((a,b)=>b.priority-a.priority);request(candidates[0]);}snapshot();
+   if(!pending&&candidate)request(candidate);
+   snapshot();
   },
   *contourTiles(){
    if(disposed||!base)return;
@@ -183,9 +184,18 @@ export function createChunkedTerrainLod({meta,source,create,release,createView,r
     const visible=terrainBoundsVisible({min:meta.min,max:meta.max},planes);
     stats.visibleChunks=stats.draws=visible?1:0;stats.triangles=visible?baseMesh.triangles:0;return visible?[base]:[];
    }
-   const visible=chunks.filter(chunk=>terrainBoundsVisible(chunk.bounds,planes));
-   const draws=visible.length===chunks.length&&!visible.some(c=>c.fine)?[base]:visible.map(c=>c.fine?.geometry||c.view);
-   stats.visibleChunks=visible.length;stats.draws=draws.length;stats.triangles=visible.reduce((n,c)=>n+(c.fine?.triangles||c.indexCount/3),0);return draws;
+   const draws=[];
+   let triangles=0,coarse=true;
+   for(const chunk of chunks){
+    if(!terrainBoundsVisible(chunk.bounds,planes))continue;
+    if(chunk.fine)coarse=false;
+    triangles+=chunk.fine?.triangles||chunk.indexCount/3;
+    draws.push(chunk.fine?.geometry||chunk.view);
+   }
+   stats.visibleChunks=draws.length;
+   if(coarse&&draws.length===chunks.length){draws.length=1;draws[0]=base;}
+   stats.draws=draws.length;stats.triangles=triangles;
+   return draws;
   },
   async whenDisposed(){while(work.size)await Promise.allSettled([...work]);},
   destroy(){if(disposed)return;disposed=true;signal?.removeEventListener('abort',abort);pending?.controller.abort();for(const chunk of chunks){drop(chunk);drop(chunk,'spare');if(chunk.view)releaseView(chunk.view);}if(base)release(base);releaseBase?.();base=null;baseMesh=null;resident=null;chunks=[];snapshot();}

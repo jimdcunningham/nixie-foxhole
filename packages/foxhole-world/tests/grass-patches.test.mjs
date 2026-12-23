@@ -48,3 +48,14 @@ test('distant ground beyond the old circle thins and tapers before the cutoff',(
  assert.ok(count(45).length&&count(45).every(r=>r.fade>0&&r.fade<.5));
  assert.ok(rows.every(r=>r.point[0]<64));
 });
+
+test('moving selections reuse alternate rows without changing the last uploaded view',()=>{
+ const get=grassPatches(data,()=>0);
+ const a=get(camera),snapshot=structuredClone(a),objects=new Set(a);
+ const b=get({position:[4,8,0]});
+ assert.notEqual(a,b);assert.deepEqual(a,snapshot);
+ const c=get(camera);
+ assert.equal(c,a);assert.deepEqual(c,snapshot);
+ assert.ok(c.every(row=>objects.has(row)));
+ assert.equal(get(camera),c);
+});

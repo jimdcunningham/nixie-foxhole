@@ -5,13 +5,21 @@ export const TERRAIN_GEOMETRY_STEPS=[1,2,4,8,16,32];
 const axisFor=(size,step)=>{const axis=[];for(let i=0;i<size-1;i+=step)axis.push(i);axis.push(size-1);return axis;};
 const yieldTask=()=>new Promise(resolve=>setTimeout(resolve,0));
 
-export function terrainGeometryStep(camera,bounds,spacing=1){
+export function terrainDistance({min,max},p){
+ return Math.hypot(Math.max(min[0]-p[0],0,p[0]-max[0]),
+  Math.max(min[1]-p[1],0,p[1]-max[1]),Math.max(min[2]-p[2],0,p[2]-max[2]));
+}
+
+export function terrainGeometryStep(camera,bounds,spacing=1,distance){
  if(!camera?.position||!(camera.height>0))return 32;
  let metresPerPixel;
  if(camera.orthographicHeight>0)metresPerPixel=camera.orthographicHeight/camera.height;
- else{const p=camera.position,distance=Math.hypot(...bounds.min.map((lo,i)=>Math.max(lo-p[i],0,p[i]-bounds.max[i])));metresPerPixel=2*Math.max(.1,distance)*Math.tan((camera.fov||45)*Math.PI/360)/camera.height;}
+ else{distance??=terrainDistance(bounds,camera.position);metresPerPixel=2*Math.max(.1,distance)*Math.tan((camera.fov||45)*Math.PI/360)/camera.height;}
  const wanted=2*metresPerPixel/Math.max(.001,spacing);
- return TERRAIN_GEOMETRY_STEPS.findLast(step=>step<=wanted)||1;
+ for(let i=TERRAIN_GEOMETRY_STEPS.length-1;i>0;i--){
+  if(TERRAIN_GEOMETRY_STEPS[i]<=wanted)return TERRAIN_GEOMETRY_STEPS[i];
+ }
+ return 1;
 }
 
 /** Preserve component transforms, the final row/column and native fine topology. */
