@@ -12,6 +12,16 @@ if(args.Length==1&&args[0]=="--self-test"){Console.WriteLine("Native image codec
 var clock = Stopwatch.StartNew();
 using var provider = new DefaultFileProvider(args[0], SearchOption.TopDirectoryOnly, new VersionContainer(EGame.GAME_UE4_24), StringComparer.OrdinalIgnoreCase);
 provider.Initialize(); provider.Mount();
+if(args.Length>3&&args[1]=="map-collision"){
+ var result=new SortedDictionary<string,object>();
+ foreach(var path in File.ReadLines(args[2])){
+    if(!provider.Files.ContainsKey(path+".uasset"))continue;
+    var bodies=provider.LoadPackage(path+".uasset").GetExports().Where(o=>o.ExportType=="BodySetup")
+        .Select(o=>o.GetOrDefault<CUE4Parse.UE4.Assets.Objects.FStructFallback>("AggGeom")).Where(a=>a!=null).ToArray();
+    if(bodies.Length>0)result[path]=bodies;
+ }
+ File.WriteAllText(args[3],Newtonsoft.Json.JsonConvert.SerializeObject(result));Console.WriteLine(result.Count);return;
+}
 Console.WriteLine($"Mounted {provider.Files.Count} files in {clock.Elapsed.TotalSeconds:F2}s");
 if(args.Length>2&&args[1]=="component-overrides"){ComponentOverrides.Export(provider,args[2]);return;}
 if(args.Length>2&&args[1]=="tree-collision"){TreeCollisionProbe.Run(provider,args[2]);return;}
