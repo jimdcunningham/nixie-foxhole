@@ -1,0 +1,531 @@
+{
+  "War/Content/Meshes/Environment/Foliage/AspenTree01": [
+    [
+      11.260981,
+      -9.564254,
+      45.22877
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/AspenTree01Critical": [
+    [
+      -1.5180529,
+      -6.394143,
+      45.22877
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/AspenTree02": [
+    [
+      25.782997,
+      -0.9310889,
+      16.260895
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/AspenTree02Critical": [
+    [
+      -3.611125499999998,
+      0.3552250000000008,
+      30.105464499999997
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/AspenTree03": [
+    [
+      -4.5236897,
+      22.505283,
+      22.435856
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/AspenTree03Critical": [
+    [
+      28.07144385,
+      -0.3553084999999996,
+      30.105466149999998
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Birch02": [
+    [
+      -23.862371,
+      -9.877657,
+      45.22877
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Birch02Damaged": [
+    [
+      -39.561806,
+      -41.96691,
+      36.356163
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Birch03": [
+    [
+      0.018874602,
+      44.30848,
+      45.55835
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Birch03Damaged": [
+    [
+      0.018874602,
+      44.30848,
+      45.55835
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Birch05Dead": [
+    [
+      11.462921,
+      -6.692897,
+      45.22877
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Birch05DeadDamaged": [
+    [
+      2.5734172,
+      -5.102343,
+      45.22877
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Birch06": [
+    [
+      11.214401,
+      -10.22712,
+      45.22877
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Birch06Damaged": [
+    [
+      0.959555,
+      -13.829976,
+      45.22877
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/BirchSilver_1": [
+    [
+      4.368636,
+      22.594582,
+      26.535143
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/BirchSilver_1Critical": [
+    [
+      14.6763,
+      37.604553,
+      21.151577
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/BirchSilver_2": [
+    [
+      8.755386,
+      37.195797,
+      17.333906
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/BirchSilver_2Critical": [
+    [
+      11.053612,
+      10.096756,
+      16.106033
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/CypressTree01": [
+    [
+      0,
+      0,
+      30.04123
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/CypressTree01Critical": [
+    [
+      0,
+      0,
+      30.04123
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/CypressTree02": [
+    [
+      0,
+      -0.62797546,
+      35.955925
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/CypressTree02Critical": [
+    [
+      0,
+      0,
+      30.04123
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/CypressTree03": [
+    [
+      0.9481964,
+      14.473633,
+      32.863503
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/CypressTree03Critical": [
+    [
+      -8.5737,
+      14.473633,
+      59.5211
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/DeadTree03": [
+    [
+      -1.4709473,
+      -5.6567383,
+      29.609327
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Fir01": [
+    [
+      -0.018882751,
+      -11.0103,
+      22.557201
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Fir01Critical": [
+    [
+      3.8737206,
+      -6.640401,
+      16.362692
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Fir02": [
+    [
+      2.4670677,
+      -3.7682877,
+      20.913816
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Fir02Critical": [
+    [
+      6.1800327,
+      -3.1000977,
+      20.529898
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/FirBunch01": [
+    [
+      446.74338,
+      -362.83685,
+      45.55835
+    ],
+    [
+      -308.93427,
+      79.366806,
+      45.55835
+    ],
+    [
+      -57.253063,
+      -356.24606,
+      45.55835
+    ],
+    [
+      260.0189,
+      141.76343,
+      45.55835
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/FirBunch01Critical": [
+    [
+      442.08008,
+      -362.83685,
+      45.55835
+    ],
+    [
+      -238.69347,
+      79.36208,
+      45.55835
+    ],
+    [
+      -57.255116,
+      -330.19418,
+      45.55835
+    ],
+    [
+      252.35432,
+      124.26955,
+      45.55835
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/FirBunch01Snow2": [
+    [
+      0.17825317,
+      -15.014114,
+      17.740917
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/FirDead": [
+    [
+      0,
+      0,
+      35
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/FirSnow01": [
+    [
+      6.5341225,
+      -4.3890686,
+      25.877743
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/FirSnow01Damaged": [
+    [
+      6.692642,
+      -0.3696289,
+      17.354649
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/FirSnow02": [
+    [
+      1.8941193,
+      -13.487061,
+      22.331549
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/FirSnow02Damaged": [
+    [
+      6.692642,
+      -0.3696289,
+      17.354649
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/OliveTree01": [
+    [
+      -2.0307312,
+      -21.973663,
+      109.85083
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/OliveTree01Critical": [
+    [
+      -2.0307312,
+      -21.973663,
+      109.85083
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/OliveTree02": [
+    [
+      -2.0307312,
+      -21.973663,
+      109.85083
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/OliveTree02Critical": [
+    [
+      -2.0307312,
+      -21.973663,
+      109.85083
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/OliveTree03": [
+    [
+      -2.0307312,
+      -21.973663,
+      109.85083
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/OliveTree03Critical": [
+    [
+      -2.0307312,
+      -21.973663,
+      109.85083
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/OliveTreeB01": [
+    [
+      14.041183,
+      -43.270996,
+      86.96092
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/OliveTreeB01Damaged": [
+    [
+      38.42664,
+      -16.30774,
+      80.33522
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/OliveTreeB02": [
+    [
+      69.059326,
+      10.623791,
+      44.305397
+    ],
+    [
+      -18.959532,
+      27.366564,
+      29.885025
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/OliveTreeB02Damaged": [
+    [
+      104.388214,
+      28.373287,
+      32.750942
+    ],
+    [
+      -28.585678,
+      33.63929,
+      32.750942
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/OliveTreeB03": [
+    [
+      -14.03775,
+      -8.564344,
+      36.408146
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/OliveTreeB03Damaged": [
+    [
+      -14.079773,
+      -11.589483,
+      33.033363
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Pine01Dead": [
+    [
+      11.248386,
+      -9.743807,
+      45.22877
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Pine01Snow": [
+    [
+      11.298882,
+      25.229797,
+      29.505497
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Pine01SnowCritical": [
+    [
+      -3.6365662,
+      -1.6278381,
+      33.793297
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Pine01SnowDamaged": [
+    [
+      -3.6365662,
+      -1.6278381,
+      33.793297
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Pine02": [
+    [
+      -7.724786,
+      -4.1110306,
+      15.390306
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Pine02Dead": [
+    [
+      11.082674,
+      -15.007957,
+      45.22877
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Pine02DeadCritical": [
+    [
+      11.847386,
+      -1.2254243,
+      45.22877
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Pine02Snow": [
+    [
+      -7.724786,
+      -4.1110306,
+      15.390306
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Pine02SnowDamaged": [
+    [
+      -8.470333,
+      -2.9540215,
+      13.275306
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Pine03Dead": [
+    [
+      26.246191,
+      -9.806992,
+      45.22877
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Pine03DeadCritical": [
+    [
+      21.860086,
+      -1.0661695,
+      45.22877
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Pine03Snow": [
+    [
+      0.8331604,
+      -16.320011,
+      12.521944
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/Pine03SnowDamaged": [
+    [
+      0.031715393,
+      -18.33664,
+      10.786098
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/PineBunchSnow01": [
+    [
+      449.0152,
+      -362.83685,
+      45.55835
+    ],
+    [
+      -297.78735,
+      79.36604,
+      45.55835
+    ],
+    [
+      -57.253696,
+      -348.1048,
+      45.55835
+    ],
+    [
+      260.43655,
+      142.71646,
+      45.55835
+    ],
+    [
+      -150.29474,
+      517.87354,
+      46.165924
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/SilverBirchBare": [
+    [
+      21.858315,
+      34.27307,
+      30.50592
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/TreeTrunk01": [
+    [
+      0.4338370000000005,
+      3.694153,
+      25.191197
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/TreeTrunk02": [
+    [
+      1.530002500000001,
+      -1.246570499999999,
+      16.4757635
+    ]
+  ],
+  "War/Content/Meshes/Environment/Foliage/TreeTrunk03": [
+    [
+      -3.6438985000000006,
+      2.206825499999999,
+      19.1920165
+    ]
+  ]
+}

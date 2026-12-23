@@ -19,7 +19,7 @@ export function worldModelLayer(prototype){
  if(prototype.kind==='building')return 'building';
  const mesh=(prototype.path||prototype.name||'').split('/').at(-1).split('.')[0];
  if(prototype.category==='rocks'||rockMeshes.test(mesh))return 'rocks';
- if(/^(?:DeadTree|FallenTree|Tree(?:Trunk|Stump|_|[0-9]|$)|Stump|Birch|SilverBirch|Pine|Fir(?:[0-9]|Snow|Dead|$)|PoplarTree|BeechTree|OakTree|Willow)/i.test(mesh))return 'trees';
+ if(/^(?:DeadTree|FallenTree|Tree(?:Trunk|Stump|_|[0-9]|$)|Stump|Birch|SilverBirch|Pine|Fir(?:[0-9]|Snow|Dead|$)|(?:Aspen|Olive|Cypress)Tree(?!Bush)|PoplarTree|BeechTree|OakTree|Willow)/i.test(mesh))return 'trees';
  if(prototype.category==='vegetation'||/\/Foliage\//i.test(prototype.path||''))return 'vegetation';
  if(prototype.category==='structures'){
   const owner=(prototype.name||'').split('/')[0];

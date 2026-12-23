@@ -13,6 +13,7 @@ var clock = Stopwatch.StartNew();
 using var provider = new DefaultFileProvider(args[0], SearchOption.TopDirectoryOnly, new VersionContainer(EGame.GAME_UE4_24), StringComparer.OrdinalIgnoreCase);
 provider.Initialize(); provider.Mount();
 Console.WriteLine($"Mounted {provider.Files.Count} files in {clock.Elapsed.TotalSeconds:F2}s");
+if(args.Length>2&&args[1]=="tree-collision"){TreeCollisionProbe.Run(provider,args[2]);return;}
 if(args.Length>2&&args[1]=="emplacement-wire"){EmplacementWireProbe.Run(provider,args[2]);return;}
 if(args.Length>3&&args[1]=="placement-rules"){PlacementRules.Run(provider,args[2],args[3]);return;}
 if(args.Length>3&&args[1]=="mesh-check"){MeshCheck.Run(provider,args[2],args[3]);return;}
