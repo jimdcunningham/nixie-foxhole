@@ -146,22 +146,10 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
  // Older clients only provided a Solid override. A current client sends
  // the preference for the active style, including explicit false in Textured.
  const waterOverlaysEnabled=options=>options.waterOverlays??(!solidMap||options.solidWater===true);
- function syncTopoWater(){
-  if(!waterMat||!solidMap||wireframeGeometry)return;
-  // Keep contours on the seabed itself, including sloping bottoms and
-  // inland ponds. The separate Water Overlays choice controls surface ink.
-  const show=!!terrainOverlays.topo&&layerFlags.terrain!==false;
-  const mode=show?'blend':'opaque';
-  if(waterMat.alphaMode===mode)return;
-  waterMat.alphaMode=mode;
-  waterMat.alpha=show ? 0.54 : 1;
-  waterMat.baseColor=show?0x095c8b:solidMapColors.water;
- }
  function syncPlanningOverlays(waterChanged=false){
   const changed=liveTerrainPass.setPlanningOverlays(terrainOverlays,warState);
   if(waterMat&&(changed||waterChanged)){
    liveTerrainPass.planning.bindWater(waterMat,waterOverlaysEnabled(terrainOverlays));
-   syncTopoWater();
   }
  }
  const actorVisible=actor=>sharedActorVisibility?.visible(actor)??true;
@@ -230,7 +218,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
   setVegetationShadows(enabled){vegetationShadows=enabled!==false;for(const group of modelGroups.values())group.world?.setVegetationShadows?.(vegetationShadows);},
   setAmbientOcclusion(enabled){ambientOcclusion=enabled;passes[3].enabled=enabled;passes[4].enabled=!enabled;scene.metrics.ambientOcclusion=enabled;},
   setFrustumCulling(enabled){if(frustumCulling===enabled)return;frustumCulling=enabled;setRegionFrustumCulling(root,enabled);if(terrainChunks)terrainChunks.frustumCulling=enabled;scene.metrics.frustumCulling=enabled;},
-  setLayers(layers={}){layers=availableLayers(layers);for(const key in layers)if(layers[key]!==layerFlags[key]){catalogLights.invalidate();break;}layerFlags=layers;applyLayers(layers);syncTopoWater();if(adaptiveStreaming)demand?.setLayers(layers);else if(progressive){let changed=false;for(const key in residentFlags)if(!residentFlags[key]&&layers[key]!==false){residentFlags[key]=true;changed=true;}if(changed)demand?.setLayers(residentFlags);}},
+  setLayers(layers={}){layers=availableLayers(layers);for(const key in layers)if(layers[key]!==layerFlags[key]){catalogLights.invalidate();break;}layerFlags=layers;applyLayers(layers);if(adaptiveStreaming)demand?.setLayers(layers);else if(progressive){let changed=false;for(const key in residentFlags)if(!residentFlags[key]&&layers[key]!==false){residentFlags[key]=true;changed=true;}if(changed)demand?.setLayers(residentFlags);}},
   async whenLayersReady(){await demand?.whenIdle();},
   setGroundCutouts(volumes){
    const native=frame?volumes.map(volume=>{
@@ -534,7 +522,15 @@ async function loadRoads(seamsReady,ctx){
   }
   const tasks={
    terrain:{needed:f=>!usesDeferredTerrain&&enabled(f,'terrain'),load:async taskSignal=>{const ctx=taskContext(taskSignal,'Terrain Loading');try{const geometry=await geometryReady();taskSignal.throwIfAborted();const options={surface:terrainSurface,mapTexture:terrainMapImage.read,texture:ctx.texture,json:ctx.json,zipped:ctx.zipped,status,prepareTerrain:source=>provider.profile('terrain-upload',()=>prepareTerrain(source)),signal:taskSignal,onTerrainObservation:provider.observeTerrain,terrainDescriptor:adaptiveTextures?provider.terrainDescriptor:undefined,texturePool:adaptiveTextures&&provider.terrainDescriptor?terrainTexturePoolFor(renderer):undefined};const showTerrain=()=>{if(terrainPreview){terrainPreview.removeFromParent();terrainPreview.destroy();terrainPreview=null;targets.terrain=[];}framePreparation?.prepare();refresh();};if(mapPreview&&liveTerrainPass.current?.geometry===mapPreview)await replaceMapPreview();else if(progressive&&!adaptiveTextures&&typeof liveTerrainPass.loadProgressive==='function')await liveTerrainPass.loadProgressive(region,geometry,options,{terrainDescriptor:provider.terrainDescriptor,texturePool:provider.terrainDescriptor?terrainTexturePoolFor(renderer):undefined,onPreview:showTerrain});else await liveTerrainPass.load(region,geometry,options);taskSignal.throwIfAborted();showTerrain();}catch(error){liveTerrainPass.clear?.();ctx.rollback();throw error;}}},
-   water:{needed:f=>enabled(f,'water'),load:async taskSignal=>{const ctx=taskContext(taskSignal,'Water');try{const parsed=parseGlb(await ctx.binary(region+'/water-visible.glb'));const positions=parsed.view(0),indices=parsed.view(2);const waterSample=waterSurfaceSampler(positions,indices);if(parsed.view(2).length){const material=solidMap?new Material3D({baseColor:solidMapColors.water,roughness:1,metallic:0,doubleSided:true,extraBits:[hexBit,liveTerrainPass.planning.solidWaterBit,waterMask.bit]}):(await createNativeWaterMaterial({region,json:ctx.json,texture:ctx.texture,hexBit,extraBits:[liveTerrainPass.planning.waterBit,waterMask.bit]})).material;waterMat=ctx.mat(material);waterMask.bind(waterMat);syncTopoWater();liveTerrainPass.planning.bindWater(waterMat,waterOverlaysEnabled(terrainOverlays));if(!solidMap)waterMat.data.waterReflectionStrength=waterReflections?1:0;targets.water.push(ctx.root.addChild(new Mesh3D({label:'Native Water',geometry:ctx.geo(terrainGeometry(parsed)),material:waterMat,castShadow:false})));}taskSignal.throwIfAborted();sampleWater=waterSample;sourceWaterMaxHeight=parsed.json.accessors[0]?.max?.[1];nativeGroundWater={positions,indices,maximum:sourceWaterMaxHeight};framePreparation?.prepare();refresh();}catch(error){targets.water=[];waterMat=null;sampleWater=null;nativeGroundWater=null;ctx.rollback();throw error;}}},
+   water:{needed:f=>enabled(f,'water'),load:async taskSignal=>{const ctx=taskContext(taskSignal,'Water');try{const parsed=parseGlb(await ctx.binary(region+'/water-visible.glb'));const positions=parsed.view(0),indices=parsed.view(2);const waterSample=waterSurfaceSampler(positions,indices);if(parsed.view(2).length){const material=solidMap?new Material3D({baseColor:solidMapColors.water,roughness:1,metallic:0,doubleSided:true,extraBits:[hexBit,liveTerrainPass.planning.solidWaterBit,waterMask.bit]}):(await createNativeWaterMaterial({region,json:ctx.json,texture:ctx.texture,hexBit,extraBits:[liveTerrainPass.planning.waterBit,waterMask.bit]})).material;waterMat=ctx.mat(material);waterMask.bind(waterMat);
+    // Keep Solid water translucent independently of terrain and overlays.
+    // Set the final material after frame preparation has copied packed data.
+    if(solidMap&&!wireframeGeometry){
+     waterMat.alphaMode='blend';
+     waterMat.alpha=0.54;
+     waterMat.baseColor=solidMapColors.waterTint;
+    }
+    liveTerrainPass.planning.bindWater(waterMat,waterOverlaysEnabled(terrainOverlays));if(!solidMap)waterMat.data.waterReflectionStrength=waterReflections?1:0;targets.water.push(ctx.root.addChild(new Mesh3D({label:'Native Water',geometry:ctx.geo(terrainGeometry(parsed)),material:waterMat,castShadow:false})));}taskSignal.throwIfAborted();sampleWater=waterSample;sourceWaterMaxHeight=parsed.json.accessors[0]?.max?.[1];nativeGroundWater={positions,indices,maximum:sourceWaterMaxHeight};framePreparation?.prepare();refresh();}catch(error){targets.water=[];waterMat=null;sampleWater=null;nativeGroundWater=null;ctx.rollback();throw error;}}},
    weather:{needed:()=>false,load:solidMap?async()=>{}:weather},
    bridges:{needed:()=>false,load:taskSignal=>models('bridges',taskSignal,true),unload:()=>modelGroups.get('bridges')?.dispose?.()},
    // Solid is the construction view. Terrain plants, shrubs and other

@@ -10,6 +10,7 @@ export const solidMapColors = Object.freeze({
     railTie: 0x777d81,
     railBed: 0xaeb3b6,
     water: 0x4d8799,
+    waterTint: 0x095c8b,
 });
 
 // FoxWatch's rail mesh groups use native Unreal material paths. Separate
