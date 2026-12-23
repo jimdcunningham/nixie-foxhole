@@ -28,3 +28,17 @@ test('native rocks, catalog base footprints and houses block but decorative prop
  assert.ok(check(mesh('Houses/House02'))(box(0,0)));
  assert.ok(!check(mesh('Props/Barrel_01'))(box(0,0)));
 });
+
+test('compound walls follow the rotated actor and per-instance component override',()=>{
+ const wall=mesh('Towns/Walls/CoverFullStoneWall2');
+ wall.localMatrix=[...matrix.slice(0,12),17,0,0,1];
+ wall.placements=[
+  {matrix:[0,0,-1,0,0,1,0,0,1,0,0,0,4,0,0,1]},
+  {matrix,componentMatrix:[...matrix.slice(0,12),30,0,0,1]},
+ ];
+ const blocked=obstacleBlockers({prototypes:[wall]},frame);
+ assert.ok(blocked(box(4,19)));
+ assert.ok(blocked(box(32,0)));
+ assert.ok(!blocked(box(4,2)));
+ assert.ok(!blocked(box(19,0)));
+});

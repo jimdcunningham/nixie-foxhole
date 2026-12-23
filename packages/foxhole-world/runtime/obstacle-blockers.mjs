@@ -1,3 +1,4 @@
+import {worldPlacementMatrix} from '../authoring/world-placement.mjs';
 import profiles from './obstacle-collision.json' with {type:'json'};
 
 // Native X,Y,Z map to renderer X,Z,-Y. The board reverses renderer Z.
@@ -69,7 +70,8 @@ export function obstacleBlockers(data,frame,visible=()=>true,assets=new Map(),gr
   const floors=id&&p.catalogBinding.kind==='fixed'&&p.category==='building'
    ? (assets.get(id)?.footprintPolygons??assets.get(id.replace(/^destroyed/,''))?.footprintPolygons) : undefined;
   if(!shapes&&!floors)continue;
-  for(const {matrix:m,actor} of p.placements){
+  for(const row of p.placements){
+   const {actor}=row,m=worldPlacementMatrix(p,row);
    for(const vertices of shapes??[]){
     const points=[];
     for(let i=0;i<vertices.length;i+=3)points.push(projected(m,vertices[i]/100,vertices[i+1]/100,vertices[i+2]/100,frame));
