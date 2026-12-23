@@ -32,7 +32,7 @@ export function renderPlanarTrench(
     const { back, front } = trenchConnectedEnds(data);
     const pieces = sceneV2TrenchPieces(entity, data, asset, layers, start, end, settings);
     const concrete = data.foxholeKey === 'trenchconnectort3';
-    if (floor && settings['foxhole.structure.hideFloors'] !== true) {
+    if (floor && settings['nixie.scene.roadCrossing'] !== true && settings['foxhole.structure.hideFloors'] !== true) {
         const polygon = trenchFloorPolygon(start, end, layers, back, front);
         const heading = Math.atan2(end.y - start.y, end.x - start.x);
         pieces.unshift({

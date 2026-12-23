@@ -10,7 +10,7 @@ export function renderSpatialTrenchDigSite(data: FoxholeSceneV2SplineConnectorDa
     startZ?: number;
     endZ?: number;
     endpointBindings?: NixieSpatialEndpointBindingsV1;
-}, asset?: FoxholeSceneV2AssetMetadata, postsOnly = false): NixieSpatialPlanV1 | undefined {
+}, asset?: FoxholeSceneV2AssetMetadata): NixieSpatialPlanV1 | undefined {
     const model = asset?.model;
     if (!model) return undefined;
     const start = { x: data.startX, y: data.startY, z: data.startZ ?? 0, rotation: data.startRotation };
@@ -40,9 +40,6 @@ export function renderSpatialTrenchDigSite(data: FoxholeSceneV2SplineConnectorDa
         x: endpoint.x + Math.cos(endpoint.rotation) * beyond - Math.sin(endpoint.rotation) * side,
         y: endpoint.y + Math.sin(endpoint.rotation) * beyond + Math.cos(endpoint.rotation) * side,
     });
-    // The current catalog has no dedicated buried variant. Reuse the two
-    // native end frames until FoxWatch exposes a separate marker mesh.
-    if (postsOnly) return { contractVersion: 1, nodes };
     for (const [index, role] of ['leftRope', 'rightRope'].entries()) {
         const part = parts?.[role];
         const side = part?.origin[1] ?? (index === 0 ? -64 : 64);
@@ -127,6 +124,7 @@ export function renderSpatialTrench(entity: NixieComponentEntitySnapshotV1, data
             nodes.push({ ...common, id: 'trench-piece-' + nodes.length, meshIndex, sourceOrigin: [0, 0, 0], instances: group.instances,
                 clipPolygons: group.pieces.map(p => p.positions) });
         }
+    if (settings['nixie.scene.roadCrossing'] === true) return { contractVersion: 1, nodes };
     if (settings['foxhole.structure.hideFloors'] !== true) {
         const floor = profile.parts.floor;
         if (!floor)

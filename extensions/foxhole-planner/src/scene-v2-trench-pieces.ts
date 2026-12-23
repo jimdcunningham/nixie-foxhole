@@ -24,13 +24,15 @@ export function sceneV2TrenchPieces(entity: NixieComponentEntitySnapshotV1, data
     asset: FoxholeSceneV2AssetMetadata, layers: readonly TrenchPieceFrame[], start: TrenchEndpoint, end: TrenchEndpoint,
     settings: Readonly<Record<string, unknown>>): TrenchPiece[] {
     const { back, front } = trenchConnectedEnds(data);
-    const pieces = trenchWallPieces(layers, start, end, back, front).filter(p => p.id.startsWith('floorcover') ? settings['foxhole.structure.hideFloors'] !== true
+    // Underground crossings keep the tier's four native corner caps at the sockets.
+    const buried = settings['nixie.scene.roadCrossing'] === true;
+    const pieces: TrenchPiece[] = buried ? [] : trenchWallPieces(layers, start, end, back, front).filter(p => p.id.startsWith('floorcover') ? settings['foxhole.structure.hideFloors'] !== true
         : p.id.startsWith('dirt:') ? settings['foxhole.structure.hideDirt'] !== true : settings['foxhole.structure.hideWalls'] !== true);
     // T3 dirtcorner layers are concrete seam blocks that bridge connected ends.
     for (const frame of layers.filter(f => /^(?:wall|corner|dirt)/.test(f.id) && /back|front/.test(f.id))) {
         const connected = frame.id.includes('back') ? back : front;
         const concreteSeam = data.foxholeKey === 'trenchconnectort3' && frame.id.startsWith('dirtcorner');
-        if (connected && !concreteSeam)
+        if (buried ? !frame.id.startsWith('corner') : connected && !concreteSeam)
             continue;
         if (settings['foxhole.structure.hideDirt'] === true && frame.id.startsWith('dirt'))
             continue;
@@ -38,6 +40,7 @@ export function sceneV2TrenchPieces(entity: NixieComponentEntitySnapshotV1, data
             continue;
         pieces.push({ id: 'cap:' + frame.id, textureUrl: frame.textureUrl, positions: trenchLayerQuad(frame, start, end), uvs: [0, 0, 1, 0, 1, 1, 0, 1], alpha: 1 });
     }
+    if (buried) return pieces;
     const selections = entity.components.find(row => row.ownerId === 'nixie.foxhole-planner' && row.componentId === 'modification' && row.definitionAvailable)?.data.selections;
     if (Array.isArray(selections))
         for (const row of selections) {
