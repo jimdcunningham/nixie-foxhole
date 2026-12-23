@@ -86,15 +86,13 @@ export class TerrainContourLabels {
             let text = this.pool[i];
             if (!text) {
                 text = new Text({ resolution: 2, style: {
-                    fontFamily: 'Arial', fontSize: 12, fontWeight: 'bold',
+                    fontFamily: 'Arial', fontSize: 12, fontWeight: 'bold', fill: 0x252525,
                     stroke: { color: 0xf6f5df, width: 3, join: 'round' },
                 } });
                 text.anchor.set(0.5);
                 this.pool.push(this.layer.addChild(text));
             }
             text.text = (level < 0 ? '\u2212' + Math.abs(level) : String(level)) + ' m';
-            const ink = level <= 0 ? 0x104769 : 0x164c32;
-            if (text.style.fill !== ink) text.style.fill = ink;
             text.position.set(x, y);
             text.rotation = angle;
             text.visible = true;

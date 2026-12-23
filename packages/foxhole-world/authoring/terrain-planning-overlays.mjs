@@ -104,11 +104,9 @@ ${water?'':`if(terrainOverlayInfo.y>0.5&&planningWidth>0.0){
  float thinLines=max(fineLine*fineFade*0.48,middleLine*midFade*0.64);
  float boldLines=max(indexLine*0.76,majorLine*0.84);
  float brightness=dot(finalColor,vec3(0.2126,0.7152,0.0722));
- // Use a single ink per side of the elevation datum, even when the
- // water surface is hidden. Keep the entire zero contour blue.
- float land=step(0.5,contourHeight);
- vec3 darkInk=mix(vec3(0.008,0.15,0.44),vec3(0.01,0.24,0.105),land);
- vec3 lightInk=mix(vec3(0.33,0.79,1.0),vec3(0.44,0.91,0.52),land);
+ // Choose contrast against the ground independently of elevation.
+ vec3 darkInk=vec3(0.045);
+ vec3 lightInk=vec3(0.94);
  vec3 contourInk=mix(lightInk,darkInk,smoothstep(0.13,0.29,brightness));
  finalColor=mix(finalColor,contourInk,max(thinLines,boldLines));
 }`}
