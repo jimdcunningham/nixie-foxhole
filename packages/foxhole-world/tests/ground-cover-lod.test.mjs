@@ -72,7 +72,7 @@ test('spatial LOD agrees with per-placement hysteresis through zooms, teleports 
   const category=forms[i%forms.length];
   return {category,cover:category==='vegetation'&&i%2===0,
    center:[cx*96+random()*80,random()*128,cz*96+random()*64],
-   radius:random()*.5+1,levels:[batchFixture(),batchFixture(),batchFixture()].map((batch,index)=>[{batch,index:0,triangles:[61,31,8][index]}])};
+   radius:random()*.5+1,tinyRadius:i%5?.4:undefined,levels:[batchFixture(),batchFixture(),batchFixture()].map((batch,index)=>[{batch,index:0,triangles:[61,31,8][index]}])};
  });
  const lod=createDistanceLod(records,records.length*61+7),expected=records.map(()=>0);
  for(let i=0;i<48;i++){
@@ -83,7 +83,7 @@ test('spatial LOD agrees with per-placement hysteresis through zooms, teleports 
   const counts=[0,0,0,0];
   for(let j=0;j<records.length;j++){
    const r=records[j],distance=Math.hypot(...r.center.map((v,k)=>v-position[k]));
-   const level=camera.full?0:chooseLod({...camera,distance,radius:r.radius,category:r.category,cover:r.cover,previous:expected[j]});
+   const level=camera.full?0:chooseLod({...camera,distance,radius:r.radius,tinyRadius:r.tinyRadius,category:r.category,cover:r.cover,previous:expected[j]});
    if(level!==expected[j])changed++;
    if(level>=0)triangles+=r.triangles[level];
    counts[level+1]++;expected[j]=level;
@@ -110,4 +110,13 @@ test('moving at overview skips stable cells and reactivates them at close range'
  lod.update({...camera,position:[200,0,0]});
  assert.equal(records[20].level,0);
  assert.ok(lod.snapshot().checkedPlacements<records.length);
+});
+
+test('small cover visibility dimensions never lower the native detail level of visible tufts',()=>{
+ const tuft={...cover,tinyRadius:.2,radius:1};
+ assert.equal(chooseLod({...tuft,distance:900}),-1);
+ assert.equal(chooseLod({...tuft,distance:900,tinyCover:false}),2);
+ assert.equal(chooseLod({...tuft,distance:100}),1);
+ assert.equal(chooseLod({...tuft,distance:2,orthographicHeight:10000}),2);
+ assert.equal(chooseLod({...tuft,distance:900,cover:false}),2);
 });

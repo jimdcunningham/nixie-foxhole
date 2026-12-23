@@ -1,14 +1,17 @@
 import {MESH3D_LANE_VISIBILITY} from '@pixi/3d';
 import {uploadLodVisibility} from './lod-visibility-upload.mjs';
-export function chooseLod({distance,radius,height,fov,category,cover,previous=0,tinyCover=true,orthographicHeight=null}){
- return chooseLodValues(distance,radius,orthographicHeight?height/orthographicHeight:height/(2*Math.tan(fov*Math.PI/360)),category,cover,previous,tinyCover,!!orthographicHeight);
+export function chooseLod({distance,radius,tinyRadius=radius,height,fov,category,cover,previous=0,tinyCover=true,orthographicHeight=null}){
+ return chooseLodValues(distance,radius,orthographicHeight?height/orthographicHeight:height/(2*Math.tan(fov*Math.PI/360)),category,cover,previous,tinyCover,!!orthographicHeight,tinyRadius);
 }
-function chooseLodValues(distance,radius,projection,category,cover,previous,tinyCover,orthographic=false){ const near=(category==='vegetation'||category==='trees')?120:180,d=Math.max(0,distance-radius),diameter=2*radius*projection/(orthographic?1:Math.max(1,distance));
+function chooseLodValues(distance,radius,projection,category,cover,previous,tinyCover,orthographic=false,tinyRadius=radius){ const near=(category==='vegetation'||category==='trees')?120:180,d=Math.max(0,distance-radius),diameter=2*radius*projection/(orthographic?1:Math.max(1,distance));
  // Small ground-cover cards need detail according to their on-screen size,
  // including orthographic views. The tree proximity floor would otherwise keep
  // a nine-pixel grass tuft at full geometry throughout the nearest 130 metres.
  if(cover){
-  if(tinyCover&&d>Math.max(2,radius*4)&&diameter<(previous===-1?.95:.7))return -1;
+  // Only the subpixel visibility decision uses the projected tuft size.
+  // Native detail transitions and the near guard still use the full bounds.
+  const tinyDiameter=tinyRadius===radius?diameter:2*tinyRadius*projection/(orthographic?1:Math.max(1,distance));
+  if(tinyCover&&d>Math.max(2,radius*4)&&tinyDiameter<(previous===-1?.95:.7))return -1;
   let level=diameter>=48?0:diameter>=16?1:2;
   if(previous===0&&diameter>40)level=0;
   if(previous===1&&diameter>14&&diameter<55)level=1;
@@ -48,7 +51,7 @@ function buildLodCells(records){
    +262144*(policy+3*Math.floor(2*Math.log2(Math.max(.01,radius))));
   let cell=buckets.get(key);
   if(!cell){
-   cell={category,cover,records:[],level:0,minRadius:Infinity,maxRadius:0,
+   cell={category,cover,records:[],level:0,minRadius:Infinity,maxRadius:0,minTiny:Infinity,maxTiny:0,
     x:Infinity,y:Infinity,z:Infinity,maxX:-Infinity,maxY:-Infinity,maxZ:-Infinity,extent:0};
    buckets.set(key,cell);
   }
@@ -57,6 +60,8 @@ function buildLodCells(records){
   cell.y=Math.min(cell.y,center[1]);cell.maxY=Math.max(cell.maxY,center[1]);
   cell.z=Math.min(cell.z,center[2]);cell.maxZ=Math.max(cell.maxZ,center[2]);
   cell.minRadius=Math.min(cell.minRadius,radius);cell.maxRadius=Math.max(cell.maxRadius,radius);
+  const tiny=r.tinyRadius??radius;
+  cell.minTiny=Math.min(cell.minTiny,tiny);cell.maxTiny=Math.max(cell.maxTiny,tiny);
  }
  const cells=[...buckets.values()];
  for(const cell of cells){
@@ -74,8 +79,8 @@ function unchanged(cell,x,y,z,projection,tinyCover,orthographic){
  const previous=cell.level;
  if(previous===MIXED)return false;
  const dx=cell.x-x,dy=cell.y-y,dz=cell.z-z,d=Math.sqrt(dx*dx+dy*dy+dz*dz);
- return chooseLodValues(d-cell.extent,cell.maxRadius,projection,cell.category,cell.cover,previous,tinyCover,orthographic)===previous
-  &&chooseLodValues(d+cell.extent,cell.minRadius,projection,cell.category,cell.cover,previous,tinyCover,orthographic)===previous;
+ return chooseLodValues(d-cell.extent,cell.maxRadius,projection,cell.category,cell.cover,previous,tinyCover,orthographic,cell.maxTiny)===previous
+  &&chooseLodValues(d+cell.extent,cell.minRadius,projection,cell.category,cell.cover,previous,tinyCover,orthographic,cell.minTiny)===previous;
 }
 export function createDistanceLod(records,sourceTriangles){
  // Building/catalog-only cells have no authored native LOD. Keep their report,
@@ -103,7 +108,7 @@ export function createDistanceLod(records,sourceTriangles){
    for(const r of cell.records){
     const dx=r.center[0]-x,dy=r.center[1]-y,dz=r.center[2]-z;
     const previous=r.level;
-    const level=full?0:chooseLodValues(Math.sqrt(dx*dx+dy*dy+dz*dz),r.radius,projection,r.category,r.cover,previous,tinyCover,orthographic);
+    const level=full?0:chooseLodValues(Math.sqrt(dx*dx+dy*dy+dz*dz),r.radius,projection,r.category,r.cover,previous,tinyCover,orthographic,r.tinyRadius);
     if(common===undefined)common=level;
     else if(common!==level)common=MIXED;
     if(level===previous)continue;
