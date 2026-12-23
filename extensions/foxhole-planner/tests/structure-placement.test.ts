@@ -4,7 +4,7 @@ import test from 'node:test';
 import { parseNixieExtensionRenderPlanV1, SPLINE_PATH_INVALID_TINT } from '@nixiejs/extension-sdk/scene-v2';
 import type { NixieComponentEntitySnapshotV1 as Entity, NixieExtensionRenderNodeV1 } from '@nixiejs/extension-sdk/scene-v2';
 import {
-    collectFoxholeRoadCrossings, collectFoxholeInvalidPlacements,
+    collectFoxholeRoadCrossings, collectFoxholeInvalidPlacements, foxholeRoadCrossingAttachments, foxholeCrossingSubject,
     foxholeTerrainSubject,
     FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
     resolveFoxholeStructurePlacement,
@@ -393,5 +393,31 @@ test('attached connectors over mapped roads show only end frames and do not exca
         assert.deepEqual(render(true).nodes.map(node=>node.id),['dig-site-start','dig-site-end']);
         assert.equal(render(true).groundCutouts?.length ?? 0,0);
         assert.ok(render(false).nodes.length>2,id);
+    }
+});
+
+test('buried links leave the facing wall intact without closing the ordinary socket opposite it', () => {
+    for (const id of ['trencht1', 'trencht2', 'trencht3', 'fortt1', 'fortt2', 'fortt3']) {
+        const host = entity('bank', id);
+        const prefix = id.startsWith('fort') ? 'FortCommon:' : 'TrenchCommon:';
+        const suffix = id.startsWith('fort') ? 'FortSocket' : 'Socket';
+        host.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'socket-attachments',
+            version: 1, definitionAvailable: true, data: { attachments: ['Front', 'Back'].map((side, index) => ({
+                localSocketName: prefix + side + suffix, targetEntityId: index ? 'ordinary' : 'buried', targetSocketName: 'BackSocket',
+            })) } });
+        const before = structuredClone(host);
+        const render = (mask?: string) => renderFoxholeSceneV2Entity(host, { contractVersion: 1, entities: [],
+            settings: mask ? { 'nixie.scene.roadCrossingAttachments': mask } : {} });
+        assert.ok(foxholeCrossingSubject(host));
+        const mask = foxholeRoadCrossingAttachments(host, new Set(['buried']));
+        assert.equal(mask, '10');
+        assert.equal(foxholeRoadCrossingAttachments(host, new Set()), undefined);
+        const plan = render(mask);
+        assert.ok(plan.root.children.some(node => node.id === 'structure-layer-frontwall'), id);
+        assert.ok(!plan.root.children.some(node => node.id === 'structure-layer-backwall'), id);
+        assert.ok(!plan.spatial?.hiddenModelNodes?.includes('structure-layer-frontwall'), id);
+        assert.ok(plan.spatial?.hiddenModelNodes?.includes('structure-layer-backwall'), id);
+        assert.ok(render().spatial?.hiddenModelNodes?.includes('structure-layer-frontwall'), id);
+        assert.deepEqual(host, before);
     }
 });

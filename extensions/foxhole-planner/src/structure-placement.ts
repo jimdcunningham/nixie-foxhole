@@ -558,12 +558,25 @@ export function prepareFoxholeFoundationSupportNeighbors(entities: readonly Nixi
 
 export function foxholeCrossingSubject(entity: NixieComponentEntitySnapshotV1) {
     const data = componentData(entity, 'nixie.foxhole-planner', 'spline-connector') as unknown as FoxholeSceneV2SplineConnectorData | undefined;
-    return isTrenchConnector(data?.foxholeKey);
+    if (data) return isTrenchConnector(data.foxholeKey);
+    const links = componentData(entity, 'nixie.foxhole-planner', 'socket-attachments')?.attachments;
+    return Array.isArray(links) && links.length > 0;
+}
+
+// The attachment schema caps this at 128 entries. Preserve slot order without
+// sending scene IDs or changing the authored network used for snapping.
+export function foxholeRoadCrossingAttachments(entity: NixieComponentEntitySnapshotV1, crossings: ReadonlySet<string>) {
+    const links = componentData(entity, 'nixie.foxhole-planner', 'socket-attachments')?.attachments;
+    if (!Array.isArray(links)) return;
+    const mask = links.map(link => link && typeof link === 'object' && !Array.isArray(link)
+        && typeof link.targetEntityId === 'string' && crossings.has(link.targetEntityId) ? '1' : '0').join('');
+    return mask.includes('1') ? mask : undefined;
 }
 
 export function collectFoxholeRoadCrossings(entities: readonly NixieComponentEntitySnapshotV1[],
     assets: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>, intersects: (polygon: readonly FoxholeSceneV2Point[]) => boolean) {
     const crossings = new Set<string>();
+    if (!entities.some(entity => isTrenchConnector(componentData(entity, 'nixie.foxhole-planner', 'spline-connector')?.foxholeKey as string | undefined))) return crossings;
     const { entries, connectedSpans } = preparePlacementScene(entities, id => assets.get(id));
     for (const id of connectedSpans) {
         if (entries.get(id)?.polygons?.some(intersects)) crossings.add(id);

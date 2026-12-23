@@ -2,7 +2,7 @@ import { foxholeLegacyEditingCapabilities } from './legacy-scene-editing.ts';
 import { foxholeRailPresentation } from './spatial-foxhole-rail-bed.ts';
 import { readFoxholeModelLightHints } from '../../../../../extensions/foxhole-planner/src/model-light-hints.ts';
 import { foxholePlanarBrightness } from '../../../../../extensions/foxhole-planner/src/scene-v2-brightness.ts';
-import { collectFoxholeRoadCrossings, foxholeCrossingSubject, collectFoxholeInvalidPlacements, FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID, FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
+import { collectFoxholeRoadCrossings, foxholeCrossingSubject, foxholeRoadCrossingAttachments, collectFoxholeInvalidPlacements, FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID, FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
     foxholeFoundationSupportPoseRole, foxholeTerrainSubject, prepareFoxholeFoundationSupportNeighbors } from '../../../../../extensions/foxhole-planner/src/structure-placement.ts';
 import { readFoxholePreviewAssetsVersion } from './scene-v2-preview-assets.ts';
 import { registerNixieInternalSceneV2Adapter } from '#nixie-internal/desktop-extensions/internal-scene-v2-adapters.ts';
@@ -27,6 +27,7 @@ export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
         settingId: FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
         terrainSubject: entity => foxholeTerrainSubject(entity, readFoxholePreviewAssetsVersion()),
         crossingSubject: foxholeCrossingSubject,
+        roadCrossingAttachments: foxholeRoadCrossingAttachments,
         roadCrossings: (entities, intersects) => collectFoxholeRoadCrossings(entities, readFoxholePreviewAssetsVersion(), intersects),
         invalidEntities(entities, blocksPlacement) {
             const assets = readFoxholePreviewAssetsVersion();

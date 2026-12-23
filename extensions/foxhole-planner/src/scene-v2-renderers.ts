@@ -317,7 +317,7 @@ function renderFoxholeSceneV2Asset(
     assetId: string,
     assetMetadata: FoxholeSceneV2AssetMetadata,
     settings: Record<string, boolean> = {},
-    entities: readonly NixieComponentEntitySnapshotV1[] = [],
+    occupiedTags: ReturnType<typeof resolveStructureOccupiedTags>,
     railPose?: ReturnType<typeof poseFoxholeRailBogies>,
 ): NixieExtensionRenderNodeV1[] {
     const appearance = readFoxholeSceneV2Appearance(entity);
@@ -390,7 +390,6 @@ function renderFoxholeSceneV2Asset(
             height: assetMetadata.packaged.pallet.height,
         }]
         : [];
-    const occupiedTags = resolveStructureOccupiedTags(entity, assetMetadata, entities);
     const layerNodes = useLayers
         ? layers
             .filter(layer => shouldShowFoxholeStructureRenderLayer(layer, occupiedTags, { structureCodeName: assetMetadata.codeName,
@@ -1043,12 +1042,13 @@ function renderFoxholeSceneV2EntityPlan(
         && !!assetMetadata.renderLayers['rail-body'] && settings['foxhole.structure.useStaticRender'] !== true;
     const railPose = (splitRail || settings['nixie.scene.modelNodeTransforms'] === true) && !appearance.destroyed && !appearance.packaged
         ? poseFoxholeRailBogies(entity, assetId, context, assetMetadataById) : undefined;
-    const rendered = renderFoxholeSceneV2Asset(entity, assetId, assetMetadata, settings, context.entities, railPose);
+    const occupiedTags = resolveStructureOccupiedTags(entity, assetMetadata, context.entities ?? [],
+        context.settings?.['nixie.scene.roadCrossingAttachments']);
+    const rendered = renderFoxholeSceneV2Asset(entity, assetId, assetMetadata, settings, occupiedTags, railPose);
     const structural = assetMetadata.model?.structuralProfile;
     const spatialRendered = structural ? renderFoxholeSceneV2Asset(entity, assetId, assetMetadata,
-        {...settings, 'foxhole.structure.useStaticRender': false}, context.entities) : rendered;
+        {...settings, 'foxhole.structure.useStaticRender': false}, occupiedTags) : rendered;
     const renderedLayers = new Set(spatialRendered.map(node => node.id));
-    const occupiedTags = resolveStructureOccupiedTags(entity, assetMetadata, context.entities ?? []);
     const hiddenModelNodes = !structural && renderedLayers.has('building-texture') ? [] : Object.entries((assetMetadata as FoxholeModelLayerMetadata).modelLayerNodes ?? {})
         .flatMap(([layerId, names]) => renderedLayers.has(`structure-layer-${layerId}`) ? [] : names);
     hiddenModelNodes.push(...occupiedTrenchDirtNodes(assetMetadata.codeName, occupiedTags));
@@ -1201,12 +1201,13 @@ function renderFoxholeSceneV2EntityPlan(
     };
 }
 
-function resolveStructureOccupiedTags(entity: NixieComponentEntitySnapshotV1, assetMetadata: FoxholeSceneV2AssetMetadata, entities: readonly NixieComponentEntitySnapshotV1[]) {
+function resolveStructureOccupiedTags(entity: NixieComponentEntitySnapshotV1, assetMetadata: FoxholeSceneV2AssetMetadata, entities: readonly NixieComponentEntitySnapshotV1[], buried?: boolean | string) {
     const attachments = entity.components.find(component => component.ownerId === 'nixie.foxhole-planner'
         && component.componentId === 'socket-attachments' && component.definitionAvailable)?.data.attachments;
     const occupiedKeys = new Set<string>();
     if (Array.isArray(attachments)) {
-        for (const attachment of attachments) {
+        for (const [index, attachment] of attachments.entries()) {
+            if (typeof buried === 'string' && buried[index] === '1') continue;
             if (attachment && typeof attachment === 'object' && !Array.isArray(attachment)
                 && typeof (attachment.localSocketName ?? attachment.socketName) === 'string') {
                 const neighbor = entities.find(candidate => candidate.entityId === attachment.targetEntityId);
