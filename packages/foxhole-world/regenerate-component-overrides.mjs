@@ -7,7 +7,7 @@ import { brotliCompressSync, brotliDecompressSync, constants } from 'node:zlib';
 import { regionIdForKey } from './runtime/region-id.mjs';
 import { bakeComponentOverrides } from './authoring/component-overrides.mjs';
 
-const [source, scan, target] = process.argv.slice(2);
+const [source, scan, target, mode] = process.argv.slice(2);
 if (!target || path.resolve(source) === path.resolve(target))
     throw Error('Expected original world directory, component scan and separate output directory');
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -39,15 +39,17 @@ const index = JSON.parse(fs.readFileSync(path.join(source,'index.json')));
 const report = {};
 fs.mkdirSync(target, { recursive: true });
 for (const [id, region] of Object.entries(index.regions)) {
+    if (mode === '--grass' && !scans.has(id)) continue;
     if (!scans.has(id)) throw Error('Missing scan for ' + id);
     const manifest = read(source, region.manifest);
     const entry = manifest.resources[id + '/world.json'];
     if (!entry) throw Error('Missing world for ' + id);
     const world = read(source, entry.resource);
-    const counts = bakeComponentOverrides(world, JSON.parse(fs.readFileSync(scans.get(id))));
+    const input = JSON.parse(fs.readFileSync(scans.get(id)));
+    const counts = mode === '--grass' ? addGroundCover(world, input) : bakeComponentOverrides(world, input);
     report[id] = counts;
     console.log(id, Object.keys(counts).length);
-    if (!Object.values(counts).some(c => c.moved || c.hidden)) continue;
+    if (mode !== '--grass' && !Object.values(counts).some(c => c.moved || c.hidden)) continue;
     const slot = manifest.physicalResources.findIndex(r => r.path === entry.resource.path);
     if (slot < 0) throw Error('Incomplete manifest for ' + id);
     manifest.physicalResources[slot] = entry.resource = store(world);
@@ -56,3 +58,27 @@ for (const [id, region] of Object.entries(index.regions)) {
 }
 fs.writeFileSync(path.join(target,'changes.json'), JSON.stringify(report,null,2));
 fs.writeFileSync(path.join(target,'index.json'), JSON.stringify(index));
+
+
+// Supply a directory of <region>.json exports from Importer grass-data.
+// Keep native grass blades separate from the existing shrub/rock/flower pass.
+function addGroundCover(world, {layers, cells, meshes, textures}) {
+    const varieties = {}, assets = {}, atlas = {};
+    for (const [name, entries] of Object.entries(layers)) {
+        if (!name.startsWith('GrassLayerBlades')) continue;
+        for (const v of entries) {
+            const path = v.GrassMesh?.ObjectPath?.split('.')[0];
+            if (!path || !path.split('/').pop().startsWith('Grass')) continue;
+            const asset = meshes[path];
+            if (!asset || !textures[asset.texture]) throw Error('Missing native grass asset ' + path);
+            assets[path] = asset;
+            atlas[asset.texture] = textures[asset.texture];
+            (varieties[name] ??= []).push({path, density:v.GrassDensity.Value, scale:v.ScaleX,
+                rotate:v.RandomRotation, end:v.EndCullDistance.Value/100});
+        }
+    }
+    const masks = cells.filter(cell => varieties[cell.layer]);
+    if (!masks.length) throw Error('No usable grass weights');
+    world.landscapeGrass = {varieties, cells:masks, assets, atlas};
+    return {cells:masks.length, assets:Object.keys(assets).length};
+}
