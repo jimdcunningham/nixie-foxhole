@@ -343,3 +343,27 @@ test('an emplacement accepts one gun but overlapping guns warn on both', () => {
     assert.equal(collectFoxholeInvalidPlacements([pit,gun],assets).size,0);
     assert.deepEqual(collectFoxholeInvalidPlacements([pit,gun,entity('other','emplacedaac',0,0)],assets), new Set(['gun','other']));
 });
+
+test('dig sites use native overlap and obstruction boxes while moving', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const sites = [...assets.keys()].filter(id => id.endsWith('buildsite') && !assets.get(id)?.connector);
+    assert.ok(sites.length >= 5);
+    for (const id of sites) {
+        const site = entity('site', id, 400, -200, Math.PI / 2, true);
+        assert.ok(foxholeTerrainSubject(site, assets), id);
+        const blocked = (x: number, y: number) => collectFoxholeInvalidPlacements([site], assets,
+            polygon => foxholePointInPolygon({x:400+x*32,y:-200+y*32},polygon)).has('site');
+        assert.ok(blocked(0,0),id);
+        assert.ok(!blocked(12,0),id);
+        if (id === 'trenchbuildsite') {
+            assert.ok(blocked(0,4));
+            assert.ok(!blocked(4,0));
+        }
+        if (id === 'fortbuildsite') assert.ok(!blocked(0,3));
+        if (id === 'trenchempbuildsite') assert.ok(!blocked(4,4));
+        assert.equal(collectFoxholeInvalidPlacements([site,entity('neighbor','fortt1',400,-200)],assets).size,2,id);
+        const plan = renderFoxholeSceneV2Entity(site, {contractVersion:1,entities:[site],
+            settings:{[FOXHOLE_PLACEMENT_WARNING_SETTING_ID]:true,'nixie.scene.invalidPlacement':true}});
+        assert.equal(plan.spatial?.modelMaterial?.color,FOXHOLE_SPATIAL_INVALID_COLOR,id);
+    }
+});

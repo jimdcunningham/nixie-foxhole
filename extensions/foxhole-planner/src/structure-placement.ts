@@ -214,6 +214,22 @@ const localFootprintCache = new WeakMap<FoxholeSceneV2AssetMetadata, {
     foundationSurfaces: FoxholeSceneV2Point[][];
 }>();
 
+// FoxWatch exports these native box components even when the legacy
+// footprint is a copy of UseAreaBox. Extents are half-sizes in centimetres.
+function buildSitePolygons(asset: FoxholeSceneV2AssetMetadata) {
+    if (asset.category !== 'bunker') return [];
+    const volumes = asset.structureVolumes ?? [];
+    const overlap = volumes.filter(v => v.label.replace(/\s/g, '').split('_')[0]?.match(/^BuildsiteOverlapBlock\d*$/i));
+    const boxes = overlap.length ? overlap : volumes.filter(v => v.label === 'Obstruction Check');
+    return foxholeFootprintPolygons({ footprintPolygons: boxes.map(v => {
+        const angle = v.rotation * Math.PI / 180, c = Math.cos(angle), s = Math.sin(angle);
+        return { shape: [[-1,-1],[1,-1],[1,1],[-1,1]].flatMap(([dx,dy]) => [
+            (v.x + dx! * v.width * c - dy! * v.length * s) / 100,
+            (v.y + dx! * v.width * s + dy! * v.length * c) / 100,
+        ]) };
+    }) });
+}
+
 function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
     const cached = localFootprintCache.get(asset);
     if (cached) return cached;
@@ -247,6 +263,7 @@ function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
     const supportPolygons = needsSupport ? foxholeFootprintPolygons({ footprintPolygons: supportFootprints }) : [];
     const foundationSurfaces = foxholeFoundationBuildSurfaces(asset).map(surface => surface.polygon);
     let polygons = obstruction.length ? obstruction : foundationSurfaces;
+    if (!polygons.length) polygons = buildSitePolygons(asset);
     // In legacy catalogs these ground footprints coincide with helper boxes.
     // Keep the larger interaction halo out of terrain and overlap checks.
     const defense = asset.codeName?.toLowerCase();
