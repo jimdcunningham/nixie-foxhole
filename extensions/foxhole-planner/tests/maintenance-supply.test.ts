@@ -61,7 +61,7 @@ import { parseNixieInspectorResultV1, parseNixieInspectorProviderV1 } from '@nix
 
 test('base overlays, bounded inspector groups and upkeep use the same provider radius', () => {
     const manifest = JSON.parse(readFileSync(new URL('../nixie.extension.json', import.meta.url), 'utf8'));
-    const provider = parseNixieInspectorProviderV1(manifest.contributes.inspectorProviders.find(p => p.systemId === 'inspect.structure'));
+    const provider = parseNixieInspectorProviderV1(manifest.contributes.inspectorProviders.find((p: { systemId: string }) => p.systemId === 'inspect.structure'));
     for (const [assetId, radius] of Object.entries(baseProviderRadii)) {
         assert.equal(provider.nearby?.radiusByValue?.radii[assetId], radius * 32);
         const appearance = { destroyed: false, packaged: false };
