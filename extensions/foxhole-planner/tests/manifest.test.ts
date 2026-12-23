@@ -35,7 +35,7 @@ test('declares real Planner migrations through the public SDK', async () => {
     const surfaceFinalizer = manifest.contributes.transformFinalizers?.find(finalizer => finalizer.id === 'surface-placement');
     assert.equal(surfaceFinalizer?.enabledSettingId, undefined);
     const rotationSetting = 'nixie.foxhole-planner.foundation.snap-rotation';
-    assert.deepEqual(surfaceFinalizer?.settingIds, [rotationSetting]);
+    assert.deepEqual(surfaceFinalizer?.settingIds, [rotationSetting, 'foxhole.viewport.socketSnapping']);
     assert.equal(manifest.contributes.settings.find(setting => setting.id === rotationSetting)?.defaultValue, false);
     const snapMenu = manifest.contributes.primaryToolbarItems.find(item => item.id === 'foxhole.primary-toolbar.snapping.sockets')?.action;
     assert.deepEqual(snapMenu?.type === 'settings-menu' && snapMenu.settingIds.slice(0, 2),
