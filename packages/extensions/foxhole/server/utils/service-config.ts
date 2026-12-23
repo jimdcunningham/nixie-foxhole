@@ -1,4 +1,4 @@
-import { createError, getRequestURL } from 'h3';
+import { createError, getQuery, getRequestURL } from 'h3';
 import type { H3Event } from 'h3';
 
 function normalizeOrigin(origin: string | null | undefined): string {
@@ -59,4 +59,16 @@ export async function fetchFoxholeRealtimeFallback(event: H3Event, path: string)
     }
 
     return await $fetch(new URL(path, `${fallbackOrigin}/`).toString());
+}
+
+// Development can use the public war feed without credentials for playback
+// storage. Only forward supported map query fields, never cookies or headers.
+export function fetchDevelopmentPlayback(event: H3Event, route: 'events' | 'timeline' | 'frame' | 'shards', keys: string[] = []) {
+    const query = getQuery(event);
+    const params = new URLSearchParams();
+    for (const key of keys) {
+        const value = query[key];
+        if (typeof value === 'string') params.set(key, value);
+    }
+    return fetchFoxholeRealtimeFallback(event, '/api/foxhole/playback/' + route + '?' + params);
 }

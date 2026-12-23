@@ -1,5 +1,5 @@
 import { createError, defineEventHandler, getQuery, setResponseHeader } from 'h3';
-import { assertFoxholePlaybackApiEnabled, isFoxholeRealtimeLocalEnabled } from '#foxhole-server/utils/service-config.ts';
+import { fetchDevelopmentPlayback, assertFoxholePlaybackApiEnabled, isFoxholeRealtimeLocalEnabled } from '#foxhole-server/utils/service-config.ts';
 import { getFoxholePlaybackFrame } from '#foxhole-server/utils/playback.ts';
 import { startFoxholeRealtimeService } from '#foxhole-server/utils/runtime.ts';
 
@@ -9,6 +9,9 @@ function normalizeString(value: unknown): string {
 
 export default defineEventHandler(async event => {
     assertFoxholePlaybackApiEnabled();
+    if (import.meta.dev && !isFoxholeRealtimeLocalEnabled()) {
+        return fetchDevelopmentPlayback(event, 'frame', ['frameId', 'at', 'shardId', 'warId']);
+    }
     const query = getQuery(event);
     const frameId = normalizeString(query.frameId) || null;
     const at = normalizeString(query.at) || null;

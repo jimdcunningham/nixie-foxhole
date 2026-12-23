@@ -1,5 +1,5 @@
 import { defineEventHandler, getQuery } from 'h3';
-import { assertFoxholePlaybackApiEnabled } from '#foxhole-server/utils/service-config.ts';
+import { fetchDevelopmentPlayback, assertFoxholePlaybackApiEnabled, isFoxholeRealtimeLocalEnabled } from '#foxhole-server/utils/service-config.ts';
 import { listFoxholePlaybackTimeline } from '#foxhole-server/utils/playback.ts';
 
 function normalizeString(value: unknown): string {
@@ -8,6 +8,9 @@ function normalizeString(value: unknown): string {
 
 export default defineEventHandler(async event => {
     assertFoxholePlaybackApiEnabled();
+    if (import.meta.dev && !isFoxholeRealtimeLocalEnabled()) {
+        return fetchDevelopmentPlayback(event, 'timeline', ['shardId', 'warId', 'startAt', 'endAt', 'limit']);
+    }
     const query = getQuery(event);
     const shardId = normalizeString(query.shardId);
     const warId = normalizeString(query.warId) || null;
