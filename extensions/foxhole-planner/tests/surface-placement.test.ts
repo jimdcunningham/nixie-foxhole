@@ -885,16 +885,40 @@ test('buildings and track spans use the cut-out collider on both corner foundati
 test('emplaced weapons snap to the excavated pad without changing aim', () => {
     for (const tier of [1, 2, 3]) {
         const pad = entity('pit', 'trenchempt' + tier, 90, 140);
-        const place = (weapon: string, snappingEnabled = true, x = 110) => finalizeFoxholeSurfacePlacement({
-            contractVersion: 1, entityId: 'gun', interaction: 'placement', groundElevation: 142, snappingEnabled,
+        const place = (weapon: string, snappingEnabled = true, x = 110, interaction: 'placement' | 'planar-translation' = 'placement') => finalizeFoxholeSurfacePlacement({
+            contractVersion: 1, entityId: 'gun', interaction, groundElevation: 142, snappingEnabled,
             transform: { x, y: 3, rotation: 1, scaleX: 1, scaleY: 1 },
             context: { contractVersion: 1, entities: [pad, entity('gun', weapon)] },
         }).transform;
-        for (const gun of ['emplacedinfantryw','emplacedinfantryc','emplacedatlargew','emplacedatw','emplacedindirectc','emplacedcannonlargec']) {
+        const weapons = Object.keys(assets).filter(id => assets[id].isEmplacedWeapon);
+        assert.ok(weapons.length >= 12);
+        for (const id of ['emplacedaac', 'emplacedaaw', 'emplacedheavyartilleryw', 'emplacedinfantryc'])
+            assert.ok(weapons.includes(id), id);
+        for (const gun of weapons) {
             assert.deepEqual(place(gun), { x: 90, y: 0, elevation: 88.8 });
+            assert.deepEqual(place(gun, true, 110, 'planar-translation'), { x: 90, y: 0, elevation: 88.8 });
             assert.equal(place(gun, false).x, 110);
             assert.equal(place(gun, true, 300).x, 300);
         }
         assert.equal(place('facilitypowerdiesel').x, 110);
     }
+});
+
+test('catalog capabilities determine eligibility and the complete local socket position', async () => {
+    const {createFoxholeSceneV2AssetMetadata} = await import('../src/scene-v2-asset-metadata.ts');
+    const sprite = {width: 12, height: 12};
+    const {assets: metadata} = createFoxholeSceneV2AssetMetadata({assets: [
+        {id: 'newweapon', sprite, isEmplacedWeapon: true},
+        {id: 'newhost', sprite, supportsEmplacedStructures: true, emplacementLocation: {x: 25, y: -50, z: -125}},
+        {id: 'trenchempt1', sprite, emplacementLocation: {z: -160}},
+        {id: 'emplacedaaw', sprite},
+    ]});
+    const place = (weapon: string, host: string) => finalizeFoxholeSurfacePlacement({
+        contractVersion: 1, entityId: 'gun', interaction: 'placement', groundElevation: 142, snappingEnabled: true,
+        transform: {x: 110, y: 3, rotation: 1, scaleX: 1, scaleY: 1},
+        context: {contractVersion: 1, entities: [entity('pit', host, 90, 140), entity('gun', weapon)]},
+    }, metadata).transform;
+    assert.deepEqual(place('newweapon', 'newhost'), {x: 98, y: -16, elevation: 100});
+    assert.equal(place('newweapon', 'trenchempt1').x, 110);
+    assert.equal(place('emplacedaaw', 'newhost').x, 110);
 });
