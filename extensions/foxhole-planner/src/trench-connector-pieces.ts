@@ -184,8 +184,23 @@ export function trenchWallPieces(layers: readonly TrenchPieceFrame[], start: Tre
     }
     if (tier === 2) {
         const frames = Array.from({ length: 5 }, (_, i) => pieceFrame(layers, `TrenchT2FloorCover0${i + 1}`)).filter((f): f is TrenchPieceFrame => !!f);
-        result.unshift(...intervalPieces(frames, 'floorcover', start, end, 48, { start: 16, end: 16, center: true })
-            .map(piece => clipPiece(piece, trenchConnectorCorners(start, end))).filter(piece => piece.positions.length >= 6));
+        if (!frames.length) return result;
+        // Keep the same board at the midpoint as the span grows. Angled sockets
+        // can extend past either pivot, so trim the outer boards to the corners.
+        const corners = trenchConnectorCorners(start, end);
+        const mid = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+        const angle = Math.atan2(end.y - start.y, end.x - start.x);
+        const c = Math.cos(angle), s = Math.sin(angle), pitch = 48;
+        const reach = Math.max(...corners.map(p => Math.abs((p.x - mid.x) * c + (p.y - mid.y) * s)));
+        const radius = Math.min(31, Math.ceil(reach / pitch));
+        const covers: TrenchPiece[] = [];
+        for (let i = -radius; i <= radius; i++) {
+            const frame = frames[(i % frames.length + frames.length) % frames.length]!;
+            const origin = { x: mid.x + i * pitch * c, y: mid.y + i * pitch * s };
+            const cover = clipPiece(nativePiece(frame, 'floorcover:' + i, origin, angle), corners);
+            if (cover.positions.length >= 6) covers.push(cover);
+        }
+        result.unshift(...covers);
     }
     return result;
 }

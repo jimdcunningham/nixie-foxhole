@@ -4,6 +4,8 @@ import { parseNixieSpatialPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
 import assets from '../src/scene-v2-assets-node.ts';
 import { renderSpatialTrench } from '../src/scene-v2-spatial-trench.ts';
 import { structuralModelClips, triangulateStructureRegion } from '../src/scene-v2-structural-clips.ts';
+import { sceneV2TrenchLayers } from '../src/scene-v2-trench-pieces.ts';
+import { trenchWallPieces } from '../src/trench-connector-pieces.ts';
 const entity = { entityId: 'trench', revision: 1, components: [] };
 const data = (id: string) => ({ foxholeKey: id, startX: 10, startY: 20, startRotation: -.5, endX: 210, endY: 50, endRotation: .5, startZ: 5, endZ: 25, minLength: 80, maxLength: 256, minRadius: 0, maxRadius: 0, maxBuffer: 0, curveT: 1, blueprint: false });
 test('all trench tiers preserve rotated native pieces, connected end geometry and selected modifications', () => {
@@ -68,5 +70,19 @@ test('attached trench ends hide dirt caps while preserving concrete seams and fr
                 assert.equal(visible, tier === 3 || attachedEnd !== end, id + ' ' + end);
             }
         }
+    }
+});
+
+test('tier two decking stays anchored at midspan and fills both angled ends', () => {
+    const layers = sceneV2TrenchLayers(assets.trenchconnectort2!);
+    for (const length of [80, 127, 128, 129, 175, 176, 177, 256, 270.5]) {
+        const pieces = trenchWallPieces(layers, { x: 0, y: 0, rotation: .6 }, { x: length, y: 0, rotation: -.6 }, true, true)
+            .filter(p => p.id.startsWith('floorcover'));
+        const middle = pieces.find(p => p.id === 'floorcover:0')!;
+        const frame = layers.find(f => f.id === middle.textureUrl)!;
+        const pivot = middle.positions[0]! - (frame.offsetX ?? 0) / 2 - (middle.uvs[0]! - frame.anchorX!) * frame.width! / 2;
+        assert.ok(Math.abs(pivot - length / 2) < 1e-6, String(length));
+        const xs = pieces.flatMap(p => p.positions.filter((_, i) => i % 2 === 0));
+        assert.ok(Math.min(...xs) < 0 && Math.max(...xs) > length);
     }
 });
