@@ -12,6 +12,8 @@ export function worldLightingProfile(view){
  // near-field shadow passes for users who opt into higher shadow quality.
  const cascades=view.shadowQuality==='high'||view.shadowQuality==='ultra'?3:1;
  return {sunIntensity:4.5,ambientIntensity:2,environmentIntensity:.55,nightAmbientIntensity:.025,nightEnvironmentIntensity:.025,
+  // Only broad single-cascade overviews can tolerate a short reuse interval.
+  overviewShadowReuseMs:cascades===1&&reach>=64000&&(camera?.mode==='orthographic'?ortho:Math.abs(p?.z||0))>=16000?140:0,
   shadow:{cascades,maxDistance:reach,lambda:.7,bias:.00015,normalBias:.8,update:1}};
 }
 import {combineRegionPasses} from './region-render-passes.mjs';

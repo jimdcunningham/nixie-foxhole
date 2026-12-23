@@ -68,3 +68,16 @@ test('shadow quality budgets cascades without changing reach or cadence',()=>{
   assert.equal(shadow.update,1);
  }
 });
+
+test('only distant single-cascade world views request shadow reuse',()=>{
+ const camera={near:2,far:150000,position:{z:1000}};
+ const profile=()=>worldLightingProfile({camera,shadowQuality:'medium'});
+ assert.equal(profile().overviewShadowReuseMs,0);
+ camera.position.z=36000;
+ assert.equal(profile().overviewShadowReuseMs,140);
+ assert.equal(worldLightingProfile({camera,shadowQuality:'high'}).overviewShadowReuseMs,0);
+ camera.mode='orthographic';camera.orthographicSize=256;camera.zoom=1;
+ assert.equal(profile().overviewShadowReuseMs,0);
+ camera.orthographicSize=18000;
+ assert.equal(profile().overviewShadowReuseMs,140);
+});
