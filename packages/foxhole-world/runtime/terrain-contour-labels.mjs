@@ -14,7 +14,7 @@ export function contourAnchors(positions, heights, base, n, step) {
   const h=heights[a], dh=heights[b]-h;
   if(Math.abs(dh)<0.0001)return;
   const level=Math.ceil(Math.min(h,h+dh));
-  if(level>=Math.max(h,h+dh))return;
+  if(level%5!==0||level>=Math.max(h,h+dh))return;
   // Avoid cliffs and discontinuities where the perspective shader switches
   // to unfiltered height, or several lines occupy a single edge.
   if(Math.abs(dh)>1 || Math.abs(h-positions[3*a+1])>.06 || Math.abs(h+dh-positions[3*b+1])>.06)return;

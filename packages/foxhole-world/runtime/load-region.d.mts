@@ -48,6 +48,7 @@ export interface BakedRegion {
     sampleWater?(x: number, y: number, minimum?: number): number | null;
     groundHeightRange?(minX: number, minY: number, maxX: number, maxY: number, terrainEnabled?: boolean, waterEnabled?: boolean):
         { min: number; max: number; } | null | undefined;
+    setContourLabels?(labels: readonly {x: number; z: number; level: number; radius: number}[]): void;
     contourTiles?(): Iterable<() => readonly { x: number; y: number; z: number; level: number; dx: number; dz: number; }[]> | undefined;
     terrainMarqueeSource?(terrainEnabled: boolean, waterEnabled: boolean): RegionGroundSurfaceSource | null;
     setWaterStencils?(triangles: readonly (readonly (readonly number[])[])[]): void;
