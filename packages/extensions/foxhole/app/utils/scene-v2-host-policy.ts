@@ -14,6 +14,10 @@ import { FOXHOLE_SCENE_FACTION_SETTING_ID, normalizeFoxholeSceneFaction } from '
 const OWNER_ID = 'nixie.foxhole-planner';
 const foundationCandidateProjection = { stationaryComponentIds: ['asset', 'appearance'], retainReferencedComponentId: 'spline-connector' };
 export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
+    compactInspectorNumbers: tabId => tabId === 'supply',
+    compactInspectorReadout(tabId, title) {
+        return tabId === 'coverage' && title === 'Ranges';
+    },
     ownerId: OWNER_ID,
     planarDrawingComponentIds: ['tactical-line', 'range', 'binocular-line', 'triangulation'],
     straightDragComponentIds: ['binocular-line'],

@@ -481,8 +481,9 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
             || result.get(componentId)?.some(field => !field.hidden))));
     const radius = baseProviderRadius(assetId);
     if (radius && !asset.isDestroyed && !data('appearance')?.destroyed && !data('appearance')?.packaged) {
-        tabs.push({ id: 'coverage', label: 'Supply', componentIds: [], readouts: [
-            { title: 'Planning Ranges', rows: [{ label: 'Garrison', value: radius + ' m' }, { label: 'Supply', value: radius + ' m' }],
+        const storage = tabs.findIndex(tab => tab.id === 'storage');
+        tabs.splice(storage < 0 ? tabs.length : storage, 0, { id: 'coverage', label: 'Supply', componentIds: [], readouts: [
+            { title: 'Ranges', rows: [{ label: 'Garrison Range', value: radius + ' m' }, { label: 'Supply Range', value: radius + ' m' }],
                 hint: 'AI requires an active garrison. Upgrade and spawn requirements are not simulated.' },
             ...supplyReadouts(request, undefined),
         ] });

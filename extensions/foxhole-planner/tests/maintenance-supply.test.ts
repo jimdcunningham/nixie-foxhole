@@ -78,7 +78,9 @@ test('base overlays, bounded inspector groups and upkeep use the same provider r
             origin: { x: 0, y: 0 }, truncated: false, entities: [], groups: [{ values: ['maintenancetunnel', false, false], count: 3 }],
         } } as Parameters<typeof inspectFoxholeSceneV2Structure>[0]);
         const tab = parseNixieInspectorResultV1(result).layout?.tabs.find(tab => tab.id === 'coverage');
-        assert.equal(tab?.readouts?.[0]?.rows[0]?.value, radius + ' m');
+        assert.deepEqual(tab?.readouts?.[0]?.rows.map(row => [row.label, row.value]), [
+            ['Garrison Range', radius + ' m'], ['Supply Range', radius + ' m'],
+        ]);
         assert.ok(JSON.stringify(tab).includes('x3'));
         const base = { ...tunnel, assetId };
         const neighbor = { ...tunnel, id: 'near', x: tunnel.x + radius * 32 };
@@ -93,7 +95,7 @@ test('map coverage handles all town tiers, safe houses, relics, duplicates and d
     assert.deepEqual(worldBaseCoverage([sites[0]!, { ...sites[0]!, flags: 4 }]), []);
 });
 
-test('offline King’s Cage provides town bases and safe houses without war data', async () => {
+test('offline Kingï¿½s Cage provides town bases and safe houses without war data', async () => {
     const { worldBaseCoverage } = await import('../src/maintenance-supply.ts');
     const sites = JSON.parse(readFileSync(new URL('../../../packages/foxhole-world/runtime/base-sites.json', import.meta.url), 'utf8'));
     const markers = sites.kingscage.map(([iconType, x, z]: [number, number, number]) =>
@@ -101,4 +103,18 @@ test('offline King’s Cage provides town bases and safe houses without war data',
     const coverage = worldBaseCoverage(markers);
     assert.equal(coverage.filter(site => site.radius === 150).length, 3);
     assert.equal(coverage.filter(site => site.radius === 100).length, 4);
+});
+
+test('Supply immediately precedes Storage for tunnels and base providers', () => {
+    for (const assetId of ['maintenancetunnel', ...Object.keys(baseProviderRadii)]) {
+        const subject = { entityId: 'provider', revision: 1, components: [
+            { ownerId: 'nixie.foxhole-planner', componentId: 'asset', version: 1, definitionAvailable: true,
+                data: { assetId, catalogId: 'foxhole.structures' } },
+            { ownerId: 'nixie.foxhole-planner', componentId: 'cargo', version: 1, definitionAvailable: true, data: {} },
+        ] };
+        const result = inspectFoxholeSceneV2Structure({ contractVersion: 1, subject } as Parameters<typeof inspectFoxholeSceneV2Structure>[0]);
+        const tabs = result.layout?.tabs.map(tab => tab.label) ?? [];
+        assert.ok(tabs.includes('Supply'), assetId);
+        assert.equal(tabs[tabs.indexOf('Supply') + 1], 'Storage', assetId);
+    }
 });
