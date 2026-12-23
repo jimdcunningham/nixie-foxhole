@@ -46,10 +46,12 @@ function flush(dirty){for(const [batch,[min,max,rows]]of dirty){uploadLodVisibil
 // Keep native placement decisions unchanged. Each cell shares a proximity
 // policy and a radius band. Group grass more finely by its visibility
 // radius since many tufts sit just above or below the subpixel threshold.
-function buildLodCells(records){
+function buildLodCells(records,retainRecords){
  const buckets=new Map();
+ let slotCount=0;
  for(const r of records){
   const {center,radius,cover,category}=r;
+  for(const slots of r.levels)slotCount+=slots.length;
   const policy=cover?0:category==='vegetation'||category==='trees'?1:2;
   const tiny=r.tinyRadius??radius;
   const band=Math.floor((cover?12:2)*Math.log2(Math.max(.01,cover?tiny:radius)));
@@ -68,20 +70,40 @@ function buildLodCells(records){
   cell.minRadius=Math.min(cell.minRadius,radius);cell.maxRadius=Math.max(cell.maxRadius,radius);
   cell.minTiny=Math.min(cell.minTiny,tiny);cell.maxTiny=Math.max(cell.maxTiny,tiny);
  }
- // Scan immutable bounds in cell order and follow the heavier slot records
- // only when a level changes. Keep doubles for exact threshold decisions.
+ // Store each placement's three levels as spans of (batch,index) pairs.
+ // Parts of one plant may cross a batch boundary. Never assume one slot
+ // per level. Keep doubles for exact threshold and triangle totals.
+ const offsets=new Uint32Array(records.length*3+1),triangles=new Float64Array(records.length*3);
+ const batchIds=new Map(),batches=[],slotBatch=new Uint32Array(slotCount),slotIndex=new Uint32Array(slotCount);
+ let slot=0;
  const cells=[...buckets.values()],bounds=new Float64Array(records.length*5),levels=new Int8Array(records.length);let cursor=0;
  for(const cell of cells){
-  cell.offset=cursor;
+  cell.offset=cursor;cell.count=cell.records.length;
   for(const r of cell.records){
+   for(let level=0;level<3;level++){
+    const span=cursor*3+level;
+    offsets[span]=slot;
+    for(const part of r.levels[level]){
+     let id=batchIds.get(part.batch);
+     if(id===undefined){
+      id=batches.length;
+      batchIds.set(part.batch,id);
+      batches.push(part.batch);
+     }
+     slotBatch[slot]=id;slotIndex[slot++]=part.index;
+     triangles[span]+=part.triangles;
+    }
+   }
    const at=cursor++*5;
    bounds[at]=r.center[0];bounds[at+1]=r.center[1];bounds[at+2]=r.center[2];
    bounds[at+3]=r.radius;bounds[at+4]=r.tinyRadius??r.radius;
   }
+  if(!retainRecords)cell.records=null;
   cell.x=(cell.x+cell.maxX)/2;cell.y=(cell.y+cell.maxY)/2;cell.z=(cell.z+cell.maxZ)/2;
   cell.extent=Math.hypot(cell.maxX-cell.x,cell.maxY-cell.y,cell.maxZ-cell.z)+1e-7;
  }
- return {cells,bounds,levels};
+ offsets[cursor*3]=slot;
+ return {cells,bounds,levels,offsets,triangles,batches,slotBatch,slotIndex};
 }
 
 // With a common previous level, decreasing distance or increasing radius can
@@ -95,7 +117,8 @@ function unchanged(cell,x,y,z,projection,tinyCover,orthographic){
  return chooseLodValues(d-cell.extent,cell.maxRadius,projection,cell.category,cell.cover,previous,tinyCover,orthographic,cell.maxTiny)===previous
   &&chooseLodValues(d+cell.extent,cell.minRadius,projection,cell.category,cell.cover,previous,tinyCover,orthographic,cell.minTiny)===previous;
 }
-export function createDistanceLod(records,sourceTriangles){
+export function createDistanceLod(records,sourceTriangles,retainRecords=true){
+ const eligiblePlacements=records.length;
  // Building/catalog-only cells have no authored native LOD. Keep their report,
  // but do not allocate selection scratch or inspect the moving camera.
  if(!records.length){
@@ -103,9 +126,19 @@ export function createDistanceLod(records,sourceTriangles){
   return {update:({full=false}={})=>{report.mode=full?'full':'native';return false;},snapshot:()=>report};
  }
  const dirty=new Map(),activeBatches=new Map(),counts=[records.length,0,0];let lastTime=-Infinity,hasPosition=false,lastX=0,lastY=0,lastZ=0,lastSpan=null,lastHeight=null,lastProjection=null,lastFull=null,lastTinyCover=null,report={},selectedTriangles=sourceTriangles,hidden=0;
- for(const r of records){for(const s of r.levels[0]){setLodSlotVisible(s.batch,s.index,true,dirty);if(!activeBatches.has(s.batch))activeBatches.set(s.batch,s.batch.size);}r.level=0;r.triangles=r.levels.map(slots=>slots.reduce((sum,s)=>sum+s.triangles,0));for(const level of [1,2])for(const s of r.levels[level]){setLodSlotVisible(s.batch,s.index,false,dirty);if(!activeBatches.has(s.batch))activeBatches.set(s.batch,0);}}
+ for(const r of records){for(const s of r.levels[0]){setLodSlotVisible(s.batch,s.index,true,dirty);if(!activeBatches.has(s.batch))activeBatches.set(s.batch,s.batch.size);}if(retainRecords){r.level=0;r.triangles=r.levels.map(slots=>slots.reduce((sum,s)=>sum+s.triangles,0));}for(const level of [1,2])for(const s of r.levels[level]){setLodSlotVisible(s.batch,s.index,false,dirty);if(!activeBatches.has(s.batch))activeBatches.set(s.batch,0);}}
  flush(dirty);for(const [b,count]of activeBatches)setLodBatchVisible(b,count>0);
- const {cells,bounds,levels}=buildLodCells(records);
+ const {cells,bounds,levels,offsets,triangles,batches,slotBatch,slotIndex}=buildLodCells(records,retainRecords);
+ const active=Int32Array.from(batches,b=>activeBatches.get(b));
+ function select(span,visible){
+  for(let at=offsets[span];at<offsets[span+1];at++){
+   const id=slotBatch[at],batch=batches[id];
+   setLodSlotVisible(batch,slotIndex[at],visible,dirty);
+   const count=active[id];
+   active[id]+=visible?1:-1;
+   if(visible?count===0:count===1)setLodBatchVisible(batch,visible);
+  }
+ }
  function update({position,height,fov,orthographicHeight=null,full=false,tinyCover=true,now=performance.now(),force=false}){
   // Scalar camera state avoids per-cell arrays and string keys on every frame.
   const projectionKey=orthographicHeight?'orthographic':fov,sameView=height===lastHeight&&projectionKey===lastProjection&&full===lastFull&&tinyCover===lastTinyCover,scaleChanged=orthographicHeight&&Math.abs(orthographicHeight-(lastSpan||0))>.01,moved=hasPosition?Math.hypot(position[0]-lastX,position[1]-lastY,position[2]-lastZ):Infinity;
@@ -116,14 +149,14 @@ export function createDistanceLod(records,sourceTriangles){
   let changed=0,checked=0;
   for(const cell of cells){
    if(full?cell.level===0:unchanged(cell,x,y,z,projection,tinyCover,orthographic))continue;
-   checked+=cell.records.length;
+   checked+=cell.count;
    const dx=cell.x-x,dy=cell.y-y,dz=cell.z-z,d=Math.sqrt(dx*dx+dy*dy+dz*dz)-cell.extent;
    // Beyond the near guard and the last possible medium-detail transition,
    // mixed grass cells need only a visibility test, even after a teleport.
    const tinyOnly=cell.cover&&tinyCover&&!full&&canHideCover(d,cell.maxRadius)
     &&2*cell.maxRadius*projection/(orthographic?1:d)<KEEP_MEDIUM_COVER_PX;
    let common;
-   for(let j=0;j<cell.records.length;j++){
+   for(let j=0;j<cell.count;j++){
     const index=cell.offset+j,at=index*5;
     const dx=bounds[at]-x,dy=bounds[at+1]-y,dz=bounds[at+2]-z;
     const previous=levels[index];
@@ -134,32 +167,25 @@ export function createDistanceLod(records,sourceTriangles){
     if(common===undefined)common=level;
     else if(common!==level)common=MIXED;
     if(level===previous)continue;
-    levels[index]=level;const r=cell.records[j];
+    levels[index]=level;
     if(previous<0)hidden--;
     else{
-     counts[previous]--;selectedTriangles-=r.triangles[previous];
-     for(const s of r.levels[previous]){
-      setLodSlotVisible(s.batch,s.index,false,dirty);
-      const count=activeBatches.get(s.batch)-1;
-      activeBatches.set(s.batch,count);
-      if(!count)setLodBatchVisible(s.batch,false);
-     }
+     const span=index*3+previous;
+     counts[previous]--;selectedTriangles-=triangles[span];
+     select(span,false);
     }
     if(level<0)hidden++;
     else{
-     counts[level]++;selectedTriangles+=r.triangles[level];
-     for(const s of r.levels[level]){
-      setLodSlotVisible(s.batch,s.index,true,dirty);
-      const count=activeBatches.get(s.batch);
-      activeBatches.set(s.batch,count+1);
-      if(!count)setLodBatchVisible(s.batch,true);
-     }
+     const span=index*3+level;
+     counts[level]++;selectedTriangles+=triangles[span];
+     select(span,true);
     }
-    r.level=level;changed++;
+    if(cell.records)cell.records[j].level=level;
+    changed++;
    }
    cell.level=common;
   }
-  flush(dirty);lastTime=now;lastHeight=height;lastProjection=projectionKey;lastFull=full;lastTinyCover=tinyCover;lastSpan=orthographicHeight;lastX=position[0];lastY=position[1];lastZ=position[2];hasPosition=true;report={mode:full?'full':'native',eligiblePlacements:records.length,full:counts[0],medium:counts[1],distant:counts[2],subpixelCover:hidden,sourceTriangles,selectedTriangles,checkedPlacements:checked,changedPlacements:changed,selectionCpuMs:performance.now()-started,note:'Selected resident triangle candidates before frustum culling; nearby source geometry and native texture resolutions retained.'};return changed>0;
+  flush(dirty);lastTime=now;lastHeight=height;lastProjection=projectionKey;lastFull=full;lastTinyCover=tinyCover;lastSpan=orthographicHeight;lastX=position[0];lastY=position[1];lastZ=position[2];hasPosition=true;report={mode:full?'full':'native',eligiblePlacements,full:counts[0],medium:counts[1],distant:counts[2],subpixelCover:hidden,sourceTriangles,selectedTriangles,checkedPlacements:checked,changedPlacements:changed,selectionCpuMs:performance.now()-started,note:'Selected resident triangle candidates before frustum culling; nearby source geometry and native texture resolutions retained.'};return changed>0;
  }
  return{update,snapshot:()=>report};
 }

@@ -38,7 +38,7 @@ const cellSize=300,batchLimit=512;
 // Pixi walks even fully faded batches on every frame. Pack dense cover
 // within its existing cell and LOD, keeping ordered and rigid draws small.
 const coverBatchLimit=4096;
-export async function loadWorldModels({region,json,status,root,solidMap=false,flagTexture,teamAt,batchLayout='category',spatialBatches=true,foliageLod=false,assetUrl=url=>url,loadModel=url=>Assets.load(url),signal,concurrency=24,catalogResourceFields=false,catalog,progressive=false,optimize=true,vegetationDensity='full',vegetationShadows=true,windMaterials,prepareMaterials,priorityPosition,onLayout=()=>{},publishBatch=build=>build(),categories,bridgesOnly=false,worldData,visibilityData,actorVisibility:sharedActorVisibility,flagSurfacePass=false,clipCrossing,simplifyOverview}){
+export async function loadWorldModels({region,json,status,root,solidMap=false,flagTexture,teamAt,batchLayout='category',spatialBatches=true,retainLodRecords=true,foliageLod=false,assetUrl=url=>url,loadModel=url=>Assets.load(url),signal,concurrency=24,catalogResourceFields=false,catalog,progressive=false,optimize=true,vegetationDensity='full',vegetationShadows=true,windMaterials,prepareMaterials,priorityPosition,onLayout=()=>{},publishBatch=build=>build(),categories,bridgesOnly=false,worldData,visibilityData,actorVisibility:sharedActorVisibility,flagSurfacePass=false,clipCrossing,simplifyOverview}){
  const overview=createOverviewGeometry(simplifyOverview,signal);
  const foliage=foliageLod&&!optimize&&progressive&&spatialBatches&&batchLayout==='category'
   &&!bridgesOnly&&categories?.some(isVegetationLayer)?createFoliageLod():null;
@@ -275,7 +275,11 @@ export async function loadWorldModels({region,json,status,root,solidMap=false,fl
   if(p.kind==='building'||/Bridge/i.test(p.name)||/^(FishingBoat0[123]|FishingBoat_C\/StaticMesh)$/.test(p.name)){for(const row of rows)sites.push({name:p.name,matrix:row.matrix});if(p.kind==='building'&&parts.some(p=>p.flag))counts.flagBuildings+=rows.length;}
   counts.prototypes++;counts.placements+=rows.length;counts.byCategory[category]=(counts.byCategory[category]||0)+rows.length;
  }catch(e){if(signal?.aborted)throw e;counts.failed.push({name:p.name,error:String(e)});console.error(p.name,e);}done++;const now=performance.now();if(now-lastStatus>=100||done===ordered.length){lastStatus=now;status(`Loading world ${done}/${ordered.length} · ${counts.placements.toLocaleString()} placements`);}if(done%5===0)await new Promise(resolve=>setTimeout(resolve,0));}}
- try{await completeLoadTasks(Array.from({length:concurrency},()=>worker()));await flushBuckets(true);pendingSlots.clear();partsCache.clear();lodCache.clear();signal?.throwIfAborted();result.lod=optimize?createDistanceLod(lodRecords,counts.triangles):null;counts.batchLayout=batchLayout;counts.batches=batches.length;await flags();return result;}catch(error){result.dispose();throw error;}
+ try{await completeLoadTasks(Array.from({length:concurrency},()=>worker()));await flushBuckets(true);pendingSlots.clear();partsCache.clear();lodCache.clear();signal?.throwIfAborted();result.lod=optimize?createDistanceLod(lodRecords,counts.triangles,retainLodRecords):null;
+ // Compact maps only consume the selector. Authoring and exports can still
+ // inspect the original placement and slot records after loading.
+ if(!retainLodRecords)lodRecords.length=0;
+ counts.batchLayout=batchLayout;counts.batches=batches.length;await flags();return result;}catch(error){result.dispose();throw error;}
 }
 
 

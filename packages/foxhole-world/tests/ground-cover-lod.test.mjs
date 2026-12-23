@@ -100,6 +100,27 @@ test('spatial LOD agrees with per-placement hysteresis through zooms, teleports 
  }
 });
 
+test('packed selection survives release of its source, including split parts and fixed slots',()=>{
+ const a=batchFixture(2),b=batchFixture(),c=batchFixture(),d=batchFixture();
+ const records=[{center:[0,0,0],radius:1,category:'vegetation',cover:false,levels:[
+  [{batch:a,index:1,triangles:100},{batch:b,index:0,triangles:30}],
+  [{batch:c,index:0,triangles:20}],[{batch:d,index:0,triangles:7}],
+ ]}];
+ const lod=createDistanceLod(records,140,false);
+ records[0].levels.length=0;
+ records.length=0;
+ const view={position:[0,0,3000],height:900,fov:45,force:true};
+ lod.update(view);
+ assert.equal(lod.snapshot().eligiblePlacements,1);
+ assert.equal(lod.snapshot().selectedTriangles,17);
+ assert.deepEqual([a.visible,b.visible,c.visible,d.visible],[true,false,false,true]);
+ assert.deepEqual(a.items.map(item=>item._worldVisible),[1,0]);
+ lod.update({...view,full:true});
+ assert.equal(lod.snapshot().selectedTriangles,140);
+ assert.deepEqual([a.visible,b.visible,c.visible,d.visible],[true,true,false,false]);
+ assert.deepEqual(a.items.map(item=>item._worldVisible),[1,1]);
+});
+
 test('moving at overview skips stable cells and reactivates them at close range',()=>{
  const records=Array.from({length:200},(_,i)=>({category:'trees',cover:false,center:[i*10,0,0],radius:1,levels:[[],[],[]]}));
  const lod=createDistanceLod(records,0);
