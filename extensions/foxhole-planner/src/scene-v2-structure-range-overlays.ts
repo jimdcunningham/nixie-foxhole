@@ -126,10 +126,15 @@ export function renderFoxholeStructureRangeOverlays(asset: FoxholeSceneV2AssetMe
         }
     }
     for (const [index, range] of ranges.entries()) {
+        // BPMountDynamicData exposes the gunner's 40 m direct range. The 950-70b
+        // flak shell has a separate published planning range (wiki.gg/wiki/Zeal
+        // and /wiki/Leary_bolas). Preserve the raw mount for envelope inspection.
+        const flak = range.type === 'killboxAA' && /^EmplacedAA[CW]$/i.test(asset.codeName);
+        const overlay = flak ? { type: range.type, max: 200, codeName: 'Flak' } : range;
         if (!isFoxholeStructureRangeVisible(range, settings, true, asset.isVehicle === true)) {
             continue;
         }
-        const node = renderFoxholeStructureRange(range, `structure-range-${index}`, resolveFoxholeNightVisionRadius(asset, range, id => settings[id]));
+        const node = renderFoxholeStructureRange(overlay, `structure-range-${index}`, resolveFoxholeNightVisionRadius(asset, overlay, id => settings[id]));
         if (node) {
             // Keep ordinary 2D artwork, but never draw its unoccluded fill over the spatial cross-section.
             node.presentation = { contractVersion: 1, groundOverlay: !projected.has(index) };
