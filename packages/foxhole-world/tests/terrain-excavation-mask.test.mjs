@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Material3D,Container3D,MaterialSystemGpu} from '@pixi/3d';
+import {RenderPassBit,Material3D,Container3D,MaterialSystemGpu} from '@pixi/3d';
 import {Texture,BindGroup} from 'pixi.js';
-import {vegetationCutouts,buildExcavationGrid,excavationGridContains,createTerrainExcavationMask} from '../authoring/terrain-excavation-mask.mjs';
+import {vegetationSlots} from '../authoring/vegetation-slots.mjs';
+import {buildExcavationGrid,excavationGridContains,createTerrainExcavationMask} from '../authoring/terrain-excavation-mask.mjs';
 import {packedWeatherSurfaceBit,packWeatherSurfacePixels} from '../authoring/weather-surface.mjs';
 import {createRoadTransitions} from '../authoring/road-transitions.mjs';
 import {compileNativeTerrainShader,nativeTerrainGlobalGroup} from '../authoring/native-terrain-bindings.mjs';
@@ -143,17 +144,35 @@ test('native terrain reuses only lighting bindings without mutating the shared m
 });
 
 test('plants follow streamed, moved and overlapping excavations across detail levels',()=>{
- const mask=createTerrainExcavationMask(),plants=vegetationCutouts(slot=>{slot.updated=true;});
- const near={},far={},outside={};
- const root=x=>[...Array(12),x,0,0];
- plants.add(near,root(0));plants.add(outside,root(3));
- mask.set([prism(),prism(1)],100);plants.update(mask);
- plants.add(far,root(0));
- assert.ok(near.excavated&&far.excavated);
- mask.set([prism()],100);plants.update(mask);
- assert.ok(near.excavated&&far.excavated&&!outside.excavated);
- mask.set([prism(3)],100);plants.update(mask);
- assert.ok(!near.excavated&&!far.excavated&&outside.excavated);
- mask.set([],100);plants.update(mask);assert.equal(outside.excavated,false);
+ const mask=createTerrainExcavationMask(),hidden=new Set();
+ const plants=vegetationSlots({visible:actor=>!hidden.has(actor)});
+ const passes=RenderPassBit.OPAQUE|RenderPassBit.SHADOW;
+ function batch(size){
+  const draws=new Uint32Array(size),invalidated=[];
+  return {draws,invalidated,table:plants.create({setPassesAt(i,v){draws[i]=v;},invalidate(i){invalidated.push(i);}},size)};
+ }
+ function add(b,i,x,actor){
+  const root=[...Array(12),x,0,0];
+  plants.add(b.table,i,{row:{actor,matrix:root},matrix:{elements:root}},passes);
+ }
+ const base=batch(4097);
+ for(let i=0;i<4096;i++)add(base,i,3.5,'outside');
+ add(base,4096,0,'plant');
+ mask.set([prism(),prism(1)],100);plants.setExcavations(mask);
+ const far=batch(1);
+ add(far,0,0,'plant');
+ assert.equal(base.draws[4096],0);assert.equal(far.draws[0],0);
+ mask.set([prism()],100);plants.setExcavations(mask);
+ assert.equal(base.draws[4096],0);assert.equal(far.draws[0],0);assert.equal(base.draws[0],passes);
+ mask.set([prism(3)],100);plants.setExcavations(mask);
+ assert.equal(base.draws[4096],passes);assert.equal(far.draws[0],passes);assert.equal(base.draws[0],0);
+ assert.deepEqual(base.invalidated,[4096]);assert.deepEqual(far.invalidated,[0]);
+ plants.update({position:[0,500,0]});
+ mask.set([],100);plants.setExcavations(mask);
+ assert.ok(base.draws.every(p=>p===RenderPassBit.OPAQUE));
+ hidden.add('plant');plants.refresh();plants.update({position:[0,0,0]});
+ assert.equal(base.draws[4096],0);assert.equal(far.draws[0],0);assert.equal(base.draws[0],passes);
+ hidden.clear();plants.refresh(false);assert.equal(far.draws[0],RenderPassBit.OPAQUE);
+ plants.refresh(true);assert.equal(far.draws[0],passes);
  mask.destroy();
 });

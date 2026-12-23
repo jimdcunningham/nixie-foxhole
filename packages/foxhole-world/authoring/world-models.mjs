@@ -1,7 +1,7 @@
 import {createOverviewGeometry} from './overview-geometry.mjs';
 import {worldPlacementMatrix} from './world-placement.mjs';
 import {bakeComponentOverrides} from './component-overrides.mjs';
-import {vegetationCutouts} from './terrain-excavation-mask.mjs';
+import {vegetationSlots} from './vegetation-slots.mjs';
 import {setBatchPasses} from '../runtime/batch-passes.mjs';
 import {factionFlagPassMask} from './surface-decal-pass.mjs';
 import {catalogStructureOwner,catalogFactionFlag} from './catalog-faction-flags.mjs';
@@ -21,7 +21,6 @@ import {modelMaterialNames} from '../runtime/model-material-names.mjs';
 import {applyCoastalRockRoughness} from '../runtime/coastal-rock-roughness.mjs';
 import {BridgeRoadSeams} from './bridge-road-seams.mjs';
 import{eligibleNightPrototype,emitterShapes,placeEmitter}from'./night-light-policy.mjs';
-import {decorativeVisibility} from './decorative-visibility.mjs';
 import {createFoliageLod} from './foliage-lod.mjs';
 import{createDistanceLod,setLodSlotVisible}from'./distance-lod.mjs';
 import{uploadLodVisibility}from'./lod-visibility-upload.mjs';
@@ -72,22 +71,20 @@ export async function loadWorldModels({region,json,status,root,solidMap=false,fl
   for(const m of p.materials||[])if(m.masked&&m.diffuse&&!foliageAlphaSources.has(m.diffuse))foliageAlphaSources.set(m.diffuse,{prototype:p,name:m.name});
  }
  const actorVisibility=sharedActorVisibility||createWorldActorVisibility({region,prototypes:(visibilityData||data).prototypes}),actorSlots=[];
- const applyVisibility=s=>{
-  const mask=s.shadowCell?.active===false?s.mask&~RenderPassBit.SHADOW:s.mask;
-  const passes=!s.excavated&&actorVisibility.visible(s.actor)&&!s.flag?mask:0;
-  // Slots first published far away have never prepared a shadow material.
-  // Refresh the descriptor when the pass is added, including after a cutout.
-  if(s.shadowCell&&(passes&RenderPassBit.SHADOW)&&!(s.passes&RenderPassBit.SHADOW)&&s.passes!==undefined){
-   s.batch.invalidate(s.index);
-  }
-  if(s.shadowCell)s.passes=passes;
-  setBatchPasses(s.batch,s.index,passes);
- };
- const decoration=decorativeVisibility(applyVisibility);
- const vegetation=vegetationCutouts(applyVisibility);
+ const applyVisibility=s=>setBatchPasses(s.batch,s.index,actorVisibility.visible(s.actor)&&!s.flag?s.mask:0);
+ const vegetation=vegetationSlots(actorVisibility);
  let appliedVisibilityRevision=-1;
  const counts={prototypes:0,resources:0,placements:0,parts:0,inside:0,crossing:0,outside:0,triangles:0,minY:Infinity,maxY:-Infinity,byCategory:{},failed:[],flagBuildings:0,riverPlacementsInWaterPass:0,waterStencilPlacements:0,hiddenLightEffectParts:0,lodResources:0,lodParts:0,lodFailures:[],lodMaterialFallbacks:[]},bridgeRoadSeams=new BridgeRoadSeams(),sources=[],owned=[],batches=[],flagSlots=[],sites=[],partsCache=new Map(),lodCache=new Map(),lodRecords=[],clearanceBatches=[],mirroredGeometry=createMirroredGeometryCache(),pooledGeometry=new Set(),geometryLeases=[],windLeases=[],nightMaterials=new Map(),emitters=[];const pendingSlots=new Map();let next=0,done=0,lastStatus=0,disposed=false;
- async function addBatch(slots,category,label,level=0){return publishBatch(()=>{const batch=new BatchedMesh3D({size:slots.length,cull:'gpu',label});batch.lodOnly=level>0;if(progressive&&level>0)batch.visible=level===2&&!foliage;const dirty=new Map();for(let i=0;i<slots.length;i++){const s=slots[i],mask=(s.material._passBit===RenderPassBit.BLENDED_REFRACTION?RenderPassBit.BLENDED_REFRACTION:(s.material.alphaMode==='blend'?RenderPassBit.TRANSPARENT:RenderPassBit.OPAQUE)|(!s.material._extraBits?.some(bit=>bit.name.startsWith('foxholeNativeFireStatic'))&&(!isVegetationLayer(category)||vegetationShadows)?RenderPassBit.SHADOW:0));batch.setGeometryAt(i,s.geometry);batch.setMaterialAt(i,s.material);batch.setMatrixAt(i,s.matrix);batch.items[i].receiveShadow=true;const slot={batch,index:i,actor:s.row?.actor,flag:s.flag,category,mask};actorSlots.push(slot);if(category==='vegetation'&&s.row?.matrix){vegetation.add(slot,s.row.matrix);decoration.add(slot,s.matrix.elements);}applyVisibility(slot);if(s.record){s.record.levels[level].push({batch,index:i,triangles:s.geometry.indexBuffer.data.length/3});if(progressive){const near=priorityPosition&&Math.hypot(...s.record.center.map((value,i)=>value-priorityPosition[i]))-s.record.radius<180;setLodSlotVisible(batch,i,level===(near?0:2),dirty);}}if(s.flag)flagSlots.push({batch,index:i,source:s.material,name:s.flagName,key:s.key,matrix:s.row.matrix,actor:s.row.actor,team:teamAt(s.row.matrix[12],s.row.matrix[14])});}for(const [changed,[min,max,rows]]of dirty){uploadLodVisibility(changed.batch.storeBuffer,min,max,rows);changed.batch._visibilityDirtyId++;}if(category==='vegetation')decoration.addBatch(batch,slots);
+ async function addBatch(slots,category,label,level=0){return publishBatch(()=>{const batch=new BatchedMesh3D({size:slots.length,cull:'gpu',label});batch.lodOnly=level>0;if(progressive&&level>0)batch.visible=level===2&&!foliage;
+  const plants=category==='vegetation'?vegetation.create(batch,slots.length):null;
+  const dirty=new Map();for(let i=0;i<slots.length;i++){const s=slots[i],mask=(s.material._passBit===RenderPassBit.BLENDED_REFRACTION?RenderPassBit.BLENDED_REFRACTION:(s.material.alphaMode==='blend'?RenderPassBit.TRANSPARENT:RenderPassBit.OPAQUE)|(!s.material._extraBits?.some(bit=>bit.name.startsWith('foxholeNativeFireStatic'))&&(!isVegetationLayer(category)||vegetationShadows)?RenderPassBit.SHADOW:0));batch.setGeometryAt(i,s.geometry);batch.setMaterialAt(i,s.material);batch.setMatrixAt(i,s.matrix);batch.items[i].receiveShadow=true;
+   if(plants)vegetation.add(plants,i,s,mask);
+   else{
+    const slot={batch,index:i,actor:s.row?.actor,flag:s.flag,category,mask};
+    actorSlots.push(slot);
+    applyVisibility(slot);
+   }
+   if(s.record){s.record.levels[level].push({batch,index:i,triangles:s.geometry.indexBuffer.data.length/3});if(progressive){const near=priorityPosition&&Math.hypot(...s.record.center.map((value,i)=>value-priorityPosition[i]))-s.record.radius<180;setLodSlotVisible(batch,i,level===(near?0:2),dirty);}}if(s.flag)flagSlots.push({batch,index:i,source:s.material,name:s.flagName,key:s.key,matrix:s.row.matrix,actor:s.row.actor,team:teamAt(s.row.matrix[12],s.row.matrix[14])});}for(const [changed,[min,max,rows]]of dirty){uploadLodVisibility(changed.batch.storeBuffer,min,max,rows);changed.batch._visibilityDirtyId++;}if(plants)vegetation.addBatch(batch,slots);
   layers[category]?.addChild(batch);batches.push(batch);if(level===0)clearanceBatches.push(batch);return batch;});}
  const solidMaterials=new Map();
  function solidMaterial(prototype){
@@ -238,8 +235,8 @@ export async function loadWorldModels({region,json,status,root,solidMap=false,fl
  }
  const selected=p=>(!categories||categories.includes(p.kind==='building'?'building':p.category))&&(!bridgesOnly||/bridge/i.test(p.name)&&!/proxy|collision|switch/i.test(p.name));
  const catalogPlacements=bridgesOnly?[]:catalogWorldPlacements(data,catalog).filter(p=>!categories||categories.includes(p.category));for(const p of catalogPlacements)if(p.kind==='fixed')sites.push({name:p.type,matrix:p.matrix});counts.catalogPlacements=catalogPlacements.length;
- function setWarState(state){actorVisibility.setWarState(state);if(appliedVisibilityRevision===actorVisibility.revision)return false;appliedVisibilityRevision=actorVisibility.revision;for(const s of actorSlots)applyVisibility(s);for(const s of flagSlots)s.team=catalogStructureOwner({matrix:s.matrix},state)||'NONE';if(flagSlots.length)void flags().catch(error=>{if(!disposed)counts.failed.push({name:'Faction flags',error:String(error)});});counts.warLayout={...actorVisibility.summary};return true;}function setVegetationShadows(enabled){if(vegetationShadows===enabled)return;vegetationShadows=enabled;for(const s of actorSlots)if(isVegetationLayer(s.category)){s.mask=enabled?s.mask|RenderPassBit.SHADOW:s.mask&~RenderPassBit.SHADOW;applyVisibility(s);}}
- const result={updateDecorativeVisibility:decoration.update,setExcavations:vegetation.update,foliageLod:foliage,setVegetationShadows,setWarState,actorVisible:actorVisibility.visible,catalogPlacements,resourceFieldPlacements:resourceFieldPlacements(data),cranePlacements:craneSpawnPlacements({prototypes:data.prototypes.filter(p=>selected(p)&&!catalogBindingFor(p,catalog))}),lodRecords,bridgeRoadSeams,layers,counts,sites,flags,owned,sources,batches,clearanceBatches,lod:null,night:{materials:nightMaterials,emitters},dispose(){if(disposed)return;disposed=true;for(const layer of Object.values(layers))layer.removeFromParent();for(const b of batches)b.destroy();mirroredGeometry.destroy();overview.dispose();for(const g of owned)if(!pooledGeometry.has(g))g.destroy(true);for(const lease of geometryLeases)lease.release();for(const layer of Object.values(layers))layer.destroy({children:false});for(const m of variants.values())m.destroy();for(const m of solidMaterials.values())m.destroy();for(const lease of windLeases)lease.release();}};
+ function setWarState(state){actorVisibility.setWarState(state);if(appliedVisibilityRevision===actorVisibility.revision)return false;appliedVisibilityRevision=actorVisibility.revision;for(const s of actorSlots)applyVisibility(s);vegetation.refresh();for(const s of flagSlots)s.team=catalogStructureOwner({matrix:s.matrix},state)||'NONE';if(flagSlots.length)void flags().catch(error=>{if(!disposed)counts.failed.push({name:'Faction flags',error:String(error)});});counts.warLayout={...actorVisibility.summary};return true;}function setVegetationShadows(enabled){if(vegetationShadows===enabled)return;vegetationShadows=enabled;vegetation.refresh(enabled);for(const s of actorSlots)if(isVegetationLayer(s.category)){s.mask=enabled?s.mask|RenderPassBit.SHADOW:s.mask&~RenderPassBit.SHADOW;applyVisibility(s);}}
+ const result={updateDecorativeVisibility:vegetation.update,setExcavations:vegetation.setExcavations,foliageLod:foliage,setVegetationShadows,setWarState,actorVisible:actorVisibility.visible,catalogPlacements,resourceFieldPlacements:resourceFieldPlacements(data),cranePlacements:craneSpawnPlacements({prototypes:data.prototypes.filter(p=>selected(p)&&!catalogBindingFor(p,catalog))}),lodRecords,bridgeRoadSeams,layers,counts,sites,flags,owned,sources,batches,clearanceBatches,lod:null,night:{materials:nightMaterials,emitters},dispose(){if(disposed)return;disposed=true;for(const layer of Object.values(layers))layer.removeFromParent();for(const b of batches)b.destroy();mirroredGeometry.destroy();overview.dispose();for(const g of owned)if(!pooledGeometry.has(g))g.destroy(true);for(const lease of geometryLeases)lease.release();for(const layer of Object.values(layers))layer.destroy({children:false});for(const m of variants.values())m.destroy();for(const m of solidMaterials.values())m.destroy();for(const lease of windLeases)lease.release();}};
  if(!sharedActorVisibility)actorVisibility.setWarState(null);onLayout(result);const chosen=data.prototypes.filter(selected).map(p=>filterVegetationPlacements(p,vegetationDensity)).filter(p=>p.placements.length),ordered=progressive?prioritizeRegionPrototypes(chosen,priorityPosition):chosen;
  async function worker(){while(next<ordered.length&&!signal?.aborted){const p=ordered[next++];try{if(catalogBindingFor(p,catalog)){done++;continue;}if(catalogResourceFields&&isResourceFieldPrototype(p)){done++;continue;}if(/\/(?:Back|Front)SwitchMesh$/.test(p.name)){done++;continue;}
   // The dedicated water pass already renders the visible native river. Its

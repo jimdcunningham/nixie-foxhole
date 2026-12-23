@@ -73,7 +73,7 @@ export function decorativeVisibility(applyVisibility){
    cells.set(key,cell);
   }
   cell.slots.push(slot);
-  slot.shadowCell=cell;
+  return cell.active;
  }
  function update(view){
   if(!cells.size)return;
@@ -88,7 +88,7 @@ export function decorativeVisibility(applyVisibility){
    const next=active(cell);
    if(next===cell.active)continue;
    cell.active=next;
-   for(const slot of cell.slots)applyVisibility(slot);
+   for(const slot of cell.slots)applyVisibility(slot,next);
   }
  }
  return {add,addBatch,update};

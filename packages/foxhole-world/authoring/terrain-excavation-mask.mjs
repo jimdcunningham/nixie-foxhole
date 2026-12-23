@@ -74,18 +74,14 @@ export function vegetationCutouts(apply){
    const key=Math.floor((x-GRID[0])/GRID[2])+','+Math.floor((z-GRID[1])/GRID[2]);
    let cell=cells.get(key);
    if(!cell)cells.set(key,cell={x,z,slots:[],occupied:false});
-   slot.root=[x,matrix[13],z];
    cell.slots.push(slot);
-   if(mask?.occupied(x,z)){cell.occupied=true;slot.excavated=mask.contains(slot.root);}
+   if(mask?.occupied(x,z)){cell.occupied=true;return mask;}
   },
   update(next){
    mask=next;
    for(const cell of cells.values()){
     const active=mask.occupied(cell.x,cell.z);
-    if(active||cell.occupied)for(const slot of cell.slots){
-     const hidden=active&&mask.contains(slot.root);
-     if(hidden!==!!slot.excavated){slot.excavated=hidden;apply(slot);}
-    }
+    if(active||cell.occupied)for(const slot of cell.slots)apply(slot,active?mask:null);
     cell.occupied=active;
    }
   }
