@@ -1,3 +1,5 @@
+import treeProfiles from '../runtime/tree-collision.json' with {type:'json'};
+import obstacleProfiles from '../runtime/obstacle-collision.json' with {type:'json'};
 // Classify native meshes consistently even when a blueprint exports them as props.
 export const worldModelLayers=['building','structures','rocks','trees','vegetation','infrastructure'];
 export const isVegetationLayer=category=>category==='trees'||category==='vegetation';
@@ -18,8 +20,13 @@ const rockMeshes=/^(?:(?:UnderWater)?Rock(?!et)|ShorelineRocks|SnowRocks(?:[0-9_
 export function worldModelLayer(prototype){
  if(prototype.kind==='building')return 'building';
  const mesh=(prototype.path||prototype.name||'').split('/').at(-1).split('.')[0];
+ // Extracted trunks and stumps must stay visible even without decorative
+ // foliage. The tree placement index uses this same layer boundary.
+ const path=prototype.path?.split('.')[0];
+ if(treeProfiles[path])return 'trees';
  if(prototype.category==='rocks'||rockMeshes.test(mesh))return 'rocks';
  if(/^(?:DeadTree|FallenTree|Tree(?:Trunk|Stump|_|[0-9]|$)|Stump|Birch|SilverBirch|Pine|Fir(?:[0-9]|Snow|Dead|$)|(?:Aspen|Olive|Cypress)Tree(?!Bush)|PoplarTree|BeechTree|OakTree|Willow)/i.test(mesh))return 'trees';
+ if(prototype.category==='vegetation'&&(obstacleProfiles[path]||prototype.catalogBinding?.kind==='fixed'))return 'structures';
  if(prototype.category==='vegetation'||/\/Foliage\//i.test(prototype.path||''))return 'vegetation';
  if(prototype.category==='structures'){
   const owner=(prototype.name||'').split('/')[0];

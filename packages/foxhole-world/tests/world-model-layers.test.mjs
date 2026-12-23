@@ -138,3 +138,16 @@ test('ice formations share immutable normalization, streaming partitions and eff
  assert.deepEqual(modelCells(data,'structures').flatMap(c=>c.data.prototypes.map(p=>p.name)),[prop.name]);
  assert.equal(effectOwnerLayer({actor:ice.name,system:'fixture'},{worldData:data}),'rocks');
 });
+
+import treeProfiles from '../runtime/tree-collision.json' with {type:'json'};
+import obstacleProfiles from '../runtime/obstacle-collision.json' with {type:'json'};
+import {treeBlockers} from '../runtime/tree-blockers.mjs';
+
+test('native placement blockers stay out of decorative nature even with foliage source tags',()=>{
+ for(const path of Object.keys(treeProfiles))assert.equal(worldModelLayer(proto('plant','vegetation',path+'.uasset')),'trees',path);
+ for(const path of Object.keys(obstacleProfiles))assert.notEqual(worldModelLayer(proto('plant','vegetation',path+'.uasset')),'vegetation',path);
+ const path='War/Content/Meshes/Environment/Foliage/FirBunch01';
+ const data=normalizeWorldModelLayers({prototypes:[proto('fir','vegetation',path+'.uasset')]});
+ const [x,y]=treeProfiles[path][0],cx=10+x/100,cy=-10-y/100;
+ assert.ok(treeBlockers(data,{x:0,y:0,scale:1})([{x:cx-.01,y:cy-.01},{x:cx+.01,y:cy-.01},{x:cx,y:cy+.01}]));
+});
