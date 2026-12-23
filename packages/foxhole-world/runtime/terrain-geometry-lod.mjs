@@ -19,7 +19,7 @@ export async function buildTerrainLod(meta,source,step,{signal,yieldWork=yieldTa
  for(const c of meta.components){
   if(!Number.isInteger(c.size)||c.size<2||c.offset<0||(c.offset+c.size*c.size)*3>source.length)throw Error('Invalid terrain component');
   packedPositions&&=c.offset===vertices;
-  const n=axisFor(c.size,step).length;vertices+=n*n+(step>1?8*n:0);triangles+=2*(n-1)**2+(step>1?8*(n-1):0);
+  const n=Math.ceil((c.size-1)/step)+1;vertices+=n*n+(step>1?8*n:0);triangles+=2*(n-1)**2+(step>1?8*(n-1):0);
  }
  // In source order, the full-detail render geometry and height sampler can
  // read the same positions. Reordered chunks and meshes with skirts copy.
@@ -32,18 +32,35 @@ export async function buildTerrainLod(meta,source,step,{signal,yieldWork=yieldTa
   ?new Uint16Array(Math.min(meta.components.length,Math.floor(65536/(firstSize*firstSize)))*6*(firstSize-1)**2)
   :new Uint32Array(triangles*3);
  const positions=packedPositions?source:new Float32Array(vertices*3),normals=new Float32Array(vertices*3);let vo=0,io=0,slice=performance.now();
+ let axis=[],lastSize;
  for(const c of meta.components){
-  signal?.throwIfAborted();const axis=axisFor(c.size,step),n=axis.length,base=vo;
-  const at=(x,y,k)=>source[(c.offset+y*c.size+x)*3+k];
-  for(const y of axis)for(const x of axis){
-   const p=vo++*3;if(!packedPositions)for(let k=0;k<3;k++)positions[p+k]=at(x,y,k);
-   const x0=Math.max(0,x-1),x1=Math.min(c.size-1,x+1),y0=Math.max(0,y-1),y1=Math.min(c.size-1,y+1);
-   const ux=at(x1,y,0)-at(x0,y,0),uy=at(x1,y,1)-at(x0,y,1),uz=at(x1,y,2)-at(x0,y,2),vx=at(x,y1,0)-at(x,y0,0),vy=at(x,y1,1)-at(x,y0,1),vz=at(x,y1,2)-at(x,y0,2);
-   const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;let len=Math.hypot(nx,ny,nz);if(ny<0)len=-len;normals[p]=len?nx/len:0;normals[p+1]=len?ny/len:1;normals[p+2]=len?nz/len:0;
+  signal?.throwIfAborted();
+  const size=c.size,rowStride=3*size,base=vo;
+  if(size!==lastSize){axis=axisFor(size,step);lastSize=size;}
+  const n=axis.length;
+  // Neighbours are always one native sample away, even on decimated grids.
+  // Compute offsets once rather than indexing the component for every scalar.
+  for(let j=0;j<n;j++){
+   const y=axis[j],row=c.offset*3+y*rowStride;
+   const previous=y===0?0:rowStride,next=y===size-1?0:rowStride;
+   for(let i=0;i<n;i++){
+    const x=axis[i],src=row+x*3,p=vo++*3;
+    if(!packedPositions){
+     positions[p]=source[src];positions[p+1]=source[src+1];positions[p+2]=source[src+2];
+    }
+    const x0=x===0?src:src-3,x1=x===size-1?src:src+3,y0=src-previous,y1=src+next;
+    const ux=source[x1]-source[x0],uy=source[x1+1]-source[x0+1],uz=source[x1+2]-source[x0+2];
+    const vx=source[y1]-source[y0],vy=source[y1+1]-source[y0+1],vz=source[y1+2]-source[y0+2];
+    const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+    let len=Math.sqrt(nx*nx+ny*ny+nz*nz);
+    if(ny<0)len=-len;
+    normals[p]=len?nx/len:0;normals[p+1]=len?ny/len:1;normals[p+2]=len?nz/len:0;
+   }
   }
   onComponent?.(positions,base,n);
   if(io<indices.length)for(let y=0;y<n-1;y++)for(let x=0;x<n-1;x++){const a=base+y*n+x,b=a+1,d=a+n,e=d+1;indices[io++]=a;indices[io++]=b;indices[io++]=d;indices[io++]=b;indices[io++]=e;indices[io++]=d;}
   if(step>1){
+   const at=(x,y,k)=>source[(c.offset+y*size+x)*3+k];
    const cell=Math.max(Math.hypot(at(c.size-1,0,0)-at(0,0,0),at(c.size-1,0,2)-at(0,0,2)),Math.hypot(at(0,c.size-1,0)-at(0,0,0),at(0,c.size-1,2)-at(0,0,2)))/(c.size-1),depth=Math.max(8,2*step*cell);
    const edges=[axis.map((_,i)=>base+i),axis.map((_,i)=>base+i*n+n-1),axis.map((_,i)=>base+(n-1)*n+n-1-i),axis.map((_,i)=>base+(n-1-i)*n)];
    for(const edge of edges){const start=vo;for(const id of edge){const from=id*3,top=vo++*3,bottom=vo++*3;for(let k=0;k<3;k++){positions[top+k]=positions[bottom+k]=positions[from+k];normals[top+k]=normals[bottom+k]=normals[from+k];}positions[bottom+1]-=depth;}for(let i=0;i<n-1;i++){const a=start+i*2;indices[io++]=a;indices[io++]=a+1;indices[io++]=a+2;indices[io++]=a+2;indices[io++]=a+1;indices[io++]=a+3;}}
