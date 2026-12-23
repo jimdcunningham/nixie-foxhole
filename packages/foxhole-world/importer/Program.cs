@@ -41,6 +41,7 @@ if(args[1]=="flags"){
 }
 if(args.Length>3&&args[3]=="decal-inventory")CUE4Parse.UE4.Assets.Exports.PropertyUtil.SearchPropertyInTemplate=true;
 var objects = provider.LoadPackage(args[1]).GetExports().ToArray();
+if(args.Length>3&&args[3]=="stone-walls"){StoneWallProbe.Run(objects,args[2]);return;}
 if(args.Length>3&&args[3]=="bridge-approaches"){BridgeApproachProbe.Run(objects,args[2],args[0],provider);return;}
 if(args.Length>3&&args[3]=="landscape-material"){LandscapeMaterialSource.Run(provider,objects,args[2]);return;}
 if(args.Length>3&&args[3]=="decal-inventory"){DecalInventoryProbe.Run(objects,args[2]);return;}

@@ -1,3 +1,4 @@
+import {applyStoneWallOverrides} from './stone-walls.mjs';
 import {createFireStaticResolver,createFireStaticMaterial} from './fire-static.mjs';
 import {createRockSnowBlendResolver} from './rock-snow-blend.mjs';
 import {createContainedWaterResolver} from './contained-water.mjs';
@@ -285,7 +286,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
  }
  let catalogReady,worldData,effectMetadataReady,retireRoads,retireDecals;const modelMetadata=new Map();
  const modelJson=id=>{if(!/\/(?:lod-manifest|night-materials)\.json$/.test(id))return json(id);if(!modelMetadata.has(id))modelMetadata.set(id,json(id).catch(error=>{modelMetadata.delete(id);throw error;}));return modelMetadata.get(id);};
- const metadata=()=>worldData??=json(region+'/world.json').then(normalizeWorldModelLayers);
+ const metadata=()=>worldData??=json(region+'/world.json').then(applyStoneWallOverrides).then(normalizeWorldModelLayers);
  async function weather(taskSignal){
   const entries=Object.entries({weatherSnow:'snow',weatherBump:'normal',weatherMask:'mask',weatherNoise:'noise'}),loaded=new Array(entries.length);let next=0,failed=false;
   // Limit concurrent image decoding, and drain both workers before cleanup on error.

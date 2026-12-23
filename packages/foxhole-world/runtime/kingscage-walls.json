@@ -1,0 +1,3808 @@
+{
+  "CoverFullStoneWall2ab3_2": {
+    "CoverFullStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        0.40000263,
+        0,
+        2.3961068E-06
+      ],
+      "basis": [
+        -0.0731549,
+        -0.0034696984,
+        0.9973145,
+        0,
+        2.9802322E-08,
+        0.999994,
+        0.0034790225,
+        0,
+        -0.99732065,
+        0.00025454178,
+        -0.07315446,
+        0
+      ]
+    },
+    "StaticMesh2": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        0.10736546,
+        -0.01387909,
+        3.9892592
+      ],
+      "basis": [
+        -0.17917344,
+        -0.003469699,
+        0.9838114,
+        0,
+        -0.00037126243,
+        0.9999939,
+        0.0034592152,
+        0,
+        -0.98381746,
+        0.00025454443,
+        -0.17917347,
+        0
+      ]
+    }
+  },
+  "CoverFullStoneWall2ad_2": {
+    "CoverFullStoneWall2": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh5": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh6": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        25.500006,
+        0,
+        -6.1035155E-07
+      ],
+      "basis": [
+        0.9890785,
+        0,
+        -0.14738365,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.14738274,
+        0,
+        0.9890794,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh7",
+      "location": [
+        4.7999988,
+        -0.5,
+        7.2479247E-06
+      ],
+      "basis": [
+        0.99829245,
+        0,
+        -0.058415934,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.05841589,
+        0,
+        0.99829227,
+        0
+      ]
+    }
+  },
+  "CoverFullStoneWall2ad18_41": {
+    "CoverFullStoneWall2": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": [
+        0.996819,
+        0.07969847,
+        0,
+        0,
+        -0.07969847,
+        0.996819,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ]
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        16.973047,
+        1.1774482,
+        -0
+      ],
+      "basis": [
+        0.99819374,
+        0.060053945,
+        0,
+        0,
+        -0.06005478,
+        0.99819505,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ]
+    },
+    "StaticMesh5": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh6": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        25.457344,
+        1.6879102,
+        -0
+      ],
+      "basis": [
+        0.99819565,
+        0.060053825,
+        0,
+        0,
+        -0.06005478,
+        0.99819505,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverFullStoneWall2ad19_54": {
+    "CoverFullStoneWall2": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        8.499989,
+        0.5,
+        1.3427734E-05
+      ],
+      "basis": [
+        0.98480797,
+        0,
+        0.17364945,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.17364883,
+        0,
+        0.98480755,
+        0
+      ]
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        16.870918,
+        0.5,
+        1.476073
+      ],
+      "basis": [
+        0.9659252,
+        0,
+        -0.25881886,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.25881767,
+        0,
+        0.96592593,
+        0
+      ]
+    },
+    "StaticMesh5": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh6": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        25.081396,
+        0.5,
+        -0.7240039
+      ],
+      "basis": [
+        0.81915283,
+        0,
+        -0.57357585,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.5735779,
+        0,
+        0.8191525,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverFullStoneWall2ad2_6": {
+    "CoverFullStoneWall2": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh5": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh6": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        25.499998,
+        0.5,
+        7.3242186E-06
+      ],
+      "basis": [
+        0.96003914,
+        0,
+        0.27986702,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.27986908,
+        0,
+        0.9600387,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh7",
+      "location": [
+        4.7999954,
+        -0.5,
+        -2.2888185E-06
+      ],
+      "basis": [
+        0.9843211,
+        0,
+        0.1763873,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.17638731,
+        0,
+        0.9843208,
+        0
+      ]
+    }
+  },
+  "CoverFullStoneWall2ad3_9": {
+    "CoverFullStoneWall2": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        8.499997,
+        0.4999992,
+        -0
+      ],
+      "basis": [
+        0.99619484,
+        -0.08715573,
+        0,
+        0,
+        0.087156296,
+        0.9961947,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ]
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        17.000025,
+        -0.32765743,
+        -0
+      ],
+      "basis": [
+        0.999218,
+        0.039551646,
+        0,
+        0,
+        -0.03955269,
+        0.9992175,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ]
+    },
+    "StaticMesh5": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh6": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        25.49999,
+        0.052584007,
+        -0
+      ],
+      "basis": [
+        0.9986572,
+        0.051809944,
+        0,
+        0,
+        -0.05180931,
+        0.99865705,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverFullStoneWall2ad33": {
+    "CoverFullStoneWall2": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        17,
+        0.5,
+        -3.4179688E-05
+      ],
+      "basis": [
+        0.99806976,
+        0,
+        -0.062108908,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.062108994,
+        0,
+        0.99806935,
+        0
+      ]
+    },
+    "StaticMesh5": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh6": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        25.483637,
+        0.5,
+        -0.52797365
+      ],
+      "basis": [
+        0.9877262,
+        0,
+        -0.15620184,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.15620232,
+        0,
+        0.98772514,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverFullStoneWall2ad34": {
+    "CoverFullStoneWall2": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        8.499984,
+        0.5,
+        2.456665E-05
+      ],
+      "basis": [
+        0.9500494,
+        -0.06100765,
+        0.3060775,
+        0,
+        0.06408405,
+        0.9979445,
+        -3.513098E-06,
+        0,
+        -0.30544853,
+        0.019618094,
+        0.95200664,
+        0
+      ]
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        16.575554,
+        -0.018652344,
+        2.6015313
+      ],
+      "basis": [
+        0.90695,
+        -0.058239736,
+        0.41719246,
+        0,
+        0.06408501,
+        0.9979444,
+        -6.198883E-06,
+        0,
+        -0.41633606,
+        0.026742011,
+        0.90881824,
+        0
+      ]
+    },
+    "StaticMesh5": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh6": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        24.284405,
+        -0.51375735,
+        6.147937
+      ],
+      "basis": [
+        0.7792225,
+        -0.050036848,
+        0.6247449,
+        0,
+        0.064086914,
+        0.9979443,
+        -7.6293945E-06,
+        0,
+        -0.62346077,
+        0.040044665,
+        0.78082895,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverFullStoneWall2ad4_12": {
+    "CoverFullStoneWall2": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        8.5,
+        0.4999996,
+        2.4414062E-06
+      ],
+      "basis": [
+        0.99794483,
+        -0.06407538,
+        -2.5537383E-06,
+        0,
+        0.06407547,
+        0.99794495,
+        -2.7254555E-07,
+        0,
+        2.861023E-06,
+        1.1920929E-07,
+        0.99999994,
+        0
+      ]
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        17.000008,
+        -0.011844291,
+        -5.3710937E-05
+      ],
+      "basis": [
+        0.9884052,
+        -0.15183239,
+        -2.7780516E-06,
+        0,
+        0.15183258,
+        0.9884062,
+        -5.3968324E-07,
+        0,
+        1.9073486E-06,
+        1.1175871E-07,
+        1,
+        0
+      ]
+    },
+    "StaticMesh5": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh6": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        25.500072,
+        -1.3091906,
+        1.2207031E-05
+      ],
+      "basis": [
+        0.9872551,
+        -0.07897818,
+        -0.13817136,
+        0,
+        0.07821655,
+        0.99687636,
+        -0.010946948,
+        0,
+        0.13860512,
+        2.3841858E-07,
+        0.9903478,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh7",
+      "location": [
+        0.8280849,
+        -0.854408,
+        -9.742737E-05
+      ],
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh7",
+      "location": [
+        4.8632894,
+        -1.2988316,
+        -3.8452148E-05
+      ],
+      "basis": null
+    }
+  },
+  "CoverFullStoneWall2ad42_57": {
+    "CoverFullStoneWall2": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh5": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh6": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        25.499985,
+        0.5,
+        5.340576E-06
+      ],
+      "basis": [
+        0.9979744,
+        0,
+        0.06362427,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.063625336,
+        0,
+        0.9979739,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverFullStoneWall2ad43_60": {
+    "CoverFullStoneWall2": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        8.500027,
+        0.5,
+        1.9836425E-05
+      ],
+      "basis": [
+        0.98436546,
+        0,
+        0.17613864,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.17613888,
+        0,
+        0.9843654,
+        0
+      ]
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "StaticMesh1",
+      "location": [
+        4.800006,
+        -0.5,
+        1.2817382E-05
+      ],
+      "basis": [
+        0.97476053,
+        0,
+        0.22325578,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.22325563,
+        0,
+        0.9747599,
+        0
+      ]
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        16.629845,
+        0.5,
+        2.2936237
+      ],
+      "basis": [
+        0.8801384,
+        0,
+        0.47471738,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.4747181,
+        0,
+        0.88013816,
+        0
+      ]
+    },
+    "StaticMesh5": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh6": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        24.111113,
+        0.5,
+        6.3289113
+      ],
+      "basis": [
+        0.8002491,
+        0,
+        0.5996671,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.5996666,
+        0,
+        0.8002496,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverFullStoneWall2ad46": {
+    "CoverFullStoneWall2": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        17,
+        0.5,
+        -3.418E-05
+      ],
+      "basis": [
+        0.99806976,
+        0,
+        -0.062108897,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.062108994,
+        0,
+        0.99806935,
+        0
+      ]
+    },
+    "StaticMesh5": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh6": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        25.483637,
+        0.5,
+        -0.52797365
+      ],
+      "basis": [
+        0.9877262,
+        0,
+        -0.15620184,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.15620232,
+        0,
+        0.98772514,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverFullStoneWall2ad48": {
+    "CoverFullStoneWall2": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        17,
+        0.5,
+        -3.418E-05
+      ],
+      "basis": [
+        0.99806976,
+        0,
+        -0.062108897,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.062108994,
+        0,
+        0.99806935,
+        0
+      ]
+    },
+    "StaticMesh5": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh6": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        25.483637,
+        0.5,
+        -0.52797365
+      ],
+      "basis": [
+        0.9877262,
+        0,
+        -0.15620184,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.15620232,
+        0,
+        0.98772514,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverFullStoneWall2ad57_81": {
+    "CoverFullStoneWall2": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        8.499989,
+        0.5,
+        -1.9979477E-06
+      ],
+      "basis": [
+        0.99945545,
+        0,
+        -0.033015963,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.033016205,
+        0,
+        0.99945486,
+        0
+      ]
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        16.995424,
+        0.49960205,
+        -0.28064612
+      ],
+      "basis": [
+        0.99254036,
+        -0.06790519,
+        -0.10125095,
+        0,
+        0.068302155,
+        0.99766445,
+        0.00046139956,
+        0,
+        0.100982666,
+        -0.0073736906,
+        0.99486077,
+        0
+      ]
+    },
+    "StaticMesh5": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh6": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        25.43197,
+        -0.07764771,
+        -1.1412363
+      ],
+      "basis": [
+        0.9708843,
+        -0.034779966,
+        -0.23701525,
+        0,
+        0.035909653,
+        0.99935484,
+        0.00045633316,
+        0,
+        0.23684502,
+        -0.00895457,
+        0.97150576,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverFullStoneWall2ad9_2": {
+    "CoverFullStoneWall2": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        8.5,
+        0.5,
+        -1.1291504E-05
+      ],
+      "basis": [
+        0.9992857,
+        0,
+        0.03780362,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.03780365,
+        0,
+        0.99928516,
+        0
+      ]
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        16.993881,
+        0.5,
+        0.32126862
+      ],
+      "basis": [
+        0.989378,
+        0,
+        0.14537239,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.14537239,
+        0,
+        0.98937696,
+        0
+      ]
+    },
+    "StaticMesh5": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh6": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        25.403654,
+        0.5,
+        1.5569239
+      ],
+      "basis": [
+        0.94288635,
+        0,
+        0.3331133,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.33311272,
+        0,
+        0.9428868,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverFullStoneWall2ea2_7": {
+    "CoverFullStoneWall2a": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": [
+        -0.9771297,
+        0,
+        0.21264416,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.21264416,
+        0,
+        -0.9771297,
+        0
+      ]
+    }
+  },
+  "CoverFullStoneWall3ab10": {
+    "CoverFullStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        0.4071439,
+        -0.6932245,
+        -0.045822553
+      ],
+      "basis": [
+        0.9951144,
+        -0.09872788,
+        -1.1175871E-08,
+        0,
+        0.09872788,
+        0.99511445,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ]
+    },
+    "PillarStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        4.2264585,
+        -0.42431015,
+        -0.12814496
+      ],
+      "basis": [
+        0.9778824,
+        0.18608212,
+        0.09549253,
+        0,
+        1.1920929E-05,
+        0.45651555,
+        -0.88971543,
+        0,
+        -0.20915413,
+        0.87003845,
+        0.44641644,
+        0
+      ]
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        5.182266,
+        -0.4746515,
+        -0.000444739
+      ],
+      "basis": [
+        0.966733,
+        0.08513942,
+        0.24120457,
+        0,
+        -0.08772898,
+        0.9961443,
+        -2.1517335E-06,
+        0,
+        -0.24027443,
+        -0.021158606,
+        0.9704743,
+        0
+      ]
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        8.5614605,
+        0.6,
+        0.9606607
+      ],
+      "basis": null
+    }
+  },
+  "CoverFullStoneWall3ab11": {
+    "CoverFullStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        4.226465,
+        0.63658357,
+        -0.12766972
+      ],
+      "basis": [
+        0.97788477,
+        0,
+        0.2091456,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.20914507,
+        0,
+        0.97788453,
+        0
+      ]
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        4.800014,
+        0,
+        -5.4073334E-06
+      ],
+      "basis": [
+        0.9889765,
+        0,
+        0.14807512,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.1480751,
+        0,
+        0.9889761,
+        0
+      ]
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        8.558448,
+        0.6,
+        0.521965
+      ],
+      "basis": null
+    }
+  },
+  "CoverFullStoneWall3ab12_17": {
+    "CoverFullStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        3.8186786,
+        0,
+        -2.3193359E-05
+      ],
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        7.2068233,
+        0.6,
+        -7.3242186E-06
+      ],
+      "basis": null
+    }
+  },
+  "CoverFullStoneWall3ab13_20": {
+    "CoverFullStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        4.800003,
+        0,
+        3.0517577E-07
+      ],
+      "basis": [
+        0.9961214,
+        0,
+        0.08799423,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.087994576,
+        0,
+        0.996121,
+        0
+      ]
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        8.588805,
+        0.6,
+        0.4082946
+      ],
+      "basis": null
+    }
+  },
+  "CoverFullStoneWall3ab14": {
+    "CoverFullStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        -8.1368125E-06,
+        -7.865549,
+        -4.534002E-05
+      ],
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        4.800003,
+        0,
+        3.1E-07
+      ],
+      "basis": [
+        0.9961214,
+        0,
+        0.087994225,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.0879941,
+        0,
+        0.996121,
+        0
+      ]
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        8.588805,
+        0.6,
+        0.4082946
+      ],
+      "basis": null
+    }
+  },
+  "CoverFullStoneWall3ab8_2": {
+    "CoverFullStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        4.800012,
+        0,
+        -8.850097E-06
+      ],
+      "basis": [
+        0.9704776,
+        0,
+        0.24119146,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.24119139,
+        0,
+        0.9704775,
+        0
+      ]
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        8.510967,
+        0.6,
+        1.0661175
+      ],
+      "basis": null
+    }
+  },
+  "CoverFullStoneWall3ab9_5": {
+    "CoverFullStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        4.226465,
+        0.63658357,
+        -0.12766972
+      ],
+      "basis": [
+        0.97788477,
+        0,
+        0.2091456,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.20914507,
+        0,
+        0.97788453,
+        0
+      ]
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        4.800012,
+        0,
+        -8.85E-06
+      ],
+      "basis": [
+        0.9704776,
+        0,
+        0.24119146,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.24119139,
+        0,
+        0.9704775,
+        0
+      ]
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        8.5614605,
+        0.6,
+        0.9606607
+      ],
+      "basis": null
+    }
+  },
+  "CoverHalfStoneWall2a_2": {
+    "CoverHalfStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        4.8000045,
+        0,
+        -2.8991699E-06
+      ],
+      "basis": [
+        0.9834213,
+        0,
+        0.18133467,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.18133497,
+        0,
+        0.9834215,
+        0
+      ]
+    }
+  },
+  "CoverHalfStoneWall2a17": {
+    "CoverHalfStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        4.800008,
+        6.866455E-06,
+        -1.15966795E-05
+      ],
+      "basis": [
+        0.99867153,
+        0.051526703,
+        -3.8505004E-07,
+        0,
+        -0.051527023,
+        0.99867165,
+        -4.6043715E-07,
+        0,
+        0,
+        4.7966523E-07,
+        1,
+        0
+      ]
+    }
+  },
+  "CoverHalfStoneWall2a4_13": {
+    "CoverHalfStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        4.8000145,
+        0,
+        -1.1901855E-05
+      ],
+      "basis": [
+        0.99910784,
+        0,
+        -0.042228576,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.0422287,
+        0,
+        0.999108,
+        0
+      ]
+    }
+  },
+  "CoverHalfStoneWall2ab4_2": {
+    "CoverFullStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        4.7999897,
+        0,
+        -3.6621093E-06
+      ],
+      "basis": [
+        0.99712086,
+        0,
+        -0.07583176,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.07583237,
+        0,
+        0.99712056,
+        0
+      ]
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        0.40000293,
+        0,
+        2.784729E-06
+      ],
+      "basis": [
+        -0.07409233,
+        0,
+        0.9972514,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.9972514,
+        0,
+        -0.074092336,
+        0
+      ]
+    },
+    "StaticMesh2": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        0.10367309,
+        0,
+        3.9889953
+      ],
+      "basis": [
+        -0.14636482,
+        0,
+        0.9892309,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.9892306,
+        0,
+        -0.14636469,
+        0
+      ]
+    }
+  },
+  "CoverHalfStoneWall2ab5_5": {
+    "CoverFullStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        0.8000041,
+        0,
+        -1.9073486E-06
+      ],
+      "basis": [
+        0.98805845,
+        0,
+        -0.15407932,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.15407926,
+        0,
+        0.98805845,
+        0
+      ]
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        4.7522264,
+        0,
+        -0.6162561
+      ],
+      "basis": [
+        0.9999509,
+        0,
+        0.009939194,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.009939194,
+        0,
+        0.99995065,
+        0
+      ]
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        0.40000206,
+        0,
+        -9.536743E-07
+      ],
+      "basis": [
+        -0.06678626,
+        0,
+        0.9977674,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.9977674,
+        0,
+        -0.06678627,
+        0
+      ]
+    },
+    "StaticMesh2": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        0.1328479,
+        0,
+        3.9910684
+      ],
+      "basis": [
+        0.00035452843,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.99999994,
+        0,
+        0.00035476685,
+        0
+      ]
+    }
+  },
+  "CoverHalfStoneWall2ab6_2": {
+    "CoverFullStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        0.80002,
+        0,
+        3.0670166E-05
+      ],
+      "basis": [
+        0.64278483,
+        0,
+        -0.76604676,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.76604676,
+        0,
+        0.64278483,
+        0
+      ]
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        3.3711672,
+        0,
+        -3.0641494
+      ],
+      "basis": [
+        0.6427851,
+        0,
+        -0.76604676,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.766047,
+        0,
+        0.64278483,
+        0
+      ]
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverHalfStoneWall2abShort10_2": {
+    "CoverFullStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        0.79999906,
+        0,
+        -1.4124811E-06
+      ],
+      "basis": [
+        0.9990725,
+        0,
+        -0.04306214,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.04306215,
+        0,
+        0.9990724,
+        0
+      ]
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        4.69637,
+        0,
+        -0.16793999
+      ],
+      "basis": [
+        0.99132395,
+        0,
+        -0.1314415,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.1314416,
+        0,
+        0.99132395,
+        0
+      ]
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverHalfStoneWall2abShort11_5": {
+    "CoverFullStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        0.7999951,
+        0,
+        -1.0299683E-05
+      ],
+      "basis": [
+        0.97086734,
+        0,
+        -0.23961742,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.2396174,
+        0,
+        0.9708674,
+        0
+      ]
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        4.586393,
+        0,
+        -0.9344952
+      ],
+      "basis": [
+        0.93159914,
+        0,
+        -0.36348808,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.3634882,
+        0,
+        0.93159884,
+        0
+      ]
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverHalfStoneWall2ac1_2": {
+    "CoverFullStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        -37.538284,
+        0,
+        -6.286621E-05
+      ],
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        -38.33858,
+        -0.1,
+        -7.93457E-06
+      ],
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        -33.538326,
+        0,
+        -3.0517579E-06
+      ],
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        -37.94857,
+        0,
+        -7.3242186E-06
+      ],
+      "basis": null
+    },
+    "StaticMesh10": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh11": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh12": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh13": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        28.761929,
+        -0.0028613282,
+        -2.223296
+      ],
+      "basis": [
+        0.9095707,
+        0,
+        0.41555178,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.41555214,
+        0,
+        0.9095696,
+        0
+      ]
+    },
+    "StaticMesh14": {
+      "parent": "StaticMesh13",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh15": {
+      "parent": "StaticMesh13",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh16": {
+      "parent": "StaticMesh13",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh17": {
+      "parent": "StaticMesh13",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh18": {
+      "parent": "StaticMesh13",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh19": {
+      "parent": "StaticMesh13",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        28.434824,
+        -0.2,
+        -2.4933546
+      ],
+      "basis": [
+        0.9954891,
+        0,
+        -0.0948863,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.09488487,
+        0,
+        0.99548817,
+        0
+      ]
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        -29.938322,
+        0,
+        -0
+      ],
+      "basis": null
+    },
+    "StaticMesh5": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        -25.938305,
+        0,
+        3.0517579E-06
+      ],
+      "basis": null
+    },
+    "StaticMesh6": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        24.751637,
+        -0.1,
+        -2.1424243
+      ],
+      "basis": [
+        -0.9954891,
+        0,
+        0.09487963,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.09488106,
+        0,
+        -0.9954889,
+        0
+      ]
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        24.851147,
+        0,
+        -2.1520202
+      ],
+      "basis": [
+        0.9954891,
+        0,
+        -0.0948863,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.09488678,
+        0,
+        0.99548805,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverHalfStoneWall2g11_8": {
+    "CoverFullStoneWall2": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        17.000002,
+        0,
+        -1.8615723E-05
+      ],
+      "basis": [
+        0.9863472,
+        0,
+        0.16467384,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.16467476,
+        0,
+        0.9863481,
+        0
+      ]
+    },
+    "StaticMesh5": {
+      "parent": "StaticMesh4",
+      "location": [
+        4.7747245,
+        -0.5,
+        -0.4498011
+      ],
+      "basis": [
+        0.99365807,
+        0,
+        -0.11244583,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.11244583,
+        0,
+        0.9936578,
+        0
+      ]
+    },
+    "StaticMesh6": {
+      "parent": "StaticMesh4",
+      "location": [
+        0.8000083,
+        -0.5,
+        -1.4173985E-05
+      ],
+      "basis": [
+        0.9936578,
+        0,
+        -0.11244585,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.11244583,
+        0,
+        0.9936578,
+        0
+      ]
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        25.478287,
+        0,
+        0.5378123
+      ],
+      "basis": [
+        0.99668884,
+        0,
+        0.08131766,
+        0,
+        3.4332275E-05,
+        0.99999994,
+        -0.00041615963,
+        0,
+        -0.08131981,
+        0.00041752454,
+        0.9966882,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverHalfStoneWall2g13_14": {
+    "CoverFullStoneWall2": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh5": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh6": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        25.499992,
+        0,
+        2.9373168E-06
+      ],
+      "basis": [
+        0.99929047,
+        0,
+        -0.03771297,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.037712097,
+        0,
+        0.9992886,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverHalfStoneWall2g14_17": {
+    "CoverFullStoneWall2": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        8.500008,
+        0,
+        -2.07901E-06
+      ],
+      "basis": [
+        0.9983635,
+        0,
+        -0.057189,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.057188988,
+        0,
+        0.9983634,
+        0
+      ]
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        16.98612,
+        0,
+        -0.48605987
+      ],
+      "basis": [
+        0.9818611,
+        0,
+        -0.1895946,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.18959427,
+        0,
+        0.9818625,
+        0
+      ]
+    },
+    "StaticMesh5": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh6": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        25.331963,
+        0,
+        -2.0974195
+      ],
+      "basis": [
+        0.9571552,
+        0,
+        -0.28957677,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.28957748,
+        0,
+        0.95715463,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverHalfStoneWall2g19": {
+    "CoverFullStoneWall2": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        8.50001,
+        0,
+        1.2807846E-05
+      ],
+      "basis": [
+        0.99723244,
+        0,
+        -0.07434083,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.07434082,
+        0,
+        0.9972329,
+        0
+      ]
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        16.976404,
+        0,
+        -0.6319142
+      ],
+      "basis": [
+        0.99723434,
+        0,
+        -0.07434082,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.07434082,
+        0,
+        0.9972329,
+        0
+      ]
+    },
+    "StaticMesh5": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh6": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        25.453012,
+        0,
+        -1.2637364
+      ],
+      "basis": [
+        0.97743416,
+        0,
+        -0.21123767,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.21123886,
+        0,
+        0.97743475,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverHalfStoneWall2g2": {
+    "CoverFullStoneWall2": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh5": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh6": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        25.49999,
+        0,
+        -9.765625E-06
+      ],
+      "basis": [
+        0.74420357,
+        0,
+        -0.6679514,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.6679516,
+        0,
+        0.7442049,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh7",
+      "location": [
+        4.799997,
+        -0.5,
+        -3.6621093E-06
+      ],
+      "basis": [
+        0.64103603,
+        0,
+        -0.76751107,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.7675109,
+        0,
+        0.6410356,
+        0
+      ]
+    }
+  },
+  "CoverHalfStoneWall2g22_34": {
+    "CoverFullStoneWall2": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh5": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh6": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        25.49999,
+        0,
+        -1.586914E-05
+      ],
+      "basis": [
+        0.97306633,
+        0,
+        -0.2305246,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.23052406,
+        0,
+        0.97306645,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverHalfStoneWall2g3_10": {
+    "CoverFullStoneWall2": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        8.499997,
+        0,
+        -9.155273E-07
+      ],
+      "basis": [
+        0.9933138,
+        0,
+        -0.11544814,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.115448,
+        0,
+        0.9933135,
+        0
+      ]
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        16.943249,
+        0,
+        -0.9812138
+      ],
+      "basis": [
+        0.99331284,
+        0,
+        -0.11544824,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.115448,
+        0,
+        0.9933135,
+        0
+      ]
+    },
+    "StaticMesh5": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh6": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        25.386362,
+        0,
+        -1.962394
+      ],
+      "basis": [
+        0.99560547,
+        0,
+        -0.093654156,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.09365463,
+        0,
+        0.9956048,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverHalfStoneWall2g6_18": {
+    "CoverHalfStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        -4.575104E-06,
+        0.16061768,
+        5.719493E-06
+      ],
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverHalfStoneWall2g7_22": {
+    "CoverHalfStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        4.7999854,
+        0,
+        -1.0223389E-05
+      ],
+      "basis": [
+        0.9927058,
+        0,
+        -0.12056159,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.1205616,
+        0,
+        0.9927059,
+        0
+      ]
+    }
+  },
+  "CoverHalfStoneWall2g8_29": {
+    "CoverFullStoneWall2": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        16.999933,
+        4.196167E-06,
+        4.6386718E-05
+      ],
+      "basis": [
+        0.98220634,
+        0,
+        0.18781702,
+        0,
+        0,
+        1,
+        -5.315196E-07,
+        0,
+        -0.18781662,
+        5.411521E-07,
+        0.9822041,
+        0
+      ]
+    },
+    "StaticMesh5": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh6": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        25.347075,
+        5.1727297E-05,
+        1.5967188
+      ],
+      "basis": [
+        0.963295,
+        0,
+        0.26845396,
+        0,
+        0,
+        1,
+        -8.34465E-07,
+        0,
+        -0.2684536,
+        8.012321E-07,
+        0.9632926,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverHalfStoneWall2g9_2": {
+    "CoverFullStoneWall2": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall2": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "PillarStoneWall2",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        16.999992,
+        0,
+        2.746582E-05
+      ],
+      "basis": [
+        0.9986439,
+        0,
+        -0.052066274,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.052066803,
+        0,
+        0.99864364,
+        0
+      ]
+    },
+    "StaticMesh5": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh6": {
+      "parent": "StaticMesh4",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh7": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        25.488445,
+        0,
+        -0.44252074
+      ],
+      "basis": [
+        0.97224236,
+        0,
+        -0.23396999,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.23396873,
+        0,
+        0.9722438,
+        0
+      ]
+    },
+    "StaticMesh8": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh9": {
+      "parent": "StaticMesh7",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverHalfStoneWall3a10": {
+    "CoverHalfStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        4.7999997,
+        0,
+        -1.1901855E-05
+      ],
+      "basis": [
+        0.98601055,
+        0,
+        -0.16668294,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.1666832,
+        0,
+        0.98601055,
+        0
+      ]
+    }
+  },
+  "CoverHalfStoneWall3a26": {
+    "CoverFullStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        4.511942,
+        0.6000006,
+        0.0001535
+      ],
+      "basis": null
+    }
+  },
+  "CoverHalfStoneWall3a27": {
+    "CoverFullStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        4.511942,
+        0.6000006,
+        0.0001535
+      ],
+      "basis": null
+    }
+  },
+  "CoverHalfStoneWall3a28": {
+    "CoverFullStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        4.511942,
+        0.6000006,
+        0.0001535
+      ],
+      "basis": null
+    }
+  },
+  "CoverHalfStoneWall3a42": {
+    "CoverHalfStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "PillarStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        7.679092E-07,
+        -6.5590487,
+        -1.8294437E-05
+      ],
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    }
+  },
+  "CoverHalfStoneWall3a43": {
+    "CoverHalfStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        0.22010559,
+        0,
+        0.09360672
+      ],
+      "basis": null
+    },
+    "PillarStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        4.613745,
+        -13.563153,
+        0.628631
+      ],
+      "basis": null
+    }
+  },
+  "CoverHalfStoneWall3ad2_2": {
+    "CoverHalfStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        0.79999995,
+        0,
+        2.2888183E-07
+      ],
+      "basis": [
+        0.70710516,
+        0,
+        0.7071084,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.7071084,
+        0,
+        0.7071052,
+        0
+      ]
+    },
+    "PillarStoneWall3": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh": {
+      "parent": "CoverHalfStoneWall3",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh1": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh2": {
+      "parent": "StaticMesh1",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh3": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    },
+    "StaticMesh4": {
+      "parent": "DefaultSceneRoot",
+      "location": [
+        5.891131,
+        -0.2,
+        5.7982826
+      ],
+      "basis": [
+        0.70710945,
+        0,
+        -0.7071047,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0.7071047,
+        0,
+        0.70710945,
+        0
+      ]
+    }
+  },
+  "CoverHalfStoneWall3ba4": {
+    "CoverHalfStoneWall3a": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": [
+        0.85213697,
+        0,
+        0.52331877,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -0.52331877,
+        0,
+        0.85213697,
+        0
+      ]
+    },
+    "StaticMesh": {
+      "parent": "DefaultSceneRoot",
+      "location": null,
+      "basis": null
+    }
+  }
+}
