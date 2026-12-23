@@ -123,15 +123,19 @@ if(borderDistance>=0.0){
  // First records are coverage in metres. Use screen derivatives before
  // divergent control flow so a camera change never needs a new raster.
  const activityBody=`
+// All world bases use the current overlay tint. Blend once per pixel.
+float baseOpacity=0.0;
+vec3 baseTint=vec3(0.0);
 for(int i=0;i<int(terrainActivityOverlayInfo.w);i++){
  vec2 center=vec2(planningScalar(i*4),planningScalar(i*4+1));
  float distanceToRing=length(planningPoint.xz-center)-planningScalar(i*4+2);
  float pixel=max(fwidth(distanceToRing),0.0001);
  float rgb=planningScalar(i*4+3);
- vec3 tint=vec3(floor(rgb/65536.0),floor(rgb/256.0)-floor(rgb/65536.0)*256.0,rgb-floor(rgb/256.0)*256.0)/255.0;
+ baseTint=vec3(floor(rgb/65536.0),floor(rgb/256.0)-floor(rgb/65536.0)*256.0,rgb-floor(rgb/256.0)*256.0)/255.0;
  float line=1.0-smoothstep(0.5,1.5,abs(distanceToRing)/pixel);
- finalColor=mix(finalColor,tint,max(0.12*step(distanceToRing,0.0),0.85*line)*step(0.0,borderDistance));
+ baseOpacity=max(baseOpacity,max(0.12*step(distanceToRing,0.0),0.85*line));
 }
+finalColor=mix(finalColor,baseTint,baseOpacity*step(0.0,borderDistance));
 
 if(borderDistance>=0.0&&terrainMapOverlayInfo.w>256.0){
  vec2 activityUv=vec2(planningPoint.x/2184.0+0.5,0.5-planningPoint.z/1890.0);

@@ -18,14 +18,18 @@ test('activity images share the planning sampler and stable frames or pulse upda
 });
 
 test('base coverage uses screen-space strokes independently of frontline pixels',()=>{
- const overlay=createTerrainPlanningOverlays(),baseRings=[[10,20,150,0xd2b48c]];
+ const overlay=createTerrainPlanningOverlays(),baseRings=[[10,20,150,0xd2b48c],[11,18,100,0xd2b48c]];
  try{
   assert.ok(overlay.set({baseRings}));
   assert.ok(overlay.enabled);
   assert.deepEqual([...new Float32Array(overlay.source.resource.buffer,0,4)],baseRings[0]);
-  assert.equal(overlay.activityInfo[3],1);
+  assert.equal(overlay.activityInfo[3],2);
   assert.equal(overlay.set({baseRings}),false);
   for(const bit of [overlay.bit,overlay.waterBit,overlay.solidWaterBit]){
+   for(const source of [bit.gl.fragment.end,bit.gpu.fragment.end]){
+    assert.match(source,/baseOpacity=max/);
+    assert.match(source,/0.85[*]line[)]{2};\s*}\s*finalColor=mix[(]finalColor,baseTint/);
+   }
    assert.match(bit.gl.fragment.end,/fwidth[(]distanceToRing[)]/);
    assert.doesNotMatch(bit.gpu.fragment.end,/for[(]int|planningScalar[(]i[*]4[+]3[)]/);
   }
