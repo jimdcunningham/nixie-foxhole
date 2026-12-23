@@ -88,10 +88,34 @@ export function createChunkedTerrainLod({meta,source,create,release,createView,r
  let resident=!adaptive&&indexedDraws?residentTerrainRanges():null;
  function track(task){work.add(task);void task.then(()=>work.delete(task),()=>work.delete(task));return task;}
  const planeScratch=new Float64Array(24),drawPlaneScratch=new Float64Array(24);
- const stats={step:32,chunks:0,visibleChunks:0,detailChunks:0,draws:0,triangles:0,residentTriangles:0,bytes:0,pending:false,error:null,budget:budget.stats};
+ const stats={step:32,chunks:0,visibleChunks:0,detailChunks:0,draws:0,triangles:0,residentTriangles:0,bytes:0,cachedBytes:0,cacheHits:0,pending:false,error:null,budget:budget.stats};
  const abort=()=>{pending?.controller.abort(signal?.reason);};signal?.addEventListener('abort',abort,{once:true});
- function drop(chunk){if(chunk.fine){release(chunk.fine.geometry);chunk.fine.token.release();chunk.fine=null;}}
- function snapshot(){stats.detailChunks=chunks.filter(c=>c.fine).length;stats.step=Math.min(32,...chunks.map(c=>c.fine?.step||32));stats.residentTriangles=(baseMesh?.triangles||0)+chunks.reduce((n,c)=>n+(c.fine?.triangles||0),0);stats.bytes=(baseMesh?.bytes||0)+(baseMesh?.indices.byteLength||0)+chunks.reduce((n,c)=>n+(c.fine?.bytes||0),0);stats.pending=!!pending;}
+ function drop(chunk,key='fine'){
+  const mesh=chunk[key];
+  if(!mesh)return;
+  chunk[key]=null;
+  release(mesh.geometry);
+  mesh.token.release();
+ }
+ // A reverse zoom can immediately reuse the previous detail level, including its
+ // GPU buffers. Keep it in the same renderer budget, behind all visible detail.
+ function activate(chunk,next){
+  const old=chunk.fine;
+  chunk.fine=next;
+  next.token.touch(chunk.priority);
+  chunk.spare=old;
+  old?.token.touch(0);
+  chunk.retryAt=next.step===chunk.wanted?0:now()+1000;
+  stats.error=null;
+ }
+ function snapshot(){
+  let count=0,step=32,triangles=baseMesh?.triangles||0,bytes=(baseMesh?.bytes||0)+(baseMesh?.indices.byteLength||0),cachedBytes=0;
+  for(const {fine,spare} of chunks){
+   if(fine){count++;step=Math.min(step,fine.step);triangles+=fine.triangles;bytes+=fine.bytes;}
+   if(spare){triangles+=spare.triangles;cachedBytes+=spare.bytes;}
+  }
+  stats.detailChunks=count;stats.step=step;stats.residentTriangles=triangles;stats.bytes=bytes+cachedBytes;stats.cachedBytes=cachedBytes;stats.pending=!!pending;
+ }
  async function initialize(){
   if(!adaptive){
    baseMesh=await build(meta,source,1,{signal,repeatGrid:!!(resident&&renderer?.gpu),onComponent:resident?.add});
@@ -111,11 +135,18 @@ export function createChunkedTerrainLod({meta,source,create,release,createView,r
   const controller=new AbortController(),job={chunk,controller,step:chunk.wanted};pending=job;snapshot();
   const run=async()=>{
    controller.signal.throwIfAborted();let step=job.step,token,allocation;
-   const evict=()=>{controller.abort();if(chunk.fine?.token===token){drop(chunk);snapshot();}};
+   const evict=()=>{
+    controller.abort();
+    if(chunk.fine?.token===token)drop(chunk);
+    if(chunk.spare?.token===token)drop(chunk,'spare');
+    snapshot();
+   };
    while(step<32){allocation=terrainLodAllocation(chunk.components,step);token=budget.reserve(allocation.bytes,chunk.priority,evict);if(token)break;step=TERRAIN_GEOMETRY_STEPS[TERRAIN_GEOMETRY_STEPS.indexOf(step)+1];}
    if(!token||chunk.fine?.step===step){token?.release();chunk.retryAt=now()+1000;return;}
    try{const mesh=await build({...meta,components:chunk.components},source,step,{signal:controller.signal});controller.signal.throwIfAborted();signal?.throwIfAborted();if(disposed)throw new DOMException('Terrain retired','AbortError');
-    const geometry=create(mesh);if(!token.commit()){release(geometry);throw new DOMException('Terrain allocation retired','AbortError');}drop(chunk);chunk.fine={geometry,step,bytes:mesh.bytes,triangles:mesh.triangles,token};chunk.retryAt=step===chunk.wanted?0:now()+1000;stats.error=null;
+    const geometry=create(mesh);if(!token.commit()){release(geometry);throw new DOMException('Terrain allocation retired','AbortError');}
+    drop(chunk,'spare');
+    activate(chunk,{geometry,step,bytes:mesh.bytes,triangles:mesh.triangles,token});
    }catch(error){token.release();throw error;}
   };
   track(enqueue(run,chunk.priority,controller.signal).catch(error=>{if(error?.name!=='AbortError'){stats.error=String(error);chunk.retryAt=now()+10000;}}).finally(()=>{if(pending===job)pending=null;snapshot();}));
@@ -128,7 +159,8 @@ export function createChunkedTerrainLod({meta,source,create,release,createView,r
     const wanted=onScreen?terrainGeometryStep(camera,chunk.bounds,chunk.spacing):32;chunk.wanted=wanted;chunk.fine?.token.touch(chunk.priority);
     if(wanted!==chunk.candidate){chunk.candidate=wanted;chunk.since=time;if(pending?.chunk===chunk&&pending.step!==wanted)pending.controller.abort();}
     if(time-chunk.since<(wanted<(chunk.fine?.step||32)?200:800))continue;
-    if(wanted===32){drop(chunk);continue;}
+    if(wanted===32){drop(chunk);drop(chunk,'spare');continue;}
+    if(chunk.spare?.step===wanted){activate(chunk,chunk.spare);stats.cacheHits++;continue;}
     if(chunk.fine?.step!==wanted&&time>=chunk.retryAt)candidates.push(chunk);
    }
    if(!pending&&candidates.length){candidates.sort((a,b)=>b.priority-a.priority);request(candidates[0]);}snapshot();
@@ -146,6 +178,6 @@ export function createChunkedTerrainLod({meta,source,create,release,createView,r
    stats.visibleChunks=visible.length;stats.draws=draws.length;stats.triangles=visible.reduce((n,c)=>n+(c.fine?.triangles||c.indexCount/3),0);return draws;
   },
   async whenDisposed(){while(work.size)await Promise.allSettled([...work]);},
-  destroy(){if(disposed)return;disposed=true;signal?.removeEventListener('abort',abort);pending?.controller.abort();for(const chunk of chunks){drop(chunk);if(chunk.view)releaseView(chunk.view);}if(base)release(base);releaseBase?.();base=null;baseMesh=null;resident=null;chunks=[];snapshot();}
+  destroy(){if(disposed)return;disposed=true;signal?.removeEventListener('abort',abort);pending?.controller.abort();for(const chunk of chunks){drop(chunk);drop(chunk,'spare');if(chunk.view)releaseView(chunk.view);}if(base)release(base);releaseBase?.();base=null;baseMesh=null;resident=null;chunks=[];snapshot();}
  };
 }

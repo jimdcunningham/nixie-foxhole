@@ -76,3 +76,44 @@ test('coarse chunk views share vertex buffers and destroying a view preserves it
 test('shared-region pressure evicts a farther chunk without removing either coarse region',async()=>{const budget=createTerrainGeometryBudget(6000),a=harness({budget}),b=harness({budget});await a.manager.initialize();await b.manager.initialize();const distant={...a.near,position:[0,20,0]};a.manager.update(distant);a.setTime(250);a.manager.update(distant);await drain(a.manager);assert.equal(a.manager.stats.detailChunks,1);b.manager.update(b.near);b.setTime(250);b.manager.update(b.near);await drain(b.manager);assert.equal(b.manager.stats.detailChunks,1);assert.equal(a.manager.stats.detailChunks,0);assert.equal(budget.stats.evictions,1);assert.ok(a.manager.getDraws(halfSpace).length);assert.ok(budget.stats.totalBytes<=6000);a.manager.destroy();b.manager.destroy();assert.equal(budget.stats.totalBytes,0);});
 
 test('failed chunk builds keep coarse geometry and release pending allocations',async()=>{const budget=createTerrainGeometryBudget(1000000),c=harness({budget,build:(meta,source,step,options)=>step===1?Promise.reject(Error('fixture detail failure')):buildTerrainLod(meta,source,step,options)});await c.manager.initialize();const baseBytes=budget.stats.baseBytes;c.manager.update(c.near);c.setTime(250);c.manager.update(c.near);await drain(c.manager);assert.match(c.manager.stats.error,/fixture detail failure/);assert.equal(budget.stats.pendingBytes,0);assert.equal(budget.stats.totalBytes,baseBytes);assert.ok(c.manager.getDraws(halfSpace).length);c.manager.destroy();});
+
+async function settleChunk(c,camera,time){
+ c.setTime(time);c.manager.update(camera);
+ c.setTime(time+900);c.manager.update(camera);
+ await drain(c.manager);
+ return c.manager.getDraws(halfSpace)[0];
+}
+
+test('reverse zoom reuses the previous detail mesh and releases both levels off-screen',async()=>{
+ const budget=createTerrainGeometryBudget(100000),c=harness({budget});
+ await c.manager.initialize();
+ const mid={...c.near,orthographicHeight:2000};
+ const fine=await settleChunk(c,c.near,100),coarse=await settleChunk(c,mid,1100);
+ assert.equal(fine.mesh.step,1);assert.equal(coarse.mesh.step,4);
+ assert.equal(c.manager.stats.cachedBytes,fine.mesh.bytes);
+ assert.equal(c.manager.stats.bytes,budget.stats.totalBytes);
+ assert.equal(await settleChunk(c,c.near,2100),fine);
+ assert.equal(await settleChunk(c,mid,3100),coarse);
+ assert.equal(c.manager.stats.cacheHits,2);
+ assert.equal(c.released.length,0);
+ await settleChunk(c,c.far,4100);
+ assert.equal(c.manager.stats.cachedBytes,0);
+ assert.equal(c.released.length,2);assert.equal(new Set(c.released).size,2);
+ c.manager.destroy();assert.equal(c.released.length,3);assert.equal(budget.stats.totalBytes,0);
+});
+
+test('zoom cache yields to visible terrain before other detail under memory pressure',async()=>{
+ const budget=createTerrainGeometryBudget(100000),c=harness({budget});
+ await c.manager.initialize();
+ const fine=await settleChunk(c,c.near,100);
+ const active=await settleChunk(c,{...c.near,orthographicHeight:2000},1100);
+ const allocation=budget.reserve(100000-budget.stats.totalBytes+1,.001,()=>{});
+ assert.ok(allocation);assert.equal(budget.stats.evictions,1);
+ assert.equal(c.manager.stats.cachedBytes,0);
+ assert.equal(c.manager.getDraws(halfSpace)[0],active);
+ assert.equal(c.released[0],fine);
+ allocation.release();
+ await settleChunk(c,c.near,2100);
+ assert.equal(c.manager.stats.cacheHits,0);
+ c.manager.destroy();assert.equal(c.released.length,4);assert.equal(budget.stats.totalBytes,0);
+});
