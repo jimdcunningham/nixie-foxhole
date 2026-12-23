@@ -404,6 +404,9 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             world.sync({ view, mode, deltaMS, wind: context.wind?.(), settings: { ...settings, regionKeys: regions.map(region => region.key) }, regions: regions.map(region => ({
                 id: regionIdForKey(region.key), position: getFoxholeRegionPosition(region), terrainMapImage: settings.terrainSurface === 'map' ? plugin.getSpatialMapImage?.(region.key) : null, warState: plugin.getSpatialWarState(region.key), planningOverlays: { ...plugin.getSpatialPlanningOverlays?.(region.key), waterOverlays: settings.waterOverlays },
             })) });
+            if (settings.enabled && settings.grid) {
+                plugin.updateGridCamera(mode === '3d' ? view : null, (x, y) => Math.max(0, world.sampleGround(x, y) ?? 0));
+            }
             if (settings.enabled && settings.worldMapVisible && settings.terrainTopo && mode !== 'flat') {
                 contourLabels.update(view, world);
             }

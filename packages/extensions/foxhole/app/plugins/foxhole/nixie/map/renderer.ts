@@ -1,3 +1,4 @@
+import { gridEdgeOffset } from './grid-edge.ts';
 import { regionIdForKey } from './region-scene-controller.mjs';
 import baseSites from '../../../../../../../foxhole-world/runtime/base-sites.json';
 import { worldBaseCoverage } from '../../../../../../../../extensions/foxhole-planner/src/maintenance-supply.ts';
@@ -1146,28 +1147,27 @@ export class FoxholeMapRenderer {
         this.gridSublines.position.set(cellPosition.x, cellPosition.y);
     }
 
-    private updateGridStickyLabels(): void {
-        const inset = this.context.viewport.toWorld(FOXHOLE_GRID_LABEL_SCREEN_PADDING, FOXHOLE_GRID_LABEL_SCREEN_PADDING);
-        const stickyTop = inset.y - this.grid.y;
-        const stickyLeft = inset.x - this.grid.x;
-        const maxLabelY = FOXHOLE_REGION_HEIGHT - (FOXHOLE_GRID_CELL_SIZE / 2);
-        const maxLabelX = FOXHOLE_REGION_WIDTH - (FOXHOLE_GRID_CELL_SIZE / 2);
+    updateGridStickyLabels(camera?: {
+        matrix: ArrayLike<number>; width: number; height: number; ground: (x: number, y: number) => number;
+    }): void {
+        const pad = FOXHOLE_GRID_LABEL_SCREEN_PADDING;
+        const inset = this.context.viewport.toWorld(pad, pad);
+        const place = (entry: FoxholeGridStickyLabel, column: boolean) => {
+            const from = column ? entry.baseY : entry.baseX;
+            const to = (column ? FOXHOLE_REGION_HEIGHT : FOXHOLE_REGION_WIDTH) - FOXHOLE_GRID_CELL_SIZE / 2;
+            if (!camera) return Math.min(to, Math.max(from, column ? inset.y - this.grid.y : inset.x - this.grid.x));
 
-        for (const entry of this.gridColumnLabels) {
-            const nextY = Math.min(
-                Math.max(entry.baseY, stickyTop),
-                maxLabelY,
-            );
-            entry.label.position.y = nextY;
-        }
-
-        for (const entry of this.gridRowLabels) {
-            const nextX = Math.min(
-                Math.max(entry.baseX, stickyLeft),
-                maxLabelX,
-            );
-            entry.label.position.x = nextX;
-        }
+            const x = this.grid.x + entry.baseX, y = this.grid.y + entry.baseY;
+            const offsetAt = (z: number) => gridEdgeOffset(camera.matrix, x, y, z, column, to - from,
+                2 * pad / camera.width, 2 * pad / camera.height);
+            const offset = offsetAt(0);
+            if (offset === null || offset === 0) return from;
+            // Billboard elevation moves the projected edge on sloping land.
+            const z = camera.ground(column ? x : x + offset, column ? y + offset : y);
+            return from + (z ? offsetAt(z) ?? offset : offset);
+        };
+        for (const entry of this.gridColumnLabels) entry.label.y = place(entry, true);
+        for (const entry of this.gridRowLabels) entry.label.x = place(entry, false);
     }
 
     private getClosestVisibleRegionView(target: { x: number; y: number; }): FoxholeMapRegionView | null {

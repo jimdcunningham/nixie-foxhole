@@ -20,6 +20,7 @@ import type { FoxholeMapPlaybackPreviewState, FoxholePlaybackPreviewReportEntry 
 import { foxholeWarApiStorage } from '#foxhole/plugins/foxhole/nixie/map/storage.ts';
 import { mergeFoxholeMapServerEntry } from './memory-storage.mjs';
 import type { FoxholeMapContext } from './context.ts';
+import { Matrix4, type View3D } from '@pixi/3d';
 import { FoxholeMapRenderer } from './renderer.ts';
 import { FoxholeMapTexturePool } from './texture-leases.ts';
 import { getFoxholeRealtimeSocket } from './live-socket.ts';
@@ -849,6 +850,26 @@ export class FoxholeMapViewportPlugin extends Plugin {
 
     private needsLiveLabels(settings: ReturnType<typeof readFoxholeMapSettings>): boolean {
         return settings.voronoi || settings.faction || settings.frontline || settings.frontAlt || settings.majorLabels || settings.minorLabels;
+    }
+
+    private gridCamera: { projection: Matrix4; inverse: Matrix4; combined: Matrix4; } | null = null;
+
+    updateGridCamera(view: View3D | null, ground: (x: number, y: number) => number) {
+        if (!this.renderer) return;
+        if (!view) {
+            if (this.gridCamera) this.renderer.updateGridStickyLabels();
+            this.gridCamera = null;
+            return;
+        }
+        const { camera } = view;
+        const width = view.width * camera.viewport.width, height = view.height * camera.viewport.height;
+        if (!width || !height) return;
+        const { projection, inverse, combined } = this.gridCamera ??= {
+            projection: new Matrix4(), inverse: new Matrix4(), combined: new Matrix4(),
+        };
+        camera.computeProjection(width / height, projection);
+        inverse.getInverse(camera.getGlobalTransform(inverse));
+        this.renderer.updateGridStickyLabels({ matrix: combined.multiplyMatrices(projection, inverse).elements, width, height, ground });
     }
 
     getSpatialPlanningOverlays(regionKey: string) {
