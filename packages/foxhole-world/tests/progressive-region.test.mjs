@@ -32,7 +32,7 @@ import {createRegionLayerVisibility} from '../runtime/region-layer-visibility.mj
 const deferred=()=>{let resolve;const promise=new Promise(done=>{resolve=done;});return{promise,resolve};};
 const source=readFileSync(new URL('../runtime/load-compact-region.mjs',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export async function','async function')+'\nloadCompactRegion;';
 
-function fixture(progressive,layers,{adaptiveStreaming=progressive,modelLod=adaptiveStreaming,terrainLod=adaptiveStreaming,adaptiveTextures=false,waterGeometry=false,previewTerrain=false,prebuiltMap=false,deferTerrainDetail=false,homeRegion=false,deferEnvironment=false,deferCatalog=false,failModels=false,disposalGates=null,containedSurface=false,readRoadAssembly=async()=>({}),unpackRoadAssembly=()=>({chunks:[]})}={}){
+function fixture(progressive,layers,{solidMap=false,adaptiveStreaming=progressive,modelLod=adaptiveStreaming,terrainLod=adaptiveStreaming,adaptiveTextures=false,waterGeometry=false,previewTerrain=false,prebuiltMap=false,deferTerrainDetail=false,homeRegion=false,deferEnvironment=false,deferCatalog=false,failModels=false,disposalGates=null,containedSurface=false,readRoadAssembly=async()=>({}),unpackRoadAssembly=()=>({chunks:[]})}={}){
  const containedMaterials=[];const catalogGate=deferred();let catalogRequests=0,catalogDisposed=0;
  const surface=deferred(),models=deferred(),visible=deferred(),layout=deferred(),previewShown=deferred(),environmentGate=deferred(),environmentStarted=deferred(),states=[],progressEvents=[],requests=[],detailRequests=[],modelRequests=[],modelPolicies=[],terrainPolicies=[],texturePolicies=[],stageNames=[],updates={model:0,terrain:0,textures:0};let partial,root,terrainPass,firstVisibleRequests,disposed=0,finished=0;
  class Container {
@@ -63,7 +63,7 @@ function fixture(progressive,layers,{adaptiveStreaming=progressive,modelLod=adap
   loadRegionCranes:async()=>({count:0,destroy(){}}),loadRegionCatalog:async()=>{catalogRequests++;if(deferCatalog)await catalogGate.promise;return{summary:{},setWarState(){},destroy(){catalogDisposed++;}};},
   createRoadTransitions:async()=>({}),loadRoadDecals:async({root})=>({root}),loadWorldDetails:async({bridgeRoadSeams,effectLayer})=>{if(effectLayer)detailRequests.push(effectLayer);await bridgeRoadSeams;return{syncLayers(){},setActorVisibility(){},update(){}};},
  });
- let done=false;const pending=load({baseUrl:'https://world.test/',entry:{id:'fixture',profile:homeRegion?'home-native-v1':undefined},frame:{x:0,y:0,scale:32},progressive,adaptiveStreaming,modelLod,terrainLod,adaptiveTextures,layers,terrainSurface:prebuiltMap?'map':'native',deferTerrainDetail,onProgress:event=>progressEvents.push(event),onSceneReady:scene=>{firstVisibleRequests??=[...requests];partial=scene;root=scene.root;visible.resolve(scene);}}).then(scene=>{done=true;root=scene.root;return scene;});
+ let done=false;const pending=load({baseUrl:'https://world.test/',entry:{id:'fixture',profile:homeRegion?'home-native-v1':undefined},frame:{x:0,y:0,scale:32},solidMap,progressive,adaptiveStreaming,modelLod,terrainLod,adaptiveTextures,layers,terrainSurface:prebuiltMap?'map':'native',deferTerrainDetail,onProgress:event=>progressEvents.push(event),onSceneReady:scene=>{firstVisibleRequests??=[...requests];partial=scene;root=scene.root;visible.resolve(scene);}}).then(scene=>{done=true;root=scene.root;return scene;});
  return{get firstVisibleRequests(){return firstVisibleRequests;},get terrainPass(){return terrainPass;},containedMaterials,catalogGate,get catalogRequests(){return catalogRequests;},get catalogDisposed(){return catalogDisposed;},surface,models,visible,layout,previewShown,environmentGate,environmentStarted,stageNames,states,progressEvents,pending,requests,detailRequests,modelRequests,modelPolicies,terrainPolicies,texturePolicies,updates,get partial(){return partial;},get root(){return root;},get done(){return done;},get disposed(){return disposed;},get finished(){return finished;}};
 }
 
@@ -436,4 +436,19 @@ test('deferred terrain retains its geometry while Water and Rocks load or hide',
  assert.ok(!f.requests.includes('fixture/terrain.bin'));
  scene.destroy();
  await scene.whenDisposed();
+});
+
+test('solid skips decorative nature even on later layer requests while retaining trees and map collision data',async()=>{
+ const f=fixture(true,{...terrainWater,trees:true,vegetation:true,rocks:true,water:false},{solidMap:true,adaptiveStreaming:false});
+ f.models.resolve();f.surface.resolve();
+ const scene=await f.pending;
+ try{
+  assert.ok(scene.placementReady);
+  assert.ok(f.modelRequests.some(row=>row.includes('trees')));
+  assert.ok(f.modelRequests.some(row=>row.includes('rocks')));
+  scene.setLayers({...terrainWater,trees:true,rocks:true,water:false});
+  scene.setLayers({...terrainWater,trees:true,rocks:true,vegetation:true,water:false});
+  await scene.whenLayersReady();
+  assert.ok(!f.modelRequests.some(row=>row.includes('vegetation')));
+ }finally{scene.destroy();}
 });
