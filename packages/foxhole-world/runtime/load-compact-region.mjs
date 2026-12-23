@@ -300,7 +300,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
    const showGrass=layerFlags.vegetation!==false&&layerFlags.terrain!==false&&terrainLoaded;
    if(showGrass&&grassData){
     const input=grassData;grassData=null;
-    createLandscapeGrass(root,input,sample,excavationMask,vegetationDensity,signal,windMaterials).then(result=>{
+    createLandscapeGrass(root,input,sample,excavationMask,vegetationDensity,signal,windMaterials,frame?liveTerrainPass.frame:null).then(result=>{
      if(signal.aborted){result.destroy();return;}
      grass=result;scene.metrics.landscapeGrass=grass.stats;
     }).catch(error=>{if(!signal.aborted)console.warn('Landscape grass unavailable',error);});

@@ -1,14 +1,21 @@
+import {nativeTerrainPlanes} from './terrain-chunks.mjs';
+
 // Unreal supplies density per 100 square metres and a weight at each
 // landscape vertex. Reproduce the distribution with stable local sampling,
 // without requiring Unreal's runtime random stream or a hex-wide point list.
 const side=4;
-// Visit the nearest tiles first when a dense patch exhausts the draw budget.
-const offsets=[];
-for(let i=-7;i<=7;i++)for(let j=-7;j<=7;j++){
- const d=Math.hypot(i,j);
- if(d<7)offsets.push([i,j,d]);
+const reach=96;
+const radius=Math.ceil(reach/side);
+function fade(start,end,d){
+ const t=Math.max(0,Math.min(1,(d-start)/(end-start)));
+ return 1-t*t*(3-2*t);
 }
-offsets.sort((a,b)=>a[2]-b[2]);
+function visible(planes,x,y,z,margin){
+ if(planes)for(let i=0;i<24;i+=4){
+  if(planes[i]*x+planes[i+1]*y+planes[i+2]*z+planes[i+3]<-margin)return false;
+ }
+ return true;
+}
 function rng(seed){
  return ()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;};
 }
@@ -20,7 +27,7 @@ function weight(cell,x,y){
  const i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,k=j*n+i;
  return ((1-b)*((1-a)*w[k]+a*w[k+1])+b*((1-a)*w[k+n]+a*w[k+n+1]))/255;
 }
-export function grassPatches({cells,varieties},sample,density='full'){
+export function grassPatches({cells,varieties},sample,density='full',frame=null){
  const buckets=new Map(),factor=density==='minimal'?.15:density==='reduced'?.5:1;
  for(const c of cells){
   const span=c.step*(c.size-1);
@@ -57,26 +64,58 @@ export function grassPatches({cells,varieties},sample,density='full'){
   }
   return rows;
  }
- let cache=new Map(),lastKey='',rows=null;
+ // Use the terrain's region-local frustum. A small guard band covers blade
+ // width, wind and camera movement between selections.
+ const scratch=new Float64Array(24),previous=new Float64Array(24);
+ const bins=Array.from({length:128},()=>[]);
+ let cache=new Map(),rows=null,lastX,lastZ,lastSpan,hadPlanes=false;
  return camera=>{
   const [x,y,z]=camera.position;
-  const h=sample(x,z)??0;
-  const span=camera.orthographicHeight||Math.abs(y-h);
-  if(!Number.isFinite(span)||span>80){cache.clear();lastKey='';return null;}
-  const cx=Math.floor(x/side),cy=Math.floor(-z/side),level=Math.floor(span/20);
-  const key=cx+','+cy+','+level;
-  if(key===lastKey)return rows;
-  lastKey=key;
-  const next=new Map();
-  rows=[];
-  for(const [i,j,d] of offsets){
-   const k=(cx+i)+4096*(cy+j);
-   const patch=cache.get(k)??build(cx+i,cy+j);
+  const ortho=camera.orthographicHeight;
+  const span=ortho||Math.abs(y-(sample(x,z)??0));
+  if(!Number.isFinite(span)||span>=reach){
+   if(rows){cache.clear();rows=null;for(const bin of bins)bin.length=0;}
+   return null;
+  }
+  const planes=nativeTerrainPlanes(camera.planes,frame,scratch);
+  const scale=frame?.[2]??1;
+  const moved=planes&&planes.some((v,i)=>Math.abs(v-previous[i])>scale*(i%4===3 ? .8 : .01));
+  if(rows&&hadPlanes===!!planes&&!moved&&Math.abs(span-lastSpan)<1.25
+     &&Math.hypot(x-lastX,z-lastZ)<(planes ? .8 : 2))return rows;
+  if(planes)previous.set(planes);
+  hadPlanes=!!planes;lastX=x;lastZ=z;lastSpan=span;
+  const next=new Map(),cx=Math.floor(x/side),cy=Math.floor(-z/side);
+  for(const bin of bins)bin.length=0;
+  for(let i=cx-radius;i<=cx+radius;i++)for(let j=cy-radius;j<=cy+radius;j++){
+   const mx=(i+.5)*side,mz=-(j+.5)*side;
+   if((mx-x)**2+(mz-z)**2>(reach+3)**2)continue;
+   const k=i+4096*j;
+   let patch=cache.get(k);
+   if(!patch){
+    if(!buckets.has(Math.floor(i*side/64)+4096*Math.floor(j*side/64)))continue;
+    const h=sample(mx,mz);
+    if(h!=null&&!visible(planes,mx,h,mz,12*scale))continue;
+    patch=build(i,j);
+   }
    next.set(k,patch);
-   const keep=Math.min(1,(7-d)/3)/(1+level);
-   for(const item of patch)if(item.chance<keep)rows.push(item);
+   for(const item of patch){
+    const [px,py,pz]=item.point;
+    if(!visible(planes,px,py,pz,2*scale))continue;
+    const d2=(px-x)**2+(pz-z)**2+(ortho?0:(py-y)**2);
+    if(d2>=reach*reach)continue;
+    // Stable per-tuft thresholds thin distant grass progressively. Interleave
+    // patches by score so a full mesh pool can't cut a hard edge across a field.
+    const distance=Math.sqrt(d2);
+    const coverage=fade(24,reach,distance)*fade(54,reach,span)/(1+d2/900);
+    if(item.chance>=coverage)continue;
+    const score=item.chance/coverage;
+    const size=fade(.65,1,score)*fade(45,reach,distance)*fade(66,reach,span);
+    if(size>.01)bins[Math.floor(score*bins.length)].push({point:item.point,matrix:item.matrix,path:item.path,fade:size});
+   }
   }
   cache=next;
+  rows=[];
+  for(const bin of bins){for(const row of bin)rows.push(row);bin.length=0;}
   return rows;
  };
 }

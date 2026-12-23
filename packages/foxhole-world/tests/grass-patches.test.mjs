@@ -22,7 +22,29 @@ test('cache nearby tiles and restore the same distribution after overview',()=>{
  const get=grassPatches(data,()=>0);
  const first=get(camera);
  assert.equal(first,get({position:[1,9,-1]}));
- assert.ok(get({position:[5,9,0]}).some(row=>first.includes(row)));
+ const matrices=new Set(first.map(row=>row.matrix));
+ assert.ok(get({position:[5,9,0]}).some(row=>matrices.has(row.matrix)));
  assert.equal(get({...camera,orthographicHeight:200}),null);
  assert.deepEqual(first,get(camera));
+});
+
+test('turning in place reallocates grass to the visible field in region space',()=>{
+ const get=grassPatches(data,()=>0,'full',[400,-200,32]);
+ const planes=new Float32Array(24);
+ planes.set([1,0,0,-400]);
+ const right=get({...camera,planes});
+ assert.ok(right.length>0&&right.every(r=>r.point[0]>=-2));
+ planes.set([-1,0,0,400]);
+ const left=get({...camera,planes});
+ assert.ok(left.length>0&&left.every(r=>r.point[0]<=2));
+ assert.equal(left,get({...camera,planes}));
+});
+test('distant ground beyond the old circle thins and tapers before the cutoff',()=>{
+ const field={...data,cells:[{...data.cells[0],step:64,x:-64,y:-64}]};
+ const get=grassPatches(field,()=>0);
+ const rows=get({position:[-32,5,0]});
+ const count=x=>rows.filter(r=>Math.abs(r.point[0]-x)<5);
+ assert.ok(count(20).length>count(45).length);
+ assert.ok(count(45).length&&count(45).every(r=>r.fade>0&&r.fade<.5));
+ assert.ok(rows.every(r=>r.point[0]<64));
 });

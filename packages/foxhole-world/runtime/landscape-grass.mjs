@@ -7,8 +7,8 @@ import {grassPatches} from './grass-patches.mjs';
 const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 
 // A fixed pool per native blade mesh. No scene objects per tuft and no shadow pass.
-export async function createLandscapeGrass(root,data,sample,excavations,density,signal,windMaterials){
- const patches=grassPatches(data,sample,density);
+export async function createLandscapeGrass(root,data,sample,excavations,density,signal,windMaterials,frame){
+ const patches=grassPatches(data,sample,density,frame);
  const textures=new Map(),pools=new Map(),matrix=new Matrix4();
  const stats={instances:0,triangles:0,updates:0};
  const destroy=()=>{
@@ -29,7 +29,7 @@ export async function createLandscapeGrass(root,data,sample,excavations,density,
    const indices=model.view(part.indices);
    const geometry=new Geometry3D({positions:model.view(POSITION),normals:model.view(NORMAL),uvs:model.view(TEXCOORD_0),indices});
    const material=new Material3D({baseColorTexture:textures.get(asset.texture),alphaMode:'mask',alphaCutoff:.333,doubleSided:true,roughness:1,metallic:0});
-   const size=Math.min(1200,Math.floor(72000/(indices.length/3)));
+   const size=Math.min(4800,Math.floor(240000/(indices.length/3)));
    const batch=new BatchedMesh3D({size,cull:'gpu',label:'Landscape '+name.split('/').pop()});
    const positions=model.view(POSITION);
    let bottom=Infinity,top=-Infinity;
@@ -55,10 +55,14 @@ export async function createLandscapeGrass(root,data,sample,excavations,density,
   for(const p of pools.values()){p.previous=p.count;p.count=0;}
   if(rows)for(const row of rows){
    const pool=pools.get(row.path);
-   if(!pool||pool.count>=pool.size||stats.triangles+pool.triangles>180000)continue;
+   if(!pool||pool.count>=pool.size||stats.triangles+pool.triangles>420000)continue;
    if(excavations.occupied(row.point[0],row.point[2])&&excavations.contains(row.point))continue;
    const i=pool.count++;
-   pool.batch.setMatrixAt(i,matrix.fromArray(row.matrix));
+   // Taper masked meshes around their roots without a transparent pass.
+   matrix.fromArray(row.matrix);
+   const m=matrix.elements;
+   m[0]*=row.fade;m[2]*=row.fade;m[5]*=row.fade;m[8]*=row.fade;m[10]*=row.fade;
+   pool.batch.setMatrixAt(i,matrix);
    if(i>=pool.previous)setBatchPasses(pool.batch,i,RenderPassBit.OPAQUE);
    stats.instances++;stats.triangles+=pool.triangles;
   }
