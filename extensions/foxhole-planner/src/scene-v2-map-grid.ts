@@ -20,7 +20,7 @@ export function renderFoxholePlanningGrid(request: NixieDocumentRenderRequestV1)
     const left = region.x - maps.regionWidth / 2, top = region.y - maps.regionHeight / 2;
     const labelScale = Math.min(scale, 240) * 0.85, subScale = Math.min(24, labelScale);
     const line = (x1: number, y1: number, x2: number, y2: number): NixieExtensionGraphicsCommandV1[] => [{ op: 'move-to', x: x1, y: y1 }, { op: 'line-to', x: x2, y: y2 }];
-    const stroke: NixieExtensionGraphicsCommandV1 = { op: 'stroke', width: Math.min(100, 2 * scale), color: 0x000000, alpha: 0.1 };
+    const stroke: NixieExtensionGraphicsCommandV1 = { op: 'stroke', width: Math.min(100, 2 * scale), color: 0x000000, alpha: 0.08 };
     const lines: NixieExtensionGraphicsCommandV1[] = [];
     const text = (id: string, value: string, x: number, y: number, anchorX: number, anchorY: number, multiplier = labelScale, alpha = 1): NixieExtensionRenderNodeV1 => ({
         id, kind: 'text', text: value, x, y, anchorX, anchorY, scaleX: multiplier, scaleY: multiplier, alpha,

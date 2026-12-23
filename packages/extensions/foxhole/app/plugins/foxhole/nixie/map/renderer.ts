@@ -422,7 +422,7 @@ export class FoxholeMapRenderer {
                 });
             }
         }
-        this.gridLines.stroke({ width: 64, color: 0x000000, alpha: 0.1 });
+        this.gridLines.stroke({ width: 64, color: 0x000000, alpha: 0.08 });
 
         for (let i = 0; i <= 3; i += 1) {
             this.gridSublineLines.moveTo(0, i * (FOXHOLE_GRID_CELL_SIZE / 3)).lineTo(FOXHOLE_GRID_CELL_SIZE, i * (FOXHOLE_GRID_CELL_SIZE / 3));
@@ -449,7 +449,7 @@ export class FoxholeMapRenderer {
         for (let i = 0; i <= 3; i += 1) {
             this.gridSublineLines.moveTo(i * (FOXHOLE_GRID_CELL_SIZE / 3), 0).lineTo(i * (FOXHOLE_GRID_CELL_SIZE / 3), FOXHOLE_GRID_CELL_SIZE);
         }
-        this.gridSublineLines.stroke({ width: 64, color: 0x000000, alpha: 0.1 });
+        this.gridSublineLines.stroke({ width: 64, color: 0x000000, alpha: 0.08 });
 
         this.regions.label = 'foxhole-map-regions';
         this.regions.eventMode = 'none';

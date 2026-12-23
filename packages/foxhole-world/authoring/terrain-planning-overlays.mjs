@@ -119,12 +119,12 @@ if(borderDistance>=0.0&&terrainGridOverlayInfo.x>0.5){
  vec2 gridDistance=abs(fract(gridPoint/125.0+vec2(0.5))-vec2(0.5))*125.0;
  float gridLine=1.0-smoothstep(0.5,1.5,min(gridDistance.x/gridAA.x,gridDistance.y/gridAA.y));
  finalColor=mix(finalColor,vec3(1.0),0.05);
- finalColor=mix(finalColor,vec3(0.0),gridLine*0.22);
+ finalColor=mix(finalColor,vec3(0.0),gridLine*0.14);
  vec2 subPoint=gridPoint-terrainGridOverlayInfo.yz;
  if(terrainGridOverlayInfo.w>0.5&&subPoint.x>=0.0&&subPoint.y>=0.0&&subPoint.x<=125.0&&subPoint.y<=125.0){
   vec2 subDistance=abs(fract(subPoint/(125.0/3.0)+vec2(0.5))-vec2(0.5))*(125.0/3.0);
   float subLine=1.0-smoothstep(0.5,1.5,min(subDistance.x/gridAA.x,subDistance.y/gridAA.y));
-  finalColor=mix(finalColor,vec3(0.0),subLine*0.14);
+  finalColor=mix(finalColor,vec3(0.0),subLine*0.09);
  }
 }
 // One screen pixel in native metres. A world-space minimum would make
