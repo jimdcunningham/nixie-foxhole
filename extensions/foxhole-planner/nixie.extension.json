@@ -2348,7 +2348,7 @@
         "contractVersion": 1,
         "id": "surface-placement",
         "systemId": "transforms.surface-placement",
-        "settingIds": ["nixie.foxhole-planner.foundation.snap-rotation"],
+        "settingIds": ["nixie.foxhole-planner.foundation.snap-rotation","foxhole.viewport.socketSnapping"],
         "geometryGestures": true,
         "previewAware": true,
         "match": {"ownerId":"nixie.foxhole-planner","componentId":"asset","data":{"catalogId":"foxhole.structures"}},

@@ -881,3 +881,20 @@ test('buildings and track spans use the cut-out collider on both corner foundati
         assert.deepEqual(patch.set, { startZ: height });
     }
 });
+
+test('emplaced weapons snap to the excavated pad without changing aim', () => {
+    for (const tier of [1, 2, 3]) {
+        const pad = entity('pit', 'trenchempt' + tier, 90, 140);
+        const place = (weapon: string, snappingEnabled = true, x = 110) => finalizeFoxholeSurfacePlacement({
+            contractVersion: 1, entityId: 'gun', interaction: 'placement', groundElevation: 142, snappingEnabled,
+            transform: { x, y: 3, rotation: 1, scaleX: 1, scaleY: 1 },
+            context: { contractVersion: 1, entities: [pad, entity('gun', weapon)] },
+        }).transform;
+        for (const gun of ['emplacedinfantryw','emplacedinfantryc','emplacedatlargew','emplacedatw','emplacedindirectc','emplacedcannonlargec']) {
+            assert.deepEqual(place(gun), { x: 90, y: 0, elevation: 88.8 });
+            assert.equal(place(gun, false).x, 110);
+            assert.equal(place(gun, true, 300).x, 300);
+        }
+        assert.equal(place('facilitypowerdiesel').x, 110);
+    }
+});

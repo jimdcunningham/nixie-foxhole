@@ -335,6 +335,11 @@ export function proposeFoxholeFoundationAlignment(request: Request, metadata = a
     return { contractVersion: 1, transform: { x, y, elevation } };
 }
 
+// The shipped catalog omits the manifest's isEmplacedWeapon and
+// emplacementLocation fields. All three TrenchEmp pads sit 160 cm below grade.
+const padWeapons = new Set(['emplacedinfantryw', 'emplacedinfantryc', 'emplacedatlargew',
+    'emplacedatw', 'emplacedindirectc', 'emplacedcannonlargec']);
+
 /** Vertical query against the authored BuildSurface collider. */
 export function finalizeFoxholeSurfacePlacement(request: Request, metadata = assets as Record<string, FoxholeModelLayerMetadata>): Result {
     const result: Result = { contractVersion: 1, transform: { x: request.transform.x, y: request.transform.y } };
@@ -428,6 +433,27 @@ export function finalizeFoxholeSurfacePlacement(request: Request, metadata = ass
     const entities = request.context.entities.map(entity => entity.entityId === subject.entityId ? subject : entity);
     const projection = createFoxholeSpatialProjection(entities);
     const origin = projection.toWorld(subject, [0, 0, 0]);
+    if (moving.size === 1 && request.snappingEnabled !== false && settings?.['foxhole.viewport.socketSnapping'] !== false
+        && padWeapons.has(asset.codeName.toLowerCase())) {
+        let nearest = 96; // Three metres, inside the circular opening.
+        let pad: FoxholeSpatialPoint | undefined;
+        for (const candidate of entities) {
+            const id = String(data(candidate, planner, 'asset')?.assetId);
+            if (!/^trenchempt[123]$/i.test(id)) continue;
+            const center = projection.toWorld(candidate, [0, 0, -1.6 * 32]);
+            const distance = Math.hypot(center[0] - origin[0], center[1] - origin[1]);
+            if (distance < nearest) {
+                nearest = distance;
+                pad = center;
+            }
+        }
+        if (pad) {
+            const parentId = data(subject, 'nixie.core', 'hierarchy')?.parentId;
+            const parent = entities.find(entity => entity.entityId === parentId);
+            const [x, y, elevation] = parent ? projection.toLocal(parent, pad) : pad;
+            return { ...result, transform: { x, y, elevation } };
+        }
+    }
     let surface = request.groundElevation ?? (moving.size > 1 ? origin[2] : 0);
     const members = moving.size > 1 ? entities.filter(entity => moving.has(entity.entityId)) : [subject];
     // The host's rigid-group support is measured at entity origins. In water,
