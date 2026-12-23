@@ -1,3 +1,4 @@
+import {bakeComponentOverrides} from './authoring/component-overrides.mjs';
 import {removeEmptyFoliagePlacements} from './authoring/empty-foliage-placements.mjs';
 import {catalogReferences} from './catalog-references.mjs';
 import {prepareCatalogWorld} from './authoring/catalog-world-policy.mjs';
@@ -309,7 +310,9 @@ export async function publishCompactWorld({input,target,regions,catalog,terrainT
   }
   if(manifest.resources[id+'/world.json']){
    const cleaned=removeEmptyFoliagePlacements(await loadDocument(id+'/world.json'));
-   if(cleaned.removed)overrides.set(id+'/world.json',Buffer.from(JSON.stringify(cleaned.world)));
+   const hasEdits=cleaned.world.prototypes.some(p=>p.localMatrix&&p.placements.some(r=>r.componentEdit));
+   if(hasEdits)bakeComponentOverrides(cleaned.world);
+   if(cleaned.removed||hasEdits)overrides.set(id+'/world.json',Buffer.from(JSON.stringify(cleaned.world)));
    if(catalog)reuse=prepareCatalogWorld(cleaned.world,catalog);
    if(reuse?.placements.length){
     overrides.set(id+'/world.json',Buffer.from(JSON.stringify(reuse.world)));catalogAssets=reuse.assets;

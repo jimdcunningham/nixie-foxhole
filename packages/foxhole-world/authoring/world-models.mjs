@@ -1,3 +1,4 @@
+import {bakeComponentOverrides} from './component-overrides.mjs';
 import {vegetationCutouts} from './terrain-excavation-mask.mjs';
 import {setBatchPasses} from '../runtime/batch-passes.mjs';
 import {factionFlagPassMask} from './surface-decal-pass.mjs';
@@ -52,6 +53,8 @@ export async function loadWorldModels({region,json,status,root,solidMap=false,fl
  // RGB-only copy of its albedo. Reuse alpha from an explicitly masked native
  // foliage prototype with the same logical texture; never infer it from RGB.
  const foliageAlphaSources=new Map();
+ if(data.prototypes.some(p=>p.localMatrix && p.placements.some(row=>row.componentEdit)))
+  bakeComponentOverrides(data);
  for(const p of (visibilityData||data).prototypes){
   if(!/\/Foliage\//i.test(p.path||'')||p.materials?.some(m=>m.diffuse&&m.masked!==true))continue;
   for(const m of p.materials||[])if(m.masked&&m.diffuse&&!foliageAlphaSources.has(m.diffuse))foliageAlphaSources.set(m.diffuse,{prototype:p,name:m.name});

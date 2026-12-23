@@ -13,6 +13,7 @@ var clock = Stopwatch.StartNew();
 using var provider = new DefaultFileProvider(args[0], SearchOption.TopDirectoryOnly, new VersionContainer(EGame.GAME_UE4_24), StringComparer.OrdinalIgnoreCase);
 provider.Initialize(); provider.Mount();
 Console.WriteLine($"Mounted {provider.Files.Count} files in {clock.Elapsed.TotalSeconds:F2}s");
+if(args.Length>2&&args[1]=="component-overrides"){ComponentOverrides.Export(provider,args[2]);return;}
 if(args.Length>2&&args[1]=="tree-collision"){TreeCollisionProbe.Run(provider,args[2]);return;}
 if(args.Length>2&&args[1]=="emplacement-wire"){EmplacementWireProbe.Run(provider,args[2]);return;}
 if(args.Length>3&&args[1]=="placement-rules"){PlacementRules.Run(provider,args[2],args[3]);return;}
@@ -43,7 +44,6 @@ if(args[1]=="flags"){
 }
 if(args.Length>3&&args[3]=="decal-inventory")CUE4Parse.UE4.Assets.Exports.PropertyUtil.SearchPropertyInTemplate=true;
 var objects = provider.LoadPackage(args[1]).GetExports().ToArray();
-if(args.Length>3&&args[3]=="stone-walls"){StoneWallProbe.Run(objects,args[2]);return;}
 if(args.Length>3&&args[3]=="bridge-approaches"){BridgeApproachProbe.Run(objects,args[2],args[0],provider);return;}
 if(args.Length>3&&args[3]=="landscape-material"){LandscapeMaterialSource.Run(provider,objects,args[2]);return;}
 if(args.Length>3&&args[3]=="decal-inventory"){DecalInventoryProbe.Run(objects,args[2]);return;}
