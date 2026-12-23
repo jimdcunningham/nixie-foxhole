@@ -32,7 +32,7 @@ import {
     serializeFoxholeMapStringList,
 } from '#foxhole/plugins/foxhole/nixie/map-settings.ts';
 import type { FoxholeMapIconCategoryKey, FoxholeMapLayerKey } from '#foxhole/plugins/foxhole/nixie/map-settings.ts';
-import { FOXHOLE_WORLD_LAYER_GROUPS, activeWorldLayerGroups, worldLayerGroupPatch } from '#foxhole/plugins/foxhole/nixie/map/world-layer-groups.ts';
+import { FOXHOLE_WORLD_LAYER_GROUPS, activeWorldLayerGroups, unavailableWorldLayer, worldLayerGroupPatch } from '#foxhole/plugins/foxhole/nixie/map/world-layer-groups.ts';
 import { FOXHOLE_MAP_REGIONS } from '#foxhole/plugins/foxhole/nixie/map/constants.ts';
 import { rawFoxholePublishedMapIcons } from '#foxhole/plugins/foxhole/nixie/map/data.ts';
 import { createFoxholeAssetsBaseUrl } from '#foxhole/plugins/foxhole/nixie/catalog.ts';
@@ -143,7 +143,11 @@ const roadTourSpeeds = [{ value: '6', label: '6 m/s' }, { value: '12', label: '1
 function setRoadTourOption(key: 'region' | 'speed' | 'view', value: unknown): void {
     plannerRoadTourOptions.value = { ...plannerRoadTourOptions.value, [key]: key === 'speed' ? Number(value) : String(value) };
 }
-const worldLayerOptions: NxToggleGridOption[] = FOXHOLE_WORLD_LAYER_GROUPS.map(group => ({ id: group.id, label: group.label }));
+const worldLayerOptions = computed<NxToggleGridOption[]>(() => FOXHOLE_WORLD_LAYER_GROUPS.map(group => ({
+    id: group.id,
+    label: group.label,
+    disabled: unavailableWorldLayer(group.id, mapSettings.value),
+})));
 const canShowTerrainContours = computed(() => isSpatialView.value && mapSettings.value.worldMapVisible);
 const terrainOverlayOptions = computed<NxToggleGridOption[]>(() => [
     { id: 'rdz', label: 'RDZ' },
@@ -153,8 +157,9 @@ const activeTerrainOverlays = computed(() => [mapSettings.value.terrainRdz ? 'rd
 function onTerrainOverlaysChange(ids: string[]): void {
     patchSettings({ [FOXHOLE_MAP_SETTING_KEYS.terrainRdz]: ids.includes('rdz'), ...(canShowTerrainContours.value ? { [FOXHOLE_MAP_SETTING_KEYS.terrainTopo]: ids.includes('topo') } : {}) }, 'foxhole-war-nx-map:terrain-overlays');
 }
-const activeWorldLayers = computed(() => activeWorldLayerGroups(mapSettings.value.worldLayers));
+const activeWorldLayers = computed(() => activeWorldLayerGroups(mapSettings.value.worldLayers, mapSettings.value));
 function onWorldLayerClick({ id, nextIds }: NxToggleGridOptionClick): void {
+    if (unavailableWorldLayer(id, mapSettings.value)) return;
     patchSettings(worldLayerGroupPatch(id, nextIds.includes(id)), 'foxhole-war-nx-map:world-layers');
 }
 const layerDefinitions = FOXHOLE_MAP_LAYER_DEFINITIONS;

@@ -30,3 +30,13 @@ test('partly visible saved groups stay active and unrelated toggles preserve the
     assert.deepEqual(worldLayerGroupPatch('rocks', true), { 'foxhole.map.world.rocks': true });
     assert.deepEqual(worldLayerGroupPatch('unknown', false), {});
 });
+
+test('construction shading masks decorative options without changing textured preferences', () => {
+    const { worldLayers } = readFoxholeMapSettings({});
+    const solid = activeWorldLayerGroups(worldLayers, { solidMap: true, wireframe: false });
+    assert.deepEqual(solid, ['terrain', 'buildings', 'props', 'trees', 'rocks', 'transport', 'water']);
+    const wire = activeWorldLayerGroups(worldLayers, { solidMap: true, wireframe: true });
+    assert.ok(wire.includes('nature'));
+    assert.ok(!wire.includes('surface-detail') && !wire.includes('effects'));
+    assert.equal(activeWorldLayerGroups(worldLayers, { solidMap: false, wireframe: false }).length, 10);
+});
