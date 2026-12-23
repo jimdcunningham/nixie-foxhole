@@ -3,7 +3,7 @@ import type {
     NixieEntityRendererContextV1,
 } from '@nixiejs/extension-sdk/scene-v2';
 import { structuralGroundCutouts } from './scene-v2-ground-cutouts.ts';
-import { resolveFoxholeSpatialSplineAttachments } from './scene-v2-spatial-attachments.ts';
+import { resolveSpatialAttachments } from './scene-v2-spatial-sockets.ts';
 import { trenchFloorPolygon } from './trench-connector-pieces.ts';
 import { sceneV2TrenchLayers, trenchConnectedEnds } from './scene-v2-trench-pieces.ts';
 import { isTrenchConnector } from './trench-connector.ts';
@@ -534,7 +534,7 @@ export function collectFoxholeInvalidPlacements(entities: readonly NixieComponen
             terrainCatalogs.set(assets, catalog);
         }
         const planar = resolveFoxholeSceneV2SplineAttachments(entity, input, context, catalog, matrices);
-        const data = resolveFoxholeSpatialSplineAttachments(entity, planar, context, catalog, projection);
+        const data = resolveSpatialAttachments(entity, planar, context, catalog, projection);
         const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
         if (Math.hypot(end.x - start.x, end.y - start.y) < 1e-6) return false;
         const { back, front } = trenchConnectedEnds(data);
