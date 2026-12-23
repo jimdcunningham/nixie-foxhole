@@ -91,7 +91,11 @@ export async function loadWorldModels({region,json,status,root,solidMap=false,fl
     const material=solidMap?solidMaterial(p):replacement?.material||override?.get(materialName)||node.material,keepColors=material.vertexColors;
     // Native model materials disable vertex colors; retain color data only
     // for a material that actually consumes it. Positions/normals/UVs stay exact.
-    const lease=leaseFlattenedGeometry(g,matrix,keepColors),flat=lease.geometry,box=lease.bounds,index=flat.indexBuffer.data;
+    // A solid preview can replace a blended source. Keep its original
+    // triangle count, along with dynamic faction flags and skinned models.
+    const opaque=!node.skeleton&&!catalogFactionFlag('',materialName)
+     &&node.material._passBit===RenderPassBit.OPAQUE&&material._passBit===RenderPassBit.OPAQUE;
+    const lease=leaseFlattenedGeometry(g,matrix,keepColors,opaque),flat=lease.geometry,box=lease.bounds,index=flat.indexBuffer.data;
     geometryLeases.push(lease);pooledGeometry.add(flat);owned.push(flat);
     parts.push({get vertices(){return lease.vertices;},indices:index,geometry:flat,material,materialName,bounds:box,flag:!solidMap&&catalogFactionFlag('',materialName),flagName:materialName,key:p.file+'-'+source.materials.indexOf(node.material),lampShapes:!solidMap&&!override&&eligibleNightPrototype(p.name)&&nightManifest.assets[p.file]?.materials[materialName]?emitterShapes(lease.vertices,index,nightManifest.assets[p.file].materials[materialName]):[]});
 

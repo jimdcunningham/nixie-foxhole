@@ -1,11 +1,15 @@
 import {Geometry3D,Matrix4,Vector3} from '@pixi/3d';
+import {deduplicateFaces} from './deduplicate-faces.mjs';
 import {attributeReader} from './geometry-attributes.mjs';
 const cache=new WeakMap();
 /** Immutable native transforms are shared only while at least one cell owns them. */
-export function leaseFlattenedGeometry(source,matrix,keepColors){
+export function leaseFlattenedGeometry(source,matrix,keepColors,opaque=false){
  const share=!source.dynamic&&!source.morphTargetCount;
  let entries=share?cache.get(source):undefined;if(share&&!entries)cache.set(source,entries=new Map());
- const key=(keepColors?'colors:':'plain:')+Array.from(matrix.elements).join(',');
+ // Avoid hashing small props. Materials can share one source but need
+ // separate leases if any pass requires the original triangle multiplicity.
+ const compact=opaque&&share&&source.topology==='triangle-list'&&source.indexBuffer.data.length>=128*3;
+ const key=(compact?'unique:':'')+(keepColors?'colors:':'plain:')+Array.from(matrix.elements).join(',');
  let record=entries?.get(key);
  if(!record){
   matrix=matrix.clone();
@@ -18,7 +22,9 @@ export function leaseFlattenedGeometry(source,matrix,keepColors){
    for(let k=0;k<3;k++){const v=k===0?point.x:k===1?point.y:point.z;bounds.min[k]=Math.min(bounds.min[k],v);bounds.max[k]=Math.max(bounds.max[k],v);}
    uvs[i*2]=ru(i,0);uvs[i*2+1]=ru(i,1);if(colors)for(let k=0;k<4;k++)colors[i*4+k]=rc(i,k);
   }
-  const indices=new Uint32Array(source.indexBuffer.data);if(matrix.determinant()<0)for(let i=0;i<indices.length;i+=3){const v=indices[i+1];indices[i+1]=indices[i+2];indices[i+2]=v;}
+  let indices=new Uint32Array(source.indexBuffer.data);
+  if(compact)indices=deduplicateFaces(indices,positions,normals,uvs,source.attributes.aColor?rc:null);
+  if(matrix.determinant()<0)for(let i=0;i<indices.length;i+=3){const v=indices[i+1];indices[i+1]=indices[i+2];indices[i+2]=v;}
   const geometry=new Geometry3D({positions,normals,uvs,...(colors?{colors}:{}),indices,quantizeNormals:false});let vertices;
   record={geometry,bounds,refs:0,get vertices(){return vertices??=Array.from({length:count},(_,i)=>{transform(i);return[point.x,point.y,point.z,normal.x,normal.y,normal.z,ru(i,0),ru(i,1),1,0,0,1,rc(i,0),rc(i,1),rc(i,2),rc(i,3)];});}};
   entries?.set(key,record);

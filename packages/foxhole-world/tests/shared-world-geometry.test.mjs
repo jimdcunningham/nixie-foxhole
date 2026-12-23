@@ -37,3 +37,54 @@ test('a rejected world load releases flattened leases even without a partial-sce
   probe.release();assert.equal(buffer.destroyed,true,'no lease from the rejected load may remain');
  }finally{root.destroy({children:true});src.destroy();globalThis.location=saved;}
 });
+
+test('dense static leases share exact vertices and preserve winding, seams and source data',()=>{
+ const positions=[],normals=[],uvs=[],colors=[];
+ for(let i=0;i<6;i++){
+  positions.push(0,0,0, 1,0,0, 0,1,0);
+  normals.push(0,0,1, 0,0,1, 0,0,1);
+  uvs.push(0,0, 1,0, 0,1);
+  colors.push(1,1,1,1, 1,1,1,1, 1,1,1,1);
+ }
+ normals[3*6]=.1;
+ uvs[2*9]=.5;
+ colors[4*12+3]=.5;
+ positions[3*15]=.00001;
+ const indices=new Uint32Array([0,1,2, 4,5,3, 0,2,1, 6,7,8, 9,10,11, 12,13,14, 15,16,17,...Array(128).fill([3,4,5]).flat()]);
+ const source=new Geometry3D({positions:new Float32Array(positions),normals:new Float32Array(normals),
+  uvs:new Float32Array(uvs),colors:new Float32Array(colors),indices,quantizeNormals:false});
+ const matrix=new Matrix4(),original=indices.slice();
+ const compact=leaseFlattenedGeometry(source,matrix,true,true);
+ const plain=leaseFlattenedGeometry(source,matrix,true,false);
+ const mirroredMatrix=new Matrix4();mirroredMatrix.elements[10]=-1;
+ const mirrored=leaseFlattenedGeometry(source,mirroredMatrix,true,true);
+ source.dynamic=true;
+ const dynamic=leaseFlattenedGeometry(source,matrix,true,true);
+ try{
+  assert.deepEqual([...compact.geometry.indexBuffer.data],[0,1,2, 0,2,1, 6,1,2, 9,1,2, 12,1,2, 15,1,2]);
+  assert.deepEqual([...mirrored.geometry.indexBuffer.data].slice(0,6),[0,2,1, 0,1,2]);
+  assert.deepEqual(plain.geometry.indexBuffer.data,original);
+  assert.deepEqual(dynamic.geometry.indexBuffer.data,original);
+  assert.deepEqual(source.indexBuffer.data,original);
+  assert.deepEqual(compact.bounds,plain.bounds);
+  assert.deepEqual(compact.vertices,plain.vertices,'the clipping vertex table stays intact');
+ }finally{compact.release();plain.release();mirrored.release();dynamic.release();source.destroy(true);}
+});
+
+test('only opaque or masked non-flag world meshes discard repeated faces',async()=>{
+ const saved=globalThis.location;globalThis.location={search:''};
+ try{for(const [name,alphaMode,expected]of [['Body','OPAQUE',1],['Leaves','MASK',1],['Glass','BLEND',128],['FlagWindA','OPAQUE',128]]){
+  const root=new Container3D(),a=new Float32Array(Array(128).fill([0,0,0,1,0,0,0,1,0]).flat());
+  const src=await parseGltf({asset:{version:'2.0'},buffers:[{byteLength:a.byteLength}],bufferViews:[{buffer:0,byteLength:a.byteLength}],
+   accessors:[{bufferView:0,componentType:5126,count:a.length/3,type:'VEC3',min:[0,0,0],max:[1,1,0]}],
+   materials:[{name,alphaMode}],meshes:[{primitives:[{attributes:{POSITION:0},material:0}]}],nodes:[{mesh:0}],scenes:[{nodes:[0]}],scene:0},[a.buffer]);
+  let world;
+  try{
+   world=await loadWorldModels({region:'fixture',root,status(){},teamAt:()=> 'NONE',worldData:{prototypes:[
+    {name:'Prop',file:'prop.glb',category:'structures',placements:[{actor:'prop',matrix:identity}]}]},
+    json:async()=>({assets:{}}),loadModel:async()=>src});
+   assert.deepEqual(world.counts.failed,[]);
+   assert.equal(world.counts.triangles,expected,name);
+  }finally{world?.dispose();root.destroy({children:true});src.destroy();}
+ }}finally{globalThis.location=saved;}
+});
