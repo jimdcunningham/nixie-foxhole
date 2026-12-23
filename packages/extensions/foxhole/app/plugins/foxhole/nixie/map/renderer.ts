@@ -1066,10 +1066,10 @@ export class FoxholeMapRenderer {
                 }
             }
 
-            this.updateGridStickyLabels();
-
             if (gridTarget && hasGridTargetMoved) {
                 this.updateGridFollowTarget(gridTarget);
+            } else {
+                this.updateGridStickyLabels();
             }
         } else {
             this.lastGridTargetPosition = null;
@@ -1129,6 +1129,7 @@ export class FoxholeMapRenderer {
         const regionTop = closestRegionView.container.y - (FOXHOLE_REGION_HEIGHT / 2);
         this.grid.position.set(regionLeft, regionTop);
         this.gridBackground.position.set(regionLeft, regionTop);
+        this.updateGridStickyLabels();
 
         const relativeMousePosition = {
             x: gridTarget.x - regionLeft,
@@ -1146,9 +1147,9 @@ export class FoxholeMapRenderer {
     }
 
     private updateGridStickyLabels(): void {
-        const spatial = this.context.readMapSettings().spatialWorldData;
-        const stickyTop = spatial ? -500 : this.context.viewport.toWorld(0, FOXHOLE_GRID_LABEL_SCREEN_PADDING).y - this.grid.y;
-        const stickyLeft = spatial ? -700 : this.context.viewport.toWorld(FOXHOLE_GRID_LABEL_SCREEN_PADDING, 0).x - this.grid.x;
+        const inset = this.context.viewport.toWorld(FOXHOLE_GRID_LABEL_SCREEN_PADDING, FOXHOLE_GRID_LABEL_SCREEN_PADDING);
+        const stickyTop = inset.y - this.grid.y;
+        const stickyLeft = inset.x - this.grid.x;
         const maxLabelY = FOXHOLE_REGION_HEIGHT - (FOXHOLE_GRID_CELL_SIZE / 2);
         const maxLabelX = FOXHOLE_REGION_WIDTH - (FOXHOLE_GRID_CELL_SIZE / 2);
 
