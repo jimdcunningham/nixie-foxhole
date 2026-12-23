@@ -15,7 +15,8 @@ test('label crossings follow the filtered contour on the actual sloped surface, 
   const points=labelTiles[0]();
   assert.equal(points,labelTiles[0]());
   for(const level of [-5,0,5])assert.ok(points.some(a=>a.level===level));
-  for(const {x,y,level} of points){
+  for(const {x,y,level,dx,dz} of points){
+   assert.ok(Math.abs(dx)<1e-6 && Math.abs(dz)===1);
    assert.ok(Math.abs(x*.5-5.96-level)<1e-5);
    assert.ok(Math.abs(y-(x*.5-6))<1e-5);
   }

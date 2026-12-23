@@ -2,7 +2,7 @@ import { Matrix4, type View3D } from '@pixi/3d';
 import { Container, Text } from 'pixi.js';
 import type { FoxholeRegionSceneController } from './map/region-scene-controller.mjs';
 
-type Label = { x: number; y: number; level: number; };
+type Label = { x: number; y: number; level: number; angle: number; };
 
 // Keep text in screen space, above the terrain pass but behind editor tools.
 // A tile belongs to one terrain LOD. Evicting it also retires its crossings.
@@ -51,7 +51,13 @@ export class TerrainContourLabels {
                     const u = (m[0]*x + m[4]*y + m[8]*z + m[12]) / depth;
                     const v = (m[1]*x + m[5]*y + m[9]*z + m[13]) / depth;
                     if (Math.abs(u) >= 1 - 68/w || Math.abs(v) >= 1 - 48/h) continue;
-                    groups[rank].push({ x: (u+1)*w/2, y: (1-v)*h/2, level: a.level });
+                    // Project the local tangent with the same perspective divide
+                    // as the anchor. Flip the baseline instead of inverting text.
+                    const dw = m[3]*a.dx + m[7]*a.dz;
+                    const tx = (m[0]*a.dx + m[4]*a.dz - u*dw) * w;
+                    const ty = -(m[1]*a.dx + m[5]*a.dz - v*dw) * h;
+                    const angle = tx < 0 ? Math.atan2(-ty, -tx) : Math.atan2(ty, tx);
+                    groups[rank]!.push({ x: (u+1)*w/2, y: (1-v)*h/2, level: a.level, angle });
                 }
             }
         }
@@ -76,7 +82,7 @@ export class TerrainContourLabels {
         this.layer.position.set(view.x + (vp.x-view.anchor.x)*width, view.y + (vp.y-view.anchor.y)*height);
         this.layer.visible = true;
         this.pool.forEach((text, i) => { text.visible = i < placed.length; });
-        placed.forEach(({ x, y, level }, i) => {
+        placed.forEach(({ x, y, level, angle }, i) => {
             let text = this.pool[i];
             if (!text) {
                 text = new Text({ resolution: 2, style: {
@@ -90,6 +96,7 @@ export class TerrainContourLabels {
             const ink = level <= 0 ? 0x104769 : 0x164c32;
             if (text.style.fill !== ink) text.style.fill = ink;
             text.position.set(x, y);
+            text.rotation = angle;
             text.visible = true;
         });
     }
