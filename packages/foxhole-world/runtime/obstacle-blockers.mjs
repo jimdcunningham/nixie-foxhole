@@ -54,14 +54,14 @@ const allowsRoadCrossing=kind=>/^(?:gatet[123]|barbedwirespline|sandbag(?:half|f
 // or infer collisions from a visual bounding box, roofs or interaction zones.
 export function obstacleBlockers(data,frame,visible=()=>true,assets=new Map(),ground=()=>null){
  const cells=new Map(),size=32*frame.scale;
- function add(points,actor,solid,road=false){
-  if(points.length<(road?2:3))return;
+ function add(points,actor,solid){
+  if(points.length<3)return;
   const {l,r,t,b}=bounds(points);
-  if(!Number.isFinite(l+r+t+b)||(!road&&(l===r||t===b)))return;
-  const item={l,r,t,b,actor,road,shape:solid?hull(points):points,
+  if(!Number.isFinite(l+r+t+b)||(l===r||t===b))return;
+  const item={l,r,t,b,actor,shape:solid?hull(points):points,
     low:solid?Math.min(...points.map(p=>p.z)):-Infinity,
     high:solid?Math.max(...points.map(p=>p.z)):Infinity};
-  if(!road&&item.shape.length<3)return;
+  if(item.shape.length<3)return;
   for(let x=Math.floor(l/size);x<=Math.floor(r/size);x++)
    for(let y=Math.floor(t/size);y<=Math.floor(b/size);y++){
     const key=x+','+y;
@@ -91,23 +91,12 @@ export function obstacleBlockers(data,frame,visible=()=>true,assets=new Map(),gr
    }
   }
  }
- // Native road splines give a centre line but no verified no-build width.
- // Do not infer blocked shoulders from the translucent road mesh.
- for(const curve of data.roadCurves??[]){
-  let prev;
-  for(const [x,,z] of curve.points){
-   const point={x:frame.x+x*frame.scale,y:frame.y-z*frame.scale};
-   if(prev)add([prev,point],null,false,true);
-   prev=point;
-  }
- }
- return (polygon,subjectKind)=>{
+ return polygon=>{
   if(polygon.length<3)return false;
   const {l,r,t,b}=bounds(polygon);
   if(!Number.isFinite(l+r+t+b))return false;
   const hit=item=>{
    if(item.l>=r||item.r<=l||item.t>=b||item.b<=t||item.actor&&!visible(item.actor))return false;
-   if(item.road&&allowsRoadCrossing(subjectKind))return false;
    if(Number.isFinite(item.low)){
     const height=ground((Math.max(l,item.l)+Math.min(r,item.r))/2,(Math.max(t,item.t)+Math.min(b,item.b))/2);
     if(height!=null&&(item.high<height||item.low>height+2*frame.scale))return false;
@@ -122,5 +111,70 @@ export function obstacleBlockers(data,frame,visible=()=>true,assets=new Map(),gr
    for(let y=Math.floor(t/size);y<=Math.floor(b/size);y++)
     if(cells.get(x+','+y)?.some(hit))return true;
   return false;
+ };
+}
+
+// Index the same post-bridge-cut triangles used for road materials and
+// transitions. The brown shoulder pass reuses their outer triangles.
+export function roadMeshBlockers(chunks,frame){
+ const cells=new Map(),size=16*frame.scale;
+ function visit(l,r,t,b,fn){
+  for(let i=Math.floor(l/size);i<=Math.floor(r/size);i++)
+   for(let j=Math.floor(t/size);j<=Math.floor(b/size);j++)
+    if(fn(i+65536*j))return true;
+  return false;
+ }
+ // Keep tight runs of adjacent triangles. Copy only horizontal positions
+ // and indices, so a cached assembly cannot pin normal and texture buffers.
+ for(const {groups} of chunks)for(const [,{p,ix}] of groups){
+  const xy=new Float32Array(p.length/3*2),indices=new Uint32Array(ix);
+  for(let i=0,j=0;i<p.length;i+=3){xy[j++]=p[i];xy[j++]=-p[i+2];}
+  for(let start=0;start<indices.length;start+=96){
+   const end=Math.min(indices.length,start+96);
+   let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity;
+   for(let i=start;i<end;i++){
+    const v=indices[i]*2,x=frame.x+xy[v]*frame.scale,y=frame.y+xy[v+1]*frame.scale;
+    l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);
+   }
+   if(!Number.isFinite(l+r+t+b))continue;
+   const run={xy,indices,start,end,l,r,t,b};
+   visit(l,r,t,b,key=>{
+    if(!cells.has(key))cells.set(key,[]);
+    cells.get(key).push(run);
+   });
+  }
+ }
+ const tri=[{},{},{}];
+ return (polygon,kind)=>{
+  if(polygon.length<3||allowsRoadCrossing(kind))return false;
+  const {l,r,t,b}=bounds(polygon);
+  if(!Number.isFinite(l+r+t+b))return false;
+  function check(key){
+   const list=cells.get(key);
+   if(!list)return false;
+   for(const run of list){
+    if(run.l>r||run.r<l||run.t>b||run.b<t)continue;
+    const {xy,indices,start,end}=run;
+    for(let i=start;i<end;i+=3){
+     for(let j=0;j<3;j++){
+      const v=indices[i+j]*2;
+      tri[j].x=frame.x+xy[v]*frame.scale;tri[j].y=frame.y+xy[v+1]*frame.scale;
+     }
+     if(!cross(...tri))continue;
+     if(overlap(tri,polygon))return true;
+     // At first contact the corner can be exactly on an edge.
+     for(const p of polygon){
+      const a=cross(tri[0],tri[1],p),b=cross(tri[1],tri[2],p),c=cross(tri[2],tri[0],p);
+      if(Math.min(a,b,c)>=0||Math.max(a,b,c)<=0)return true;
+     }
+    }
+   }
+   return false;
+  }
+  if(r-l>256*size||b-t>256*size){
+   for(const key of cells.keys())if(check(key))return true;
+   return false;
+  }
+  return visit(l,r,t,b,check);
  };
 }

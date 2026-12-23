@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {obstacleBlockers} from '../runtime/obstacle-blockers.mjs';
+import {obstacleBlockers,roadMeshBlockers} from '../runtime/obstacle-blockers.mjs';
 
 const frame={x:0,y:0,scale:1};
 const matrix=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
@@ -47,15 +47,23 @@ test('compound walls follow the rotated actor and per-instance component overrid
  assert.ok(!blocked(box(19,0)));
 });
 
-test('world road crossings respect gate exceptions without bypassing walls',()=>{
- const roadCurves=[{points:[[-4,0,0],[4,0,0],[4,0,10]]}];
- const blocked=obstacleBlockers({prototypes:[],roadCurves},frame);
- for(const point of [box(0,0),box(4,-4)]){
-  assert.ok(blocked(point,'FortT1'));
-  assert.ok(blocked(point,'TrenchT3'));
-  for(const kind of ['GateT1','GateT2','GateT3','TrenchConnectorT2','FirePitT1','Signpost'])assert.ok(!blocked(point,kind));
+test('road shoulders catch first rotated corner contact and preserve crossing exceptions',()=>{
+ const groups=new Map([['edge',{p:[-10,0,-2,10,0,-2,10,0,2,-10,0,2],ix:[0,1,2,0,2,3]}]]);
+ for(const chunks of [[{groups}],[{groups:[...groups]}]]){
+  const hit=roadMeshBlockers(chunks,frame);
+  const trench=box(0,3.1).map(({x,y})=>({x:x*40,y:3.1+(y-3.1)*10}));
+  assert.equal(hit(trench,'TrenchT1'),false);
+  assert.ok(hit(trench.map(({x,y})=>({x,y:y+x*.1})),'TrenchT1'));
+  assert.ok(hit(box(0,2.1),'FortT1'));
+  assert.ok(hit(box(0,0),'FortT1'));
+  assert.equal(hit(box(0,0),'GateT2'),false);
+  assert.equal(hit(box(0,0),'TrenchConnectorT3'),false);
  }
- assert.ok(!blocked(box(1,-4),'FortT1'));
- const wall=mesh('Towns/Walls/CoverFullStoneWall2');
- assert.ok(obstacleBlockers({prototypes:[wall],roadCurves},frame)(box(2,0),'GateT2'));
+});
+test('road index respects board transform and leaves triangle gaps open',()=>{
+ const groups=[['edge',{p:[0,0,0,8,0,0,0,0,8],ix:[0,1,2]}]];
+ const hit=roadMeshBlockers([{groups}],{x:100,y:200,scale:10});
+ assert.ok(hit(box(110,190)));
+ assert.equal(hit(box(170,130)),false);
+ assert.equal(hit(box(110,210)),false);
 });

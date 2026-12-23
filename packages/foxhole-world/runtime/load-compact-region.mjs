@@ -15,7 +15,7 @@ import {normalizeWorldModelLayers,worldModelLayers} from '../authoring/world-mod
 import {setRegionFrustumCulling} from './frustum-culling.mjs';
 import {createWorldActorVisibility} from '../authoring/world-actor-visibility.mjs';
 import {modelCells,createModelCellStream} from './model-cells.mjs';
-import {obstacleBlockers} from './obstacle-blockers.mjs';
+import {obstacleBlockers,roadMeshBlockers} from './obstacle-blockers.mjs';
 import {treeBlockers} from './tree-blockers.mjs';
 import {RoadTour,buildRoadNetwork,buildClearanceSampler} from '../authoring/road-tour.mjs';
 import {createChunkedTerrainLod} from './terrain-chunks.mjs';
@@ -173,7 +173,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
   if(batch instanceof BatchedMesh3D)batch[Symbol.for('nixie.spatial.static-forward-batch')]=true;
   return batch;
  });
- let placementData,blockers,obstacles,placementAssets,placementRevision=0;
+ let roadHit,placementData,blockers,obstacles,placementAssets,placementRevision=0;
  const scene={get placementReady(){return !!placementData;},
   get placementRevision(){return placementRevision;},
   blocksPlacement(polygon,assets,subjectKind){
@@ -181,7 +181,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
    if((blockers??=treeBlockers(placementData,frame))(polygon))return true;
    if(assets!==placementAssets){placementAssets=assets;obstacles=null;}
    obstacles??=obstacleBlockers(placementData,frame,actorVisible,assets,scene.sampleGround);
-   return obstacles(polygon,subjectKind);
+   return obstacles(polygon)||!!roadHit?.(polygon,subjectKind);
   },
   root,passes,whenDisposed:()=>disposal,combinedPasses:{terrain:passes[0],shoulders:passes[1]},sharedPasses:{surfaceDecals:passes[2],ambientOcclusion:passes[3],colorFinish:passes[4]},metrics:provider.metrics,get environment(){return environment;},get sites(){return [...modelGroups.values()].flatMap(group=>group.world?.sites||[]);},scene:{get counts(){const counts={failed:[],lodFailures:[],byCategory:{},catalog:{visible:0,byAsset:{}}};for(const [key,group]of modelGroups){if(key==='bridges')continue;for(const [name,value]of Object.entries(group.world?.counts||{})){if(name==='minY')counts.minY=Math.min(counts.minY??Infinity,value);else if(name==='maxY')counts.maxY=Math.max(counts.maxY??-Infinity,value);else if(typeof value==='number')counts[name]=(counts[name]||0)+value;else if(Array.isArray(value))counts[name]=[...(counts[name]||[]),...value];else if(name==='byCategory')Object.assign(counts.byCategory,value);else if(name==='catalog'){counts.catalog.visible+=value.visible||0;for(const [asset,n]of Object.entries(value.byAsset||{}))counts.catalog.byAsset[asset]=(counts.catalog.byAsset[asset]||0)+n;}}}return counts;}},
   get renderBounds(){
@@ -316,14 +316,6 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
   if(!solidMap)grassData=data.landscapeGrass;
   if(frame){
    placementData=data;
-   // Road validation can arrive after the first render. Do not block terrain
-   // on optional tour data from an older region bundle.
-   if(!homeRegion&&provider.hasResource(region+'/roads/tour-source.json')){
-    json(region+'/roads/tour-source.json').then(source=>{
-     if(signal.aborted)return;
-     placementData={...data,roadCurves:source.curves};obstacles=null;placementRevision++;
-    }).catch(error=>{if(!signal.aborted)console.warn('Road validation unavailable',error);});
-   }
   }
   return data;
  });
@@ -427,6 +419,10 @@ async function loadRoads(seamsReady,ctx){
     }
    }
    roadShoulders.finish();
+   if(frame&&!roadHit&&!signal.aborted){
+    roadHit=roadMeshBlockers((cached??snapshot).chunks,frame);
+    placementRevision++;
+   }
    if(!cached)await provider.writeRoadAssembly(packRoadAssembly(snapshot));
   };
   await completeLoadTasks([assemble(),decorations]);
