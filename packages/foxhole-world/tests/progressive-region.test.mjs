@@ -43,7 +43,7 @@ function fixture(progressive,layers,{solidMap=false,adaptiveStreaming=progressiv
   setChildIndex(child,index){this.children=this.children.filter(item=>item!==child);this.children.splice(index,0,child);}
   destroy({children=false}={}){if(this.destroyed)return;this.destroyed=true;if(children)for(const child of this.children)child.destroy();}
  }
- class Geometry {constructor(options){Object.assign(this,options);this.attributes={};this.indexBuffer={destroy(){}};this.bounds3D={max:{y:100}};}destroy(){this.destroyed=true;}}
+ class Geometry {constructor(options){Object.assign(this,options);this.attributes={};this.indexBuffer={destroy(){}};this.bounds3D={max:{y:100}};}addAttribute(key,attribute){this.attributes[key]=attribute;}destroy(){this.destroyed=true;}}
  class Material {constructor(options){Object.assign(this,options);this.data={};this.textures={};this.state={};this._extraBits=options.extraBits;}destroy(){this.destroyed=true;}}
  class Mesh extends Container {}
  class Pass {constructor(){this.visible=true;}destroy(){}}

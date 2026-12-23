@@ -468,8 +468,12 @@ async function loadRoads(seamsReady,ctx){
   })();
   const geometryReady=()=>terrainGeometryReady??=provider.measure('terrain-geometry',async()=>{
    const {meta,positions}=await loadSourceTerrain();
-   terrainChunks=createChunkedTerrainLod({meta,source:positions,signal,renderer,adaptive:terrainLod,indexedDraws:!wireframeGeometry,frustumCulling,frame:liveTerrainPass.frame,
-    create:mesh=>geo(new Geometry3D({positions:mesh.positions,normals:mesh.normals,indices:mesh.indices,quantizeNormals:false})),
+   terrainChunks=createChunkedTerrainLod({meta,source:positions,signal,renderer,contours:!wireframeGeometry,adaptive:terrainLod,indexedDraws:!wireframeGeometry,frustumCulling,frame:liveTerrainPass.frame,
+    create:mesh=>{
+     const geometry=geo(new Geometry3D({positions:mesh.positions,normals:mesh.normals,indices:mesh.indices,quantizeNormals:false}));
+     if(mesh.heights)geometry.addAttribute('aContourHeight',{buffer:mesh.heights,format:'float32',stride:4,offset:0});
+     return geometry;
+    },
     release:g=>{ownedGeometry.delete(g);if(!g.destroyed)g.destroy(true);},
     createView:(base,indices)=>geo(new Geometry3D({attributes:base.attributes,indices,bounds3D:base.bounds3D})),
     releaseView:g=>{ownedGeometry.delete(g);g.indexBuffer.destroy();if(!g.destroyed)g.destroy(false);},

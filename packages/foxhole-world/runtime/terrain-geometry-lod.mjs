@@ -13,7 +13,7 @@ export function terrainGeometryStep(camera,bounds,spacing=1){
 }
 
 /** Preserve component transforms, the final row/column and native fine topology. */
-export async function buildTerrainLod(meta,source,step,{signal,yieldWork=yieldTask,repeatGrid=false,onComponent}={}){
+export async function buildTerrainLod(meta,source,step,{signal,yieldWork=yieldTask,repeatGrid=false,onComponent,contours=null}={}){
  if(!TERRAIN_GEOMETRY_STEPS.includes(step))throw Error('Invalid terrain geometry step');
  let vertices=0,triangles=0,packedPositions=step===1&&source instanceof Float32Array;
  for(const c of meta.components){
@@ -32,12 +32,16 @@ export async function buildTerrainLod(meta,source,step,{signal,yieldWork=yieldTa
   ?new Uint16Array(Math.min(meta.components.length,Math.floor(65536/(firstSize*firstSize)))*6*(firstSize-1)**2)
   :new Uint32Array(triangles*3);
  const positions=packedPositions?source:new Float32Array(vertices*3),normals=new Float32Array(vertices*3);let vo=0,io=0,slice=performance.now();
+ const heights=contours?new Float32Array(vertices):null;
  let axis=[],lastSize;
  for(const c of meta.components){
   signal?.throwIfAborted();
   const size=c.size,rowStride=3*size,base=vo;
   if(size!==lastSize){axis=axisFor(size,step);lastSize=size;}
   const n=axis.length;
+  // At overview LOD the mesh already skips more samples than the
+  // filter radius. Avoid reading the full landscape for its coarse preview.
+  if(heights&&step<=2)contours(c,axis,heights,base);
   // Neighbours are always one native sample away, even on decimated grids.
   // Compute offsets once rather than indexing the component for every scalar.
   for(let j=0;j<n;j++){
@@ -45,6 +49,7 @@ export async function buildTerrainLod(meta,source,step,{signal,yieldWork=yieldTa
    const previous=y===0?0:rowStride,next=y===size-1?0:rowStride;
    for(let i=0;i<n;i++){
     const x=axis[i],src=row+x*3,p=vo++*3;
+    if(heights&&step>2)heights[vo-1]=source[src+1];
     if(!packedPositions){
      positions[p]=source[src];positions[p+1]=source[src+1];positions[p+2]=source[src+2];
     }
@@ -63,11 +68,11 @@ export async function buildTerrainLod(meta,source,step,{signal,yieldWork=yieldTa
    const at=(x,y,k)=>source[(c.offset+y*size+x)*3+k];
    const cell=Math.max(Math.hypot(at(c.size-1,0,0)-at(0,0,0),at(c.size-1,0,2)-at(0,0,2)),Math.hypot(at(0,c.size-1,0)-at(0,0,0),at(0,c.size-1,2)-at(0,0,2)))/(c.size-1),depth=Math.max(8,2*step*cell);
    const edges=[axis.map((_,i)=>base+i),axis.map((_,i)=>base+i*n+n-1),axis.map((_,i)=>base+(n-1)*n+n-1-i),axis.map((_,i)=>base+(n-1-i)*n)];
-   for(const edge of edges){const start=vo;for(const id of edge){const from=id*3,top=vo++*3,bottom=vo++*3;for(let k=0;k<3;k++){positions[top+k]=positions[bottom+k]=positions[from+k];normals[top+k]=normals[bottom+k]=normals[from+k];}positions[bottom+1]-=depth;}for(let i=0;i<n-1;i++){const a=start+i*2;indices[io++]=a;indices[io++]=a+1;indices[io++]=a+2;indices[io++]=a+2;indices[io++]=a+1;indices[io++]=a+3;}}
+   for(const edge of edges){const start=vo;for(const id of edge){const from=id*3,top=vo++*3,bottom=vo++*3;for(let k=0;k<3;k++){positions[top+k]=positions[bottom+k]=positions[from+k];normals[top+k]=normals[bottom+k]=normals[from+k];}positions[bottom+1]-=depth;if(heights){heights[top/3]=heights[id];heights[bottom/3]=heights[id]-depth;}}for(let i=0;i<n-1;i++){const a=start+i*2;indices[io++]=a;indices[io++]=a+1;indices[io++]=a+2;indices[io++]=a+2;indices[io++]=a+1;indices[io++]=a+3;}}
   }
   if(performance.now()-slice>4){await yieldWork();signal?.throwIfAborted();slice=performance.now();}
  }
- return {positions,normals,indices,step,triangles,bytes:positions.byteLength+normals.byteLength+indices.byteLength};
+ return {positions,normals,indices,heights,step,triangles,bytes:positions.byteLength+normals.byteLength+indices.byteLength+(heights?.byteLength??0)};
 }
 
 // Serialize display refinements so several camera updates cannot allocate fine

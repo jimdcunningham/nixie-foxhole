@@ -5,7 +5,7 @@ import {rdzExemptions,CONTOUR_INTERVAL} from './terrain-overlay-policy.mjs';
 // RGBA8 carries exact float bytes, as in the existing excavation mask. No float
 // texture filtering feature or extra render pass is needed. The optional 512²
 // territory field shares this texture and costs about 1 MiB per selected region.
-export function terrainPlanningOverlayBit({water=false,solidWater=false}={}){
+export function terrainPlanningOverlayBit({water=false,solidWater=false,filtered=false}={}){
  // Native water supplies its own body/foam albedo, leaving the PBR base-color
  // sampler free for the shared mask. Keep water within WebGL's eight packed
  // material samplers; adding a ninth aliases the first slot's four-bit index.
@@ -35,7 +35,7 @@ vec2 planningFaction(vec2 uv,vec4 info,vec4 options,float width){
  return coverage*vec2(dot(blend*green,opacity)/max(0.00001,dot(blend,green)),dot(blend*blue,opacity)/max(0.00001,dot(blend,blue)));
 }
 vec4 planningActivity(vec2 uv,float layer,vec4 info,vec4 options){vec2 p=uv*options.w-vec2(0.5);vec2 cell=floor(p),f=fract(p);ivec2 a=ivec2(clamp(cell,vec2(0.0),vec2(options.w-1.0)));ivec2 b=ivec2(clamp(cell+vec2(1.0),vec2(0.0),vec2(options.w-1.0)));int row=int(max(1.0,ceil(info.z*4.0/options.w))+options.w*layer);return mix(mix(planningTexel(ivec2(a.x,a.y+row),info,options),planningTexel(ivec2(b.x,a.y+row),info,options),f.x),mix(planningTexel(ivec2(a.x,b.y+row),info,options),planningTexel(ivec2(b.x,b.y+row),info,options),f.x),f.y);}
-float planningContour(float h,float interval,float width){float d=abs(fract(h/interval+0.5)-0.5)*interval;return (1.0-smoothstep(width*0.5,width*1.5,d))*(1.0-smoothstep(interval*0.2,interval*0.45,width));}
+float planningContour(float h,float interval,float width){float d=abs(h-round(h/interval)*interval);return (1.0-smoothstep(width*0.5,width*1.5,d))*(1.0-smoothstep(interval*0.2,interval*0.45,width));}
 `;
  const gpu=`
 fn planningTextureHeight(info:vec4<f32>,options:vec4<f32>)->f32{return max(1.0,ceil(info.z*4.0/options.w))+select(0.0,options.w*3.0,options.w>256.0);}
@@ -71,7 +71,7 @@ fn planningFaction(uv:vec2<f32>,info:vec4<f32>,options:vec4<f32>,width:f32)->vec
  return coverage*vec2<f32>(dot(blend*green,opacity)/max(0.00001,dot(blend,green)),dot(blend*blue,opacity)/max(0.00001,dot(blend,blue)));
 }
 fn planningActivity(uv:vec2<f32>,layer:f32,info:vec4<f32>,options:vec4<f32>)->vec4<f32>{let p=uv*options.w-vec2<f32>(0.5);let cell=floor(p);let f=fract(p);let a=vec2<i32>(clamp(cell,vec2<f32>(0.0),vec2<f32>(options.w-1.0)));let b=vec2<i32>(clamp(cell+vec2<f32>(1.0),vec2<f32>(0.0),vec2<f32>(options.w-1.0)));let row=i32(max(1.0,ceil(info.z*4.0/options.w))+options.w*layer);return mix(mix(planningTexel(vec2<i32>(a.x,a.y+row),info,options),planningTexel(vec2<i32>(b.x,a.y+row),info,options),f.x),mix(planningTexel(vec2<i32>(a.x,b.y+row),info,options),planningTexel(vec2<i32>(b.x,b.y+row),info,options),f.x),f.y);}
-fn planningContour(h:f32,interval:f32,width:f32)->f32{let d=abs(fract(h/interval+0.5)-0.5)*interval;return (1.0-smoothstep(width*0.5,width*1.5,d))*(1.0-smoothstep(interval*0.2,interval*0.45,width));}
+fn planningContour(h:f32,interval:f32,width:f32)->f32{let d=abs(h-round(h/interval)*interval);return (1.0-smoothstep(width*0.5,width*1.5,d))*(1.0-smoothstep(interval*0.2,interval*0.45,width));}
 `;
  // Native vertex positions are metres. Gate each contour family by projected
  // spacing so distant slopes cannot turn into a solid band. Contours at
@@ -82,22 +82,26 @@ float borderAA=max(fwidth(borderDistance),0.25);`;
  const body=`
 ${coordinates}
 if(terrainOverlayInfo.x>0.5${water?'':'||terrainOverlayInfo.y>0.5'}){
-${water?'':'float planningWidth=max(fwidth(planningPoint.y),0.0001);float planningScale=length(fwidth(planningPoint.xz));'}
+${water?'':`float contourHeight=${filtered?'vContourHeight':'planningPoint.y'};
+// Only a genuinely flat face has no crossing. At high zoom a shallow
+// hillside can change by much less than a tenth of a millimetre per pixel.
+float planningWidth=length(vec2(dFdx(contourHeight),dFdy(contourHeight)));
+float planningScale=length(fwidth(planningPoint.xz));`}
 if(terrainOverlayInfo.x>0.5&&borderDistance>=0.0&&borderDistance<=150.0+borderAA){
  bool exempt=false;
  for(int i=0;i<int(terrainOverlayInfo.z);i++){if(float(i)<terrainActivityOverlayInfo.w){continue;}float cx=planningScalar(i*4);float cz=planningScalar(i*4+1);float r=planningScalar(i*4+2);vec2 delta=planningPoint.xz-vec2(cx,cz);if(dot(delta,delta)<=r*r){exempt=true;break;}}
  if(!exempt){float edge=1.0-smoothstep(150.0-borderAA,150.0+borderAA,borderDistance);float hatch=step(0.65,fract((planningPoint.x+planningPoint.z)/12.0));finalColor=mix(finalColor,vec3(0.78,0.17,0.08),edge*(0.24+0.10*hatch));}
 }
-${water?'':`if(terrainOverlayInfo.y>0.5&&planningWidth>0.00011){
+${water?'':`if(terrainOverlayInfo.y>0.5&&planningWidth>0.0){
  float contourStep=terrainOverlayInfo.w;
- float fineLine=planningContour(planningPoint.y,contourStep*0.1,planningWidth*0.52);
- float middleLine=planningContour(planningPoint.y,contourStep*0.5,planningWidth*0.65);
- float indexLine=planningContour(planningPoint.y,contourStep,planningWidth*0.85);
- float majorLine=planningContour(planningPoint.y,contourStep*5.0,planningWidth*1.12);
+ float fineLine=planningContour(contourHeight,contourStep*0.1,planningWidth*0.60);
+ float middleLine=planningContour(contourHeight,contourStep*0.5,planningWidth*0.65);
+ float indexLine=planningContour(contourHeight,contourStep,planningWidth*0.70);
+ float majorLine=planningContour(contourHeight,contourStep*5.0,planningWidth*0.75);
  float fineFade=(1.0-smoothstep(0.45,1.8,planningScale))*(1.0-smoothstep(0.075,0.16,planningWidth));
  float midFade=1.0-smoothstep(0.35,0.75,planningWidth);
  float thinLines=max(fineLine*fineFade*0.36,middleLine*midFade*0.53);
- float boldLines=max(indexLine*0.73,majorLine*0.9);
+ float boldLines=max(indexLine*0.61,majorLine*0.72);
  float brightness=dot(finalColor,vec3(0.2126,0.7152,0.0722));
  vec3 contourInk=mix(vec3(0.75,0.69,0.47),vec3(0.015,0.021,0.017),smoothstep(0.11,0.26,brightness));
  finalColor=mix(finalColor,contourInk,max(thinLines,boldLines));
@@ -156,12 +160,12 @@ if(borderDistance>=0.0&&terrainMapOverlayInfo.w>256.0){
 }
 `;
  const fragment=(body+mapBody+activityBody).replace(/planningScalar\((i\*4(?:\+[123])?)\)/g,'planningScalar($1,terrainOverlayInfo,terrainMapOverlayInfo)');
- const wgsl=fragment.replaceAll('vPosition','input.vPosition').replaceAll('terrainOverlayInfo',water?'material.terrainOverlayInfo':'terrain.terrainOverlayInfo').replaceAll('terrainMapOverlayInfo',water?'material.terrainMapOverlayInfo':'terrain.terrainMapOverlayInfo').replaceAll('terrainGridOverlayInfo',water?'material.terrainGridOverlayInfo':'terrain.terrainGridOverlayInfo').replaceAll('terrainActivityOverlayInfo',water?'material.terrainActivityOverlayInfo':'terrain.terrainActivityOverlayInfo')
+ const wgsl=fragment.replaceAll('vContourHeight','input.vContourHeight').replaceAll('dFdx(','dpdx(').replaceAll('dFdy(','dpdy(').replaceAll('vPosition','input.vPosition').replaceAll('terrainOverlayInfo',water?'material.terrainOverlayInfo':'terrain.terrainOverlayInfo').replaceAll('terrainMapOverlayInfo',water?'material.terrainMapOverlayInfo':'terrain.terrainMapOverlayInfo').replaceAll('terrainGridOverlayInfo',water?'material.terrainGridOverlayInfo':'terrain.terrainGridOverlayInfo').replaceAll('terrainActivityOverlayInfo',water?'material.terrainActivityOverlayInfo':'terrain.terrainActivityOverlayInfo')
   .replaceAll('vec3(','vec3<f32>(').replaceAll('vec2(','vec2<f32>(')
   .replace(/\bvec4 (\w+)=/g,'let $1=').replace(/\bfloat (\w+)=/g,'var $1=').replace(/\bvec3 (\w+)=/g,'var $1=').replace(/\bvec2 (\w+)=/g,'let $1=')
   .replace('float(i)','f32(i)').replace(`for(int i=0;i<int(${water?'material':'terrain'}.terrainActivityOverlayInfo.w);i++)`,`for(var i=0;i<i32(${water?'material':'terrain'}.terrainActivityOverlayInfo.w);i++)`)
   .replace('bool exempt=false','var exempt=false').replace(`for(int i=0;i<int(${water?'material':'terrain'}.terrainOverlayInfo.z);i++)`,`for(var i=0;i<i32(${water?'material':'terrain'}.terrainOverlayInfo.z);i++)`);
- return {name:solidWater?'solidWaterPlanningOverlays':water?'waterPlanningOverlays':'terrainPlanningOverlays',bindings:{[water?'material':'terrain']:{terrainOverlayInfo:'vec4<f32>',terrainMapOverlayInfo:'vec4<f32>',terrainGridOverlayInfo:'vec4<f32>',terrainActivityOverlayInfo:'vec4<f32>',...(water?{}:{uTerrainExemptions:'texture_2d<f32>'})}},
+ return {...(filtered?{attributes:{aContourHeight:'float32'},interStage:{vContourHeight:'f32'}}:{}),name:filtered?'filteredTerrainPlanningOverlays':solidWater?'solidWaterPlanningOverlays':water?'waterPlanningOverlays':'terrainPlanningOverlays',bindings:{[water?'material':'terrain']:{terrainOverlayInfo:'vec4<f32>',terrainMapOverlayInfo:'vec4<f32>',terrainGridOverlayInfo:'vec4<f32>',terrainActivityOverlayInfo:'vec4<f32>',...(water?{}:{uTerrainExemptions:'texture_2d<f32>'})}},
   gpu:{header:gpu,fragment:{...(solidWater?{material:'albedo = material.baseColor.rgb; alpha = material.baseColor.a;'}:{}),end:wgsl}},gl:{header:gl,fragment:{...(solidWater?{material:'albedo = material.baseColor.rgb; alpha = material.baseColor.a;'}:{}),end:water?fragment.replaceAll('terrainOverlayInfo','material.terrainOverlayInfo').replaceAll('terrainMapOverlayInfo','material.terrainMapOverlayInfo').replaceAll('terrainGridOverlayInfo','material.terrainGridOverlayInfo').replaceAll('terrainActivityOverlayInfo','material.terrainActivityOverlayInfo'):fragment}}};
 }
 
@@ -171,7 +175,7 @@ export function createTerrainPlanningOverlays(){
  const texture=new Texture({source});
  const disabled=new Float32Array(4);
  let lastItems,lastLabels,lastStyle,lastMinute,lastKey='',territoryKey='',ringKey='[]',circles=[],raster=null,frontPixels=null,heatPixels=null,disposed=false;
- return {info,mapInfo,gridInfo,activityInfo,source,bit:terrainPlanningOverlayBit(),waterBit:terrainPlanningOverlayBit({water:true}),solidWaterBit:terrainPlanningOverlayBit({water:true,solidWater:true}),bindWater(material,enabled=true){material.data.terrainOverlayInfo=enabled?info:disabled;material.data.terrainMapOverlayInfo=enabled?mapInfo:disabled;material.data.terrainGridOverlayInfo=enabled?gridInfo:disabled;material.data.terrainActivityOverlayInfo=enabled?activityInfo:disabled;material.textures.baseColor=texture;},get enabled(){return !!(info[0]||info[1]||mapInfo[0]||mapInfo[1]||mapInfo[2]||gridInfo[0]||activityInfo[0]||activityInfo[1]||activityInfo[3]);},get key(){return Number(this.enabled);},
+ return {info,mapInfo,gridInfo,activityInfo,source,bit:terrainPlanningOverlayBit(),filteredBit:terrainPlanningOverlayBit({filtered:true}),waterBit:terrainPlanningOverlayBit({water:true}),solidWaterBit:terrainPlanningOverlayBit({water:true,solidWater:true}),bindWater(material,enabled=true){material.data.terrainOverlayInfo=enabled?info:disabled;material.data.terrainMapOverlayInfo=enabled?mapInfo:disabled;material.data.terrainGridOverlayInfo=enabled?gridInfo:disabled;material.data.terrainActivityOverlayInfo=enabled?activityInfo:disabled;material.textures.baseColor=texture;},get enabled(){return !!(info[0]||info[1]||mapInfo[0]||mapInfo[1]||mapInfo[2]||gridInfo[0]||activityInfo[0]||activityInfo[1]||activityInfo[3]);},get key(){return Number(this.enabled);},
   set({rdz=false,topo=false,borders=false,divisions=false,faction=false,grid=false,gridCell=null,front=false,hotspots=false,baseRings=[],frontImage=null,heatImage=null,heatAlpha=1}={},state){
    if(disposed)return false;
    let changed=info[0]!==Number(rdz)||info[1]!==Number(topo)||mapInfo[0]!==Number(borders)||mapInfo[1]!==Number(divisions)||mapInfo[2]!==Number(faction),upload=false;

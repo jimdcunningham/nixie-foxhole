@@ -1,7 +1,8 @@
+import {createContourFilter} from './terrain-contour-filter.mjs';
 import {buildTerrainLod,terrainGeometryStep,TERRAIN_GEOMETRY_STEPS} from './terrain-geometry-lod.mjs';
 import {terrainGeometryBudgetFor} from './terrain-geometry-budget.mjs';
 
-export function terrainLodAllocation(components,step){let vertices=0,triangles=0;for(const c of components){const n=Math.ceil((c.size-1)/step)+1;vertices+=n*n+(step>1?8*n:0);triangles+=2*(n-1)**2+(step>1?8*(n-1):0);}return {vertices,triangles,bytes:vertices*24+triangles*12};}
+export function terrainLodAllocation(components,step,contours=false){let vertices=0,triangles=0;for(const c of components){const n=Math.ceil((c.size-1)/step)+1;vertices+=n*n+(step>1?8*n:0);triangles+=2*(n-1)**2+(step>1?8*(n-1):0);}return {vertices,triangles,bytes:vertices*(contours?28:24)+triangles*12};}
 
 /** Exact source bounds include tilted/warped and overlapping components. */
 export async function partitionTerrain(meta,source,{size=256,signal,yieldWork=()=>new Promise(r=>setTimeout(r,0))}={}){
@@ -83,7 +84,8 @@ async function pump(){if(working)return;working=true;try{while(jobs.length){jobs
 
 /** Chunked direct draws share one material, exact source heights and coarse
  * vertex buffers. Off-screen detail can be evicted without removing relief. */
-export function createChunkedTerrainLod({meta,source,create,release,createView,releaseView,apply,signal,frame,renderer,adaptive=true,indexedDraws=true,frustumCulling=true,budget=terrainGeometryBudgetFor(renderer),build=buildTerrainLod,now=()=>performance.now()}){
+export function createChunkedTerrainLod({meta,source,create,release,createView,releaseView,apply,signal,frame,renderer,contours:filterContours=false,adaptive=true,indexedDraws=true,frustumCulling=true,budget=terrainGeometryBudgetFor(renderer),build=buildTerrainLod,now=()=>performance.now()}){
+ const contours=filterContours?createContourFilter(meta.components,source):null;
  let chunks=[],base,baseMesh,releaseBase,disposed=false,pending,lastUpdate=-Infinity;const work=new Set();
  let resident=!adaptive&&indexedDraws?residentTerrainRanges():null;
  function track(task){work.add(task);void task.then(()=>work.delete(task),()=>work.delete(task));return task;}
@@ -118,7 +120,7 @@ export function createChunkedTerrainLod({meta,source,create,release,createView,r
  }
  async function initialize(){
   if(!adaptive){
-   baseMesh=await build(meta,source,1,{signal,repeatGrid:!!(resident&&renderer?.gpu),onComponent:resident?.add});
+   baseMesh=await build(meta,source,1,{signal,contours,repeatGrid:!!(resident&&renderer?.gpu),onComponent:resident?.add});
    signal?.throwIfAborted();if(disposed)throw new DOMException('Terrain retired','AbortError');
    base=create(baseMesh);
    const count=resident?.count||1;
@@ -126,7 +128,7 @@ export function createChunkedTerrainLod({meta,source,create,release,createView,r
    apply(base);return base;
   }
   chunks=await partitionTerrain(meta,source,{signal});if(disposed)throw new DOMException('Terrain retired','AbortError');
-  baseMesh=await build({...meta,components:chunks.flatMap(c=>c.components)},source,32,{signal});signal?.throwIfAborted();if(disposed)throw new DOMException('Terrain retired','AbortError');
+  baseMesh=await build({...meta,components:chunks.flatMap(c=>c.components)},source,32,{signal,contours});signal?.throwIfAborted();if(disposed)throw new DOMException('Terrain retired','AbortError');
   base=create(baseMesh);
   for(const chunk of chunks){chunk.view=createView(base,baseMesh.indices.subarray(chunk.indexStart,chunk.indexStart+chunk.indexCount),chunk.bounds);chunk.wanted=chunk.candidate=32;chunk.since=0;chunk.retryAt=0;chunk.priority=0;}
   releaseBase=budget.retainBase(baseMesh.bytes+baseMesh.indices.byteLength);stats.chunks=chunks.length;snapshot();apply(base);return base;
@@ -141,9 +143,9 @@ export function createChunkedTerrainLod({meta,source,create,release,createView,r
     if(chunk.spare?.token===token)drop(chunk,'spare');
     snapshot();
    };
-   while(step<32){allocation=terrainLodAllocation(chunk.components,step);token=budget.reserve(allocation.bytes,chunk.priority,evict);if(token)break;step=TERRAIN_GEOMETRY_STEPS[TERRAIN_GEOMETRY_STEPS.indexOf(step)+1];}
+   while(step<32){allocation=terrainLodAllocation(chunk.components,step,contours);token=budget.reserve(allocation.bytes,chunk.priority,evict);if(token)break;step=TERRAIN_GEOMETRY_STEPS[TERRAIN_GEOMETRY_STEPS.indexOf(step)+1];}
    if(!token||chunk.fine?.step===step){token?.release();chunk.retryAt=now()+1000;return;}
-   try{const mesh=await build({...meta,components:chunk.components},source,step,{signal:controller.signal});controller.signal.throwIfAborted();signal?.throwIfAborted();if(disposed)throw new DOMException('Terrain retired','AbortError');
+   try{const mesh=await build({...meta,components:chunk.components},source,step,{signal:controller.signal,contours});controller.signal.throwIfAborted();signal?.throwIfAborted();if(disposed)throw new DOMException('Terrain retired','AbortError');
     const geometry=create(mesh);if(!token.commit()){release(geometry);throw new DOMException('Terrain allocation retired','AbortError');}
     drop(chunk,'spare');
     activate(chunk,{geometry,step,bytes:mesh.bytes,triangles:mesh.triangles,token});

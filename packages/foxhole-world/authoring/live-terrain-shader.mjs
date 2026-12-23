@@ -63,6 +63,19 @@ float terrainSnowRough(vec2 uv,vec2 dx,vec2 dy){return textureGrad(uTerrainSnowM
 vec4 terrainNoise(vec2 uv,vec2 dx,vec2 dy){return textureGrad(uTerrainNoise,uv,dx,dy);}
 `,fragment:{material:body.replaceAll('terrain.weightTransform','weightTransform').replaceAll('terrain.weather','weather')}}};
 }
+// The full landscape can supply a filtered elevation for contour ink.
+// A steep bank seen from the side must keep its actual heights, otherwise a
+// map-space blur turns horizontal contours into spikes down the cliff face.
+export function withContourHeight(template,framed=false){
+ const up=framed?2:1;
+ const value=(pos,h,view)=>`mix(${pos},${h},max(1.0-smoothstep(0.06,0.24,abs(${h}-${pos})),smoothstep(0.97,0.999,abs(${view}[${up}][2]))))`;
+ const gpu=value('input.aPosition.y','input.aContourHeight','camera.uViewMatrix');
+ const gl=value('aPosition.y','aContourHeight','uViewMatrix');
+ return {...template,
+  gpu:template.gpu.replace('return out;',`out.vContourHeight=${gpu};return out;`),
+  gl:{...template.gl,vertex:template.gl.vertex.replace('void main(){',`void main(){vContourHeight=${gl};`)},
+ };
+}
 export const liveTerrainTemplate={bindGroups:['global','camera','terrain'],gpu:`{{header}}
 @vertex fn mainVertex(input:VertexInput)->VertexOutput {var out:VertexOutput;out.position=camera.uViewProjectionMatrix*vec4<f32>(input.aPosition,1.0);out.vPosition=input.aPosition;out.vNormal=input.aNormal;return out;}
 @fragment fn mainFragment(input:FragmentInput)->@location(0) vec4<f32>{
