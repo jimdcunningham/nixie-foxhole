@@ -848,12 +848,18 @@ function renderFoxholeSceneV2EntityPlan(
         && component.definitionAvailable
     ));
     if (splineConnector) {
-        const resolved = resolveFoxholeSceneV2SplineAttachments(entity,
-            splineConnector.data as unknown as FoxholeSceneV2SplineConnectorData & Record<string, unknown>, context, assetMetadataById);
+        const spline = splineConnector.data as unknown as FoxholeSceneV2SplineConnectorData & Record<string, unknown>;
+        // Changing tiers can leave the original path key on a saved connector.
+        // The asset selected in the inspector owns its construction stage.
+        const tier = entity.components.find(c => c.ownerId === 'nixie.foxhole-planner'
+            && c.componentId === 'asset' && c.definitionAvailable)?.data.assetId;
+        const path = typeof tier === 'string' && tier !== spline.foxholeKey && isTrenchConnector(tier)
+            && isTrenchConnector(spline.foxholeKey) && assetMetadataById[tier] ? { ...spline, foxholeKey: tier } : spline;
+        const resolved = resolveFoxholeSceneV2SplineAttachments(entity, path, context, assetMetadataById);
         const attachments = entity.components.find(component => component.ownerId === 'nixie.foxhole-planner' && component.componentId === 'socket-attachments'
             && component.definitionAvailable)?.data.attachments;
         const appearance = readFoxholeSceneV2Appearance(entity);
-        const splineAsset = assetMetadataById[String(splineConnector.data.foxholeKey ?? '')];
+        const splineAsset = assetMetadataById[resolved.foxholeKey];
         const destroyedAsset = appearance.destroyed && splineAsset?.destroyedAssetId
             ? assetMetadataById[splineAsset.destroyedAssetId]
             : undefined;
@@ -918,7 +924,7 @@ function renderFoxholeSceneV2EntityPlan(
             ...(spatial ? { spatial: spatial } : {}),
             root: { id: 'root', kind: 'group', children: [...content, ...(planarVolumes ?? []), ...renderFoxholeConnectorGuides(resolved,
                 splineAsset, geometryHandles), ...renderFoxholeConnectorSocketOverlays(resolved,
-                assetMetadataById[String(splineConnector.data.foxholeKey ?? '')], attachments, settings ?? {})] },
+                assetMetadataById[resolved.foxholeKey], attachments, settings ?? {})] },
         };
     }
 

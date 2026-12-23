@@ -395,6 +395,15 @@ test('road crossings show full dig sites and only end frames after construction 
             : ['dig-site-start','dig-site-end'], id);
         assert.equal(render(true).groundCutouts?.length ?? 0,0);
         assert.ok(render(false).nodes.length>2,id);
+        // Saved connectors may retain their previous tier on the path component.
+        data.foxholeKey = id === 'trenchconnectort1' ? 'trenchconnectorbuildsite' : 'trenchconnectort1';
+        for (const crossing of [false,true]) {
+            const plan = render(crossing);
+            if (id === 'trenchconnectorbuildsite') {
+                assert.equal(plan.nodes.filter(n=>n.id.startsWith('dig-site-rope-')).length,2);
+                assert.equal(plan.groundCutouts?.length ?? 0,0);
+            } else if (!crossing) assert.ok(plan.nodes.some(n=>n.id === 'trench-floor'),id);
+        }
     }
 });
 
