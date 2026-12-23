@@ -1,3 +1,5 @@
+import { isTrenchConnector } from './trench-connector.ts';
+
 export interface ResolvedConnectorBehavior {
     trimSpan: boolean;
     fieldConnectorSpan: boolean;
@@ -90,6 +92,8 @@ export function requiresStraightConnectorSocketAlignment(foxholeKey?: string): b
 /** Straight spans keep their authored endpoints when another piece is moved. */
 export function isRigidFoxholeSpline(foxholeKey: string, pathStyle?: string): boolean {
     const key = normalizeConnectorFoxholeKey(foxholeKey);
+    // A straight visual path does not constrain the two independently hinged trench ends.
+    if (isTrenchConnector(key)) return false;
     return requiresStraightConnectorSocketAlignment(key) || key === 'cranerailtrackspline'
         || resolveConnectorVisualPathStyle(pathStyle, key) === 'straight-telescoping';
 }
