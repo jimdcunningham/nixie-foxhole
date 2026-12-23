@@ -37,3 +37,16 @@ test('world assembly matches duplicated LOD materials to the full-detail materia
   assert.ok(materials.every(m=>m===sources[0].materials[0]));
  }finally{world?.dispose();root.destroy({children:true});for(const s of sources)s.destroy();globalThis.location=saved;}
 });
+
+test('world assembly keeps the original when a lower level uses different materials',async()=>{
+ const saved=globalThis.location;globalThis.location={search:''};
+ const sources=[],root=new Container3D();let world;
+ try{
+  world=await loadWorldModels({region:'fixture',root,status(){},teamAt:()=> 'NONE',json:async name=>name.endsWith('/world.json')?{prototypes:[{name:'PaintedProp',path:'fixture',file:'base.gltf',kind:'environment',category:'structures',placements:[{matrix,actor:'prop'}]}]}:name.endsWith('/lod-manifest.json')?{assets:{'base.gltf':{levels:[{file:'lod1.glb'},{file:'lod2.glb'}]}}}:{assets:{}},loadModel:async url=>{const s=await source(url.endsWith('base.gltf')?['Paint']:['Other']);sources.push(s);return s;}});
+  assert.deepEqual(world.counts.failed,[]);assert.deepEqual(world.counts.lodFailures,[]);
+  assert.equal(world.counts.lodMaterialFallbacks.length,1);
+  assert.equal(world.batches.length,1);
+  const materials=world.batches.map(b=>b.items[0].material);
+  assert.ok(materials.every(m=>m===sources[0].materials[0]));
+ }finally{world?.dispose();root.destroy({children:true});for(const s of sources)s.destroy();globalThis.location=saved;}
+});
