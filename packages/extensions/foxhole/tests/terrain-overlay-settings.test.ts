@@ -34,3 +34,20 @@ test('map section visibility masks the selected layers and preserves their setti
     assert.equal(configured.icons, true);
     assert.equal(readFoxholeMapSettings(selection, id => id === keys.mapLabelsVisible ? false : undefined).grid, true);
 });
+
+test('water overlays retain a local preference per material style and the previous Solid key', () => {
+    const values: Record<string, unknown> = {};
+    const read = (style: string) => readFoxholeMapSettings({}, id => id === 'nixie.scene.materialStyle' ? style : values[id]);
+    assert.equal(read('solid').waterOverlays, false);
+    assert.equal(read('wireframe').waterOverlays, false);
+    assert.equal(read('textured').waterOverlays, true);
+    values['foxhole.map.solidWaterOverlays'] = true;
+    assert.equal(read('solid').waterOverlays, true);
+    assert.equal(read('wireframe').waterOverlays, false);
+    values[read('textured').waterOverlaySettingId] = false;
+    values[read('wireframe').waterOverlaySettingId] = true;
+    values[read('solid').waterOverlaySettingId] = false;
+    assert.equal(read('textured').waterOverlays, false);
+    assert.equal(read('solid').waterOverlays, false);
+    assert.equal(read('wireframe').waterOverlays, true);
+});

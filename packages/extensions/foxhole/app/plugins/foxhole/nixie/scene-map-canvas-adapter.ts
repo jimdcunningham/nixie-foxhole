@@ -310,7 +310,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
                 position: getFoxholeRegionPosition(region),
                 terrainMapImage: !settings.solidMap && settings.terrainSurface === 'map' ? plugin.getSpatialMapImage?.(region.key) : null,
                 warState: plugin.getSpatialWarState(region.key),
-                planningOverlays: { solidWater: settings.solidWaterOverlays },
+                planningOverlays: { waterOverlays: settings.waterOverlays },
             };
             const selected = foxholeWorldAssetDelivery();
             if (!selected) throw new Error('No selected world catalog.');
@@ -399,7 +399,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             }
             worldRetirementStatus = null;
             world.sync({ view, mode, deltaMS, wind: context.wind?.(), settings: { ...settings, regionKeys: regions.map(region => region.key) }, regions: regions.map(region => ({
-                id: regionIdForKey(region.key), position: getFoxholeRegionPosition(region), terrainMapImage: !settings.solidMap && settings.terrainSurface === 'map' ? plugin.getSpatialMapImage?.(region.key) : null, warState: plugin.getSpatialWarState(region.key), planningOverlays: { ...plugin.getSpatialPlanningOverlays?.(region.key), solidWater: settings.solidWaterOverlays },
+                id: regionIdForKey(region.key), position: getFoxholeRegionPosition(region), terrainMapImage: !settings.solidMap && settings.terrainSurface === 'map' ? plugin.getSpatialMapImage?.(region.key) : null, warState: plugin.getSpatialWarState(region.key), planningOverlays: { ...plugin.getSpatialPlanningOverlays?.(region.key), waterOverlays: settings.waterOverlays },
             })) });
             roadTour?.update(deltaMS);
         },

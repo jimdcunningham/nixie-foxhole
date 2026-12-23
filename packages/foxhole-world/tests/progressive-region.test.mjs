@@ -20,6 +20,7 @@ import {createChunkedTerrainLod} from '../runtime/terrain-chunks.mjs';
 import {buildTerrainPreview} from '../runtime/terrain-preview.mjs';
 import {createLayerDemand} from '../runtime/layer-demand.mjs';
 import {renderedModelGeometries} from '../runtime/first-frame-materials.mjs';
+import {solidMapColors} from '../runtime/solid-map-materials.mjs';
 import {createTerrainPlanningOverlays} from '../authoring/terrain-planning-overlays.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -50,7 +51,7 @@ function fixture(progressive,layers,{solidMap=false,adaptiveStreaming=progressiv
  class Shoulders extends Pass {constructor(){super();this.summary={sourceTriangles:0};}async prepare(){}finish(){}}
  const provider={terrainDescriptor:()=>({}),metrics:{},json:async path=>{requests.push(path);return path.endsWith('roads/tour-source.json')?{curves:[{id:'road',mesh:'road',points:[[0,8,0],[400,8,0]]}]}:path.endsWith('terrain.json')?{min:[0,8,0],max:[1,8,1],components:[{name:'fixture',size:2,offset:0}]}:path.endsWith('world.json')?{prototypes:[{name:'House',file:'house.gltf',kind:'building',category:'building',placements:[{actor:'house',matrix:[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}]}]}:path.endsWith('flags.json')?[]:path.endsWith('roads/render.json')?{materials:{},chunks:[]}:{};},binary:async path=>{requests.push(path);return path.endsWith('terrain.bin')?new Float32Array([0,8,0,1,8,0,0,8,1,1,8,1]).buffer:path;},zipped:async()=>new ArrayBuffer(0),texture:async()=>({}),environment:async()=>{environmentStarted.resolve();if(deferEnvironment)await environmentGate.promise;return {};},readRoadAssembly,writeRoadAssembly:async()=>{},stage(name){stageNames.push(name);},report(){},url:path=>path,trackExternalAsset(){},async measure(_name,fn){return fn();},finish(){finished++;return{readyMs:100};},whenDisposed(){return disposalGates?.provider.promise||Promise.resolve();},destroy(){disposed++;}};
  if(prebuiltMap){provider.previewTerrain=async()=>{requests.push('prebuilt mesh');return 'preview.glb';};provider.texture=async path=>{requests.push(path);return {};};}
- const load=runInNewContext(source,{roadMeshBlockers,createFireStaticResolver,createFireStaticMaterial,createRockSnowBlendResolver,createContainedWaterResolver,createTerrainMapImageSource,prepareAtlasRetirement:()=>{},prepareWaterSurfaceDepth,prepareVegetationWindShadows,createVegetationWind,normalizeWorldModelLayers,worldModelLayers,waterSurfaceSampler,regionGroundHeightRange,sampleRegionTopSurface,modelCells,createModelCellStream,RoadTour,buildRoadNetwork,buildClearanceSampler,performance,AbortController,AbortSignal,DOMException,Float64Array,Float32Array,Uint32Array,ArrayBuffer,Map,Set,Math,Promise,
+ const load=runInNewContext(source,{solidMapColors,roadMeshBlockers,createFireStaticResolver,createFireStaticMaterial,createRockSnowBlendResolver,createContainedWaterResolver,createTerrainMapImageSource,prepareAtlasRetirement:()=>{},prepareWaterSurfaceDepth,prepareVegetationWindShadows,createVegetationWind,normalizeWorldModelLayers,worldModelLayers,waterSurfaceSampler,regionGroundHeightRange,sampleRegionTopSurface,modelCells,createModelCellStream,RoadTour,buildRoadNetwork,buildClearanceSampler,performance,AbortController,AbortSignal,DOMException,Float64Array,Float32Array,Uint32Array,ArrayBuffer,Map,Set,Math,Promise,
   createNativeWaterMaterial:async({extraBits})=>({material:new Material({extraBits})}),createCompactProvider:async()=>provider,Container3D:Container,Geometry3D:Geometry,Material3D:Material,Mesh3D:Mesh,
   createTerrainExcavationMask:()=>({bit:{name:'fixtureExcavation'},bind(){},set(){},destroy(){}}),LiveTerrainPass:Terrain,RoadShoulderPass:Shoulders,SurfaceDecalPass:Pass,SafeSsaoEffect:Pass,SceneColorFinishEffect:Pass,
   catalogLightBudgetFor,effectLayers,setRegionFrustumCulling,createWorldActorVisibility,buildTerrainPreview,terrainTexturePoolFor:()=>({}),createChunkedTerrainLod:options=>{terrainPolicies.push(options.adaptive);const chunks=createChunkedTerrainLod(options),update=chunks.update.bind(chunks);chunks.update=(...args)=>{updates.terrain++;return update(...args);};return chunks;},createRegionRevealQueue,createRegionLayerVisibility,completeLoadTasks,createLayerDemand,craneSpawnPlacements:()=>[],catalogBindingFor:()=>null,loadRailGeometry:async()=>({}),
@@ -282,6 +283,31 @@ test('water shares RDZ settings and exemptions before and after framed material 
  }finally{scene.destroy();}
 });
 
+
+test('water overlays respect initial style, toggle in place and leave terrain overlays alone',async()=>{
+ for(const solidMap of [true,false]){
+  const f=fixture(true,terrainWater,{waterGeometry:true,solidMap}),scene=await f.visible.promise;
+  const options={rdz:true,borders:true,grid:true,front:true};
+  scene.setPlanningOverlays({...options,waterOverlays:solidMap});
+  f.surface.resolve();await f.pending;
+  const water=scene.root.children.find(child=>child.label==='Water').children.find(child=>child.label==='Native Water');
+  const {material}=water,requests=f.requests.length;
+  const check=enabled=>{
+   for(const key of ['terrainOverlayInfo','terrainMapOverlayInfo','terrainGridOverlayInfo','terrainActivityOverlayInfo']){
+    assert.equal(material.data[key][0],Number(enabled),key);
+   }
+   assert.equal(scene.passes[0].planning.info[0],1);
+   assert.equal(water.material,material);assert.equal(f.requests.length,requests);
+  };
+  try{
+   check(solidMap);
+   scene.setPlanningOverlays({...options,waterOverlays:!solidMap});check(!solidMap);
+   scene.setWarState({items:[]});check(!solidMap);
+   scene.setPlanningOverlays({...options,waterOverlays:solidMap});check(solidMap);
+   scene.setPlanningOverlays(options);check(!solidMap);
+  }finally{scene.destroy();await scene.whenDisposed();}
+ }
+});
 
 test('full-quality preview replaces the placeholder without marking terrain ready early',async()=>{
  const f=fixture(true,terrainWater,{adaptiveStreaming:false,previewTerrain:true}),scene=await f.visible.promise;

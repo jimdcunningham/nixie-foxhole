@@ -32,7 +32,7 @@ export interface BakedRegion {
     setShellEdges?(visible: boolean[]): void;
     setWarState?(state?: { items?: readonly unknown[]; } | null): void;
     setTerrainMapImage?(loader?: () => Promise<Texture | null>): Promise<boolean>;
-    setPlanningOverlays?(options: { rdz?: boolean; topo?: boolean; borders?: boolean; divisions?: boolean; faction?: boolean; grid?: boolean; gridCell?: number[] | null; front?: boolean; hotspots?: boolean; baseRings?: number[][]; frontImage?: Uint8Array | Uint8ClampedArray | null; heatImage?: Uint8Array | Uint8ClampedArray | null; heatAlpha?: number; }): void;
+    setPlanningOverlays?(options: { waterOverlays?: boolean; rdz?: boolean; topo?: boolean; borders?: boolean; divisions?: boolean; faction?: boolean; grid?: boolean; gridCell?: number[] | null; front?: boolean; hotspots?: boolean; baseRings?: number[][]; frontImage?: Uint8Array | Uint8ClampedArray | null; heatImage?: Uint8Array | Uint8ClampedArray | null; heatAlpha?: number; }): void;
     setModelLights?(enabled: boolean): void;
     setWaterReflections?(enabled: boolean): void;
     prepareWaterSurfaceDepth?(view: import('@pixi/3d').View3D): void;

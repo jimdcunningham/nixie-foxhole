@@ -68,9 +68,9 @@ const items = computed<ResolvedMenuItem[]>(() => [
     },
     {
         type: 'checkbox', label: 'Water Overlays', icon: 'ph:drop',
-        checked: mapSettings.value.solidWaterOverlays, closeOnClick: false,
-        adminOnly: false, disabled: false, visible: mapSettings.value.solidMap,
-        onClick: () => settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.solidWaterOverlays, !mapSettings.value.solidWaterOverlays, { reason: 'foxhole-war-nx:solid-water-overlays' }),
+        checked: mapSettings.value.waterOverlays, closeOnClick: false,
+        adminOnly: false, disabled: false, visible: true,
+        onClick: () => settingsStore.setValue(mapSettings.value.waterOverlaySettingId, !mapSettings.value.waterOverlays, { reason: 'foxhole-war-nx:water-overlays' }),
     },
     {
         type: 'submenu', label: 'Terrain Surface', icon: 'ph:mountains',

@@ -276,7 +276,8 @@ export interface FoxholeMapSettings {
     terrainTopo: boolean;
     solidMap: boolean;
     wireframe: boolean;
-    solidWaterOverlays: boolean;
+    waterOverlaySettingId: string;
+    waterOverlays: boolean;
     devMultiRegion3d: boolean;
     terrainSurface: 'native' | 'map';
     enabled: boolean;
@@ -342,6 +343,8 @@ export const FOXHOLE_MAP_SETTING_KEYS = {
     terrainRdz: 'foxhole.map.terrainRdz',
     terrainTopo: 'foxhole.map.terrainTopo',
     solidWaterOverlays: 'foxhole.map.solidWaterOverlays',
+    texturedWaterOverlays: 'foxhole.map.texturedWaterOverlays',
+    wireframeWaterOverlays: 'foxhole.map.wireframeWaterOverlays',
     devMultiRegion3d: 'foxhole.map.devMultiRegion3d',
     terrainSurface: 'foxhole.map.terrainSurface',
     enabled: 'foxhole.map.enabled',
@@ -889,7 +892,9 @@ export const foxholeMapUserSettings: readonly UserSettingDefinition[] = withSett
     { ...createStringUserSetting(FOXHOLE_MAP_SETTING_KEYS.shadowStrength, 'Map Shadow Strength', 'Choose how strongly cast shadows darken surfaces. Changes apply without reloading regions.', 'ph:circle-half-tilt', 249, 'light'), type: 'select', control: 'select', persist: 'local', options: [{ value: 'light', label: 'Light' }, { value: 'medium', label: 'Medium' }, { value: 'strong', label: 'Strong' }] },
     { ...createStringUserSetting(FOXHOLE_MAP_SETTING_KEYS.vegetationDensity, 'Vegetation Density', 'Keep all small foliage, about half, or about 15 percent. Trees, rocks and climbing vines remain. Changing this reloads selected regions.', 'ph:plant', 244, 'full'), type: 'select', control: 'select', persist: 'local', options: [{ value: 'full', label: 'Full' }, { value: 'reduced', label: 'Reduced' }, { value: 'minimal', label: 'Minimal' }] },
     ...(import.meta.dev ? [createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.devMultiRegion3d, 'Multi-Region 3D', 'Load explicitly selected 3D regions together for performance testing.', 'ph:map-trifold', 240, false, { persist: 'local' })] : []),
-    createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.solidWaterOverlays, 'Water Overlays', 'Continue map overlays across solid water.', 'ph:drop', 239, false, { persist: 'local' }),
+    createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.solidWaterOverlays, 'Water Overlays (Solid)', 'Continue map overlays across water in Solid view.', 'ph:drop', 239, false, { persist: 'local' }),
+    createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.texturedWaterOverlays, 'Water Overlays (Textured)', 'Continue map overlays across water in Textured view.', 'ph:drop', 261, true, { persist: 'local' }),
+    createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.wireframeWaterOverlays, 'Water Overlays (Wireframe)', 'Continue map overlays across water in Wireframe view.', 'ph:drop', 262, false, { persist: 'local' }),
     { ...createStringUserSetting(FOXHOLE_MAP_SETTING_KEYS.terrainSurface, 'Terrain Surface', 'Choose map-image or detailed terrain. Map images follow the enabled custom map mod, with processed maps for missing regions. Changing the surface mode reloads selected regions.', 'ph:mountains', 238, 'native'), persist: 'local' },
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.terrainRdz, 'Terrain RDZ', 'Shade the 150 m rapid decay zone on terrain, with known 50 m resource and world-base exemptions. Conditional border-base protection is not included.', 'ph:warning-circle', 256, false, { persist: 'local' }),
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.terrainTopo, 'Terrain Contours', 'Show 5 m contours with stronger 10 m and 50 m lines on 2.5D and 3D terrain. Zoom in for 1 m detail.', 'ph:mountains', 257, false, { persist: 'local' }),
@@ -980,12 +985,15 @@ export function readFoxholeMapSettings(
     const savedTerrainSurface = readStringSetting(FOXHOLE_MAP_SETTING_KEYS.terrainSurface);
     const materialStyle = readSceneMaterialStyle(getUserSetting?.(NIXIE_SCENE_MATERIAL_STYLE));
 
+    const waterOverlaySettingId = materialStyle === 'textured' ? FOXHOLE_MAP_SETTING_KEYS.texturedWaterOverlays
+        : materialStyle === 'wireframe' ? FOXHOLE_MAP_SETTING_KEYS.wireframeWaterOverlays : FOXHOLE_MAP_SETTING_KEYS.solidWaterOverlays;
     const resolved: FoxholeMapSettings = {
         terrainRdz: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.terrainRdz, false),
         terrainTopo: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.terrainTopo, false),
         solidMap: materialStyle !== 'textured',
         wireframe: materialStyle === 'wireframe',
-        solidWaterOverlays: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.solidWaterOverlays, false),
+        waterOverlaySettingId,
+        waterOverlays: readBooleanSetting(waterOverlaySettingId, materialStyle === 'textured'),
         devMultiRegion3d: import.meta.dev && readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.devMultiRegion3d, false),
         terrainSurface: savedTerrainSurface === 'map' ? 'map' : 'native',
         compactModelTextures: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.compactModelTextures, true),
