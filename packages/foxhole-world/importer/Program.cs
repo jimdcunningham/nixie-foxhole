@@ -12,6 +12,9 @@ if(args.Length==1&&args[0]=="--self-test"){Console.WriteLine("Native image codec
 var clock = Stopwatch.StartNew();
 using var provider = new DefaultFileProvider(args[0], SearchOption.TopDirectoryOnly, new VersionContainer(EGame.GAME_UE4_24), StringComparer.OrdinalIgnoreCase);
 provider.Initialize(); provider.Mount();
+if(args.Length>3 && args[1]=="grass-data"){
+ LandscapeGrassExport.Run(provider,args[2],args[3]);return;
+}
 if(args.Length>3&&args[1]=="map-collision"){
  var result=new SortedDictionary<string,object>();
  foreach(var path in File.ReadLines(args[2])){

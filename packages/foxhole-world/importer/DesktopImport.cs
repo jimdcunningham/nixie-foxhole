@@ -16,6 +16,7 @@ public static class DesktopImport {
   UObject[] objects=[];
   Stage($"Read installed {RegionConfig.Map} map",()=>objects=provider.LoadPackage(RegionConfig.MapPath).GetExports().ToArray());
   Stage("Extract full terrain",()=>Terrain(objects,output));
+  Stage("Extract landscape grass",()=>LandscapeGrassExport.Export(provider,objects.OfType<CUE4Parse.UE4.Assets.Exports.Component.Landscape.ULandscapeComponent>(),output));
   Stage("Extract placed scenery",()=>SceneProbe.Run(objects,output,"full"));
   File.WriteAllText(Path.Combine(output,"catalog-full.json"),"{\"prototypes\":[]}");
   Stage("Extract blueprint structures",()=>ExtraProbe.Run(objects,output,paks,provider));
