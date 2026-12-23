@@ -294,3 +294,16 @@ test('trees inside excavation floors tint models without changing structure over
         settings: { [FOXHOLE_PLACEMENT_WARNING_SETTING_ID]: true, 'nixie.scene.invalidPlacement': invalid }});
     assert.equal(plan.spatial?.modelMaterial?.color, FOXHOLE_SPATIAL_INVALID_COLOR);
 });
+
+test('tower and pillbox terrain checks follow the oriented base, excluding extended use areas', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    for (const id of ['watchtower', 'mgpillbox', 'atpillbox', 'riflepillbox', 'isgpillbox']) {
+        const placed = entity(id, id, 400, -200, Math.PI / 2, true);
+        assert.equal(foxholeTerrainSubject(placed, assets), true, id);
+        const hit = (offset: number) => collectFoxholeInvalidPlacements([placed], assets,
+            p => foxholePointInPolygon({ x: 400, y: -200 + offset * 32 }, p)).has(id);
+        assert.equal(hit(0), true, id);
+        assert.equal(hit(id === 'watchtower' ? 1.8 : id === 'mgpillbox' ? 2.15 : id === 'riflepillbox' ? 2.4 : 2.8), false, id);
+        assert.equal(collectFoxholeInvalidPlacements([placed, entity('second', id, 400, -200)], assets).size, 0);
+    }
+});

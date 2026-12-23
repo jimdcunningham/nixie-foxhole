@@ -203,6 +203,7 @@ interface FoxholePlacementBounds {
 
 const localFootprintCache = new WeakMap<FoxholeSceneV2AssetMetadata, {
     polygons: FoxholeSceneV2Point[][];
+    terrainPolygons: FoxholeSceneV2Point[][];
     supportPolygons: FoxholeSceneV2Point[][];
     bounds?: FoxholePlacementBounds;
     foundationSurfaces: FoxholeSceneV2Point[][];
@@ -244,7 +245,16 @@ function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
     const origin = needsSupport && !supportPolygons.length ? [{ x: 0, y: 0 }] : [];
     const points = [...polygons.flat(), ...supportPolygons.flat(), ...foundationSurfaces.flat(), ...origin];
     const bounds = pointBounds(points);
-    const result = { polygons, supportPolygons, bounds, foundationSurfaces };
+    // In legacy catalogs these ground footprints coincide with helper boxes.
+    // Keep the larger interaction halo out of terrain and overlap checks.
+    const defense = asset.codeName?.toLowerCase();
+    const terrainPolygons = !polygons.length && asset.category === 'defense'
+        && (defense === 'watchtower' || defense?.endsWith('pillbox'))
+        ? foxholeFootprintPolygons({ footprintPolygons: footprints.filter(p => !p.source
+            && p.bCheckForObstructions !== false && !p.ignoreMask && asset.structureVolumes?.some(v =>
+                v.category === (defense === 'watchtower' ? 'other' : 'killVolume') && foxholeFootprintMatchesVolume(p, v))) })
+        : polygons;
+    const result = { polygons, terrainPolygons, supportPolygons, bounds, foundationSurfaces };
     localFootprintCache.set(asset, result);
     return result;
 }
@@ -282,7 +292,7 @@ export function foxholeTerrainSubject(entity: NixieComponentEntitySnapshotV1,
     if (!asset || asset.isVehicle || asset.isItem || asset.isDestroyed || asset.isBreached || isSpline(entity)) return false;
     const appearance = componentData(entity, 'nixie.foxhole-planner', 'appearance');
     if (appearance?.destroyed || appearance?.packaged) return false;
-    return Boolean(localFootprint(asset).polygons.length || asset.landscapeHoles?.length
+    return Boolean(localFootprint(asset).terrainPolygons.length || asset.landscapeHoles?.length
         || (asset.bunker && asset.model?.structuralProfile));
 }
 
@@ -293,6 +303,7 @@ function blockedByTerrain(entry: FoxholePlacementSceneEntry,
     const appearance = componentData(entity, 'nixie.foxhole-planner', 'appearance');
     if (appearance?.destroyed || appearance?.packaged) return false;
     if (local.polygons.length) return worldFootprints(entry).some(blocks);
+    if (local.terrainPolygons.length) return local.terrainPolygons.some(p => blocks(worldPolygon(entry, p)));
     if (!asset.landscapeHoles?.length && !(asset.bunker && asset.model?.structuralProfile)) return false;
     let floor = excavationFootprints.get(asset);
     if (!floor) {
