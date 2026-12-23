@@ -67,7 +67,9 @@ export function obstacleBlockers(data,frame,visible=()=>true,assets=new Map(),gr
  for(const p of data.prototypes){
   const shapes=profiles[p.path?.split('.')[0]];
   const id=p.catalogBinding?.asset;
-  const floors=id&&p.catalogBinding.kind==='fixed'&&p.category==='building'
+  // FoxWatch can classify fixed world buildings as structures or infrastructure.
+  // The binding, not the visual layer, identifies the authored floor.
+  const floors=id&&p.catalogBinding.kind==='fixed'
    ? (assets.get(id)?.footprintPolygons??assets.get(id.replace(/^destroyed/,''))?.footprintPolygons) : undefined;
   if(!shapes&&!floors)continue;
   for(const row of p.placements){

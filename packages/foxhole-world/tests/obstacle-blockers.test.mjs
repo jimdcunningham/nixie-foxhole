@@ -23,7 +23,11 @@ test('native rocks, catalog base footprints and houses block but decorative prop
  const catalog={category:'building',catalogBinding:{kind:'fixed',asset:'townbase1'},placements:[{matrix}]};
  const assets=new Map([['townbase1',{footprintPolygons:[{shape:[0,1,2,1,2,3,0,3]}]}]]);
  const check=p=>obstacleBlockers({prototypes:[p]},frame,undefined,assets);
- assert.ok(check(catalog)(box(1,2)));assert.ok(!check(catalog)(box(1,-2)));
+ for(const category of ['structures','infrastructure','building']){
+  assert.ok(check({...catalog,category})(box(1,2)));
+ }
+ assert.ok(!check({...catalog,catalogBinding:{kind:'field',asset:'townbase1'}})(box(1,2)));
+assert.ok(!check(catalog)(box(1,-2)));
  assert.ok(check(mesh('Props/Rock01'))(box(0,0,2)));
  assert.ok(check(mesh('Houses/House02'))(box(0,0)));
  assert.ok(!check(mesh('Props/Barrel_01'))(box(0,0)));
