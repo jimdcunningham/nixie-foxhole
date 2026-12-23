@@ -1,3 +1,4 @@
+import {createLandscapeGrass} from './landscape-grass.mjs';
 import {createFireStaticResolver,createFireStaticMaterial} from './fire-static.mjs';
 import {createRockSnowBlendResolver} from './rock-snow-blend.mjs';
 import {createContainedWaterResolver} from './contained-water.mjs';
@@ -79,6 +80,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
  const nativeGroundCutouts=new WeakMap(),nativeWaterStencils=new WeakMap();
  // Map assets own their authored LOD; host placed-object simplification must not replace it.
  Object.defineProperty(root,Symbol.for('nixie.spatial.full-detail-root'),{value:true});
+ let grass,grassData;
  let roads,roadTransitions,waterMat,weatherTextures={},packedWeather,disposed=false,cleaned=false,loading=true,terrainLoaded=false,terrainPreview,terrainChunks,sourceMaxHeight=256,environment,warState=null,sharedActorVisibility,layerFlags=layers,revealedBatches=0;
  const terrainMapImage=createTerrainMapImageSource({loadDefault:()=>texture(region+'/map/terrain.webp'),initial:terrainMapTexture,signal});
  const windMaterials=createVegetationWind({frame,enabled:vegetationWind});
@@ -109,7 +111,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
  const loadFlags=()=>adaptiveStreaming?layerFlags:progressive?residentFlags:{};
  function prepareNode(node=root){setRegionFrustumCulling(node,frustumCulling);framePreparation?.prepare(node);}
  const streamingBusy=()=>[...modelStreams.values()].some(stream=>stream.busy);
- function cleanup(){if(cleaned)return;cleaned=true;signal.removeEventListener('abort',destroy);reveal?.dispose();demand?.dispose();releasePreparation?.();releaseEnvironmentPreparation?.();provider.destroy();terrainChunks?.destroy();for(const pass of passes)pass.destroy();for(const group of modelGroups.values()){group.catalog?.destroy();group.cranes?.destroy();group.world?.dispose();}windMaterials.destroy();root.removeFromParent();root.destroy({children:true});for(const g of ownedGeometry)if(!g.destroyed)g.destroy(true);for(const m of ownedMaterial)if(!m.destroyed)m.destroy();containedWater.clear();fireMaterials.clear();excavationMask.destroy();waterMask.destroy();packedWeather?.destroy(true);}
+ function cleanup(){if(cleaned)return;cleaned=true;grass?.destroy();signal.removeEventListener('abort',destroy);reveal?.dispose();demand?.dispose();releasePreparation?.();releaseEnvironmentPreparation?.();provider.destroy();terrainChunks?.destroy();for(const pass of passes)pass.destroy();for(const group of modelGroups.values()){group.catalog?.destroy();group.cranes?.destroy();group.world?.dispose();}windMaterials.destroy();root.removeFromParent();root.destroy({children:true});for(const g of ownedGeometry)if(!g.destroyed)g.destroy(true);for(const m of ownedMaterial)if(!m.destroyed)m.destroy();containedWater.clear();fireMaterials.clear();excavationMask.destroy();waterMask.destroy();packedWeather?.destroy(true);}
  function retire(){
   if(retirement)return retirement;
   retirement=(async()=>{
@@ -218,7 +220,10 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
     }
     return transformed;
    }):volumes;
-   if(excavationMask.set(native,sourceMaxHeight))for(const group of modelGroups.values())group.world?.setExcavations(excavationMask);
+   if(excavationMask.set(native,sourceMaxHeight)){
+    grass?.invalidate();
+    for(const group of modelGroups.values())group.world?.setExcavations(excavationMask);
+   }
   },
   setWaterStencils(triangles){
    const volumes=triangles.map(triangle=>{
@@ -276,7 +281,17 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
   mapAssetsAt(x,y){if(disposed)return [];const nx=frame?(x-frame.x)/frame.scale:x,nz=frame?-(y-frame.y)/frame.scale:y;return [...new Set([...modelGroups.values()].flatMap(group=>group.world?catalogMapAssetsAt(group.world.catalogPlacements||[],warState,nx,nz,group.world.actorVisible):[]))];},
   sampleGround(x,y){if(disposed||!terrainLoaded)return null;const nx=frame?(x-frame.x)/frame.scale:x,nz=frame?-(y-frame.y)/frame.scale:y;if(Math.abs(nz)>945||Math.abs(nx)+Math.abs(nz)*.577777778>1092)return null;const height=sample(nx,nz);return height===null?null:height*(frame?.scale||1);},
   prepareFirstFrame(renderer,node=root){releasePreparation=prepareFirstFrameMaterials(renderer,renderedModelGeometries(node),root);},
-  update({camera,wind,time:windTime,deltaMS=16.67}={}){time+=deltaMS/1000;for(const material of fireMaterials)material.data.fireTime=time;windMaterials.update(Number.isFinite(windTime)?windTime:time,wind);if(waterMat){waterMat.data.waterTime=time;waterMat.data.waterReflectionStrength=waterReflections?1:0;}for(const material of containedWater){material.data.waterTime=time;material.data.waterReflectionStrength=waterReflections?1:0;}for(const detail of detailGroups.values())detail.update(time,wind,camera);if(camera){detailCamera=camera;const p=camera.position,s=frame?.scale||1;lightCamera[0]=frame?p[0]*s+frame.x:p[0];lightCamera[1]=frame?p[2]*s-frame.y:p[1];lightCamera[2]=frame?p[1]*s:p[2];catalogLights.update(lightCamera,camera.planes);if(adaptiveStreaming)for(const stream of modelStreams.values())stream.update(camera);if(terrainLod)terrainChunks?.update(camera,liveTerrainPass.visible);if(adaptiveTextures)liveTerrainPass.updateQuality?.(camera);if(modelLod)for(const group of modelGroups.values())group.world?.lod?.update(camera);
+  update({camera,wind,time:windTime,deltaMS=16.67}={}){time+=deltaMS/1000;for(const material of fireMaterials)material.data.fireTime=time;windMaterials.update(Number.isFinite(windTime)?windTime:time,wind);if(waterMat){waterMat.data.waterTime=time;waterMat.data.waterReflectionStrength=waterReflections?1:0;}for(const material of containedWater){material.data.waterTime=time;material.data.waterReflectionStrength=waterReflections?1:0;}for(const detail of detailGroups.values())detail.update(time,wind,camera);if(camera){detailCamera=camera;
+   const showGrass=layerFlags.vegetation!==false&&layerFlags.terrain!==false&&terrainLoaded;
+   if(showGrass&&grassData){
+    const input=grassData;grassData=null;
+    createLandscapeGrass(root,input,sample,excavationMask,vegetationDensity,signal,windMaterials).then(result=>{
+     if(signal.aborted){result.destroy();return;}
+     grass=result;scene.metrics.landscapeGrass=grass.stats;
+    }).catch(error=>{if(!signal.aborted)console.warn('Landscape grass unavailable',error);});
+   }
+   grass?.update(camera,showGrass);
+   const p=camera.position,s=frame?.scale||1;lightCamera[0]=frame?p[0]*s+frame.x:p[0];lightCamera[1]=frame?p[2]*s-frame.y:p[1];lightCamera[2]=frame?p[1]*s:p[2];catalogLights.update(lightCamera,camera.planes);if(adaptiveStreaming)for(const stream of modelStreams.values())stream.update(camera);if(terrainLod)terrainChunks?.update(camera,liveTerrainPass.visible);if(adaptiveTextures)liveTerrainPass.updateQuality?.(camera);if(modelLod)for(const group of modelGroups.values())group.world?.lod?.update(camera);
    else if(foliageLod&&!adaptiveStreaming){
     modelGroups.get('trees')?.world?.foliageLod?.update(camera);
     modelGroups.get('vegetation')?.world?.foliageLod?.update(camera);
@@ -298,6 +313,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
  let catalogReady,worldData,effectMetadataReady,retireRoads,retireDecals;const modelMetadata=new Map();
  const modelJson=id=>{if(!/\/(?:lod-manifest|night-materials)\.json$/.test(id))return json(id);if(!modelMetadata.has(id))modelMetadata.set(id,json(id).catch(error=>{modelMetadata.delete(id);throw error;}));return modelMetadata.get(id);};
  const metadata=()=>worldData??=json(region+'/world.json').then(normalizeWorldModelLayers).then(data=>{
+  if(!solidMap)grassData=data.landscapeGrass;
   if(frame){
    placementData=data;
    // Road validation can arrive after the first render. Do not block terrain
