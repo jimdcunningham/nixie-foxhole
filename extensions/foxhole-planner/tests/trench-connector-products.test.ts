@@ -24,6 +24,8 @@ for (const key of ['trenchconnectort1', 'trenchconnectort2', 'trenchconnectort3'
         Object.assign(connector.data, { endX: 180, endY: 30, startRotation: -.3, endRotation: .45 });
         const render = () => parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(entity));
         const before = render();
+        const soil = before.root.children.find(node => node.id === 'dig-site-soil');
+        assert.equal(soil?.presentation?.groundOverlay === true, key === 'trenchconnectorbuildsite');
         assert.deepEqual(before.selectionGeometry?.geometryHandles?.map(handle => handle.id),
             ['start', 'end', 'start-rotation', 'end-rotation']);
         if (key === 'trenchconnectorbuildsite') {

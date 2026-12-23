@@ -1,4 +1,4 @@
-import type { NixieComponentEntitySnapshotV1, NixieExtensionRenderMeshV1 } from '@nixiejs/extension-sdk/scene-v2';
+import type { NixieComponentEntitySnapshotV1, NixieExtensionRenderNodeV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
 import { foxholeSceneV2ConnectorEndpoints } from './scene-v2-connector-path.ts';
@@ -15,14 +15,30 @@ export function renderPlanarTrench(
     asset: FoxholeSceneV2AssetMetadata,
     floor: FoxholeSceneV2AssetMetadata['renderLayers'][string] | undefined,
     settings: Readonly<Record<string, unknown>>,
-): NixieExtensionRenderMeshV1[] {
+): NixieExtensionRenderNodeV1[] {
     const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
     const invalid = !isTrenchConnectorViable(start, end, settings['nixie.scene.roadCrossing'] === true);
     const tint = invalid ? 0xff4444 : data.blueprint ? 0x335cff : foxholeBakedTint(data.tint);
     const brightness = foxholePlanarBrightness(data.brightness, data.blueprint);
 
     if (isTrenchConnectorBuildSite(data.foxholeKey)) {
-        return [{ id: 'trench-dig-site', kind: 'mesh',
+        // Approximate BPTrenchConnectorBuildSite's FortDirtDecal04 with a
+        // terrain-following stain. No excavation or finished crossing decal.
+        const corners = trenchConnectorCorners(start, end);
+        return [{
+            id: 'dig-site-soil', kind: 'graphics',
+            presentation: { contractVersion: 1, groundOverlay: true, excludeFromBounds: true },
+            commands: [1.24, 1.12, 1, 0.88, 0.76].flatMap((width, i) => {
+                const points = corners.map((p, index) => {
+                    const pivot = index === 0 || index === 3 ? start : end;
+                    return { x: pivot.x + (p.x - pivot.x) * width, y: pivot.y + (p.y - pivot.y) * width };
+                });
+                return [
+                    { op: 'polygon' as const, close: true, points },
+                    { op: 'fill' as const, color: 0x211e18, alpha: [0.024, 0.042, 0.066, 0.072, 0.048][i]! },
+                ];
+            }),
+        }, { id: 'trench-dig-site', kind: 'mesh',
             resourceId: `foxhole.asset.${data.foxholeKey}`,
             ...foxholeRenderLane(FOXHOLE_HEIGHT_RENDER_LANES.trench),
             ...buildTrenchBuildSiteMesh(start, end), tint, ...brightness }];
