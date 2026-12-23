@@ -184,6 +184,16 @@ interface FoxholePlacementSceneEntry {
 function connectedStructurePairs(entities: readonly NixieComponentEntitySnapshotV1[]): Map<string, Set<string>> {
     const connected = new Map(entities.map(entity => [entity.entityId, new Set<string>()]));
     for (const entity of entities) {
+        // A placed trench span may only carry the endpoint references.
+        const span = componentData(entity, 'nixie.foxhole-planner', 'spline-connector');
+        if (span && typeof span.foxholeKey === 'string' && isTrenchConnector(span.foxholeKey)) {
+            for (const role of ['start', 'end']) {
+                const id = span[role + 'AttachmentNodeId'];
+                if (typeof id !== 'string' || !span[role + 'AttachmentSocketName'] || !connected.has(id)) continue;
+                connected.get(entity.entityId)!.add(id);
+                connected.get(id)!.add(entity.entityId);
+            }
+        }
         const attachments = componentData(entity, 'nixie.foxhole-planner', 'socket-attachments')?.attachments;
         if (!Array.isArray(attachments)) continue;
         for (const link of attachments) {

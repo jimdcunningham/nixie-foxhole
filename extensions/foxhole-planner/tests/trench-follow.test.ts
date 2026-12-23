@@ -1,3 +1,6 @@
+import { collectFoxholeInvalidPlacements } from '../src/structure-placement.ts';
+import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
+import { FOXHOLE_SPATIAL_INVALID_COLOR } from '../src/scene-v2-tint.ts';
 import { resolveFoxholeSceneV2SplineAttachments } from '../src/scene-v2-attachments.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -81,3 +84,40 @@ for (const key of keys) {
         assert.deepEqual(span, original);
     });
 }
+
+for (const key of keys) {
+    test(key + ' updates stretch warnings in both directions without a span revision', () => {
+        for (const direct of [true, false]) {
+            const { span, hosts, context } = fixture(key, direct);
+            const tint = (buried: boolean) => renderFoxholeSceneV2Entity(span, {
+                ...context, settings: { 'nixie.scene.roadCrossing': buried },
+            }).spatial?.modelMaterial?.color;
+            for (const [i, host] of hosts.entries()) {
+                for (const [buried, limit] of [[false, 256], [true, 640]] as const) {
+                    for (const distance of [limit, limit + 1, limit - 1]) {
+                        host.components[0]!.data = pose(i ? 160 + distance : -distance);
+                        host.revision++;
+                        assert.equal(tint(buried) === FOXHOLE_SPATIAL_INVALID_COLOR, distance > limit);
+                    }
+                }
+                host.components[0]!.data = pose(i ? 320 : -160);
+                host.revision++;
+            }
+        }
+    });
+}
+
+test('endpoint-only links exempt their two hosts but not unrelated obstructions', () => {
+    const { span, hosts, context } = fixture('trenchconnectort2', true);
+    for (const entity of context.entities) entity.components.pop();
+    const catalog = new Map(Object.entries(assets));
+    const blocked = () => collectFoxholeInvalidPlacements(context.entities, catalog).has('span');
+    hosts[0]!.components[0]!.data = pose(-160, .35);
+    hosts[1]!.components[0]!.data = pose(320, -.35);
+    assert.equal(blocked(), false);
+    const other = structuredClone(hosts[0]!);
+    other.entityId = 'unrelated';
+    other.components[0]!.data = pose(80);
+    context.entities.push(other);
+    assert.equal(blocked(), true);
+});
