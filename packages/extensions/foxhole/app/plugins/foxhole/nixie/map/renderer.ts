@@ -1,3 +1,5 @@
+import { worldBaseCoverage } from '../../../../../../../../extensions/foxhole-planner/src/maintenance-supply.ts';
+import { FOXHOLE_RANGE_OVERLAY_DEFINITIONS } from '../range-settings.ts';
 import { RDZ_WIDTH, rdzExemptions } from '../../../../../../../foxhole-world/authoring/terrain-overlay-policy.mjs';
 import { resolveFoxholeMapIconPreviewAsset } from './icon-preview.ts';
 import * as PIXI from 'pixi.js';
@@ -196,6 +198,7 @@ interface FoxholeMapRegionView {
     activityHeatSignature: string;
     activityHeatIntensity: number;
     liveIcons: PIXI.Container;
+    coverage?: { graphic: PIXI.Graphics; signature: string };
     majorLabels: PIXI.Container;
     minorLabels: PIXI.Container;
     victoryBaseBadgeSignature: string;
@@ -701,6 +704,7 @@ export class FoxholeMapRenderer {
             this.syncRegionCasualtyLabel(view, this.liveData[view.region.key]?.reports, settings);
             view.container.visible = regionVisible;
             this.syncFlatRdz(view, settings, this.liveData[view.region.key]?.icons);
+            this.syncBaseCoverage(view, settings, this.liveData[view.region.key]?.icons);
             view.border.visible = settings.borders && regionVisible;
             view.label.visible = settings.names && regionVisible;
             view.victoryBaseBadge.visible = settings.victoryTownBadges && regionVisible && canDisplayRegionWarData && view.hasVictoryBaseBadge && !showIconsAndLabels;
@@ -1077,11 +1081,14 @@ export class FoxholeMapRenderer {
             return { gridCell };
         }
         const settings = this.context.readMapSettings();
-        if (settings.frontline || settings.frontAlt) {
-            const key = `${regionKey}:${this.frontlineRenderSignature}`;
+        // Share the terrain's static overlay texture. Heat has a separate pulsing channel.
+        const front = !!(settings.frontline || settings.frontAlt);
+        if (front || view.coverage) {
+            const key = JSON.stringify([regionKey, front && this.frontlineRenderSignature, settings.frontAlt, view.coverage?.signature]);
             if (this.spatialFrontImage?.key !== key) {
                 this.spatialFrontImage = { key, pixels: rasterizeSpatialMapGraphics(
-                    [this.frontlineShadow, this.frontlineGlow, this.frontlineCore],
+                    [...(view.coverage ? [view.coverage.graphic] : []),
+                        ...(front ? [this.frontlineShadow, this.frontlineGlow, this.frontlineCore] : [])],
                     { left: view.container.x - FOXHOLE_REGION_WIDTH / 2, top: view.container.y - FOXHOLE_REGION_HEIGHT / 2,
                         width: FOXHOLE_REGION_WIDTH, height: FOXHOLE_REGION_HEIGHT, blur: settings.frontAlt ? 2 : 0 },
                 ) };
@@ -1095,7 +1102,8 @@ export class FoxholeMapRenderer {
             }
         }
         return { gridCell,
-            frontImage: settings.frontline || settings.frontAlt ? this.spatialFrontImage?.pixels : null,
+            front: front || !!view.coverage,
+            frontImage: front || view.coverage ? this.spatialFrontImage?.pixels : null,
             heatImage: settings.hotspots ? this.spatialHeatImage?.pixels : null,
             heatAlpha: view.subregionHeatGraphics.visible
                 ? this.computeRegionHeatPulse(performance.now(), view.activityHeatIntensity, view.revealOrder)
@@ -1206,6 +1214,7 @@ export class FoxholeMapRenderer {
             view.label.destroy();
             view.victoryBaseBadge.destroy({ children: true });
             view.casualtyLabel.destroy({ children: true });
+            view.coverage?.graphic.destroy();
             view.liveIcons.destroy({ children: true });
             view.subregions.destroy({ children: true });
             view.majorLabels.destroy({ children: true });
@@ -1518,6 +1527,7 @@ export class FoxholeMapRenderer {
 
         this.regionViews.push(view);
         this.syncFlatRdz(view, settings, this.liveData[region.key]?.icons);
+        this.syncBaseCoverage(view, settings, this.liveData[region.key]?.icons);
         this.regionViewByKey.set(region.key, view);
         await this.syncRegionTextureLayers(
             view,
@@ -1923,6 +1933,34 @@ export class FoxholeMapRenderer {
         return (1 / Math.max(this.context.getZoom(), 0.0001)) < FoxholeMapRenderer.GRID_MAX_BASE_ZOOM;
     }
 
+    private syncBaseCoverage(view: FoxholeMapRegionView, settings: FoxholeMapSettingsSnapshot,
+        icons: FoxholeMapServerRegionData['icons']): void {
+        const sites = view.container.visible && (settings.garrisonCoverage || settings.supplyCoverage)
+            ? worldBaseCoverage([...view.region.staticIcons, ...(icons?.items ?? [])]) : [];
+        const signature = JSON.stringify([sites, settings.garrisonCoverage, settings.supplyCoverage, settings.spatialWorldData]);
+        if (view.coverage?.signature === signature) return;
+        view.coverage?.graphic.destroy();
+        view.coverage = undefined;
+        if (!sites.length) return;
+        const graphic = new PIXI.Graphics();
+        graphic.eventMode = 'none';
+        graphic.visible = !settings.spatialWorldData;
+        for (const { x, y, radius } of sites) {
+            const cx = view.container.x + (x - .5) * FOXHOLE_REGION_WIDTH;
+            const cy = view.container.y + (y - .5) * FOXHOLE_REGION_HEIGHT;
+            // A wider outer stroke keeps equal-radius overlays distinguishable.
+            for (const key of ['supply', 'garrison'] as const) {
+                if (!(key === 'supply' ? settings.supplyCoverage : settings.garrisonCoverage)) continue;
+                const color = FOXHOLE_RANGE_OVERLAY_DEFINITIONS[key].color;
+                const width = key === 'supply' && settings.garrisonCoverage ? 8 : 3;
+                graphic.circle(cx, cy, radius * 32).fill({ color, alpha: .12 })
+                    .stroke({ color, alpha: .85, width: settings.spatialWorldData ? width * 32 : width });
+            }
+        }
+        this.root.addChildAt(graphic, this.root.getChildIndex(this.liveIcons));
+        view.coverage = { graphic, signature };
+    }
+
     private syncFlatRdz(
         view: FoxholeMapRegionView,
         settings: FoxholeMapSettingsSnapshot,
@@ -1987,6 +2025,7 @@ export class FoxholeMapRenderer {
         const tasks: Array<Promise<void>> = [];
 
         this.syncFlatRdz(view, settings, data?.icons);
+        this.syncBaseCoverage(view, settings, data?.icons);
         tasks.push(this.syncRegionVictoryBaseBadge(view, data?.icons));
 
         if (settings.hotspots) {

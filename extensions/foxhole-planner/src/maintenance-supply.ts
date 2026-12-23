@@ -25,6 +25,21 @@ export function baseProviderRadius(key: unknown): number | undefined {
     return Object.hasOwn(baseProviderRadii, id) ? baseProviderRadii[id] : undefined;
 }
 
+export function worldBaseCoverage(icons: readonly { iconType: string | number; flags?: number; x: number; y: number }[]) {
+    const sites = new Map<string, { x: number; y: number; radius: number }>();
+    for (const { iconType, flags, x, y } of icons) {
+        const type = Number(iconType);
+        const id = type === 35 ? 'garrisonstation' : type === 45 ? 'relicbase1'
+            : type >= 56 && type <= 58 ? 'townbase' + (type - 55) : undefined;
+        const radius = baseProviderRadius(id);
+        if (!radius || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) continue;
+        const key = x + ',' + y;
+        if ((flags ?? 0) & 0x04) sites.delete(key);
+        else sites.set(key, { x, y, radius });
+    }
+    return [...sites.values()];
+}
+
 export function isFoxholeMaintenanceTunnel(key: unknown): boolean {
     return typeof key === 'string' && key.replaceAll('_', '').toLowerCase() === 'maintenancetunnel';
 }

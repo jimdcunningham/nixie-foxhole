@@ -85,3 +85,10 @@ test('base overlays, bounded inspector groups and upkeep use the same provider r
         assert.equal(resolveFoxholeMaintenanceCoverage(base, [neighbor, { ...neighbor, id: 'far', x: neighbor.x + 1 }], {}).structures.length, 2);
     }
 });
+
+test('map coverage handles all town tiers, safe houses, relics, duplicates and destroyed markers', async () => {
+    const { worldBaseCoverage } = await import('../src/maintenance-supply.ts');
+    const sites = [35,45,56,57,58,99].map((iconType, index) => ({ iconType, x: index / 10, y: .2 }));
+    assert.deepEqual(worldBaseCoverage([...sites, ...sites]).map(site => site.radius), [100,150,150,150,150]);
+    assert.deepEqual(worldBaseCoverage([sites[0]!, { ...sites[0]!, flags: 4 }]), []);
+});

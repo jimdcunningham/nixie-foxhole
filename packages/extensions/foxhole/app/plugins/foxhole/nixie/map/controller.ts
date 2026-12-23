@@ -882,7 +882,7 @@ export class FoxholeMapViewportPlugin extends Plugin {
     }
 
     private needsLiveIcons(settings: ReturnType<typeof readFoxholeMapSettings>): boolean {
-        return settings.icons || (settings.enabled && settings.regionKeys.length > 0 && this.pluginContext.needsSpatialWorldData?.() === true);
+        return settings.icons || !!settings.garrisonCoverage || !!settings.supplyCoverage || (settings.enabled && settings.regionKeys.length > 0 && this.pluginContext.needsSpatialWorldData?.() === true);
     }
 
     private needsLiveReports(settings: ReturnType<typeof readFoxholeMapSettings>): boolean {
