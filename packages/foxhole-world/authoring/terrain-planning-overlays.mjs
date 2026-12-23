@@ -86,7 +86,7 @@ ${water?'':`float contourHeight=${filtered?'vContourHeight':'planningPoint.y'};
 // Only a genuinely flat face has no crossing. At high zoom a shallow
 // hillside can change by much less than a tenth of a millimetre per pixel.
 float planningWidth=length(vec2(dFdx(contourHeight),dFdy(contourHeight)));
-float planningScale=length(fwidth(planningPoint.xz));`}
+`}
 if(terrainOverlayInfo.x>0.5&&borderDistance>=0.0&&borderDistance<=150.0+borderAA){
  bool exempt=false;
  for(int i=0;i<int(terrainOverlayInfo.z);i++){if(float(i)<terrainActivityOverlayInfo.w){continue;}float cx=planningScalar(i*4);float cz=planningScalar(i*4+1);float r=planningScalar(i*4+2);vec2 delta=planningPoint.xz-vec2(cx,cz);if(dot(delta,delta)<=r*r){exempt=true;break;}}
@@ -98,12 +98,22 @@ ${water?'':`if(terrainOverlayInfo.y>0.5&&planningWidth>0.0){
  float middleLine=planningContour(contourHeight,contourStep*0.5,planningWidth*0.65);
  float indexLine=planningContour(contourHeight,contourStep,planningWidth*0.70);
  float majorLine=planningContour(contourHeight,contourStep*5.0,planningWidth*0.75);
- float fineFade=(1.0-smoothstep(0.45,1.8,planningScale))*(1.0-smoothstep(0.075,0.16,planningWidth));
- float midFade=1.0-smoothstep(0.35,0.75,planningWidth);
- float thinLines=max(fineLine*fineFade*0.36,middleLine*midFade*0.53);
- float boldLines=max(indexLine*0.61,majorLine*0.72);
+ // Fade each level by the actual space between contours in screen pixels.
+ float fineFade=1.0-smoothstep(0.12,0.26,planningWidth);
+ float midFade=1.0-smoothstep(0.60,1.30,planningWidth);
+ float thinLines=max(fineLine*fineFade*0.48,middleLine*midFade*0.64);
+ float boldLines=max(indexLine*0.76,majorLine*0.84);
  float brightness=dot(finalColor,vec3(0.2126,0.7152,0.0722));
- vec3 contourInk=mix(vec3(0.75,0.69,0.47),vec3(0.015,0.021,0.017),smoothstep(0.11,0.26,brightness));
+ // Fixed elevation bands in metres stay consistent between regions. Swap
+ // lightness on dark surfaces without switching the meaning of the hues.
+ float lowland=smoothstep(-1.0,2.0,contourHeight);
+ float upland=smoothstep(3.0,16.0,contourHeight);
+ float summit=smoothstep(16.0,45.0,contourHeight);
+ vec3 darkInk=mix(vec3(0.008,0.10,0.25),vec3(0.01,0.24,0.105),lowland);
+ darkInk=mix(mix(darkInk,vec3(0.48,0.205,0.018),upland),vec3(0.32,0.048,0.02),summit);
+ vec3 lightInk=mix(vec3(0.33,0.79,1.0),vec3(0.44,0.91,0.52),lowland);
+ lightInk=mix(mix(lightInk,vec3(1.0,0.72,0.25),upland),vec3(1.0,0.47,0.34),summit);
+ vec3 contourInk=mix(lightInk,darkInk,smoothstep(0.13,0.29,brightness));
  finalColor=mix(finalColor,contourInk,max(thinLines,boldLines));
 }`}
 }

@@ -117,3 +117,17 @@ test('zoom cache yields to visible terrain before other detail under memory pres
  assert.equal(c.manager.stats.cacheHits,0);
  c.manager.destroy();assert.equal(c.released.length,4);assert.equal(budget.stats.totalBytes,0);
 });
+
+test('Topo keeps smoothed relief across the overview, then releases it when disabled',async()=>{
+ const c=harness({contours:true});
+ try{
+  await c.manager.initialize();
+  for(const time of [0,300,600,900]){
+   c.setTime(time);c.manager.update(c.far,true,true);await drain(c.manager);
+  }
+  assert.equal(c.manager.stats.step,2);
+  assert.equal(c.manager.stats.detailChunks,c.manager.stats.chunks);
+  for(const t of [1200,2200]){c.setTime(t);c.manager.update(c.far,true,false);}
+  assert.equal(c.manager.stats.detailChunks,0);
+ }finally{c.manager.destroy();}
+});

@@ -295,7 +295,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
     }).catch(error=>{if(!signal.aborted)console.warn('Landscape grass unavailable',error);});
    }
    grass?.update(camera,showGrass);
-   const p=camera.position,s=frame?.scale||1;lightCamera[0]=frame?p[0]*s+frame.x:p[0];lightCamera[1]=frame?p[2]*s-frame.y:p[1];lightCamera[2]=frame?p[1]*s:p[2];catalogLights.update(lightCamera,camera.planes);if(adaptiveStreaming)for(const stream of modelStreams.values())stream.update(camera);if(terrainLod)terrainChunks?.update(camera,liveTerrainPass.visible);if(adaptiveTextures)liveTerrainPass.updateQuality?.(camera);if(modelLod)for(const group of modelGroups.values())group.world?.lod?.update(camera);
+   const p=camera.position,s=frame?.scale||1;lightCamera[0]=frame?p[0]*s+frame.x:p[0];lightCamera[1]=frame?p[2]*s-frame.y:p[1];lightCamera[2]=frame?p[1]*s:p[2];catalogLights.update(lightCamera,camera.planes);if(adaptiveStreaming)for(const stream of modelStreams.values())stream.update(camera);if(terrainLod)terrainChunks?.update(camera,liveTerrainPass.visible,terrainOverlays.topo);if(adaptiveTextures)liveTerrainPass.updateQuality?.(camera);if(modelLod)for(const group of modelGroups.values())group.world?.lod?.update(camera);
    else if(foliageLod&&!adaptiveStreaming){
     modelGroups.get('trees')?.world?.foliageLod?.update(camera);
     modelGroups.get('vegetation')?.world?.foliageLod?.update(camera);

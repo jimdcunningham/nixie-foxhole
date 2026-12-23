@@ -154,11 +154,14 @@ export function createChunkedTerrainLod({meta,source,create,release,createView,r
   track(enqueue(run,chunk.priority,controller.signal).catch(error=>{if(error?.name!=='AbortError'){stats.error=String(error);chunk.retryAt=now()+10000;}}).finally(()=>{if(pending===job)pending=null;snapshot();}));
  }
  return {stats,initialize:()=>track(initialize()),get frustumCulling(){return frustumCulling;},set frustumCulling(value){frustumCulling=value;},
-  update(camera,visible=true){
+  update(camera,visible=true,topo=false){
    if(!adaptive||disposed||!base||!camera?.position)return;const time=now();if(time-lastUpdate<50)return;lastUpdate=time;
    const planes=nativeTerrainPlanes(camera.planes,frame,planeScratch),candidates=[];
    for(const chunk of chunks){const onScreen=visible&&terrainBoundsVisible(chunk.bounds,planes),distance=distanceTo(chunk.bounds,camera.position);chunk.priority=onScreen?1/(1+distance):0;
-    const wanted=onScreen?terrainGeometryStep(camera,chunk.bounds,chunk.spacing):32;chunk.wanted=wanted;chunk.fine?.token.touch(chunk.priority);
+    // A coarse silhouette is sufficient for shading but erases hills and
+    // inlets from contour maps. Keep filtered detail within the same budget.
+    const wanted=onScreen?Math.min(topo?2:32,terrainGeometryStep(camera,chunk.bounds,chunk.spacing)):32;
+    chunk.wanted=wanted;chunk.fine?.token.touch(chunk.priority);
     if(wanted!==chunk.candidate){chunk.candidate=wanted;chunk.since=time;if(pending?.chunk===chunk&&pending.step!==wanted)pending.controller.abort();}
     if(time-chunk.since<(wanted<(chunk.fine?.step||32)?200:800))continue;
     if(wanted===32){drop(chunk);drop(chunk,'spare');continue;}

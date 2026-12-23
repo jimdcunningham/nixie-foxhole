@@ -75,7 +75,10 @@ for(const api of ['gpu','gl'])test(api+' terrain contours preserve native height
  assert.match(filtered[api].fragment.end,api==='gpu'?/input\.vContourHeight/:/=vContourHeight/);
  assert.match(filtered[api].header,/h-round\(h\/interval\)\*interval/);
  assert.doesNotMatch(terrainPlanningOverlayBit({water:true})[api].fragment.end,/vContourHeight/);
- assert.match(shader,/smoothstep\(0\.075,0\.16,planningWidth\)/);
+ assert.match(shader,/smoothstep\(0\.12,0\.26,planningWidth\)/);
+ assert.doesNotMatch(shader,/planningScale/);
+ assert.match(shader,/lowland=smoothstep\(-1\.0,2\.0,contourHeight\)/);
+ assert.match(shader,/mix\(lightInk,darkInk/);
  assert.match(shader,/max\(thinLines,boldLines\)/);
  assert.ok(contourDistance(-3,1)<1e-10);
  assert.ok(contourDistance(5,5)<1e-10);
