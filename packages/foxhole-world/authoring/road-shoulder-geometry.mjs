@@ -1,23 +1,37 @@
 import {nativeTerrainPlanes,terrainBoundsVisible} from '../runtime/terrain-chunks.mjs';
 
-// Keep the assembled index buffer (including blend order) intact. Both the
-// cold builder and the road cache already give us spatially grouped parts.
-export function roadShoulderRanges(parts){
- const chunks=[],ranges=[],planes=new Float64Array(24);
- let total=0;
+// Native road chunks can carry tens of thousands of triangles across many
+// streets. Bound smaller consecutive runs while assembling the original index
+// buffer so that culling never reorders transparent shoulders or splits a face.
+const runIndices=2048*3;
+export function assembleRoadShoulderIndices(parts){
+ const indices=new Uint32Array(parts.reduce((n,part)=>n+part.ix.length,0));
+ const chunks=[];
+ let vertexOffset=0,indexOffset=0;
  for(const {p,ix} of parts){
-  if(!ix.length)continue;
-  let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
-  for(let i=0;i<p.length;i+=3){
-   const x=p[i],y=p[i+1],z=p[i+2];
-   x0=Math.min(x0,x);y0=Math.min(y0,y);z0=Math.min(z0,z);
-   x1=Math.max(x1,x);y1=Math.max(y1,y);z1=Math.max(z1,z);
+  for(let start=0;start<ix.length;start+=runIndices){
+   const end=Math.min(start+runIndices,ix.length);
+   let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
+   for(let i=start;i<end;i++){
+    const id=ix[i],v=id*3,x=p[v],y=p[v+1],z=p[v+2];
+    indices[indexOffset+i]=vertexOffset+id;
+    x0=Math.min(x0,x);y0=Math.min(y0,y);z0=Math.min(z0,z);
+    x1=Math.max(x1,x);y1=Math.max(y1,y);z1=Math.max(z1,z);
+   }
+   chunks.push({min:[x0,y0,z0],max:[x1,y1,z1],start:indexOffset+start,size:end-start});
   }
-  chunks.push({min:[x0,y0,z0],max:[x1,y1,z1],start:total,size:ix.length});
-  total+=ix.length;
+  vertexOffset+=p.length/3;
+  indexOffset+=ix.length;
  }
+ return {indices,visibleRanges:roadShoulderRanges(chunks,indices.length)};
+}
+
+function roadShoulderRanges(chunks,total){
+ const ranges=[],planes=new Float64Array(24);
+ const full=total?[{start:0,size:total}]:[];
  return function visibleRanges(worldPlanes,frame){
   const local=nativeTerrainPlanes(worldPlanes,frame,planes);
+  if(!local)return full;
   let previousEnd=-1,range,count=0;
   for(const chunk of chunks){
    if(!terrainBoundsVisible(chunk,local))continue;

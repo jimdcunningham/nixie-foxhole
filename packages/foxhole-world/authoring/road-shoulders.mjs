@@ -3,7 +3,7 @@ import {worldShadowBit,shadowAppearanceId} from './shadow-appearance.mjs';
 import {simpleTerrainBit} from './simple-terrain-shader.mjs';
 import {compileNativeTerrainShader,nativeTerrainGlobalGroup} from './native-terrain-bindings.mjs';
 import {terrainExcavationBit} from './terrain-excavation-mask.mjs';
-import {roadShoulderRanges,shoulderChunk} from './road-shoulder-geometry.mjs';
+import {assembleRoadShoulderIndices,shoulderChunk} from './road-shoulder-geometry.mjs';
 import {framedMaterialBits,framedTerrainTemplate} from '../runtime/spatial-frame.mjs';
 import {BufferImageSource,UniformGroup,BindGroup,State,CubeTexture} from 'pixi.js';
 import {Geometry3D,Pass3D,RenderPass,getCameraData,pbrLightingBit,iblBit,envSourceCubeBit,envSourceHemisphereBit,envSourceDefaultBit,acesToneMappingBit,srgbEncodeBit} from '@pixi/3d';
@@ -56,18 +56,17 @@ export class RoadShoulderPass extends Pass3D{
  addChunk({p,indices}){const begin=performance.now();this.summary.sourceTriangles+=indices.length/3;const part=shoulderChunk({p,indices,distance:(x,z)=>this.distance(x,z),sample:this.terrain});if(part)this.parts.push(part);this.summary.assemblyCpuMs=(this.summary.assemblyCpuMs||0)+performance.now()-begin;return part;}
 
  finish(){
-  this.visibleRanges=roadShoulderRanges(this.parts);
-  let vertices=0,indexCount=0;
-  for(const p of this.parts){vertices+=p.p.length/3;indexCount+=p.ix.length;}
-  const p=new Float32Array(vertices*3),n=new Float32Array(p.length),uv=new Float32Array(vertices*2),ix=new Uint32Array(indexCount);
-  let vo=0,io=0;
+  const {indices,visibleRanges}=assembleRoadShoulderIndices(this.parts);
+  this.visibleRanges=visibleRanges;
+  const vertices=this.parts.reduce((n,part)=>n+part.p.length/3,0);
+  const p=new Float32Array(vertices*3),n=new Float32Array(p.length),uv=new Float32Array(vertices*2);
+  let vo=0;
   for(const part of this.parts){
    p.set(part.p,vo*3);n.set(part.n,vo*3);uv.set(part.uv,vo*2);
-   for(let k=0;k<part.ix.length;k++)ix[io+k]=part.ix[k]+vo;
-   vo+=part.p.length/3;io+=part.ix.length;
+   vo+=part.p.length/3;
   }
   this.parts=[];this.field=null;
-  this.geometry=this.geo(new Geometry3D({positions:p,normals:n,uvs:uv,indices:ix,quantizeNormals:false}));
-  this.summary.vertices=vertices;this.summary.overlayTriangles=indexCount/3;this.summary.totalPrepareMs=performance.now()-this.started;
+  this.geometry=this.geo(new Geometry3D({positions:p,normals:n,uvs:uv,indices,quantizeNormals:false}));
+  this.summary.vertices=vertices;this.summary.overlayTriangles=indices.length/3;this.summary.totalPrepareMs=performance.now()-this.started;
  }
 }
