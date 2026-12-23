@@ -24,7 +24,8 @@ export function sceneV2TrenchPieces(entity: NixieComponentEntitySnapshotV1, data
     asset: FoxholeSceneV2AssetMetadata, layers: readonly TrenchPieceFrame[], start: TrenchEndpoint, end: TrenchEndpoint,
     settings: Readonly<Record<string, unknown>>): TrenchPiece[] {
     const { back, front } = trenchConnectedEnds(data);
-    // Underground crossings keep the tier's four native corner caps at the sockets.
+    // FoxWatch maps the outer braces (TrenchT1Corner02 on T1) to DirtCorner.
+    // Corner is the inner wall post, normally buried by an attached trench.
     const buried = settings['nixie.scene.roadCrossing'] === true;
     const pieces: TrenchPiece[] = buried ? [] : trenchWallPieces(layers, start, end, back, front).filter(p => p.id.startsWith('floorcover') ? settings['foxhole.structure.hideFloors'] !== true
         : p.id.startsWith('dirt:') ? settings['foxhole.structure.hideDirt'] !== true : settings['foxhole.structure.hideWalls'] !== true);
@@ -32,9 +33,9 @@ export function sceneV2TrenchPieces(entity: NixieComponentEntitySnapshotV1, data
     for (const frame of layers.filter(f => /^(?:wall|corner|dirt)/.test(f.id) && /back|front/.test(f.id))) {
         const connected = frame.id.includes('back') ? back : front;
         const concreteSeam = data.foxholeKey === 'trenchconnectort3' && frame.id.startsWith('dirtcorner');
-        if (buried ? !frame.id.startsWith('corner') : connected && !concreteSeam)
+        if (buried ? !frame.id.startsWith('dirtcorner') : connected && !concreteSeam)
             continue;
-        if (settings['foxhole.structure.hideDirt'] === true && frame.id.startsWith('dirt'))
+        if (!buried && settings['foxhole.structure.hideDirt'] === true && frame.id.startsWith('dirt'))
             continue;
         if (settings['foxhole.structure.hideWalls'] === true && !frame.id.startsWith('dirt'))
             continue;

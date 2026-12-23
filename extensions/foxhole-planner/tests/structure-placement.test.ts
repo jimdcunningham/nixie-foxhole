@@ -368,7 +368,7 @@ test('dig sites use native overlap and obstruction boxes while moving', () => {
     }
 });
 
-test('road crossings show full dig sites and native tier corners after construction without excavating', () => {
+test('road crossings show full dig sites and outer corner braces after construction without excavating', () => {
     const assets = new Map(Object.entries(foxholeSceneV2Assets));
     for (const id of ['trenchconnectort1','trenchconnectort2','trenchconnectort3','trenchconnectorbuildsite']) {
         const trench = entity('span', id, 400, -200, Math.PI / 2);
@@ -395,11 +395,11 @@ test('road crossings show full dig sites and native tier corners after construct
             assert.deepEqual(crossingNodes.map(n=>n.id),['dig-site-start','dig-site-end','dig-site-rope-1','dig-site-rope-2']);
         } else {
             const model = assets.get(id)!.model!;
-            const corners = Object.entries(model.pathProfile!.parts).filter(([key])=>key.startsWith('corner'));
-            assert.equal(corners.length,4);
+            const corners = ['dirtcornerbackleft','dirtcornerbackright','dirtcornerfrontleft','dirtcornerfrontright']
+                .map(key=>model.pathProfile!.parts[key]!);
             assert.ok(crossingNodes.every(n=>n.kind === 'model-path' && n.resourceId === model.resourceId));
             assert.deepEqual(crossingNodes.map(n=>n.kind === 'model-path' && n.meshIndex).sort(),
-                corners.flatMap(([,part])=>part.meshIndices ?? [part.meshIndex]).sort(),id);
+                corners.flatMap(part=>part.meshIndices ?? [part.meshIndex]).sort(),id);
         }
         assert.equal(render(true).groundCutouts?.length ?? 0,0);
         assert.ok(render(false).nodes.length>2,id);
