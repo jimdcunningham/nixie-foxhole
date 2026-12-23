@@ -1,0 +1,65 @@
+{
+  "sha256": "ae21660cef879b3f8f58faf038f818af706f8da52cbdb89c50ba4d3acb9ed6e0",
+  "products": {
+    "emplacedaac": {
+      "isEmplacedWeapon": true
+    },
+    "emplacedaaw": {
+      "isEmplacedWeapon": true
+    },
+    "emplacedatlargew": {
+      "isEmplacedWeapon": true
+    },
+    "emplacedatw": {
+      "isEmplacedWeapon": true
+    },
+    "emplacedcannonlargec": {
+      "isEmplacedWeapon": true
+    },
+    "emplacedheavyartilleryc": {
+      "isEmplacedWeapon": true
+    },
+    "emplacedheavyartilleryw": {
+      "isEmplacedWeapon": true
+    },
+    "emplacedindirectc": {
+      "isEmplacedWeapon": true
+    },
+    "emplacedinfantryc": {
+      "isEmplacedWeapon": true
+    },
+    "emplacedinfantryw": {
+      "isEmplacedWeapon": true
+    },
+    "emplacedlightartilleryw": {
+      "isEmplacedWeapon": true
+    },
+    "emplacedmultic": {
+      "isEmplacedWeapon": true
+    },
+    "trenchempt1": {
+      "supportsEmplacedStructures": true,
+      "emplacementLocation": {
+        "x": 0,
+        "y": 0,
+        "z": -160
+      }
+    },
+    "trenchempt2": {
+      "supportsEmplacedStructures": true,
+      "emplacementLocation": {
+        "x": 0,
+        "y": 0,
+        "z": -160
+      }
+    },
+    "trenchempt3": {
+      "supportsEmplacedStructures": true,
+      "emplacementLocation": {
+        "x": 0,
+        "y": 0,
+        "z": -160
+      }
+    }
+  }
+}
