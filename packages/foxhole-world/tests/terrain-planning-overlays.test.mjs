@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {regionBorderDistance,rdzExemptions,inRapidDecayZone,contourDistance} from '../authoring/terrain-overlay-policy.mjs';
-import {createTerrainPlanningOverlays} from '../authoring/terrain-planning-overlays.mjs';
+import {createTerrainPlanningOverlays,terrainPlanningOverlayBit} from '../authoring/terrain-planning-overlays.mjs';
 import {LiveTerrainPass} from '../authoring/live-terrain.mjs';
 const icon=(type,x,z)=>({iconType:type,x:x/2184+.5,y:.5-z/1890});
 
@@ -60,4 +60,16 @@ test('Plain and Map terrain keep geometry and bindings while toggles and war exe
   pass.setPlanningOverlays({rdz:true,topo:false},{items:[]});assert.equal(pass.planning.info[2],0);
   pass.destroy();assert.equal(pass.planning.source.destroyed,true);
  }
+});
+
+for(const api of ['gpu','gl'])test(api+' terrain contours preserve native heights and fade dense lines before they alias',()=>{
+ const shader=terrainPlanningOverlayBit()[api].fragment.end;
+ assert.match(shader,/contourStep\*0\.1,planningWidth/);
+ assert.match(shader,/contourStep\*0\.5,planningWidth/);
+ assert.match(shader,/contourStep\*5\.0,planningWidth/);
+ assert.match(shader,/fwidth\(planningPoint\.y\)/);
+ assert.match(shader,/smoothstep\(0\.075,0\.16,planningWidth\)/);
+ assert.match(shader,/max\(thinLines,boldLines\)/);
+ assert.ok(contourDistance(-3,1)<1e-10);
+ assert.ok(contourDistance(5,5)<1e-10);
 });

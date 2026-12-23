@@ -73,22 +73,34 @@ fn planningFaction(uv:vec2<f32>,info:vec4<f32>,options:vec4<f32>,width:f32)->vec
 fn planningActivity(uv:vec2<f32>,layer:f32,info:vec4<f32>,options:vec4<f32>)->vec4<f32>{let p=uv*options.w-vec2<f32>(0.5);let cell=floor(p);let f=fract(p);let a=vec2<i32>(clamp(cell,vec2<f32>(0.0),vec2<f32>(options.w-1.0)));let b=vec2<i32>(clamp(cell+vec2<f32>(1.0),vec2<f32>(0.0),vec2<f32>(options.w-1.0)));let row=i32(max(1.0,ceil(info.z*4.0/options.w))+options.w*layer);return mix(mix(planningTexel(vec2<i32>(a.x,a.y+row),info,options),planningTexel(vec2<i32>(b.x,a.y+row),info,options),f.x),mix(planningTexel(vec2<i32>(a.x,b.y+row),info,options),planningTexel(vec2<i32>(b.x,b.y+row),info,options),f.x),f.y);}
 fn planningContour(h:f32,interval:f32,width:f32)->f32{let d=abs(fract(h/interval+0.5)-0.5)*interval;return (1.0-smoothstep(width*0.5,width*1.5,d))*(1.0-smoothstep(interval*0.2,interval*0.45,width));}
 `;
+ // Native vertex positions are metres. Gate each contour family by projected
+ // spacing so distant slopes cannot turn into a solid band. Contours at
+ // shared elevations combine with max, never by stacking their opacities.
  const coordinates=`vec3 planningPoint=vPosition;
 float borderDistance=min(945.0-abs(planningPoint.z),(1092.0-abs(planningPoint.x)-abs(planningPoint.z)*(546.0/945.0))/sqrt(1.0+(546.0/945.0)*(546.0/945.0)));
 float borderAA=max(fwidth(borderDistance),0.25);`;
  const body=`
 ${coordinates}
 if(terrainOverlayInfo.x>0.5${water?'':'||terrainOverlayInfo.y>0.5'}){
-${water?'':'float planningWidth=max(fwidth(planningPoint.y),0.0001);'}
+${water?'':'float planningWidth=max(fwidth(planningPoint.y),0.0001);float planningScale=length(fwidth(planningPoint.xz));'}
 if(terrainOverlayInfo.x>0.5&&borderDistance>=0.0&&borderDistance<=150.0+borderAA){
  bool exempt=false;
  for(int i=0;i<int(terrainOverlayInfo.z);i++){if(float(i)<terrainActivityOverlayInfo.w){continue;}float cx=planningScalar(i*4);float cz=planningScalar(i*4+1);float r=planningScalar(i*4+2);vec2 delta=planningPoint.xz-vec2(cx,cz);if(dot(delta,delta)<=r*r){exempt=true;break;}}
  if(!exempt){float edge=1.0-smoothstep(150.0-borderAA,150.0+borderAA,borderDistance);float hatch=step(0.65,fract((planningPoint.x+planningPoint.z)/12.0));finalColor=mix(finalColor,vec3(0.78,0.17,0.08),edge*(0.24+0.10*hatch));}
 }
 ${water?'':`if(terrainOverlayInfo.y>0.5&&planningWidth>0.00011){
- float minor=planningContour(planningPoint.y,terrainOverlayInfo.w,planningWidth);
- float major=planningContour(planningPoint.y,terrainOverlayInfo.w*5.0,planningWidth*1.4);
- finalColor=mix(finalColor,vec3(0.10,0.075,0.045),max(minor*0.5,major*0.85));
+ float contourStep=terrainOverlayInfo.w;
+ float fineLine=planningContour(planningPoint.y,contourStep*0.1,planningWidth*0.52);
+ float middleLine=planningContour(planningPoint.y,contourStep*0.5,planningWidth*0.65);
+ float indexLine=planningContour(planningPoint.y,contourStep,planningWidth*0.85);
+ float majorLine=planningContour(planningPoint.y,contourStep*5.0,planningWidth*1.12);
+ float fineFade=(1.0-smoothstep(0.45,1.8,planningScale))*(1.0-smoothstep(0.075,0.16,planningWidth));
+ float midFade=1.0-smoothstep(0.35,0.75,planningWidth);
+ float thinLines=max(fineLine*fineFade*0.36,middleLine*midFade*0.53);
+ float boldLines=max(indexLine*0.73,majorLine*0.9);
+ float brightness=dot(finalColor,vec3(0.2126,0.7152,0.0722));
+ vec3 contourInk=mix(vec3(0.75,0.69,0.47),vec3(0.015,0.021,0.017),smoothstep(0.11,0.26,brightness));
+ finalColor=mix(finalColor,contourInk,max(thinLines,boldLines));
 }`}
 }
 `;
