@@ -5,6 +5,7 @@ import { parseNixieExtensionRenderPlanV1, SPLINE_PATH_INVALID_TINT } from '@nixi
 import type { NixieComponentEntitySnapshotV1 as Entity, NixieExtensionRenderNodeV1 } from '@nixiejs/extension-sdk/scene-v2';
 import {
     collectFoxholeInvalidPlacements,
+    foxholeTerrainSubject,
     FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
     resolveFoxholeStructurePlacement,
 } from '../src/structure-placement.ts';
@@ -278,6 +279,7 @@ test('trees inside excavation floors tint models without changing structure over
         for (const tier of [1, 2, 3]) {
             const id = base + 't' + tier;
             const subject = entity(id, id, 400, -600, Math.PI / 2, true);
+            assert.equal(foxholeTerrainSubject(subject, assets), true, id);
             const tree = (polygon: readonly {x: number; y: number}[]) => foxholePointInPolygon({x: 405, y: -596}, polygon);
             assert.equal(collectFoxholeInvalidPlacements([subject], assets, tree).has(id), true, id);
             assert.equal(collectFoxholeInvalidPlacements([subject], assets, () => false).has(id), false, id);

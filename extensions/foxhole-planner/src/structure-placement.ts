@@ -276,6 +276,16 @@ function worldFootprints(entry: FoxholePlacementSceneEntry): FoxholeSceneV2Point
 // Excavations can have only helper volumes. Never use their interaction or
 // kill boxes for structure overlaps. Test the actual floor against map obstacles.
 const excavationFootprints = new WeakMap<FoxholeSceneV2AssetMetadata, FoxholeSceneV2Point[][]>();
+export function foxholeTerrainSubject(entity: NixieComponentEntitySnapshotV1,
+    assets: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>): boolean {
+    const asset = entityAsset(entity, id => assets.get(id));
+    if (!asset || asset.isVehicle || asset.isItem || asset.isDestroyed || asset.isBreached || isSpline(entity)) return false;
+    const appearance = componentData(entity, 'nixie.foxhole-planner', 'appearance');
+    if (appearance?.destroyed || appearance?.packaged) return false;
+    return Boolean(localFootprint(asset).polygons.length || asset.landscapeHoles?.length
+        || (asset.bunker && asset.model?.structuralProfile));
+}
+
 function blockedByTerrain(entry: FoxholePlacementSceneEntry,
     blocks: (polygon: readonly FoxholeSceneV2Point[]) => boolean): boolean {
     const { asset, local, entity } = entry;

@@ -3,7 +3,7 @@ import { foxholeRailPresentation } from './spatial-foxhole-rail-bed.ts';
 import { readFoxholeModelLightHints } from '../../../../../extensions/foxhole-planner/src/model-light-hints.ts';
 import { foxholePlanarBrightness } from '../../../../../extensions/foxhole-planner/src/scene-v2-brightness.ts';
 import { collectFoxholeInvalidPlacements, FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID, FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
-    foxholeFoundationSupportPoseRole, prepareFoxholeFoundationSupportNeighbors } from '../../../../../extensions/foxhole-planner/src/structure-placement.ts';
+    foxholeFoundationSupportPoseRole, foxholeTerrainSubject, prepareFoxholeFoundationSupportNeighbors } from '../../../../../extensions/foxhole-planner/src/structure-placement.ts';
 import { readFoxholePreviewAssetsVersion } from './scene-v2-preview-assets.ts';
 import { registerNixieInternalSceneV2Adapter } from '#nixie-internal/desktop-extensions/internal-scene-v2-adapters.ts';
 import type { NixieInternalSceneV2Adapter } from '#nixie-internal/desktop-extensions/internal-scene-v2-adapters.ts';
@@ -21,6 +21,7 @@ export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
     rail: foxholeRailPresentation,
     placementWarnings: {
         settingId: FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
+        terrainSubject: entity => foxholeTerrainSubject(entity, readFoxholePreviewAssetsVersion()),
         invalidEntities(entities, blocksPlacement) {
             const assets = readFoxholePreviewAssetsVersion();
             return assets.size ? collectFoxholeInvalidPlacements(entities, assets, blocksPlacement) : undefined;
