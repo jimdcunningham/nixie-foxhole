@@ -2,7 +2,7 @@ import type { NixieComponentEntitySnapshotV1 as Entity, NixieEntityRendererConte
     NixieSpatialEndpointBindingsV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import { isTrenchConnector } from './trench-connector.ts';
-import { trenchEndRotationTarget } from './trench-end-rotation.ts';
+import { trenchEndRotationTarget, withTrenchStructureLinks } from './trench-end-rotation.ts';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
 import { resolveFoxholeEntityAttachmentSockets } from './scene-v2-attachment-sockets.ts';
 import { createFoxholeSpatialProjection } from './scene-v2-spatial-transforms.ts';
@@ -19,6 +19,7 @@ export function resolveSpatialAttachments(entity: Entity, spline: FoxholeSceneV2
     context: Context, metadata: Record<string, FoxholeSceneV2AssetMetadata>,
     projection = createFoxholeSpatialProjection(context.entities), lookupRail?: typeof readFixedRailEndpoint,
     visited: ReadonlySet<string> = new Set()) {
+    spline = withTrenchStructureLinks(entity, spline, context.entities);
     const resolving = new Set(visited).add(entity.entityId);
     const endpointBindings: NixieSpatialEndpointBindingsV1 = {};
     const result = { ...spline, startZ: spline.startZ ?? 0, endZ: spline.endZ ?? 0, endpointBindings };

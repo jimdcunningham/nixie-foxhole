@@ -8,7 +8,7 @@ import { railPathSocketHasBranch, railPathSocketPolicy, readRailPathSocket } fro
 import type { FoxholeSceneV2ConnectorData } from './scene-v2-connectors.ts';
 import { isTrenchConnector } from './trench-connector.ts';
 import { requiresStraightConnectorSocketAlignment, resolveConnectorBehavior } from './connector-behavior.ts';
-import { trenchEndRotationTarget } from './trench-end-rotation.ts';
+import { trenchEndRotationTarget, withTrenchStructureLinks } from './trench-end-rotation.ts';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
 import { readFoxholeSceneV2CoreTransform } from './scene-v2-core-transforms.ts';
 
@@ -224,6 +224,7 @@ export function resolveFoxholeSceneV2SplineAttachments(
     matrices = resolveFoxholeSceneV2WorldMatrices(context),
     visited: ReadonlySet<string> = new Set(),
 ): FoxholeSceneV2SplineConnectorData {
+    data = withTrenchStructureLinks(entity, data, context.entities);
     const resolving = new Set(visited).add(entity.entityId);
     const inverseEntityWorld = invertFoxholeSceneV2Matrix(matrices.get(entity.entityId) ?? localMatrix(entity));
     const resolve = (prefix: 'start' | 'end') => {

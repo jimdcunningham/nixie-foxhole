@@ -1,3 +1,4 @@
+import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
 import type { NixieComponentEntitySnapshotV1 as Entity } from '@nixiejs/extension-sdk/scene-v2';
 import { normalizeFoxholeBuildSocketName } from './bunker-statistics-sockets.ts';
 import { isTrenchConnector } from './trench-connector.ts';
@@ -24,4 +25,19 @@ export function trenchEndRotationTarget(entity: Entity, end: End, entities: read
     const peerEnd = (['start', 'end'] as const).find(role => targetSocket && targetSocket === normalizeSocket(
         connector?.data[`${role}SocketName`] ?? (role === 'start' ? 'BackSocket' : 'FrontSocket')));
     return { target, connector, peerEnd, targetSocket };
+}
+
+// A structure snapped onto an existing connector records occupancy on the
+// connector instead of writing the spline's endpoint fields. Resolve that
+// direction too, without turning a connector-to-connector join into a cycle.
+export function withTrenchStructureLinks(entity: Entity, spline: FoxholeSceneV2SplineConnectorData, entities: readonly Entity[]) {
+    if (!isTrenchConnector(spline.foxholeKey)) return spline;
+    let result = spline;
+    for (const end of ['start', 'end'] as const) {
+        if (spline[`${end}AttachmentNodeId`]) continue;
+        const link = trenchEndRotationTarget(entity, end, entities);
+        if (!link?.target || link.connector || !link.targetSocket || link.target.entityId === entity.entityId) continue;
+        result = { ...result, [`${end}AttachmentNodeId`]: link.target.entityId, [`${end}AttachmentSocketName`]: link.targetSocket };
+    }
+    return result;
 }

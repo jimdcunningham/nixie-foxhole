@@ -1,3 +1,4 @@
+import { resolveFoxholeSceneV2SplineAttachments } from '../src/scene-v2-attachments.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { NixieComponentEntitySnapshotV1 as Entity } from '@nixiejs/extension-sdk/scene-v2';
@@ -39,21 +40,44 @@ const keys = Object.keys(assets).filter(isTrenchConnector);
 assert.ok(keys.length >= 4);
 for (const key of keys) {
     test(key + ' preserves both sockets on host move and rotation', () => {
-        const { span, hosts, context, data } = fixture(key, true);
-        for (const [i, host] of hosts.entries()) {
-            const role = i ? 'end' : 'start';
-            for (const rotation of [0, .2]) {
-                const transform = pose(i ? 350 : -190, rotation);
-                const result = finalizeFoxholeSceneV2Transform({ contractVersion: 1, entityId: host.entityId,
-                    context, interaction: rotation ? 'transform' : 'planar-translation', transform, snappingEnabled: false });
-                const patch = result.transaction?.operations.find(op => op.op === 'patch' && op.entityId === span.entityId && op.componentId === 'spline-connector');
-                assert.ok(patch?.op === 'patch' && !patch.unset && typeof patch.set?.[role + 'X'] === 'number');
-                host.components[0]!.data = transform;
-                host.revision++;
-                const spatial = resolveFoxholeSpatialSplineAttachments(span, data, context, assets);
-                assert.equal(spatial.endpointBindings[role]?.entityId, host.entityId);
-                assert.ok(Math.abs(spatial[`${role}Rotation`] - rotation) < 1e-6);
+        for (const direct of [true, false]) {
+            const { span, hosts, context, data } = fixture(key, direct);
+            for (const [i, host] of hosts.entries()) {
+                const role = i ? 'end' : 'start';
+                for (const rotation of [0, .2]) {
+                    const transform = pose(i ? 350 : -190, rotation);
+                    const result = finalizeFoxholeSceneV2Transform({ contractVersion: 1, entityId: host.entityId,
+                        context, interaction: rotation ? 'transform' : 'planar-translation', transform, snappingEnabled: false });
+                    const patch = result.transaction?.operations.find(op => op.op === 'patch' && op.entityId === span.entityId && op.componentId === 'spline-connector');
+                    assert.ok(patch?.op === 'patch' && !patch.unset && typeof patch.set?.[role + 'X'] === 'number');
+                    host.components[0]!.data = transform;
+                    host.revision++;
+                    const spatial = resolveFoxholeSpatialSplineAttachments(span, data, context, assets);
+                    assert.equal(spatial.endpointBindings[role]?.entityId, host.entityId);
+                    assert.ok(Math.abs(spatial[`${role}Rotation`] - rotation) < 1e-6);
+                }
             }
         }
+    });
+}
+
+for (const key of keys) {
+    test(key + ' follows reverse socket links in both projections without mutating saved data', () => {
+        const { span, hosts, context, data } = fixture(key, false);
+        const original = structuredClone(span);
+        for (const [i, host] of hosts.entries()) {
+            const role = i ? 'end' : 'start';
+            const x = i ? 360 : -200;
+            host.components[0]!.data = pose(x, .25);
+            host.revision++;
+            const planar = resolveFoxholeSceneV2SplineAttachments(span, data, context, assets);
+            const spatial = resolveFoxholeSpatialSplineAttachments(span, data, context, assets);
+            for (const plan of [planar, spatial]) {
+                assert.ok(Math.abs(plan[`${role}X`] - (x + (i ? -160 : 160) * Math.cos(.25))) < 1e-6);
+                assert.ok(Math.abs(plan[`${role}Rotation`] - .25) < 1e-6);
+            }
+            assert.equal(spatial.endpointBindings[role]?.entityId, host.entityId);
+        }
+        assert.deepEqual(span, original);
     });
 }

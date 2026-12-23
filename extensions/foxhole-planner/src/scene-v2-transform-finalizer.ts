@@ -565,7 +565,9 @@ function carriedConnectorPatches(moved: NixieComponentEntitySnapshotV1,
             continue;
         }
         const endpoint = connectorEndpoints(entity).find(candidate => normalizedName(candidate.socket.name) === normalizedName(attachment.targetSocketName));
-        const reverse = endpoint && endpointAttachmentAt(entity, endpoint.socket.name);
+        const reverse = endpoint && (endpointAttachmentAt(entity, endpoint.socket.name)
+            ?? (isTrenchConnector(String(connectorComponent(entity)?.data.foxholeKey))
+                ? attachmentAt(readAttachments(entity), endpoint.socket.name) : undefined));
         const target = movedSockets.find(socket => normalizedName(socket.socket.name) === normalizedName(attachment.localSocketName));
         if (!endpoint || !target || reverse?.targetEntityId !== moved.entityId
             || normalizedName(reverse.targetSocketName) !== normalizedName(attachment.localSocketName)) {
