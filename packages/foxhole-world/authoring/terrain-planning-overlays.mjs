@@ -78,7 +78,7 @@ fn planningContour(h:f32,interval:f32,width:f32)->f32{let d=abs(h-round(h/interv
  // shared elevations combine with max, never by stacking their opacities.
  const coordinates=`vec3 planningPoint=vPosition;
 float borderDistance=min(945.0-abs(planningPoint.z),(1092.0-abs(planningPoint.x)-abs(planningPoint.z)*(546.0/945.0))/sqrt(1.0+(546.0/945.0)*(546.0/945.0)));
-float borderAA=max(fwidth(borderDistance),0.25);`;
+float borderAA=max(length(vec2(dFdx(borderDistance),dFdy(borderDistance))),0.00001);`;
  const body=`
 ${coordinates}
 if(terrainOverlayInfo.x>0.5${water?'':'||terrainOverlayInfo.y>0.5'}){
@@ -129,6 +129,9 @@ if(borderDistance>=0.0&&terrainGridOverlayInfo.x>0.5){
   finalColor=mix(finalColor,vec3(0.0),subLine*0.14);
  }
 }
+// One screen pixel in native metres. A world-space minimum would make
+// the stroke expand indefinitely when inspecting a small area.
+float surfacePixel=sqrt(0.5*(dot(dFdx(planningPoint.xz),dFdx(planningPoint.xz))+dot(dFdy(planningPoint.xz),dFdy(planningPoint.xz))));
 float factionWidth=clamp(length(fwidth(planningPoint.xz)),0.5,2.0);
 if(borderDistance>=0.0){
  if(terrainMapOverlayInfo.z>0.5||terrainMapOverlayInfo.y>0.5){
@@ -137,7 +140,7 @@ if(borderDistance>=0.0){
    vec2 faction=planningFaction(territoryUv,terrainOverlayInfo,terrainMapOverlayInfo,factionWidth);
    finalColor=finalColor*(1.0-faction.x-faction.y)+vec3(0.0,0.62745*faction.x,faction.y);
   }
-  if(terrainMapOverlayInfo.y>0.5){float divisionWidth=min(12.0,max(length(fwidth(planningPoint.xz)),1.0));float division=1.0-smoothstep(divisionWidth*0.5,divisionWidth*1.5,planningDivision(territoryUv,terrainOverlayInfo,terrainMapOverlayInfo));finalColor=mix(finalColor,vec3(0.0),division*0.15);}
+  if(terrainMapOverlayInfo.y>0.5){float divisionWidth=clamp(surfacePixel,0.00001,12.0);float division=1.0-smoothstep(divisionWidth*0.5,divisionWidth*1.5,planningDivision(territoryUv,terrainOverlayInfo,terrainMapOverlayInfo));finalColor=mix(finalColor,vec3(0.0),division*0.15);}
  }
  if(terrainMapOverlayInfo.x>0.5){float border=1.0-smoothstep(borderAA*0.5,borderAA*1.5,borderDistance);finalColor=mix(finalColor,vec3(1.0),border*0.18);}
 }
