@@ -148,7 +148,7 @@ export function createChunkedTerrainLod({meta,source,create,release,createView,r
    try{const mesh=await build({...meta,components:chunk.components},source,step,{signal:controller.signal,contours});controller.signal.throwIfAborted();signal?.throwIfAborted();if(disposed)throw new DOMException('Terrain retired','AbortError');
     const geometry=create(mesh);if(!token.commit()){release(geometry);throw new DOMException('Terrain allocation retired','AbortError');}
     drop(chunk,'spare');
-    activate(chunk,{geometry,step,bytes:mesh.bytes,triangles:mesh.triangles,token});
+    activate(chunk,{geometry,step,labelTiles:mesh.labelTiles,bytes:mesh.bytes,triangles:mesh.triangles,token});
    }catch(error){token.release();throw error;}
   };
   track(enqueue(run,chunk.priority,controller.signal).catch(error=>{if(error?.name!=='AbortError'){stats.error=String(error);chunk.retryAt=now()+10000;}}).finally(()=>{if(pending===job)pending=null;snapshot();}));
@@ -169,6 +169,11 @@ export function createChunkedTerrainLod({meta,source,create,release,createView,r
     if(chunk.fine?.step!==wanted&&time>=chunk.retryAt)candidates.push(chunk);
    }
    if(!pending&&candidates.length){candidates.sort((a,b)=>b.priority-a.priority);request(candidates[0]);}snapshot();
+  },
+  *contourTiles(){
+   if(disposed||!base)return;
+   if(!adaptive){yield* baseMesh.labelTiles??[];return;}
+   for(const chunk of chunks)if(chunk.priority&&chunk.fine?.labelTiles)yield* chunk.fine.labelTiles;
   },
   getDraws(worldPlanes){
    if(disposed||!base)return[];

@@ -16,6 +16,7 @@ import { FOXHOLE_MAP_SETTING_KEYS, readFoxholeMapSettings } from './map-settings
 import { getFoxholeMapRegionBillboardGroups } from './map/region-annotations.ts';
 import { useNixieSettingsStore } from '#nixie/stores/settings.ts';
 import { getFoxholeMapActiveBounds, FoxholeMapViewportPlugin } from './map/controller.ts';
+import { TerrainContourLabels } from './terrain-contour-labels.ts';
 import { FoxholeTerrainMarquee } from './terrain-marquee.ts';
 import { SpatialWireframeCache } from '#nixie/plugins/nixie/scene-v2/spatial-wireframe.ts';
 
@@ -28,6 +29,7 @@ const winterRegions = new Set([
 /** Reuse the complete War map on the ECS-owned viewport; no copied scene graph. */
 export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContributionContext): NixieSceneV2CanvasContribution {
     const active = shallowRef(true);
+    const contourLabels = new TerrainContourLabels();
     const terrainMarquee = new FoxholeTerrainMarquee();
     let lastSpatialRegion: string | null = null;
     const settingsStore = useNixieSettingsStore();
@@ -348,6 +350,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
         },
         updateSpatialPresentation({ view, mode, deltaMS }) {
             if (destroyed) return;
+            contourLabels.hide();
             // Planning artwork and region bounds exist before remote world delivery.
             // Handle the region once, before world delivery can change the view.
             const settings = mapSettings.value;
@@ -401,6 +404,9 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             world.sync({ view, mode, deltaMS, wind: context.wind?.(), settings: { ...settings, regionKeys: regions.map(region => region.key) }, regions: regions.map(region => ({
                 id: regionIdForKey(region.key), position: getFoxholeRegionPosition(region), terrainMapImage: !settings.solidMap && settings.terrainSurface === 'map' ? plugin.getSpatialMapImage?.(region.key) : null, warState: plugin.getSpatialWarState(region.key), planningOverlays: { ...plugin.getSpatialPlanningOverlays?.(region.key), waterOverlays: settings.waterOverlays },
             })) });
+            if (settings.enabled && settings.worldMapVisible && settings.terrainTopo && mode !== 'flat') {
+                contourLabels.update(view, world);
+            }
             roadTour?.update(deltaMS);
         },
         spatialGroundVisible() {
@@ -490,6 +496,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             ];
         },
         destroy() {
+            contourLabels.destroy();
             terrainMarquee.destroy();
             bakeController?.abort();
             if (regionBakeAction.value === bake) regionBakeAction.value = null;

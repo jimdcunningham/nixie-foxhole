@@ -1,3 +1,5 @@
+import {contourAnchors} from './terrain-contour-labels.mjs';
+
 // Display geometry only. Ground queries keep the original landscape triangles.
 export const TERRAIN_GEOMETRY_STEPS=[1,2,4,8,16,32];
 const axisFor=(size,step)=>{const axis=[];for(let i=0;i<size-1;i+=step)axis.push(i);axis.push(size-1);return axis;};
@@ -33,6 +35,7 @@ export async function buildTerrainLod(meta,source,step,{signal,yieldWork=yieldTa
   :new Uint32Array(triangles*3);
  const positions=packedPositions?source:new Float32Array(vertices*3),normals=new Float32Array(vertices*3);let vo=0,io=0,slice=performance.now();
  const heights=contours?new Float32Array(vertices):null;
+ const labelTiles=[];
  let axis=[],lastSize;
  for(const c of meta.components){
   signal?.throwIfAborted();
@@ -62,6 +65,10 @@ export async function buildTerrainLod(meta,source,step,{signal,yieldWork=yieldTa
     normals[p]=len?nx/len:0;normals[p+1]=len?ny/len:1;normals[p+2]=len?nz/len:0;
    }
   }
+  if(heights&&step<=2){
+   let anchors;
+   labelTiles.push(()=>anchors??=contourAnchors(positions,heights,base,n,step));
+  }
   onComponent?.(positions,base,n);
   if(io<indices.length)for(let y=0;y<n-1;y++)for(let x=0;x<n-1;x++){const a=base+y*n+x,b=a+1,d=a+n,e=d+1;indices[io++]=a;indices[io++]=b;indices[io++]=d;indices[io++]=b;indices[io++]=e;indices[io++]=d;}
   if(step>1){
@@ -72,7 +79,7 @@ export async function buildTerrainLod(meta,source,step,{signal,yieldWork=yieldTa
   }
   if(performance.now()-slice>4){await yieldWork();signal?.throwIfAborted();slice=performance.now();}
  }
- return {positions,normals,indices,heights,step,triangles,bytes:positions.byteLength+normals.byteLength+indices.byteLength+(heights?.byteLength??0)};
+ return {positions,normals,indices,heights,labelTiles,step,triangles,bytes:positions.byteLength+normals.byteLength+indices.byteLength+(heights?.byteLength??0)};
 }
 
 // Serialize display refinements so several camera updates cannot allocate fine
