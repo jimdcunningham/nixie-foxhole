@@ -4781,7 +4781,7 @@ public partial class FoxWatchManifestAssetExtractor
                         }
                         var componentName = NormalizeTemplateComponentName(ExtractText(GetNamedValue(item, "Name")));
                         var templatePath = GetReferencedPackagePath(item, "TemplateActor");
-                        if (string.IsNullOrWhiteSpace(templatePath) || string.IsNullOrWhiteSpace(componentName)
+                        if (string.IsNullOrWhiteSpace(templatePath) || templatePath is "0" or "0.uasset" || string.IsNullOrWhiteSpace(componentName)
                             || !seenTemplates.Add(componentName) || ancestry.Contains(templatePath))
                         {
                             continue;
