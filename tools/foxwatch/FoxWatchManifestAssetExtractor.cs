@@ -8280,8 +8280,10 @@ public partial class FoxWatchManifestAssetExtractor
             var superStruct = GetNamedValue(blueprint, "SuperStruct");
             var superStructName = NormalizeComponentReferenceName(ExtractText(GetNamedValue(superStruct, "ObjectName") ?? GetNamedValue(superStruct, "Name")));
             var superStructReference = NormalizeString(ExtractText(GetNamedValue(superStruct, "ObjectPath") ?? superStruct));
-            return superStructName.Contains("EmplacedWeapon", StringComparison.OrdinalIgnoreCase)
-                || superStructReference.Contains("EmplacedWeapon", StringComparison.OrdinalIgnoreCase);
+            // Both native families carry emplacement modifiers. Rotator and gunner
+            // components are separate classes and must never become placeable weapons.
+            return superStructName is "EmplacedWeapon" or "EmplacedWeaponWithShieldedSeat" or "EmplacedArtillery"
+                || Regex.IsMatch(superStructReference, @"(?:^|[./:])Emplaced(?:Weapon(?:WithShieldedSeat)?|Artillery)'?$", RegexOptions.IgnoreCase);
         }
 
         private static bool IsEmplacementLocationComponent(string? componentType, string? componentName)

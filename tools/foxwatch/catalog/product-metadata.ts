@@ -295,6 +295,9 @@ export interface FoxholeSceneV2AssetMetadata {
     landscapeHoles?: Array<{ shape: 'ellipse' | 'octagon' | 'box'; x: number; y: number; z: number; width: number; length: number; height: number; rotation: number }>;
     /** Authored Foxhole build footprint polygons in metres from the asset origin. */
     footprintPolygons?: FoxholeFootprintPolygon[];
+    isEmplacedWeapon?: boolean;
+    supportsEmplacedStructures?: boolean;
+    emplacementLocation?: { x?: number | null; y?: number | null; z?: number | null } | null;
     foundationBuildSurfaces?: FoxholeFoundationBuildSurface[];
     /** Static facility placement requires authored foundation coverage. */
     requiresFoundation?: boolean;
@@ -601,6 +604,9 @@ export interface PublishedFoxholeAssetForSceneV2 {
     selectionPolygons?: Array<{ shape: number[]; }>;
     lineOfSightPolygons?: Array<{ shape: number[]; }>;
     footprintPolygons?: FoxholeFootprintPolygon[];
+    isEmplacedWeapon?: boolean;
+    supportsEmplacedStructures?: boolean;
+    emplacementLocation?: { x?: number | null; y?: number | null; z?: number | null } | null;
     foundationBuildSurfaces?: unknown;
     categoryId?: string;
     isItem?: boolean;
@@ -1110,6 +1116,9 @@ export function createFoxholeSceneV2AssetMetadata(
             ...(landscapeCullTriangles.length ? { landscapeCullTriangles } : {}),
             ...(waterStencils.length ? { waterStencils } : {}),
             footprintPolygons: asset.footprintPolygons ?? [],
+            ...(asset.isEmplacedWeapon ? { isEmplacedWeapon: true } : {}),
+            ...(asset.supportsEmplacedStructures && asset.emplacementLocation
+                ? { supportsEmplacedStructures: true, emplacementLocation: asset.emplacementLocation } : {}),
             foundationBuildSurfaces: normalizeFoundationBuildSurfaces(asset.foundationBuildSurfaces),
             requiresFoundation,
             bIsBuiltOnFoundation: asset.bIsBuiltOnFoundation,
