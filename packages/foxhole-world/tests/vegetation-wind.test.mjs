@@ -47,6 +47,13 @@ test('world foliage uses leased animation materials for full detail and LOD with
  world.updateDecorativeVisibility(near);
  world.lod.update(near);
  assert.deepEqual(world.batches.map(batch=>batch.visible),[true,false,false]);
+ // The 2 m tall fixture fades out at 168 m. Move through the
+ // selection guard band in small steps and check both directions.
+ for(const distance of [185,181,176,172,167,164,166,171,177,185]){
+  world.updateDecorativeVisibility({...near,position:[0,distance,0]});
+  if(distance<168)assert.equal(world.batches[0].visible,true);
+  if(distance>=185)assert.equal(world.batches[0].visible,false);
+ }
  world.updateDecorativeVisibility({...far,orthographicHeight:20});
  assert.equal(world.batches[0].visible,true);
  world.updateDecorativeVisibility({...near,orthographicHeight:300});

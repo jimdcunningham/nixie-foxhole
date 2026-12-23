@@ -71,7 +71,14 @@ export async function loadWorldModels({region,json,status,root,solidMap=false,fl
  const actorVisibility=sharedActorVisibility||createWorldActorVisibility({region,prototypes:(visibilityData||data).prototypes}),actorSlots=[];
  const applyVisibility=s=>{
   const mask=s.shadowCell?.active===false?s.mask&~RenderPassBit.SHADOW:s.mask;
-  setBatchPasses(s.batch,s.index,!s.excavated&&actorVisibility.visible(s.actor)&&!s.flag?mask:0);
+  const passes=!s.excavated&&actorVisibility.visible(s.actor)&&!s.flag?mask:0;
+  // Slots first published far away have never prepared a shadow material.
+  // Refresh the descriptor when the pass is added, including after a cutout.
+  if(s.shadowCell&&(passes&RenderPassBit.SHADOW)&&!(s.passes&RenderPassBit.SHADOW)&&s.passes!==undefined){
+   s.batch.invalidate(s.index);
+  }
+  if(s.shadowCell)s.passes=passes;
+  setBatchPasses(s.batch,s.index,passes);
  };
  const decoration=decorativeVisibility(applyVisibility);
  const vegetation=vegetationCutouts(applyVisibility);
