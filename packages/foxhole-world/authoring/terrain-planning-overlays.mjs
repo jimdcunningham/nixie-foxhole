@@ -82,7 +82,7 @@ if(terrainOverlayInfo.x>0.5${water?'':'||terrainOverlayInfo.y>0.5'}){
 ${water?'':'float planningWidth=max(fwidth(planningPoint.y),0.0001);'}
 if(terrainOverlayInfo.x>0.5&&borderDistance>=0.0&&borderDistance<=150.0+borderAA){
  bool exempt=false;
- for(int i=0;i<int(terrainOverlayInfo.z);i++){float cx=planningScalar(i*4);float cz=planningScalar(i*4+1);float r=planningScalar(i*4+2);vec2 delta=planningPoint.xz-vec2(cx,cz);if(dot(delta,delta)<=r*r){exempt=true;break;}}
+ for(int i=0;i<int(terrainOverlayInfo.z);i++){if(float(i)<terrainActivityOverlayInfo.w){continue;}float cx=planningScalar(i*4);float cz=planningScalar(i*4+1);float r=planningScalar(i*4+2);vec2 delta=planningPoint.xz-vec2(cx,cz);if(dot(delta,delta)<=r*r){exempt=true;break;}}
  if(!exempt){float edge=1.0-smoothstep(150.0-borderAA,150.0+borderAA,borderDistance);float hatch=step(0.65,fract((planningPoint.x+planningPoint.z)/12.0));finalColor=mix(finalColor,vec3(0.78,0.17,0.08),edge*(0.24+0.10*hatch));}
 }
 ${water?'':`if(terrainOverlayInfo.y>0.5&&planningWidth>0.00011){
@@ -120,17 +120,30 @@ if(borderDistance>=0.0){
  if(terrainMapOverlayInfo.x>0.5){float border=1.0-smoothstep(borderAA*0.5,borderAA*1.5,borderDistance);finalColor=mix(finalColor,vec3(1.0),border*0.18);}
 }
 `;
+ // First records are coverage in metres. Use screen derivatives before
+ // divergent control flow so a camera change never needs a new raster.
  const activityBody=`
+for(int i=0;i<int(terrainActivityOverlayInfo.w);i++){
+ vec2 center=vec2(planningScalar(i*4),planningScalar(i*4+1));
+ float distanceToRing=length(planningPoint.xz-center)-planningScalar(i*4+2);
+ float pixel=max(fwidth(distanceToRing),0.0001);
+ float rgb=planningScalar(i*4+3);
+ vec3 tint=vec3(floor(rgb/65536.0),floor(rgb/256.0)-floor(rgb/65536.0)*256.0,rgb-floor(rgb/256.0)*256.0)/255.0;
+ float line=1.0-smoothstep(0.5,1.5,abs(distanceToRing)/pixel);
+ finalColor=mix(finalColor,tint,max(0.12*step(distanceToRing,0.0),0.85*line)*step(0.0,borderDistance));
+}
+
 if(borderDistance>=0.0&&terrainMapOverlayInfo.w>256.0){
  vec2 activityUv=vec2(planningPoint.x/2184.0+0.5,0.5-planningPoint.z/1890.0);
  if(terrainActivityOverlayInfo.y>0.5){vec4 heat=planningActivity(activityUv,2.0,terrainOverlayInfo,terrainMapOverlayInfo);finalColor=mix(finalColor,heat.rgb,heat.a*terrainActivityOverlayInfo.z);}
  if(terrainActivityOverlayInfo.x>0.5){vec4 front=planningActivity(activityUv,1.0,terrainOverlayInfo,terrainMapOverlayInfo);finalColor=mix(finalColor,front.rgb,front.a);}
 }
 `;
- const fragment=(body+mapBody+activityBody).replace(/planningScalar\((i\*4(?:\+[12])?)\)/g,'planningScalar($1,terrainOverlayInfo,terrainMapOverlayInfo)');
+ const fragment=(body+mapBody+activityBody).replace(/planningScalar\((i\*4(?:\+[123])?)\)/g,'planningScalar($1,terrainOverlayInfo,terrainMapOverlayInfo)');
  const wgsl=fragment.replaceAll('vPosition','input.vPosition').replaceAll('terrainOverlayInfo',water?'material.terrainOverlayInfo':'terrain.terrainOverlayInfo').replaceAll('terrainMapOverlayInfo',water?'material.terrainMapOverlayInfo':'terrain.terrainMapOverlayInfo').replaceAll('terrainGridOverlayInfo',water?'material.terrainGridOverlayInfo':'terrain.terrainGridOverlayInfo').replaceAll('terrainActivityOverlayInfo',water?'material.terrainActivityOverlayInfo':'terrain.terrainActivityOverlayInfo')
   .replaceAll('vec3(','vec3<f32>(').replaceAll('vec2(','vec2<f32>(')
   .replace(/\bvec4 (\w+)=/g,'let $1=').replace(/\bfloat (\w+)=/g,'var $1=').replace(/\bvec3 (\w+)=/g,'var $1=').replace(/\bvec2 (\w+)=/g,'let $1=')
+  .replace('float(i)','f32(i)').replace(`for(int i=0;i<int(${water?'material':'terrain'}.terrainActivityOverlayInfo.w);i++)`,`for(var i=0;i<i32(${water?'material':'terrain'}.terrainActivityOverlayInfo.w);i++)`)
   .replace('bool exempt=false','var exempt=false').replace(`for(int i=0;i<int(${water?'material':'terrain'}.terrainOverlayInfo.z);i++)`,`for(var i=0;i<i32(${water?'material':'terrain'}.terrainOverlayInfo.z);i++)`);
  return {name:solidWater?'solidWaterPlanningOverlays':water?'waterPlanningOverlays':'terrainPlanningOverlays',bindings:{[water?'material':'terrain']:{terrainOverlayInfo:'vec4<f32>',terrainMapOverlayInfo:'vec4<f32>',terrainGridOverlayInfo:'vec4<f32>',terrainActivityOverlayInfo:'vec4<f32>',...(water?{}:{uTerrainExemptions:'texture_2d<f32>'})}},
   gpu:{header:gpu,fragment:{...(solidWater?{material:'albedo = material.baseColor.rgb; alpha = material.baseColor.a;'}:{}),end:wgsl}},gl:{header:gl,fragment:{...(solidWater?{material:'albedo = material.baseColor.rgb; alpha = material.baseColor.a;'}:{}),end:water?fragment.replaceAll('terrainOverlayInfo','material.terrainOverlayInfo').replaceAll('terrainMapOverlayInfo','material.terrainMapOverlayInfo').replaceAll('terrainGridOverlayInfo','material.terrainGridOverlayInfo').replaceAll('terrainActivityOverlayInfo','material.terrainActivityOverlayInfo'):fragment}}};
@@ -141,12 +154,14 @@ export function createTerrainPlanningOverlays(){
  const source=new BufferImageSource({resource:new Uint8Array(256*4),width:256,height:1,format:'rgba8unorm',autoGenerateMipmaps:false,scaleMode:'nearest',alphaMode:'no-premultiply-alpha'});
  const texture=new Texture({source});
  const disabled=new Float32Array(4);
- let lastItems,lastLabels,lastStyle,lastMinute,lastKey='',territoryKey='',circles=[],raster=null,frontPixels=null,heatPixels=null,disposed=false;
- return {info,mapInfo,gridInfo,activityInfo,source,bit:terrainPlanningOverlayBit(),waterBit:terrainPlanningOverlayBit({water:true}),solidWaterBit:terrainPlanningOverlayBit({water:true,solidWater:true}),bindWater(material,enabled=true){material.data.terrainOverlayInfo=enabled?info:disabled;material.data.terrainMapOverlayInfo=enabled?mapInfo:disabled;material.data.terrainGridOverlayInfo=enabled?gridInfo:disabled;material.data.terrainActivityOverlayInfo=enabled?activityInfo:disabled;material.textures.baseColor=texture;},get enabled(){return !!(info[0]||info[1]||mapInfo[0]||mapInfo[1]||mapInfo[2]||gridInfo[0]||activityInfo[0]||activityInfo[1]);},get key(){return Number(this.enabled);},
-  set({rdz=false,topo=false,borders=false,divisions=false,faction=false,grid=false,gridCell=null,front=false,hotspots=false,frontImage=null,heatImage=null,heatAlpha=1}={},state){
+ let lastItems,lastLabels,lastStyle,lastMinute,lastKey='',territoryKey='',ringKey='[]',circles=[],raster=null,frontPixels=null,heatPixels=null,disposed=false;
+ return {info,mapInfo,gridInfo,activityInfo,source,bit:terrainPlanningOverlayBit(),waterBit:terrainPlanningOverlayBit({water:true}),solidWaterBit:terrainPlanningOverlayBit({water:true,solidWater:true}),bindWater(material,enabled=true){material.data.terrainOverlayInfo=enabled?info:disabled;material.data.terrainMapOverlayInfo=enabled?mapInfo:disabled;material.data.terrainGridOverlayInfo=enabled?gridInfo:disabled;material.data.terrainActivityOverlayInfo=enabled?activityInfo:disabled;material.textures.baseColor=texture;},get enabled(){return !!(info[0]||info[1]||mapInfo[0]||mapInfo[1]||mapInfo[2]||gridInfo[0]||activityInfo[0]||activityInfo[1]||activityInfo[3]);},get key(){return Number(this.enabled);},
+  set({rdz=false,topo=false,borders=false,divisions=false,faction=false,grid=false,gridCell=null,front=false,hotspots=false,baseRings=[],frontImage=null,heatImage=null,heatAlpha=1}={},state){
    if(disposed)return false;
    let changed=info[0]!==Number(rdz)||info[1]!==Number(topo)||mapInfo[0]!==Number(borders)||mapInfo[1]!==Number(divisions)||mapInfo[2]!==Number(faction),upload=false;
-   const nextActivity=[Number(front),Number(hotspots),heatAlpha,0];
+   const nextRings=JSON.stringify(baseRings);
+   if(nextRings!==ringKey){upload=true;ringKey=nextRings;}
+   const nextActivity=[Number(front),Number(hotspots),heatAlpha,baseRings.length];
    if(nextActivity.some((value,i)=>activityInfo[i]!==Math.fround(value))){activityInfo.set(nextActivity);changed=true;}
    if(frontImage&&frontImage!==frontPixels){frontPixels=frontImage;upload=true;}
    if(heatImage&&heatImage!==heatPixels){heatPixels=heatImage;upload=true;}
@@ -156,7 +171,7 @@ export function createTerrainPlanningOverlays(){
    const newlyEnabled=rdz&&!info[0];info[0]=Number(rdz);info[1]=Number(topo);mapInfo[0]=Number(borders);mapInfo[1]=Number(divisions);mapInfo[2]=Number(faction);
    if(rdz&&(newlyEnabled||lastItems!==state?.items)){
     lastItems=state?.items;const next=rdzExemptions(state),key=JSON.stringify(next);
-    if(key!==lastKey){circles=next;info[2]=circles.length;lastKey=key;upload=true;}
+    if(key!==lastKey){circles=next;lastKey=key;upload=true;}
    }
    const minute=Math.floor((state?.referenceTimestamp??Date.now())/60000),style=String(state?.warStart)+':'+String(state?.suppressFaction);
    if((divisions||faction)&&(!raster||lastLabels!==state?.labels||lastStyle!==style||lastMinute!==minute)){
@@ -165,8 +180,9 @@ export function createTerrainPlanningOverlays(){
     if(!raster||key!==territoryKey){raster=rasterizePlanningTerritories(sites);territoryKey=key;upload=true;}
    }
    if(upload){
-    const width=raster?MAP_OVERLAY_SIZE:256,rows=Math.max(1,Math.ceil(circles.length*4/width)),data=new Float32Array(width*(rows+(raster?width*3:0)));
-    circles.forEach((circle,i)=>data.set(circle,i*4));const bytes=new Uint8Array(data.buffer);if(raster)bytes.set(raster,width*rows*4);if(frontPixels)bytes.set(frontPixels,width*(rows+width)*4);if(heatPixels)bytes.set(heatPixels,width*(rows+width*2)*4);
+    const records=[...baseRings,...circles];info[2]=records.length;
+    const width=raster?MAP_OVERLAY_SIZE:256,rows=Math.max(1,Math.ceil(records.length*4/width)),data=new Float32Array(width*(rows+(raster?width*3:0)));
+    records.forEach((circle,i)=>data.set(circle,i*4));const bytes=new Uint8Array(data.buffer);if(raster)bytes.set(raster,width*rows*4);if(frontPixels)bytes.set(frontPixels,width*(rows+width)*4);if(heatPixels)bytes.set(heatPixels,width*(rows+width*2)*4);
     source.resource=bytes;source.resize(width,data.length/width);source.update();mapInfo[3]=width;changed=true;
    }
    return changed;

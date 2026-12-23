@@ -200,7 +200,7 @@ interface FoxholeMapRegionView {
     activityHeatSignature: string;
     activityHeatIntensity: number;
     liveIcons: PIXI.Container;
-    coverage?: { graphic: PIXI.Graphics; signature: string };
+    coverage?: { graphic: PIXI.Graphics; signature: string; rings: number[][] };
     majorLabels: PIXI.Container;
     minorLabels: PIXI.Container;
     victoryBaseBadgeSignature: string;
@@ -917,6 +917,11 @@ export class FoxholeMapRenderer {
         const regionLabelScaleChanged = force
             || !Number.isFinite(this.lastRegionLabelScale)
             || this.lastRegionLabelScale !== regionLabelScale;
+        if (zoom !== this.lastZoom && !settings.spatialWorldData) {
+            for (const view of this.regionViews) if (view.coverage) {
+                this.syncBaseCoverage(view, settings, this.liveData[view.region.key]?.icons);
+            }
+        }
         this.lastZoom = zoom;
         this.lastLabelIconScale = labelIconScale;
         this.lastRegionLabelScale = regionLabelScale;
@@ -1085,12 +1090,11 @@ export class FoxholeMapRenderer {
         const settings = this.context.readMapSettings();
         // Share the terrain's static overlay texture. Heat has a separate pulsing channel.
         const front = !!(settings.frontline || settings.frontAlt);
-        if (front || view.coverage) {
-            const key = JSON.stringify([regionKey, front && this.frontlineRenderSignature, settings.frontAlt, view.coverage?.signature]);
+        if (front) {
+            const key = JSON.stringify([regionKey, this.frontlineRenderSignature, settings.frontAlt]);
             if (this.spatialFrontImage?.key !== key) {
                 this.spatialFrontImage = { key, pixels: rasterizeSpatialMapGraphics(
-                    [...(view.coverage ? [view.coverage.graphic] : []),
-                        ...(front ? [this.frontlineShadow, this.frontlineGlow, this.frontlineCore] : [])],
+                    [this.frontlineShadow, this.frontlineGlow, this.frontlineCore],
                     { left: view.container.x - FOXHOLE_REGION_WIDTH / 2, top: view.container.y - FOXHOLE_REGION_HEIGHT / 2,
                         width: FOXHOLE_REGION_WIDTH, height: FOXHOLE_REGION_HEIGHT, blur: settings.frontAlt ? 2 : 0 },
                 ) };
@@ -1104,8 +1108,9 @@ export class FoxholeMapRenderer {
             }
         }
         return { gridCell,
-            front: front || !!view.coverage,
-            frontImage: front || view.coverage ? this.spatialFrontImage?.pixels : null,
+            front,
+            baseRings: view.coverage?.rings,
+            frontImage: front ? this.spatialFrontImage?.pixels : null,
             heatImage: settings.hotspots ? this.spatialHeatImage?.pixels : null,
             heatAlpha: view.subregionHeatGraphics.visible
                 ? this.computeRegionHeatPulse(performance.now(), view.activityHeatIntensity, view.revealOrder)
@@ -1942,7 +1947,8 @@ export class FoxholeMapRenderer {
             ? worldBaseCoverage([...view.region.staticIcons, ...(icons?.items ?? fallback.map(([type, x, z]) => ({
                 iconType: type!, x: .5 + x! * 32 / FOXHOLE_REGION_WIDTH, y: .5 - z! * 32 / FOXHOLE_REGION_HEIGHT,
             })))]) : [];
-        const signature = JSON.stringify([sites, settings.garrisonCoverage, settings.supplyCoverage, settings.spatialWorldData]);
+        const zoom = settings.spatialWorldData ? 0 : Math.max(this.context.getZoom(), .0001);
+        const signature = JSON.stringify([sites, settings.garrisonCoverage, settings.supplyCoverage, zoom]);
         if (view.coverage?.signature === signature) return;
         view.coverage?.graphic.destroy();
         view.coverage = undefined;
@@ -1950,20 +1956,17 @@ export class FoxholeMapRenderer {
         const graphic = new PIXI.Graphics();
         graphic.eventMode = 'none';
         graphic.visible = !settings.spatialWorldData;
-        for (const { x, y, radius } of sites) {
-            const cx = view.container.x + (x - .5) * FOXHOLE_REGION_WIDTH;
-            const cy = view.container.y + (y - .5) * FOXHOLE_REGION_HEIGHT;
-            // A wider outer stroke keeps equal-radius overlays distinguishable.
-            for (const key of ['supply', 'garrison'] as const) {
-                if (!(key === 'supply' ? settings.supplyCoverage : settings.garrisonCoverage)) continue;
-                const color = FOXHOLE_RANGE_OVERLAY_DEFINITIONS[key].color;
-                const width = key === 'supply' && settings.garrisonCoverage ? 8 : 3;
-                graphic.circle(cx, cy, radius * 32).fill({ color, alpha: .12 })
-                    .stroke({ color, alpha: .85, width: settings.spatialWorldData ? width * 32 : width });
-            }
-        }
+        // Equal-radius supply and garrison coverage share one outline.
+        const color = FOXHOLE_RANGE_OVERLAY_DEFINITIONS[settings.garrisonCoverage ? 'garrison' : 'supply'].color;
+        const rings = sites.map(({ x, y, radius }) => {
+            const dx = (x - .5) * FOXHOLE_REGION_WIDTH;
+            const dy = (y - .5) * FOXHOLE_REGION_HEIGHT;
+            if (zoom) graphic.circle(view.container.x + dx, view.container.y + dy, radius * 32)
+                .fill({ color, alpha: .12 }).stroke({ color, alpha: .85, width: 2 / zoom });
+            return [dx / 32, -dy / 32, radius, color];
+        });
         this.root.addChildAt(graphic, this.root.getChildIndex(this.liveIcons));
-        view.coverage = { graphic, signature };
+        view.coverage = { graphic, signature, rings };
     }
 
     private syncFlatRdz(
