@@ -62,14 +62,18 @@ test('structure overlap uses transformed authored footprints but permits shared 
         { contractVersion: 1, entities: [subject, adjacent] }, assets).overlapEntityIds, []);
 });
 
-test('the legacy diagonal bunker boxes remain visible but do not issue obstruction warnings', () => {
+test('diagonal bunkers warn only where the clipped floors intersect', () => {
     const assets = foxholeSceneV2Assets;
     const left = entity('left', 'fortcornert3', 9653.403853040392, 3581.2833972259505, Math.PI / 6);
     const right = entity('right', 'fortcornert3', 9670.556799050828, 3645.299063236387, -5 * Math.PI / 6);
     const entities = [left, right];
     const context = { contractVersion: 1 as const, entities };
     assert.ok(assets.fortcornert3!.footprintPolygons!.length > 0);
-    assert.deepEqual(resolveFoxholeStructurePlacement(left, context, assets).overlapEntityIds, []);
+    assert.deepEqual(resolveFoxholeStructurePlacement(left, context, assets).overlapEntityIds, ['right']);
+    // The clipped diagonal is 64 / sqrt(2) units from each center.
+    const clear = entity('clear', 'fortcornert3', 9653.403853040392 + 96*Math.cos(5*Math.PI/12),
+        3581.2833972259505 + 96*Math.sin(5*Math.PI/12), -5*Math.PI/6);
+    assert.deepEqual(resolveFoxholeStructurePlacement(left, { ...context, entities: [left,clear] }, assets).overlapEntityIds, []);
 });
 
 test('placement warnings respect authored provenance and check flags', () => {
@@ -273,7 +277,7 @@ test('foundation warnings use the corner collider instead of the square helper b
     }
 });
 
-test('trees inside excavation floors tint models without changing structure overlap checks', () => {
+test('trees inside excavation floors tint models and also flag overlapping floors', () => {
     const assets = new Map(Object.entries(foxholeSceneV2Assets));
     for (const base of ['trenchint', 'trench', 'trenchemp', 'fort', 'fortbase', 'mgai', 'rifleai', 'atgunai']) {
         for (const tier of [1, 2, 3]) {
@@ -288,7 +292,7 @@ test('trees inside excavation floors tint models without changing structure over
     }
     const trench = entity('intersection', 'trenchintt3', 0, 0, 0, true);
     const neighbor = entity('neighbor', 'trenchintt3', 0, 0);
-    assert.equal(collectFoxholeInvalidPlacements([trench, neighbor], assets).size, 0);
+    assert.equal(collectFoxholeInvalidPlacements([trench, neighbor], assets).size, 2);
     const invalid = collectFoxholeInvalidPlacements([trench], assets, () => true).has(trench.entityId);
     const plan = renderFoxholeSceneV2Entity(trench, {contractVersion: 1, entities: [trench],
         settings: { [FOXHOLE_PLACEMENT_WARNING_SETTING_ID]: true, 'nixie.scene.invalidPlacement': invalid }});
@@ -304,7 +308,7 @@ test('tower and pillbox terrain checks follow the oriented base, excluding exten
             p => foxholePointInPolygon({ x: 400, y: -200 + offset * 32 }, p)).has(id);
         assert.equal(hit(0), true, id);
         assert.equal(hit(id === 'watchtower' ? 1.8 : id === 'mgpillbox' ? 2.15 : id === 'riflepillbox' ? 2.4 : 2.8), false, id);
-        assert.equal(collectFoxholeInvalidPlacements([placed, entity('second', id, 400, -200)], assets).size, 0);
+        assert.equal(collectFoxholeInvalidPlacements([placed, entity('second', id, 400, -200)], assets).size, 2);
     }
 });
 
@@ -319,6 +323,7 @@ test('moving either trench endpoint updates mapped obstruction and the red 3D ma
             polygon => foxholePointInPolygon({x:400,y:-32},polygon)).has('test');
         assert.equal(foxholeTerrainSubject(trench, assets), true);
         assert.equal(blocked(), true, id);
+        assert.equal(collectFoxholeInvalidPlacements([trench, entity('base', 'fortt1', 400, -32)], assets).size, 2);
         const render = () => renderFoxholeSceneV2Entity(trench, {contractVersion:1, entities:[trench],
             settings:{[FOXHOLE_PLACEMENT_WARNING_SETTING_ID]:true, 'nixie.scene.invalidPlacement':blocked()}});
         assert.equal(render().spatial?.modelMaterial?.color, FOXHOLE_SPATIAL_INVALID_COLOR);
@@ -329,4 +334,12 @@ test('moving either trench endpoint updates mapped obstruction and the red 3D ma
         data.startX = 200;
         assert.equal(blocked(), false, id);
     }
+});
+
+test('an emplacement accepts one gun but overlapping guns warn on both', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const pit = entity('pit','trenchempt3',0,0);
+    const gun = entity('gun','emplacedaaw',0,0);
+    assert.equal(collectFoxholeInvalidPlacements([pit,gun],assets).size,0);
+    assert.deepEqual(collectFoxholeInvalidPlacements([pit,gun,entity('other','emplacedaac',0,0)],assets), new Set(['gun','other']));
 });

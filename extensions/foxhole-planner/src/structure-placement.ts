@@ -209,7 +209,6 @@ interface FoxholePlacementBounds {
 
 const localFootprintCache = new WeakMap<FoxholeSceneV2AssetMetadata, {
     polygons: FoxholeSceneV2Point[][];
-    terrainPolygons: FoxholeSceneV2Point[][];
     supportPolygons: FoxholeSceneV2Point[][];
     bounds?: FoxholePlacementBounds;
     foundationSurfaces: FoxholeSceneV2Point[][];
@@ -247,20 +246,31 @@ function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
     }
     const supportPolygons = needsSupport ? foxholeFootprintPolygons({ footprintPolygons: supportFootprints }) : [];
     const foundationSurfaces = foxholeFoundationBuildSurfaces(asset).map(surface => surface.polygon);
-    const polygons = obstruction.length ? obstruction : foundationSurfaces;
-    const origin = needsSupport && !supportPolygons.length ? [{ x: 0, y: 0 }] : [];
-    const points = [...polygons.flat(), ...supportPolygons.flat(), ...foundationSurfaces.flat(), ...origin];
-    const bounds = pointBounds(points);
+    let polygons = obstruction.length ? obstruction : foundationSurfaces;
     // In legacy catalogs these ground footprints coincide with helper boxes.
     // Keep the larger interaction halo out of terrain and overlap checks.
     const defense = asset.codeName?.toLowerCase();
-    const terrainPolygons = !polygons.length && asset.category === 'defense'
+    polygons = !polygons.length && asset.category === 'defense'
         && (defense === 'watchtower' || defense?.endsWith('pillbox'))
         ? foxholeFootprintPolygons({ footprintPolygons: footprints.filter(p => !p.source
             && p.bCheckForObstructions !== false && !p.ignoreMask && asset.structureVolumes?.some(v =>
                 v.category === (defense === 'watchtower' ? 'other' : 'killVolume') && foxholeFootprintMatchesVolume(p, v))) })
         : polygons;
-    const result = { polygons, terrainPolygons, supportPolygons, bounds, foundationSurfaces };
+    if (!polygons.length && asset.isEmplacedWeapon) {
+        // Gun bases may coincide with a use area. The extracted footprint is
+        // still the occupied area, independent of the gun's interaction trigger.
+        polygons = foxholeFootprintPolygons({ footprintPolygons: footprints.filter(p =>
+            !p.source && !p.ignoreMask && p.bCheckForObstructions !== false) });
+    }
+    if (!polygons.length && (asset.landscapeHoles?.length || (asset.bunker && asset.model?.structuralProfile))) {
+        // Cutouts are board units. Do not use interaction volumes as walls.
+        polygons = structuralGroundCutouts(asset, new Set()).map(({ polygon }) =>
+            Array.from({ length: polygon.length / 2 }, (_, i) => ({ x: polygon[i * 2]!, y: polygon[i * 2 + 1]! })));
+    }
+    const origin = needsSupport && !supportPolygons.length ? [{ x: 0, y: 0 }] : [];
+    const points = [...polygons.flat(), ...supportPolygons.flat(), ...foundationSurfaces.flat(), ...origin];
+    const bounds = pointBounds(points);
+    const result = { polygons, supportPolygons, bounds, foundationSurfaces };
     localFootprintCache.set(asset, result);
     return result;
 }
@@ -289,9 +299,6 @@ function worldFootprints(entry: FoxholePlacementSceneEntry): FoxholeSceneV2Point
     return entry.polygons ??= entry.local?.polygons.map(polygon => worldPolygon(entry, polygon)) ?? [];
 }
 
-// Excavations can have only helper volumes. Never use their interaction or
-// kill boxes for structure overlaps. Test the actual floor against map obstacles.
-const excavationFootprints = new WeakMap<FoxholeSceneV2AssetMetadata, FoxholeSceneV2Point[][]>();
 export function foxholeTerrainSubject(entity: NixieComponentEntitySnapshotV1,
     assets: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>): boolean {
     const asset = entityAsset(entity, id => assets.get(id));
@@ -299,29 +306,11 @@ export function foxholeTerrainSubject(entity: NixieComponentEntitySnapshotV1,
     const appearance = componentData(entity, 'nixie.foxhole-planner', 'appearance');
     if (appearance?.destroyed || appearance?.packaged) return false;
     if (isSpline(entity)) return isTrenchConnector(asset.codeName);
-    return Boolean(localFootprint(asset).terrainPolygons.length || asset.landscapeHoles?.length
+    return Boolean(localFootprint(asset).polygons.length || asset.landscapeHoles?.length
         || (asset.bunker && asset.model?.structuralProfile));
 }
 
-function blockedByTerrain(entry: FoxholePlacementSceneEntry,
-    blocks: (polygon: readonly FoxholeSceneV2Point[]) => boolean): boolean {
-    const { asset, local, entity } = entry;
-    if (!asset || !local || asset.isDestroyed || asset.isBreached) return false;
-    const appearance = componentData(entity, 'nixie.foxhole-planner', 'appearance');
-    if (appearance?.destroyed || appearance?.packaged) return false;
-    if (local.polygons.length) return worldFootprints(entry).some(blocks);
-    if (local.terrainPolygons.length) return local.terrainPolygons.some(p => blocks(worldPolygon(entry, p)));
-    if (!asset.landscapeHoles?.length && !(asset.bunker && asset.model?.structuralProfile)) return false;
-    let floor = excavationFootprints.get(asset);
-    if (!floor) {
-        // Ground cutouts are already in board units. Use the unconnected floor
-        // so attaching a neighbor cannot remove the trunk check at a joint.
-        floor = structuralGroundCutouts(asset, new Set()).map(({ polygon }) =>
-            Array.from({ length: polygon.length / 2 }, (_, i) => ({ x: polygon[i * 2]!, y: polygon[i * 2 + 1]! })));
-        excavationFootprints.set(asset, floor);
-    }
-    return floor.some(polygon => blocks(worldPolygon(entry, polygon)));
-}
+
 
 function boundsOverlap(left: FoxholePlacementBounds | undefined, right: FoxholePlacementBounds | undefined): boolean {
     return Boolean(left && right && left.minX < right.maxX && left.maxX > right.minX
@@ -349,15 +338,50 @@ function preparePlacementScene(
     const matrices = resolveFoxholeSceneV2WorldMatrices({ contractVersion: 1, entities: [...entities] });
     const entries = new Map<string, FoxholePlacementSceneEntry>();
     const cells = new Map<string, FoxholePlacementSceneEntry[]>();
+    // Resolve the same local endpoints and end caps as the 3D trench renderer.
+    // Share a projection across connectors, including their socket targets.
+    let projection: ReturnType<typeof createFoxholeSpatialProjection> | undefined;
+    let context: NixieEntityRendererContextV1 | undefined;
+    let catalog: Record<string, FoxholeSceneV2AssetMetadata> | undefined;
+    function trenchPolygon(entry: FoxholePlacementSceneEntry) {
+        const { entity, asset } = entry;
+        if (!asset || !isTrenchConnector(asset.codeName)) return undefined;
+        const input = componentData(entity, 'nixie.foxhole-planner', 'spline-connector') as unknown as FoxholeSceneV2SplineConnectorData;
+        context ??= { contractVersion: 1, entities: [...entities] };
+        projection ??= createFoxholeSpatialProjection(entities);
+        if (!catalog) {
+            catalog = {};
+            for (const item of entities) {
+                const key = entityAsset(item, lookup);
+                const id = componentData(item, 'nixie.foxhole-planner', 'asset')?.assetId
+                    ?? componentData(item, 'nixie.foxhole-planner', 'spline-connector')?.foxholeKey;
+                if (key && typeof id === 'string') catalog[id] = key;
+            }
+        }
+        const planar = resolveFoxholeSceneV2SplineAttachments(entity, input, context, catalog, matrices);
+        const data = resolveSpatialAttachments(entity, planar, context, catalog, projection);
+        const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
+        if (Math.hypot(end.x - start.x, end.y - start.y) < 1e-6) return undefined;
+        const { back, front } = trenchConnectedEnds(data);
+        const polygon = trenchFloorPolygon(start, end, sceneV2TrenchLayers(asset), back, front);
+        const frame = projection;
+        return polygon.map(p => {
+            const [x, y] = frame.toWorld(entity, [p.x, p.y, 0]);
+            return { x, y };
+        });
+    }
+
     const largeFootprints: FoxholePlacementSceneEntry[] = [];
     for (const entity of entities) {
         const asset = entityAsset(entity, lookup);
         const world = matrices.get(entity.entityId);
         const spline = isSpline(entity);
         const local = asset && world && !asset.isVehicle && !asset.isItem && !spline ? localFootprint(asset) : undefined;
-        const bounds = local?.bounds && world ? worldBounds(local.bounds, world) : undefined;
+        const connector = spline && world ? trenchPolygon({ entity, asset, spline, world, cellKeys: [] }) : undefined;
+        const bounds = connector ? pointBounds(connector) : local?.bounds && world ? worldBounds(local.bounds, world) : undefined;
         const cellKeys = bounds ? footprintCells(bounds) : [];
         const entry: FoxholePlacementSceneEntry = { entity, asset, spline, bounds, world, local, cellKeys };
+        if (connector) entry.polygons = [connector];
         entries.set(entity.entityId, entry);
         if (!bounds) continue;
         if (!cellKeys.length) largeFootprints.push(entry);
@@ -388,7 +412,7 @@ function preparePlacementScene(
 
     function state(entry: FoxholePlacementSceneEntry, firstOverlapOnly = false, onSample?: SupportSampleVisitor): FoxholeStructurePlacementState {
         const requiresFoundation = requiresFoundationSupport(entry.asset);
-        if (!entry.asset || entry.asset.isVehicle || entry.asset.isItem || entry.spline) {
+        if (!entry.asset || entry.asset.isVehicle || entry.asset.isItem || (entry.spline && !entry.polygons)) {
             return { overlapEntityIds: [], requiresFoundation, foundationSupported: !requiresFoundation };
         }
         if (!entry.bounds) {
@@ -403,6 +427,9 @@ function preparePlacementScene(
             if (requiresFoundation && candidate.local?.foundationSurfaces.length && isFoxholeFoundationUsable(candidate.entity)) {
                 foundationEntries.push(candidate);
             }
+            // An emplacement is a floor for its gun. Two weapons still collide.
+            if ((entry.asset.supportsEmplacedStructures && candidate.asset.isEmplacedWeapon)
+                || (entry.asset.isEmplacedWeapon && candidate.asset.supportsEmplacedStructures)) continue;
             if (!boundsOverlap(entry.bounds, candidate.bounds) || isFoundation !== (candidate.asset.category === 'foundation') || attached?.has(candidate.entity.entityId)) continue;
             if (worldFootprints(entry).some(subject => worldFootprints(candidate).some(polygon => foxholePolygonsOverlap(subject, polygon)))) {
                 overlapEntityIds.push(candidate.entity.entityId);
@@ -509,48 +536,17 @@ export function prepareFoxholeFoundationSupportNeighbors(entities: readonly Nixi
     };
 }
 
-const terrainCatalogs = new WeakMap<ReadonlyMap<string, FoxholeSceneV2AssetMetadata>, Record<string, FoxholeSceneV2AssetMetadata>>();
 
 /** Evaluate warnings once per scene snapshot, using neighboring FoxWatch footprints. */
 export function collectFoxholeInvalidPlacements(entities: readonly NixieComponentEntitySnapshotV1[],
     assets: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>,
     blocksPlacement?: (polygon: readonly FoxholeSceneV2Point[]) => boolean): ReadonlySet<string> {
-    const { entries, state, matrices } = preparePlacementScene(entities, id => assets.get(id));
-    // Resolve the same local endpoints and end caps as the 3D trench renderer.
-    // Share a projection across connectors, including their socket targets.
-    let projection: ReturnType<typeof createFoxholeSpatialProjection> | undefined;
-    let context: NixieEntityRendererContextV1 | undefined;
-    let catalog: Record<string, FoxholeSceneV2AssetMetadata> | undefined;
-    function trenchBlocked(entry: FoxholePlacementSceneEntry, blocks: NonNullable<typeof blocksPlacement>) {
-        const { entity, asset } = entry;
-        if (!asset || !foxholeTerrainSubject(entity, assets)) return false;
-        const input = componentData(entity, 'nixie.foxhole-planner', 'spline-connector') as unknown as FoxholeSceneV2SplineConnectorData;
-        context ??= { contractVersion: 1, entities: [...entities] };
-        projection ??= createFoxholeSpatialProjection(entities);
-        // The host replaces the metadata map when a new generation is loaded.
-        catalog ??= terrainCatalogs.get(assets);
-        if (!catalog) {
-            catalog = Object.fromEntries(assets);
-            terrainCatalogs.set(assets, catalog);
-        }
-        const planar = resolveFoxholeSceneV2SplineAttachments(entity, input, context, catalog, matrices);
-        const data = resolveSpatialAttachments(entity, planar, context, catalog, projection);
-        const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
-        if (Math.hypot(end.x - start.x, end.y - start.y) < 1e-6) return false;
-        const { back, front } = trenchConnectedEnds(data);
-        const polygon = trenchFloorPolygon(start, end, sceneV2TrenchLayers(asset), back, front);
-        const frame = projection;
-        return blocks(polygon.map(p => {
-            const [x, y] = frame.toWorld(entity, [p.x, p.y, 0]);
-            return { x, y };
-        }));
-    }
-
+    const { entries, state } = preparePlacementScene(entities, id => assets.get(id));
     const invalid = new Set<string>();
     for (const [id, entry] of entries) {
         const placement = state(entry, true);
         if (placement.overlapEntityIds.length || !placement.foundationSupported
-            || (blocksPlacement && (entry.spline ? trenchBlocked(entry, blocksPlacement) : blockedByTerrain(entry, blocksPlacement)))) invalid.add(id);
+            || (blocksPlacement && foxholeTerrainSubject(entry.entity, assets) && worldFootprints(entry).some(p => blocksPlacement(p)))) invalid.add(id);
     }
     return invalid;
 }
