@@ -54,7 +54,7 @@ test('building classification preserves standalone props, infrastructure and nat
  }
  assert.equal(worldModelLayer(proto('UniqueWWarehouseG3_C/Ivy','structures','War/Content/Meshes/Environment/Foliage/Ivy12.uasset')), 'vegetation');
  assert.equal(worldModelLayer(proto('TownWMedS1_C/Rock','structures','War/Content/Meshes/Environment/Props/RockShorlineCliff.uasset')), 'rocks');
- assert.equal(worldModelLayer(proto('TownWMedS1_C/Road','infrastructure')), 'infrastructure');
+ assert.equal(worldModelLayer(proto('TownWMedS1_C/Road','infrastructure')), 'building');
 });
 
 test('promoted buildings share normalization, streaming and effect ownership without changing native kind or placements',()=>{
@@ -70,28 +70,34 @@ test('promoted buildings share normalization, streaming and effect ownership wit
  assert.equal(effectOwnerLayer({actor:house.name,system:'fixture'},{worldData:data}), 'building');
 });
 
-test('transport owns complete native bridge, rail, dock, runway and canal assemblies',()=>{
+test('transport owns complete native bridge, rail and runway assemblies',()=>{
  for(const name of ['BPConcreteBridge_C/BridgeMesh','BPConcreteBridgeNoBlocker_C/BridgeMesh',
   'BPDrawbridgeA_C/SideAProxy','BPDrawbridgeC_C/SideBProxy','BPTrainBridgeA_C/TrimMesh',
   'BPTrainBridgeC_C/SideAColumn','BPPlatformBridge_C/StaticMesh7','BPTrenchBridge_C/TrenchBridgeRamp3',
-  'BridgeStoneBox_C/StaticMesh','BridgeStoneRamp_C/BridgeStoneStepRamp02',
   'BPNoVisRailTrackSpline_C/BackSwitchMesh','BPPreplacedRailTrackSplineBiarc_C/FrontSwitchMesh',
   'BPPreplacedRailTrackSplineFoundation_C/BackSwitchMesh','BPRailTrackSpline_C/FrontSwitchMesh',
   'BPRailTrackSplineFoundation_C/BackSwitchMesh','BPRailBumper_C/StaticMesh',
-  'TrainCar01BP_C/StaticMesh','TrainCar02BP_C/TrainCar01',
-  'BPLoadingDock_C/Rope01','BPLoadingDock02_C/Bollard','BPAircraftRunwayT1_C/$Catalog',
-  'BPCanalStair02_600-Overgrown_C/StaticMesh','CanalPillar3TallSouth_C/StaticMesh',
-  'CanalWall1eVines2_C/StaticMesh','StoneWallCanal02Moss_C/StaticMesh']){
+  'BPAircraftRunwayT1_C/$Catalog']){
   assert.equal(worldModelLayer(proto(name,'structures')),'infrastructure',name);
  }
 });
 
+test('scenery stays in Props even when the importer classified it as infrastructure',()=>{
+ for(const category of ['structures','infrastructure']){
+  for(const name of ['CanalWall1','CanalPillar2','BulwarkWallBroken01','FenceSection','WoodStaircase01',
+   'BPCanalStair02_600_C/StaticMesh','CanalWall1c_C/StaticMesh','WetlandsWalkwayPlanks01',
+   'BridgeStoneBox_C/StaticMesh','BridgeStoneStepLedge','TrainCar01BP_C/StaticMesh','TrainPlatformRamp01',
+   'BPLoadingDock_C/Rope01','LandingDock','StoneWallCanal02Moss_C/StaticMesh']){
+   assert.equal(worldModelLayer(proto(name,category)),'structures',name);
+  }
+  assert.equal(worldModelLayer(proto('BPDrawbridgeA_C/SideAProxy',category)),'infrastructure');
+ }
+});
+
 test('standalone transport meshes are recognized without stealing reused planks or building fixtures',()=>{
- for(const name of ['Bridge','BridgeBroken','BridgeMediumMiddle02','BridgeStoneStepLedge','DamBridgeT01',
+ for(const name of ['Bridge','BridgeBroken','BridgeMediumMiddle02','BridgeSmallMiddle02','DamBridgeT01',
   'DrawBridgeDestroyed','TrainBridgeSection','TrainBridgeEnd','TrenchBridgeRamp','WoodSmallBridgePath',
-  'Railroad_03','RailBumper','SK_RailTrackSwitch','RoadGreatMarchEnd01','SingleRoadBrick02',
-  'TrainCar02','TrainFlat01','TrainPlatformBlock02','TrainPlatformRamp01','LoadingDock02','LandingDock',
-  'WetlandsWalkway06','WetlandsWalkwayPlanks03','WetlandsWalkwayRamp01']){
+  'Railroad_03','RailBumper','SK_RailTrackSwitch','RoadGreatMarchEnd01','SingleRoadBrick02']){
   assert.equal(worldModelLayer(proto('StaticMeshActor','structures',`War/Content/Meshes/Environment/Props/${name}.uasset`)),'infrastructure',name);
  }
  for(const name of ['Crate','Rope01','SteelBeam01','CoverBollard1c','Wagon02','ModularVehiclesShellv1',
@@ -103,6 +109,10 @@ test('standalone transport meshes are recognized without stealing reused planks 
  assert.equal(worldModelLayer({...proto('BPAircraftRunwayT1_C/$Catalog','structures'),kind:'building'}),'building');
  assert.equal(worldModelLayer(proto('BPPlatformBridge_C/Rock','structures','War/Content/Meshes/Environment/Props/RockShorlineCliff.uasset')),'rocks');
  assert.equal(worldModelLayer(proto('BPPlatformBridge_C/Ivy','structures','War/Content/Meshes/Environment/Foliage/Ivy12.uasset')),'vegetation');
+});
+
+test('home region road bundles remain visible in Transport',()=>{
+ assert.equal(worldModelLayer({...proto('Native Home Roads','infrastructure'),file:'native-roads.glb'}),'infrastructure');
 });
 
 test('transport normalization, streaming and effects share ownership without mutating sources',()=>{
