@@ -15,7 +15,7 @@ export function createFoliageLod(){
   for(let i=0;i<geometries.length;i++)mesh.setGeometryAt(i,geometries[i]);
  }
  function add(key,slots,mesh,alternate){
-  // A multi-part plant can straddle the 512-slot limit. Switch every batch
+  // A multi-part plant can straddle a batch boundary. Switch every batch
   // in the same cell together so trunks and leaves always use the same level.
   let group=groups.get(key);
   if(!group){

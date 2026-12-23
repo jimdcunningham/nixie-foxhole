@@ -63,6 +63,26 @@ test('a busy cell splits at 512 and publishes every placement exactly once',asyn
  assert.deepEqual(world.batches.flatMap(positions),points);
 });
 
+test('dense fading ground cover packs within each cell without merging rigid or blended draws',async t=>{
+ const points=Array.from({length:4100},(_,i)=>[i%250,Math.floor(i/250)]);
+ const world=await load(t,[
+  prototype('Grass','vegetation',[...points,[301,0]]),
+  prototype('Rigid','vegetation',points.slice(0,513)),
+  prototype('Blend','vegetation',points.slice(0,513)),
+ ],{configure(path,material){
+  if(!path.endsWith('Rigid.glb'))material.data.foliageShape=[0,1,0,1];
+  material.alphaMode=path.endsWith('Blend.glb')?'blend':'mask';
+ }});
+ const sizes=world.batches.map(b=>b.items.length);
+ assert.deepEqual(sizes.sort((a,b)=>b-a),[4096,512,512,4,1,1,1]);
+ assert.deepEqual(positions(world.batches.find(b=>b.items.length===4096)),points.slice(0,4096));
+ world.updateDecorativeVisibility({position:[0,900,0]});
+ assert.equal(world.batches.filter(b=>!b.visible).reduce((n,b)=>n+b.items.length,0),4101+513);
+ world.updateDecorativeVisibility({position:[0,0,0]});
+ assert.ok(world.batches.find(b=>b.items.length===4096).visible);
+ assert.equal(world.batches.find(b=>positions(b)[0][0]===301).visible,false);
+});
+
 test('ordered materials keep their placement sequence across cell boundaries',async t=>{
  const points=[[10,0],[320,0],[20,0]];
  const world=await load(t,[prototype('Glass','structures',points),prototype('Pool','structures',points)],{

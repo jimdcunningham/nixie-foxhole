@@ -36,6 +36,9 @@ export {attributeReader} from './geometry-attributes.mjs';
 
 const spatialLayers=new Set(['trees','vegetation','rocks','structures']);
 const cellSize=300,batchLimit=512;
+// Pixi walks even fully faded batches on every frame. Pack dense cover
+// within its existing cell and LOD, keeping ordered and rigid draws small.
+const coverBatchLimit=4096;
 export async function loadWorldModels({region,json,status,root,solidMap=false,flagTexture,teamAt,batchLayout='category',spatialBatches=true,foliageLod=false,assetUrl=url=>url,loadModel=url=>Assets.load(url),signal,concurrency=24,catalogResourceFields=false,catalog,progressive=false,optimize=true,vegetationDensity='full',vegetationShadows=true,windMaterials,prepareMaterials,priorityPosition,onLayout=()=>{},publishBatch=build=>build(),categories,bridgesOnly=false,worldData,visibilityData,actorVisibility:sharedActorVisibility,flagSurfacePass=false,clipCrossing,simplifyOverview}){
  const overview=createOverviewGeometry(simplifyOverview,signal);
  const foliage=foliageLod&&!optimize&&progressive&&spatialBatches&&batchLayout==='category'
@@ -177,8 +180,8 @@ export async function loadWorldModels({region,json,status,root,solidMap=false,fl
  }
  let lastPublish=performance.now();
  async function publishBucket(bucket){
-  const {key,category,level,slots}=bucket;
-  const batch=progressive&&slots.length>batchLimit?slots.splice(0,batchLimit):slots;
+  const {key,category,level,slots,limit}=bucket;
+  const batch=progressive&&slots.length>limit?slots.splice(0,limit):slots;
   if(batch===slots)pendingSlots.delete(key);
   lastPublish=performance.now();
   const mesh=await addBatch(batch,category,category+' LOD'+level,level);
@@ -195,7 +198,7 @@ export async function loadWorldModels({region,json,status,root,solidMap=false,fl
  }
  async function flushBuckets(all=false){
   for(const bucket of pendingSlots.values()){
-   while(pendingSlots.get(bucket.key)===bucket&&(all||bucket.slots.length>=batchLimit))await publishBucket(bucket);
+   while(pendingSlots.get(bucket.key)===bucket&&(all||bucket.slots.length>=bucket.limit))await publishBucket(bucket);
   }
   // Let sparse cells fill across prototypes. A progress tick reveals at most
   // one substantial partial batch, using the chosen bucket's own layer and LOD.
@@ -219,7 +222,7 @@ export async function loadWorldModels({region,json,status,root,solidMap=false,fl
    const fade=category==='vegetation'&&slot.material.data?.foliageShape?':fade':'';
    const key=spatial?prefix+fade+':'+Math.floor(m[12]/cellSize)+','+Math.floor(m[14]/cellSize)+(slot.distant?':foliage':''):prefix;
    let bucket=pendingSlots.get(key);
-   if(!bucket)pendingSlots.set(key,bucket={key,category,level,spatial,slots:[]});
+   if(!bucket)pendingSlots.set(key,bucket={key,category,level,spatial,limit:spatial&&fade?coverBatchLimit:batchLimit,slots:[]});
    bucket.slots.push(slot);
   }
   if(progressive)await flushBuckets();
