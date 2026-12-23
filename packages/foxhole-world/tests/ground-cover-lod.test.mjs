@@ -62,3 +62,52 @@ test('a source batch containing fixed non-LOD slots remains visible',()=>{
  lod.update({position:[0,0,2000],height:800,fov:45,now:0});
  assert.equal(base.visible,true,'fixed source geometry must survive even when every LOD candidate switches away');
 });
+
+test('spatial LOD agrees with per-placement hysteresis through zooms, teleports and mode switches',()=>{
+ let seed=289;
+ const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32);
+ const forms=['vegetation','trees','rocks'];
+ const records=Array.from({length:2500},(_,i)=>{
+  const cx=Math.floor(random()*6)-3,cz=Math.floor(random()*6)-3;
+  const category=forms[i%forms.length];
+  return {category,cover:category==='vegetation'&&i%2===0,
+   center:[cx*96+random()*80,random()*128,cz*96+random()*64],
+   radius:random()*.5+1,levels:[batchFixture(),batchFixture(),batchFixture()].map((batch,index)=>[{batch,index:0,triangles:[61,31,8][index]}])};
+ });
+ const lod=createDistanceLod(records,records.length*61+7),expected=records.map(()=>0);
+ for(let i=0;i<48;i++){
+  const position=[random()*600-300,i%4===0?4000:random()*160,random()*600-300];
+  const camera={position,height:600+Math.floor(random()*400),fov:32+i,orthographicHeight:i%3===0?5000*random():null,
+   tinyCover:i%5!==0,full:i%11===0,force:true};
+  let changed=0,triangles=7;
+  const counts=[0,0,0,0];
+  for(let j=0;j<records.length;j++){
+   const r=records[j],distance=Math.hypot(...r.center.map((v,k)=>v-position[k]));
+   const level=camera.full?0:chooseLod({...camera,distance,radius:r.radius,category:r.category,cover:r.cover,previous:expected[j]});
+   if(level!==expected[j])changed++;
+   if(level>=0)triangles+=r.triangles[level];
+   counts[level+1]++;expected[j]=level;
+  }
+  assert.equal(lod.update(camera),changed>0);
+  const report=lod.snapshot();
+  assert.equal(report.selectedTriangles,triangles);
+  assert.equal(report.changedPlacements,changed);
+  assert.deepEqual([report.subpixelCover,report.full,report.medium,report.distant],counts);
+  for(let j=0;j<records.length;j++){
+   const r=records[j];assert.equal(r.level,expected[j]);
+   for(let k=0;k<3;k++)assert.equal(r.levels[k][0].batch.visible,expected[j]===k);
+  }
+ }
+});
+
+test('moving at overview skips stable cells and reactivates them at close range',()=>{
+ const records=Array.from({length:200},(_,i)=>({category:'trees',cover:false,center:[i*10,0,0],radius:1,levels:[[],[],[]]}));
+ const lod=createDistanceLod(records,0);
+ const camera={position:[100,900,0],height:800,fov:45};
+ lod.update(camera);
+ lod.update({...camera,position:[200,900,0]});
+ assert.equal(lod.snapshot().checkedPlacements,0);
+ lod.update({...camera,position:[200,0,0]});
+ assert.equal(records[20].level,0);
+ assert.ok(lod.snapshot().checkedPlacements<records.length);
+});
