@@ -23,19 +23,25 @@ export function renderSpatialTrenchDigSite(data: FoxholeSceneV2SplineConnectorDa
         ? { endpointBindings: data.endpointBindings }
         : {};
     const parts = model.pathProfile?.parts;
+    // The frame pivots sit inside the connector. Align the exported mesh by
+    // its build sockets so the posts stay on the connector side of each join.
+    const socketX = (name: string, fallback: number) =>
+        asset?.buildSockets.find(socket => socket.name === name)?.x ?? fallback;
+    const back = socketX('BackSocket', parts?.start?.origin[0] ?? -38.4);
+    const front = socketX('FrontSocket', parts?.end?.origin[0] ?? 38.4);
     const points = [start.x, start.y, start.z, end.x, end.y, end.z];
     const nodes: NixieSpatialNodeV1[] = [
         { ...common, id: 'dig-site-start', meshIndex: parts?.start?.meshIndex ?? 1,
             points, ...bindings,
-            sourceOrigin: parts?.start?.origin ?? [-38.4, 0, 0],
+            sourceOrigin: [back, 0, 0],
             instances: [{ distance: 0, rotation: relativeAngle(start.rotation, heading) }] },
         { ...common, id: 'dig-site-end', meshIndex: parts?.end?.meshIndex ?? 0,
             points, ...bindings,
-            sourceOrigin: parts?.end?.origin ?? [38.4, 0, 0],
+            sourceOrigin: [front, 0, 0],
             instances: [{ distance: length, rotation: relativeAngle(end.rotation, heading) }] },
     ];
-    // The authored posts are 200 cm to either side of the frame pivots.
-    // The ropes meet the posts about 42.5 cm outward from those pivots.
+    // TrenchBuildsite02SideRope01 extends 1.625 m either side of its origin.
+    const ropeHalfLength = 1.625 * common.unitsPerMetre;
     const corner = (endpoint: typeof start, beyond: number, side: number) => ({
         x: endpoint.x + Math.cos(endpoint.rotation) * beyond - Math.sin(endpoint.rotation) * side,
         y: endpoint.y + Math.sin(endpoint.rotation) * beyond + Math.cos(endpoint.rotation) * side,
@@ -43,7 +49,7 @@ export function renderSpatialTrenchDigSite(data: FoxholeSceneV2SplineConnectorDa
     for (const [index, role] of ['leftRope', 'rightRope'].entries()) {
         const part = parts?.[role];
         const side = part?.origin[1] ?? (index === 0 ? -64 : 64);
-        const first = corner(start, -13.6, side), last = corner(end, 13.6, side);
+        const first = corner(start, -ropeHalfLength - back, side), last = corner(end, ropeHalfLength - front, side);
         const ropeX = last.x - first.x, ropeY = last.y - first.y;
         const ropeLength = Math.hypot(ropeX, ropeY);
         if (ropeLength < 1e-6) continue;

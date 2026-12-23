@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseNixieSpatialPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
 import assets from '../src/scene-v2-assets-node.ts';
-import { renderSpatialTrench } from '../src/scene-v2-spatial-trench.ts';
+import { renderSpatialTrench, renderSpatialTrenchDigSite } from '../src/scene-v2-spatial-trench.ts';
 import { structuralModelClips, triangulateStructureRegion } from '../src/scene-v2-structural-clips.ts';
 import { sceneV2TrenchLayers } from '../src/scene-v2-trench-pieces.ts';
 import { trenchWallPieces } from '../src/trench-connector-pieces.ts';
@@ -84,5 +84,20 @@ test('tier two decking stays anchored at midspan and fills both angled ends', ()
         assert.ok(Math.abs(pivot - length / 2) < 1e-6, String(length));
         const xs = pieces.flatMap(p => p.positions.filter((_, i) => i % 2 === 0));
         assert.ok(Math.min(...xs) < 0 && Math.max(...xs) > length);
+    }
+});
+
+test('dig-site posts and ropes sit inside the span at both build sockets', () => {
+    const asset = assets.trenchconnectorbuildsite!;
+    for (const length of [160, 425]) {
+        const plan = renderSpatialTrenchDigSite({ ...data('trenchconnectorbuildsite'), startX: 0, startY: 0,
+            endX: length, endY: 0, startRotation: 0, endRotation: 0 }, asset)!;
+        const [start, end, ...ropes] = plan.nodes;
+        assert.ok(start?.kind === 'model-path' && start.sourceOrigin?.[0] === -57.6);
+        assert.ok(end?.kind === 'model-path' && end.sourceOrigin?.[0] === 57.6);
+        for (const rope of ropes) {
+            assert.ok(Math.abs(rope.points[0]! - 5.6) < 1e-5);
+            assert.ok(Math.abs(rope.points[3]! - (length - 5.6)) < 1e-5);
+        }
     }
 });
