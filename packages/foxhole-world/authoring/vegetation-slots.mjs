@@ -32,7 +32,7 @@ export function vegetationSlots(actorVisibility){
   if(!mask)return false;
   const at=i*3;
   point[0]=table.roots[at];point[1]=table.roots[at+1];point[2]=table.roots[at+2];
-  return mask.contains(point);
+  return mask.clearsVegetation(point);
  }
  const cuts=vegetationCutouts((id,mask)=>{
   const table=pages[Math.floor(id/pageSize)],i=id-table.base;

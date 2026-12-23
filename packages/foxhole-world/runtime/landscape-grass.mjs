@@ -56,7 +56,7 @@ export async function createLandscapeGrass(root,data,sample,excavations,density,
   if(rows)for(const row of rows){
    const pool=pools.get(row.path);
    if(!pool||pool.count>=pool.size||stats.triangles+pool.triangles>420000)continue;
-   if(excavations.occupied(row.point[0],row.point[2])&&excavations.contains(row.point))continue;
+   if(excavations.occupied(row.point[0],row.point[2])&&excavations.clearsVegetation(row.point,0.8))continue;
    const i=pool.count++;
    // Taper masked meshes around their roots without a transparent pass.
    matrix.fromArray(row.matrix);

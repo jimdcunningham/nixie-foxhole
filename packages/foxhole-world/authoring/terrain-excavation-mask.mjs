@@ -6,7 +6,10 @@ const GRID=[-1120,-960,32,70],ROWS=60,TEXTURE_WIDTH=256,MAX_TEXELS=131072;
 /** Vertical excavation reaches the surface, retaining the real floor and XY footprint.
  * Raising the structure above the soil still leaves the ground intact beneath it.
  */
-function prepareExcavation(points,shapes,openTop){
+// Metres. Include nearby roots in the lookup, but keep the exact bounds and
+// planes in the GPU texture so soil, water and grid cutouts never widen.
+const vegetationClearance=1.25;
+function prepareExcavation(points,shapes,openTop,pad=0){
   const anchor=points[0],relative=points.map(p=>p.map((v,k)=>v-anchor[k])),shapeKey=JSON.stringify(relative);
   let shape=shapes.get(shapeKey);
   if(!shape){const top=Math.max(...relative.map(p=>p[1]))+1;
@@ -18,8 +21,8 @@ function prepareExcavation(points,shapes,openTop){
   const volume={min:shape.min.map((v,k)=>v+anchor[k]),max:shape.max.map((v,k)=>v+anchor[k]),
    planes:shape.planes.map(p=>[p[0],p[1],p[2],p[3]-p[0]*anchor[0]-p[1]*anchor[1]-p[2]*anchor[2]])};
   if(volume.planes.length<4||volume.max[0]<GRID[0]||volume.min[0]>=GRID[0]+GRID[2]*GRID[3]||volume.max[2]<GRID[1]||volume.min[2]>=GRID[1]+GRID[2]*ROWS)return null;
-  const x0=Math.max(0,Math.floor((volume.min[0]-GRID[0])/GRID[2])),x1=Math.min(GRID[3]-1,Math.floor((volume.max[0]-GRID[0])/GRID[2]));
-  const z0=Math.max(0,Math.floor((volume.min[2]-GRID[1])/GRID[2])),z1=Math.min(ROWS-1,Math.floor((volume.max[2]-GRID[1])/GRID[2]));
+  const x0=Math.max(0,Math.floor((volume.min[0]-pad-GRID[0])/GRID[2])),x1=Math.min(GRID[3]-1,Math.floor((volume.max[0]+pad-GRID[0])/GRID[2]));
+  const z0=Math.max(0,Math.floor((volume.min[2]-pad-GRID[1])/GRID[2])),z1=Math.min(ROWS-1,Math.floor((volume.max[2]+pad-GRID[1])/GRID[2]));
   return {x0,x1,z0,z1,data:[volume.min[0],volume.min[2],volume.max[0],volume.max[2],volume.planes.length,0,0,0,...volume.planes.flat()]};
 }
 
@@ -89,15 +92,18 @@ export function vegetationCutouts(apply){
 }
 
 /** CPU oracle for the exact float32 grid and planes read by both shaders. */
-export function excavationGridContains(data,[x,y,z]){
+export function excavationGridContains(data,[x,y,z],pad=0){
  const cx=Math.floor((x-GRID[0])/GRID[2]),cz=Math.floor((z-GRID[1])/GRID[2]);
  if(cx<0||cx>=GRID[3]||cz<0||cz>=ROWS)return false;
  const cell=(cz*GRID[3]+cx)*4;
  for(let i=0;i<data[cell+1];i++){
   const offset=data[(data[cell]+i)*4]*4;
-  if(x<data[offset]||z<data[offset+1]||x>data[offset+2]||z>data[offset+3])continue;
+  if(x<data[offset]-pad||z<data[offset+1]-pad||x>data[offset+2]+pad||z>data[offset+3]+pad)continue;
   let inside=true;
-  for(let p=0;p<data[offset+4];p++){const at=offset+8+p*4;if(data[at]*x+data[at+1]*y+data[at+2]*z+data[at+3]>0.0001){inside=false;break;}}
+  for(let p=0;p<data[offset+4];p++){const at=offset+8+p*4;
+   const distance=data[at]*x+data[at+1]*y+data[at+2]*z+data[at+3];
+   // Only expand horizontally. An elevated floor must not clear plants below it.
+   if(distance>0.0001&&(!pad||distance>pad*Math.hypot(data[at],data[at+2])+0.0001)){inside=false;break;}}
   if(inside)return true;
  }
  return false;
@@ -163,9 +169,9 @@ export function createTerrainExcavationMask({openTop=true,stableVolumes=false}={
  const prepared=stableVolumes?new WeakMap():null;
  let previousVolumes=[],previousCeiling;
  const prepare=points=>{
-  if(!prepared)return prepareExcavation(points,shapes,openTop);
+  if(!prepared)return prepareExcavation(points,shapes,openTop,openTop?vegetationClearance:0);
   let volume=prepared.get(points);
-  if(volume===undefined){volume=prepareExcavation(points,shapes,openTop);prepared.set(points,volume);}
+  if(volume===undefined){volume=prepareExcavation(points,shapes,openTop,openTop?vegetationClearance:0);prepared.set(points,volume);}
   return volume;
  };
  const source=new BufferImageSource({resource:new Uint8Array(data.buffer),width:TEXTURE_WIDTH,height:initialHeight,format:'rgba8unorm',alphaMode:'no-premultiply-alpha',autoGenerateMipmaps:false,scaleMode:'nearest'}),texture=new Texture({source});
@@ -200,6 +206,9 @@ export function createTerrainExcavationMask({openTop=true,stableVolumes=false}={
    return true;
   },
   contains(point){return !disposed && excavationGridContains(data,point);},
+  clearsVegetation(point,radius=vegetationClearance){
+   return !disposed && excavationGridContains(data,point,Math.min(radius,vegetationClearance));
+  },
   occupied(x,z){
    const col=Math.floor((x-GRID[0])/GRID[2]),row=Math.floor((z-GRID[1])/GRID[2]);
    return !disposed && col>=0 && col<GRID[3] && row>=0 && row<ROWS && data[(row*GRID[3]+col)*4+1]>0;

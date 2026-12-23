@@ -156,7 +156,7 @@ test('plants follow streamed, moved and overlapping excavations across detail le
   plants.add(b.table,i,{row:{actor,matrix:root},matrix:{elements:root}},passes);
  }
  const base=batch(4097);
- for(let i=0;i<4096;i++)add(base,i,3.5,'outside');
+ for(let i=0;i<4096;i++)add(base,i,4.5,'outside');
  add(base,4096,0,'plant');
  mask.set([prism(),prism(1)],100);plants.setExcavations(mask);
  const far=batch(1);
@@ -165,6 +165,8 @@ test('plants follow streamed, moved and overlapping excavations across detail le
  mask.set([prism()],100);plants.setExcavations(mask);
  assert.equal(base.draws[4096],0);assert.equal(far.draws[0],0);assert.equal(base.draws[0],passes);
  mask.set([prism(3)],100);plants.setExcavations(mask);
+ assert.equal(base.draws[4096],0,'plant still overhangs the rim by 25 cm');
+ mask.set([prism(4)],100);plants.setExcavations(mask);
  assert.equal(base.draws[4096],passes);assert.equal(far.draws[0],passes);assert.equal(base.draws[0],0);
  assert.deepEqual(base.invalidated,[4096]);assert.deepEqual(far.invalidated,[0]);
  plants.update({position:[0,500,0]});
@@ -175,4 +177,22 @@ test('plants follow streamed, moved and overlapping excavations across detail le
  hidden.clear();plants.refresh(false);assert.equal(far.draws[0],RenderPassBit.OPAQUE);
  plants.refresh(true);assert.equal(far.draws[0],passes);
  mask.destroy();
+});
+
+test('vegetation clears trench rims across cells without widening excavation or lowering floors',()=>{
+ for(const stableVolumes of [false,true]){
+  const mask=createTerrainExcavationMask({stableVolumes});
+  try{
+   mask.set([prism(-2.1)],100);
+   assert.ok(mask.occupied(.3,0));
+   assert.equal(mask.contains([.3,0,0]),false);
+   assert.equal(mask.clearsVegetation([.3,0,0],.8),true);
+   assert.equal(mask.clearsVegetation([1,0,0],.8),false);
+   assert.equal(mask.clearsVegetation([1,0,0]),true);
+   assert.equal(mask.clearsVegetation([1.3,0,0]),false);
+   assert.equal(mask.clearsVegetation([.3,-2.1,0]),false);
+   mask.set([prism(20)],100);
+   assert.equal(mask.clearsVegetation([.3,0,0]),false);
+  }finally{mask.destroy();}
+ }
 });
