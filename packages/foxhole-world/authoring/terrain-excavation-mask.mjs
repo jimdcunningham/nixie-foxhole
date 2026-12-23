@@ -63,6 +63,35 @@ export function buildExcavationGrid(volumes,ceiling,shapes=new Map(),openTop=tru
  return packExcavationGrid(volumes,points=>prepareExcavation(points,shapes,openTop));
 }
 
+// Keep all parts and distance levels of each plant in sync with its root.
+// Revisit only occupied cells and cells that need to restore previous cuts.
+export function vegetationCutouts(apply){
+ const cells=new Map();
+ let mask;
+ return {
+  add(slot,matrix){
+   const x=matrix[12],z=matrix[14];
+   const key=Math.floor((x-GRID[0])/GRID[2])+','+Math.floor((z-GRID[1])/GRID[2]);
+   let cell=cells.get(key);
+   if(!cell)cells.set(key,cell={x,z,slots:[],occupied:false});
+   slot.root=[x,matrix[13],z];
+   cell.slots.push(slot);
+   if(mask?.occupied(x,z)){cell.occupied=true;slot.excavated=mask.contains(slot.root);}
+  },
+  update(next){
+   mask=next;
+   for(const cell of cells.values()){
+    const active=mask.occupied(cell.x,cell.z);
+    if(active||cell.occupied)for(const slot of cell.slots){
+     const hidden=active&&mask.contains(slot.root);
+     if(hidden!==!!slot.excavated){slot.excavated=hidden;apply(slot);}
+    }
+    cell.occupied=active;
+   }
+  }
+ };
+}
+
 /** CPU oracle for the exact float32 grid and planes read by both shaders. */
 export function excavationGridContains(data,[x,y,z]){
  const cx=Math.floor((x-GRID[0])/GRID[2]),cz=Math.floor((z-GRID[1])/GRID[2]);
@@ -173,6 +202,11 @@ export function createTerrainExcavationMask({openTop=true,stableVolumes=false}={
    source.update();key=nextKey;
    if(stableVolumes){previousVolumes=volumes.slice();previousCeiling=ceiling;}
    return true;
+  },
+  contains(point){return !disposed && excavationGridContains(data,point);},
+  occupied(x,z){
+   const col=Math.floor((x-GRID[0])/GRID[2]),row=Math.floor((z-GRID[1])/GRID[2]);
+   return !disposed && col>=0 && col<GRID[3] && row>=0 && row<ROWS && data[(row*GRID[3]+col)*4+1]>0;
   },
   get bytes(){return data.byteLength;},
   destroy(){if(disposed)return;disposed=true;previousVolumes=[];materials.clear();shapes.clear();group.destroy();uniforms.buffer?.destroy();texture.destroy(true);data=null;}

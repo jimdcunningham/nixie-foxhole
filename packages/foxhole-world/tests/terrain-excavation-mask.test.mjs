@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Material3D,Container3D,MaterialSystemGpu} from '@pixi/3d';
 import {Texture,BindGroup} from 'pixi.js';
-import {buildExcavationGrid,excavationGridContains,createTerrainExcavationMask} from '../authoring/terrain-excavation-mask.mjs';
+import {vegetationCutouts,buildExcavationGrid,excavationGridContains,createTerrainExcavationMask} from '../authoring/terrain-excavation-mask.mjs';
 import {packedWeatherSurfaceBit,packWeatherSurfacePixels} from '../authoring/weather-surface.mjs';
 import {createRoadTransitions} from '../authoring/road-transitions.mjs';
 import {compileNativeTerrainShader,nativeTerrainGlobalGroup} from '../authoring/native-terrain-bindings.mjs';
@@ -140,4 +140,20 @@ test('native terrain reuses only lighting bindings without mutating the shared m
   assert.equal(shared.getResource(10),resources[10]);assert.equal(Object.keys(shared.resources).length,15);
   assert.equal(nativeTerrainGlobalGroup({...session,renderer:{gl:{}}}),shared);
  }finally{native.destroy();assert.equal(shared.getResource(0),resources[0]);shared.destroy();}
+});
+
+test('plants follow streamed, moved and overlapping excavations across detail levels',()=>{
+ const mask=createTerrainExcavationMask(),plants=vegetationCutouts(slot=>{slot.updated=true;});
+ const near={},far={},outside={};
+ const root=x=>[...Array(12),x,0,0];
+ plants.add(near,root(0));plants.add(outside,root(3));
+ mask.set([prism(),prism(1)],100);plants.update(mask);
+ plants.add(far,root(0));
+ assert.ok(near.excavated&&far.excavated);
+ mask.set([prism()],100);plants.update(mask);
+ assert.ok(near.excavated&&far.excavated&&!outside.excavated);
+ mask.set([prism(3)],100);plants.update(mask);
+ assert.ok(!near.excavated&&!far.excavated&&outside.excavated);
+ mask.set([],100);plants.update(mask);assert.equal(outside.excavated,false);
+ mask.destroy();
 });

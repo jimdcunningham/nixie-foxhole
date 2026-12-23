@@ -206,7 +206,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
     }
     return transformed;
    }):volumes;
-   excavationMask.set(native,sourceMaxHeight);
+   if(excavationMask.set(native,sourceMaxHeight))for(const group of modelGroups.values())group.world?.setExcavations(excavationMask);
   },
   setWaterStencils(triangles){
    const volumes=triangles.map(triangle=>{
@@ -318,6 +318,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
     clipCrossing:clipping&&initialComplete&&cellData?clipStreamedModel:undefined,
     onLayout(world){
      group.world=world;
+     world.setExcavations(excavationMask);
      world.setWarState(warState);
      if(!bridgesOnly){
       const layer=world.layers[category];
