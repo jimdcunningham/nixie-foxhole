@@ -2,6 +2,7 @@ import type {
     NixieComponentEntitySnapshotV1,
     NixieEntityRendererContextV1,
 } from '@nixiejs/extension-sdk/scene-v2';
+import { structuralGroundCutouts } from './scene-v2-ground-cutouts.ts';
 import { resolveFoxholeSceneV2WorldMatrices, transformFoxholeSceneV2Point, type FoxholeSceneV2Matrix } from './scene-v2-attachments.ts';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import {
@@ -272,6 +273,28 @@ function worldFootprints(entry: FoxholePlacementSceneEntry): FoxholeSceneV2Point
     return entry.polygons ??= entry.local?.polygons.map(polygon => worldPolygon(entry, polygon)) ?? [];
 }
 
+// Excavations can have only helper volumes. Never use their interaction or
+// kill boxes for structure overlaps. Test the actual floor against map obstacles.
+const excavationFootprints = new WeakMap<FoxholeSceneV2AssetMetadata, FoxholeSceneV2Point[][]>();
+function blockedByTerrain(entry: FoxholePlacementSceneEntry,
+    blocks: (polygon: readonly FoxholeSceneV2Point[]) => boolean): boolean {
+    const { asset, local, entity } = entry;
+    if (!asset || !local || asset.isDestroyed || asset.isBreached) return false;
+    const appearance = componentData(entity, 'nixie.foxhole-planner', 'appearance');
+    if (appearance?.destroyed || appearance?.packaged) return false;
+    if (local.polygons.length) return worldFootprints(entry).some(blocks);
+    if (!asset.landscapeHoles?.length && !(asset.bunker && asset.model?.structuralProfile)) return false;
+    let floor = excavationFootprints.get(asset);
+    if (!floor) {
+        // Ground cutouts are already in board units. Use the unconnected floor
+        // so attaching a neighbor cannot remove the trunk check at a joint.
+        floor = structuralGroundCutouts(asset, new Set()).map(({ polygon }) =>
+            Array.from({ length: polygon.length / 2 }, (_, i) => ({ x: polygon[i * 2]!, y: polygon[i * 2 + 1]! })));
+        excavationFootprints.set(asset, floor);
+    }
+    return floor.some(polygon => blocks(worldPolygon(entry, polygon)));
+}
+
 function boundsOverlap(left: FoxholePlacementBounds | undefined, right: FoxholePlacementBounds | undefined): boolean {
     return Boolean(left && right && left.minX < right.maxX && left.maxX > right.minX
         && left.minY < right.maxY && left.maxY > right.minY);
@@ -467,7 +490,7 @@ export function collectFoxholeInvalidPlacements(entities: readonly NixieComponen
     for (const [id, entry] of entries) {
         const placement = state(entry, true);
         if (placement.overlapEntityIds.length || !placement.foundationSupported
-            || (blocksPlacement && entry.local && worldFootprints(entry).some(blocksPlacement))) invalid.add(id);
+            || (blocksPlacement && blockedByTerrain(entry, blocksPlacement))) invalid.add(id);
     }
     return invalid;
 }

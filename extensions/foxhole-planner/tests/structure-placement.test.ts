@@ -1,3 +1,4 @@
+import { foxholePointInPolygon } from '../src/scene-v2-footprints.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseNixieExtensionRenderPlanV1, SPLINE_PATH_INVALID_TINT } from '@nixiejs/extension-sdk/scene-v2';
@@ -269,4 +270,25 @@ test('foundation warnings use the corner collider instead of the square helper b
         assert.equal(resolveFoxholeStructurePlacement(onDeck, context, assets).foundationSupported, true);
         assert.equal(resolveFoxholeStructurePlacement(overCutout, context, assets).foundationSupported, false);
     }
+});
+
+test('trees inside excavation floors tint models without changing structure overlap checks', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    for (const base of ['trenchint', 'trench', 'trenchemp', 'fort', 'fortbase', 'mgai', 'rifleai', 'atgunai']) {
+        for (const tier of [1, 2, 3]) {
+            const id = base + 't' + tier;
+            const subject = entity(id, id, 400, -600, Math.PI / 2, true);
+            const tree = (polygon: readonly {x: number; y: number}[]) => foxholePointInPolygon({x: 405, y: -596}, polygon);
+            assert.equal(collectFoxholeInvalidPlacements([subject], assets, tree).has(id), true, id);
+            assert.equal(collectFoxholeInvalidPlacements([subject], assets, () => false).has(id), false, id);
+            assert.equal(collectFoxholeInvalidPlacements([subject], assets).has(id), false, id);
+        }
+    }
+    const trench = entity('intersection', 'trenchintt3', 0, 0, 0, true);
+    const neighbor = entity('neighbor', 'trenchintt3', 0, 0);
+    assert.equal(collectFoxholeInvalidPlacements([trench, neighbor], assets).size, 0);
+    const invalid = collectFoxholeInvalidPlacements([trench], assets, () => true).has(trench.entityId);
+    const plan = renderFoxholeSceneV2Entity(trench, {contractVersion: 1, entities: [trench],
+        settings: { [FOXHOLE_PLACEMENT_WARNING_SETTING_ID]: true, 'nixie.scene.invalidPlacement': invalid }});
+    assert.equal(plan.spatial?.modelMaterial?.color, FOXHOLE_SPATIAL_INVALID_COLOR);
 });
