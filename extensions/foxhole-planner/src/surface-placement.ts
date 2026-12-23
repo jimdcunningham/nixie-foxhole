@@ -436,13 +436,27 @@ export function finalizeFoxholeSurfacePlacement(request: Request, metadata = ass
             const id = String(data(candidate, planner, 'asset')?.assetId);
             const host = metadata[id];
             const location = host?.emplacementLocation;
-            if (!host?.supportsEmplacedStructures || !location) continue;
+            if (!host?.supportsEmplacedStructures || !location || host.isDestroyed || host.isBreached) continue;
+            const appearance = data(candidate, planner, 'appearance');
+            if (appearance?.destroyed || appearance?.packaged) continue;
             const cm = 32 / 100;
             const center = projection.toWorld(candidate, [
                 (location.x ?? 0) * cm, (location.y ?? 0) * cm, (location.z ?? 0) * cm,
             ]);
             const distance = Math.hypot(center[0] - origin[0], center[1] - origin[1]);
             if (distance < nearest) {
+                // Saved projects have poses, not ownership links. Check in world space
+                // so a grouped weapon still reserves its socket when the parent moves.
+                const occupied = entities.some(other => {
+                    if (moving.has(other.entityId)) return false;
+                    const weapon = metadata[String(data(other, planner, 'asset')?.assetId)];
+                    if (!weapon?.isEmplacedWeapon || weapon.isDestroyed) return false;
+                    const state = data(other, planner, 'appearance');
+                    if (state?.destroyed || state?.packaged) return false;
+                    const at = projection.toWorld(other, [0, 0, 0]);
+                    return Math.hypot(at[0] - center[0], at[1] - center[1]) < 96;
+                });
+                if (occupied) continue;
                 nearest = distance;
                 pad = center;
             }

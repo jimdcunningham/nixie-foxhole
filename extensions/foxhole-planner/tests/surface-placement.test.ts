@@ -922,3 +922,15 @@ test('catalog capabilities determine eligibility and the complete local socket p
     assert.equal(place('newweapon', 'trenchempt1').x, 110);
     assert.equal(place('emplacedaaw', 'newhost').x, 110);
 });
+
+test('a seated gun reserves the emplacement for itself across drag and placement', () => {
+    for (const tier of [1, 2, 3]) {
+        const pit = entity('pit', 'trenchempt' + tier, 90, 140);
+        const seated = entity('first', 'emplacedaaw', 90, 88.8);
+        const next = entity('second', 'emplacedaac', 400);
+        for (const mode of ['placement','planar-translation'] as const) {
+            assert.equal(run([pit, seated, next], 110, mode, 'second').x, 110);
+            assert.equal(run([pit, seated, next], 110, mode, 'first').x, 90);
+        }
+    }
+});
