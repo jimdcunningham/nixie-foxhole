@@ -852,8 +852,8 @@ function renderFoxholeSceneV2EntityPlan(
         // The asset selected in the inspector owns its construction stage.
         const tier = entity.components.find(c => c.ownerId === 'nixie.foxhole-planner'
             && c.componentId === 'asset' && c.definitionAvailable)?.data.assetId;
-        const path = typeof tier === 'string' && tier !== spline.foxholeKey && isTrenchConnector(tier)
-            && isTrenchConnector(spline.foxholeKey) && assetMetadataById[tier] ? { ...spline, foxholeKey: tier } : spline;
+        const path = typeof tier === 'string' && tier !== spline.foxholeKey
+            && assetMetadataById[tier]?.connector ? { ...spline, foxholeKey: tier } : spline;
         const resolved = resolveFoxholeSceneV2SplineAttachments(entity, path, context, assetMetadataById);
         const attachments = entity.components.find(component => component.ownerId === 'nixie.foxhole-planner' && component.componentId === 'socket-attachments'
             && component.definitionAvailable)?.data.attachments;
