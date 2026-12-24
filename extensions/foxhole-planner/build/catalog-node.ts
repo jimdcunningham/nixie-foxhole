@@ -1,3 +1,4 @@
+import {applyExplorerOrder} from './explorer-order.mjs';
 import {loadPlannerCatalog} from './prepare-catalog-input.mjs';
 import {decodeFoxholeCatalogMetadata} from '../src/catalog-keys.mjs';
 import type {FoxholeSceneV2AssetMetadata} from '../src/scene-v2-asset-metadata.ts';
@@ -6,6 +7,7 @@ import type {createFoxholeSceneV2AssetMetadata} from '../src/scene-v2-asset-meta
 type Generated = ReturnType<typeof createFoxholeSceneV2AssetMetadata>;
 const input = await loadPlannerCatalog();
 export const catalog = decodeFoxholeCatalogMetadata(input.catalog);
+applyExplorerOrder(catalog.products);
 export const assets = Object.fromEntries(catalog.products.map(product => [product.id, product.data])) as Record<string, FoxholeSceneV2AssetMetadata>;
 export const data = catalog.data as {flagAtlasesByResourceId?: import('../src/model-texture-presentation.ts').FoxholeFlagAtlasCatalog; modelLightHintsByResourceId?: import('../src/model-light-presentation.ts').FoxholeModelLightCatalog; catalogLocalizations: Record<string, Record<string, string>>;
     productionOutputsByRecipeId: Generated['productionOutputsByRecipeId']; productionRecipesById: Generated['productionRecipesById'];

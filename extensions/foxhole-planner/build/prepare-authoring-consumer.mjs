@@ -14,6 +14,24 @@ export async function prepareAuthoringConsumer({extensionSource, fixtureRoot}) {
         await fs.writeFile(path.join(destination, name), code);
     }
     await fs.copyFile(path.resolve(extensionSource, '../../packages/extensions/foxhole/app/plugins/foxhole/nixie/map/icon-preview.ts'), path.join(destination, 'map-icon-preview.ts'));
+    // Ship only the order inputs needed by the standalone build fixture.
+    const overrides = path.resolve(generators, '../asset-overrides');
+    const target = path.join(destination, 'asset-overrides');
+    await fs.mkdir(target, {recursive: true});
+    await fs.copyFile(path.join(overrides, 'categories.json'), path.join(target, 'categories.json'));
+    for (const entry of await fs.readdir(overrides, {withFileTypes: true})) {
+        if (!entry.isDirectory()) continue;
+        const source = await fs.readFile(path.join(overrides, entry.name, 'manifest.json'), 'utf8')
+            .catch(error => { if (error.code !== 'ENOENT') throw error; });
+        if (!source) continue;
+        const {buildOrder} = JSON.parse(source);
+        if (buildOrder === undefined) continue;
+        await fs.mkdir(path.join(target, entry.name), {recursive: true});
+        await fs.writeFile(path.join(target, entry.name, 'manifest.json'), JSON.stringify({buildOrder}));
+    }
+    const generator = await fs.readFile(path.join(generators, 'explorer-order.mjs'), 'utf8');
+    await fs.writeFile(path.join(fixtureRoot, 'build/explorer-order.mjs'),
+        generator.replace('../asset-overrides/', './.nixie-authoring/asset-overrides/'));
     for (const tier of [1, 2, 3]) {
         const override = path.join(destination, 'asset-overrides', `fortbaset${tier}`);
         await fs.mkdir(override, {recursive: true});
