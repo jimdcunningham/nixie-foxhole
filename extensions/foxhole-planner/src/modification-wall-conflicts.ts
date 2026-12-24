@@ -2,6 +2,7 @@ export interface FoxholeWallModificationSlot {
     componentType?: string | null;
     linkedSocketNames?: readonly string[];
     blockedByModTypes?: readonly string[];
+    blockedByModSlotNames?: readonly string[];
 }
 
 export interface FoxholeWallModificationSelection {
@@ -35,7 +36,21 @@ export function hasFoxholeSameWallModificationConflict(
     });
 }
 
-/** Resolve older invalid plans consistently: keep the first type-compatible choice and prefer firing ports over infrastructure. */
+/** FoxWatch lists incompatible slots on this structure. Check both directions
+ * so a one-sided declaration works regardless of selection order. */
+export function hasFoxholeModificationSlotConflict(
+    slotId: string,
+    slots: Readonly<Record<string, FoxholeWallModificationSlot>>,
+    selections: readonly FoxholeWallModificationSelection[],
+): boolean {
+    const slot = slots[slotId];
+    return selections.some(other => other.slotId !== slotId && slots[other.slotId] && (
+        slot?.blockedByModSlotNames?.includes(other.slotId)
+        || slots[other.slotId]?.blockedByModSlotNames?.includes(slotId)
+    ));
+}
+
+/** Keep the first compatible choice in older plans and prefer firing ports over infrastructure. */
 export function filterFoxholeSameWallInfrastructureSelections<T extends FoxholeWallModificationSelection>(
     slots: Readonly<Record<string, FoxholeWallModificationSlot>>,
     selections: readonly T[],
@@ -43,7 +58,9 @@ export function filterFoxholeSameWallInfrastructureSelections<T extends FoxholeW
     const retained: T[] = [];
     for (const selection of selections) {
         const slot = slots[selection.slotId];
-        if (!slot || !hasFoxholeModificationTypeConflict(slot, selection.variantId, slots, retained)) retained.push(selection);
+        if (slot && (hasFoxholeModificationSlotConflict(selection.slotId, slots, retained)
+            || hasFoxholeModificationTypeConflict(slot, selection.variantId, slots, retained))) continue;
+        retained.push(selection);
     }
     return retained.filter(selection => {
         const slot = slots[selection.slotId];

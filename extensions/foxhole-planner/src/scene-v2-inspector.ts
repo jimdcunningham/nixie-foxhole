@@ -13,7 +13,7 @@ import { resolveFoxholeSceneV2HitboxFrame } from './scene-v2-renderers.ts';
 import { FOXHOLE_HITBOX_SETTING_ID, resolveFoxholeDefaultHitboxPolygons } from './scene-v2-hitbox-overlays.ts';
 import { formatFoxholeStockpileLimits, labelFoxholeStockpileGroups } from './stockpile-groups.ts';
 import { usesPipeCurveScale } from './pipe-spline-constraints.ts';
-import { hasFoxholeModificationTypeConflict, hasFoxholeSameWallModificationConflict, isFoxholeInfrastructureModificationSlot } from './modification-wall-conflicts.ts';
+import { hasFoxholeModificationSlotConflict, hasFoxholeModificationTypeConflict, hasFoxholeSameWallModificationConflict, isFoxholeInfrastructureModificationSlot } from './modification-wall-conflicts.ts';
 import { FOXHOLE_TACTICAL_PRESET_FIELDS, FOXHOLE_TACTICAL_PRESET_CHOICES } from './tactical-line-presets.ts';
 
 export const FOXHOLE_INSPECTOR_SYSTEM_ID = 'inspect.structure';
@@ -247,8 +247,15 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
     const modifications = Object.entries(asset.modifications)
         .sort(([a, first], [b, second]) => modificationFace(first.name ?? a).order - modificationFace(second.name ?? b).order)
         .flatMap(([slotId, slot]) => Object.entries(slot.variants)
-        .filter(([variantId, variant]) => availableModification(slot, variant) && !hasFoxholeSameWallModificationConflict(slot, variantId, asset.modifications, wallSelections)
-            && !hasFoxholeModificationTypeConflict(slot, variantId, asset.modifications, wallSelections))
+        .filter(([variantId, variant]) => {
+            // Keep both entries removable when opening a plan saved with conflicting slots.
+            if (hasFoxholeModificationSlotConflict(slotId, asset.modifications, wallSelections)) {
+                return wallSelections.some(entry => entry.slotId === slotId && entry.variantId === variantId);
+            }
+            return availableModification(slot, variant)
+                && !hasFoxholeSameWallModificationConflict(slot, variantId, asset.modifications, wallSelections)
+                && !hasFoxholeModificationTypeConflict(slot, variantId, asset.modifications, wallSelections);
+        })
         .map(([variantId, variant]) => {
             const name = label(variant.label ?? variantId);
             const description = variant.description && label(variant.description, 1024);

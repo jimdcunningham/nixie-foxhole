@@ -60,6 +60,38 @@ test('connected trenches keep wire and sandbags on every solid segment', () => {
     }
 });
 
+test('named slot conflicts block only matching modifications and remain removable in older plans', () => {
+    const choices = (assetId: string, ...selections: { slotId: string; variantId: string }[]) => {
+        const options = inspect(assetId, { modification: { selections } }).components
+            .find(c => c.componentId === 'modification')!.fields[0]!.choices!.options;
+        return (slotId: string, variantId: string) => options.some(({ value }) => value && typeof value === 'object'
+            && !Array.isArray(value) && value.slotId === slotId && value.variantId === variantId);
+    };
+    const bridge = { slotId: 'BridgeModSlot', variantId: 'bridge' };
+    for (const assetId of ['trencht1', 'trencht2', 'trencht3']) {
+        const crossed = choices(assetId, bridge);
+        for (const variantId of ['barbedwire', 'sandbags']) {
+            for (const side of ['Left', 'Right']) {
+                const slotId = side + 'MiddleDefenseModSlot';
+                assert.equal(crossed(slotId, variantId), false);
+                assert.ok(crossed(side + 'BackDefenseModSlot', variantId));
+                assert.equal(choices(assetId, { slotId, variantId })('BridgeModSlot', 'bridge'), false);
+                const legacy = choices(assetId, bridge, { slotId, variantId });
+                assert.ok(legacy(slotId, variantId) && legacy('BridgeModSlot', 'bridge'));
+            }
+        }
+    }
+    assert.equal(choices('trencht3', bridge)('BPTrenchRoofModSlot', 'trenchroof'), false);
+    assert.equal(choices('trencht3', { slotId: 'BPTrenchRoofModSlot', variantId: 'trenchroof' })('BridgeModSlot', 'bridge'), false);
+    const ladder = choices('fortt3', { slotId: 'FortRoofModSlot', variantId: 'ladder' });
+    assert.equal(ladder('FrontFortInteriorFiringPortModSlot', 'interiorfiringport'), false);
+    for (const assetId of ['fortt2', 'fortt3', 'fortcornert2', 'fortcornert3']) {
+        const stairs = choices(assetId, { slotId: 'BackFortStairsModSlot', variantId: 'stairs' });
+        assert.equal(stairs('BackModSlot', 'firingport'), false);
+        assert.ok(stairs('LeftModSlot', 'firingport'));
+    }
+});
+
 test('all published assets return bounded Inspector choices validated against their real schemas', () => {
     for (const assetId of Object.keys(assets)) {
         assert.doesNotThrow(() => inspect(assetId), assetId);
