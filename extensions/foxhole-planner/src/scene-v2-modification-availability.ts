@@ -45,7 +45,7 @@ export function buildFoxholeInspectorModificationAvailability(request: NixieInsp
         const node = socketNode(entity, assets);
         return node ? [node] : [];
     });
-    const context = subject ? { ...subject, asset: { foxholeKey: subject.asset.codeName }, sceneNodes: [subject, ...related] } : null;
+    const context = subject ? { ...subject, sceneNodes: [subject, ...related] } : null;
     const masks = new Map<FoxholeSceneV2ModificationSlotMetadata, bigint>();
     return (slot: FoxholeSceneV2ModificationSlotMetadata, variant: FoxholeSceneV2ModificationVariantMetadata): boolean => {
         if (!isFoxholeModificationSlotTierEligible(slot.componentType, subject?.asset.tier)) {

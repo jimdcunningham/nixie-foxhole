@@ -1,5 +1,4 @@
 import { normalizeFoxholeBuildSocketName } from './bunker-statistics-sockets.ts';
-import { trenchConnectorTier } from './trench-connector.ts';
 
 type SocketAttachments = Readonly<Record<string, { nodeId: string; socketName: string; }>>;
 interface FoxholeModificationSocket {
@@ -14,7 +13,6 @@ export interface FoxholeModificationSocketNode {
 }
 
 interface FoxholeModificationSocketContext extends FoxholeModificationSocketNode {
-    asset?: { foxholeKey?: string; };
     sceneNodes: readonly FoxholeModificationSocketNode[];
 }
 
@@ -263,10 +261,9 @@ export function computeModificationSlotConnectionMask(
     slot: { isLinkedToSocket?: boolean; linkedSocketNames?: readonly string[]; componentType?: string | null; },
 ): bigint {
     const linkedSocketNames = slot.linkedSocketNames ?? [];
-    // Connector defense slots run along the two solid sides. Their inherited
-    // trench mask must not treat a Front/Back endpoint connection as a side opening.
-    if (trenchConnectorTier(context.asset?.foxholeKey) !== null
-        && slot.componentType === 'BPTrenchDefenseModSlot_C'
+    // Trench corners and connector sides have no socket. A connection elsewhere
+    // in the network cannot create an opening on these solid segments.
+    if (slot.componentType === 'BPTrenchDefenseModSlot_C'
         && !slot.isLinkedToSocket && linkedSocketNames.length === 0) {
         return BIGINT_ZERO;
     }

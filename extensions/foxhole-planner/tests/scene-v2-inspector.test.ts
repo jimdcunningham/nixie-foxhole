@@ -25,6 +25,33 @@ function inspect(assetId: string, overrides: Record<string, Record<string, unkno
     return result;
 }
 
+test('connected trenches keep wire and sandbags on every solid segment', () => {
+    for (const tier of [1, 2, 3]) {
+        const assetId = 'trencht' + tier;
+        const base = { ownerId: manifest.id, version: 1, definitionAvailable: true };
+        const entity = (entityId: string, local: string, targetEntityId: string, target: string):
+            Parameters<typeof projectNixieInspectorSubjectV1>[0] => ({
+            entityId, revision: 1, components: [
+                { ...base, componentId: 'asset', data: { catalogId: 'foxhole.structures', assetId } },
+                { ...base, componentId: 'modification', data: { selections: [] } },
+                { ...base, componentId: 'socket-attachments', data: { attachments: [
+                    { localSocketName: local, targetEntityId, targetSocketName: target },
+                ] } },
+            ],
+        });
+        const request = projectNixieInspectorSubjectV1(entity('a', 'BackSocket', 'b', 'FrontSocket'), manifest.id, provider);
+        request.related = { entities: [entity('b', 'FrontSocket', 'a', 'BackSocket')], truncated: false };
+        const options = inspectFoxholeSceneV2Structure(request).components
+            .find(c => c.componentId === 'modification')!.fields[0]!.choices!.options;
+        for (const variant of ['barbedwire', 'sandbags']) {
+            const slots = options.flatMap(({ value }) => value && typeof value === 'object' && !Array.isArray(value)
+                && value.variantId === variant ? [value.slotId] : []);
+            assert.deepEqual(slots.sort(), ['Front', 'LeftBack', 'LeftFront', 'LeftMiddle', 'RightBack', 'RightFront',
+                'RightMiddle'].map(side => side + 'DefenseModSlot'), assetId + ' ' + variant);
+        }
+    }
+});
+
 test('all published assets return bounded Inspector choices validated against their real schemas', () => {
     for (const assetId of Object.keys(assets)) {
         assert.doesNotThrow(() => inspect(assetId), assetId);
