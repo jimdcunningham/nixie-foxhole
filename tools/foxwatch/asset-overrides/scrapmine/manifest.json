@@ -1,4 +1,5 @@
 {
+  "buildOrder": 15,
   "categoryId": "logistics",
   "renderExcludedMeshIds": [
     "mesh-bulwarkdressing_stoneslab_1"

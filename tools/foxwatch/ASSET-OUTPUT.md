@@ -587,6 +587,8 @@ Structure-specific overrides live in `tools/foxwatch/asset-overrides/<codename>/
 
 `selectionPolygons` is an optional structure override for Nixie editor selection. It uses the same meter-relative polygon shape, supports multiple polygons, and remains independent from footprint and line-of-sight geometry.
 
+Explorer uses the published asset order by default. Set `browserOrder` in `asset-overrides/categories.json` to `code` for natural code ordering with faction pairs, or `buildOrder` to prioritize the integer `buildOrder` in each asset's manifest. Zero is valid. Ties use code ordering and unranked products follow ranked products. Planner keeps tiers, damage states and upgrades with their parent. Run the Planner Explorer order test to review changes against the existing category pages.
+
 Modification override keys resolve with this precedence (first match wins):
 
 | Priority | Key format | Example |

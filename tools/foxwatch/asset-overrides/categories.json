@@ -94,6 +94,7 @@
     {
       "legacyId": "shippables",
       "id": "shippables",
+      "browserOrder": "buildOrder",
       "name": "Shippables",
       "iconUrl": "/foxhole/assets/icons/iconfiltershippingcontainer.webp",
       "iconTexturePath": "War/Content/Textures/UI/Menus/IconFilterShippingContainer",
@@ -105,6 +106,7 @@
     {
       "legacyId": "weaponry",
       "id": "weaponry",
+      "browserOrder": "code",
       "name": "Weaponry",
       "iconUrl": "/foxhole/assets/types/vehicles/largefieldlightartilleryc/largefieldlightartilleryc.icon.default.webp",
       "order": 9,
@@ -113,6 +115,7 @@
     {
       "legacyId": "vehicles",
       "id": "vehicles",
+      "browserOrder": "buildOrder",
       "name": "Vehicles",
       "iconUrl": "/foxhole/assets/icons/iconfiltervehicle.webp",
       "iconTexturePath": "War/Content/Textures/UI/Menus/IconFilterVehicle",
@@ -122,6 +125,7 @@
     {
       "legacyId": "armor",
       "id": "armor",
+      "browserOrder": "code",
       "name": "Armory",
       "iconUrl": "/foxhole/assets/types/vehicles/armoredcarw/armoredcarw.icon.default.webp",
       "order": 11,
@@ -130,6 +134,7 @@
     {
       "legacyId": "tank",
       "id": "tank",
+      "browserOrder": "code",
       "name": "Tanks",
       "iconUrl": "/foxhole/assets/types/vehicles/battletankdefensivew/battletankdefensivew.icon.default.webp",
       "order": 12,
@@ -138,6 +143,7 @@
     {
       "legacyId": "trains",
       "id": "trains",
+      "browserOrder": "buildOrder",
       "name": "Locomotives",
       "iconUrl": "/foxhole/assets/types/vehicles/smalltrainengine/smalltrainengine.icon.default.webp",
       "isFacility": true,
@@ -147,6 +153,7 @@
     {
       "legacyId": "naval",
       "id": "naval",
+      "browserOrder": "buildOrder",
       "name": "Aquatic",
       "iconUrl": "/foxhole/assets/types/vehicles/motorboat/motorboat.icon.default.webp",
       "order": 14,
@@ -155,6 +162,7 @@
     {
       "legacyId": "aircraft",
       "id": "aircraft",
+      "browserOrder": "code",
       "name": "Aircraft",
       "iconUrl": "/foxhole/assets/icons/iconfilteraircraft.webp",
       "iconTexturePath": "War/Content/Textures/UI/Menus/IconFilterAircraft",
@@ -164,6 +172,7 @@
     {
       "legacyId": "relics",
       "id": "relics",
+      "browserOrder": "code",
       "name": "Relics",
       "iconUrl": "/foxhole/assets/types/vehicles/relicapc/relicapc.icon.default.webp",
       "order": 16,
@@ -172,6 +181,7 @@
     {
       "legacyId": "logistics",
       "id": "logistics",
+      "browserOrder": "buildOrder",
       "name": "Logistics",
       "iconUrl": "/foxhole/assets/types/structures/aircraftfactory/aircraftfactory.icon.default.webp",
       "isFacility": true,
@@ -182,6 +192,7 @@
     {
       "legacyId": "fortifications",
       "id": "fortifications",
+      "browserOrder": "buildOrder",
       "name": "Fortifications",
       "iconUrl": "/foxhole/assets/types/structures/townwsmall1/townwsmall1.icon.default.webp",
       "isWorldStructure": true,
@@ -191,6 +202,7 @@
     {
       "legacyId": "garrisons",
       "id": "garrisons",
+      "browserOrder": "code",
       "name": "Garrisoned Houses",
       "iconUrl": "/foxhole/assets/types/structures/garrisonbarn2/garrisonbarn2.icon.default.webp",
       "isWorldStructure": true,
@@ -209,6 +221,7 @@
     {
       "legacyId": "smallarms",
       "id": "smallarms",
+      "browserOrder": "code",
       "name": "Small Arms",
       "iconUrl": "/foxhole/assets/icons/iconfiltersmallweapons.webp",
       "iconTexturePath": "War/Content/Textures/UI/Menus/IconFilterSmallWeapons",
@@ -219,6 +232,7 @@
     {
       "legacyId": "heavyarms",
       "id": "heavyarms",
+      "browserOrder": "code",
       "name": "Heavy Arms",
       "iconUrl": "/foxhole/assets/icons/iconfilterheavyweapons.webp",
       "iconTexturePath": "War/Content/Textures/UI/Menus/IconFilterHeavyWeapons",
@@ -229,6 +243,7 @@
     {
       "legacyId": "heavyammo",
       "id": "heavyammo",
+      "browserOrder": "code",
       "name": "Heavy Ammo",
       "iconUrl": "/foxhole/assets/icons/iconfilterheavyammunition.webp",
       "iconTexturePath": "War/Content/Textures/UI/Menus/IconFilterHeavyAmmunition",
@@ -239,6 +254,7 @@
     {
       "legacyId": "utility",
       "id": "utility",
+      "browserOrder": "code",
       "name": "Utility",
       "iconUrl": "/foxhole/assets/icons/iconfilterutility.webp",
       "iconTexturePath": "War/Content/Textures/UI/Menus/IconFilterUtility",
@@ -249,6 +265,7 @@
     {
       "legacyId": "deployable",
       "id": "deployable",
+      "browserOrder": "buildOrder",
       "name": "Deployables",
       "iconUrl": "/foxhole/assets/types/items/tripod/tripod.icon.default.webp",
       "order": 25,
@@ -257,6 +274,7 @@
     {
       "legacyId": "medical",
       "id": "medical",
+      "browserOrder": "code",
       "name": "Medical",
       "iconUrl": "/foxhole/assets/icons/iconfiltermedical.webp",
       "iconTexturePath": "War/Content/Textures/UI/Menus/IconFilterMedical",
@@ -267,6 +285,7 @@
     {
       "legacyId": "supplies",
       "id": "supplies",
+      "browserOrder": "code",
       "name": "Supplies",
       "iconUrl": "/foxhole/assets/icons/iconfilterresource.webp",
       "iconTexturePath": "War/Content/Textures/UI/Menus/IconFilterResource",
@@ -277,6 +296,7 @@
     {
       "legacyId": "parts",
       "id": "parts",
+      "browserOrder": "code",
       "name": "Aircraft Parts",
       "iconUrl": "/foxhole/assets/icons/iconfilteraircraft.webp",
       "iconTexturePath": "War/Content/Textures/UI/Menus/IconFilterAircraft",
@@ -287,6 +307,7 @@
     {
       "legacyId": "uniforms",
       "id": "uniforms",
+      "browserOrder": "code",
       "name": "Uniforms",
       "iconUrl": "/foxhole/assets/icons/iconfilteruniforms.webp",
       "iconTexturePath": "War/Content/Textures/UI/Menus/IconFilterUniforms",

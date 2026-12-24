@@ -1,3 +1,4 @@
+import {applyExplorerOrder} from './explorer-order.mjs';
 import {bindFoxholeContactShadows} from './contact-shadows.ts';
 import {omitUnavailableSeatIcons} from './optional-seat-icons.mjs';
 import {buildAssetPublicationInventory} from '../scripts/asset-publication-inventory.mjs';
@@ -23,6 +24,7 @@ export async function readCatalogSources(assetsRoot, {includeWorld = true} = {})
         return fs.stat(path.join(assetsRoot, relative)).then(row => row.isFile()).catch(error => {if (error.code === 'ENOENT') return false; throw error;});
     });
     const generated = createFoxholeSceneV2AssetMetadata(manifest);
+    applyExplorerOrder(Object.entries(generated.assets).map(([id, data]) => ({id, data})));
     const models = bindFoxholeSceneV2Models(generated.assets, await read('models/manifest.v1.json'));
     for (const model of models) {
         const asset = generated.assets[model.assetId];
