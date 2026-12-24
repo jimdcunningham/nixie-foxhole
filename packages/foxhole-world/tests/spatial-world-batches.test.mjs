@@ -42,7 +42,7 @@ test('resident scenery uses local 300 m XZ batches across prototypes, including 
   prototype('Crate','structures',[[0],[300],[-1],[1,300],[299]]),
   prototype('Fence','structures',[[2],[301],[-300]]),
   prototype('Pine','trees',[[1],[301]]),prototype('Bush','vegetation',[[1],[301]]),
-  prototype('Rock','rocks',[[1],[301]]),prototype('Road','infrastructure',[[1],[301]]),
+  prototype('Rock','rocks',[[1],[301]]),prototype('BPRailBumper_C','infrastructure',[[1],[301]]),
   prototype('House','building',[[1],[301]]),
  ],{configure(path,material){if(path.endsWith('Bush.glb'))material.alphaMode='mask';}});
  assert.deepEqual(world.layers.structures.children.map(positions),[

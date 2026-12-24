@@ -115,7 +115,7 @@ test('transport loads bridge fixtures and rail assemblies while props keep indep
   {name:'CastleFence3_C/StaticMesh',path:'War/Content/Meshes/Environment/Props/WetlandsWalkwayPlanks07.uasset',file:'fence.glb'},
   {name:'UniqueWTrainStationG1_C/StaticMesh',path:'War/Content/Meshes/Environment/Props/Railroad_03.uasset',file:'station.glb'},
  ].map(p=>({...p,category:'structures',kind:'environment',placements:[{actor:p.name,matrix:identity}]}));
- try{for(const [category,files]of [['infrastructure',['bridge-beam.glb','dock-rope.glb','buffer.glb','runway.glb','train-car.glb']],['structures',['wagon.glb','fence.glb']],['building',['station.glb']]]){
+ try{for(const [category,files]of [['infrastructure',['bridge-beam.glb','buffer.glb','runway.glb']],['structures',['dock-rope.glb','train-car.glb','wagon.glb','fence.glb']],['building',['station.glb']]]){
   const root=new Container3D(),sources=[],requests=[];let world;
   try{world=await loadWorldModels({region:'fixture',root,categories:[category],optimize:false,status(){},teamAt:()=> 'NONE',worldData:{prototypes},json:async()=>({assets:{}}),loadModel:async path=>{requests.push(path);const source=await triangle();sources.push(source);return source;}});
    assert.deepEqual(requests.sort(),files.map(file=>'fixture/'+file).sort());assert.equal(world.counts.placements,files.length);assert.deepEqual(world.counts.failed,[]);
