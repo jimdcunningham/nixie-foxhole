@@ -95,9 +95,28 @@ test('the War map adapter uses ECS counts, pointer, camera and lifetime instead 
     assert.equal(adapter.spatialGroundVisible(), false, 'hide the editor floor before the region finishes loading');
     assert.equal(adapter.groundAvailable(), false, 'an unattached region supplies no ground samples');
     assert.equal(adapter.placementRevision(), '');
-    world.records.set('example', { scene: { placementReady: true, blocksPlacement: () => true } });
-    assert.equal(adapter.blocksPlacement([]), true);
-    assert.equal(adapter.placementRevision(), 'example;');
+    const road = [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 1, y: 4 }];
+    const scene = {
+        placementReady: true, placementRevision: 1,
+        intersectsRoad: (polygon: unknown) => polygon === road,
+        blocksPlacement: (polygon: unknown, _assets: unknown, kind: string) => polygon === road && kind !== 'trenchconnectort1',
+    };
+    world.records.set('example', { scene });
+    for (mode of ['3d', '2d']) {
+        assert.equal(adapter.intersectsRoad(road), true, mode + ' detects a road crossing');
+        assert.equal(adapter.blocksPlacement(road, 'trenchconnectort1'), false);
+        assert.equal(adapter.blocksPlacement(road), true);
+        assert.equal(adapter.placementRevision(), 'example' + scene.placementRevision + ';');
+        scene.placementRevision++;
+    }
+    for (mode of ['flat', '2d']) {
+        settings.worldMapVisible = mode === 'flat';
+        assert.equal(adapter.intersectsRoad(road), false);
+        assert.equal(adapter.blocksPlacement(road), false);
+        assert.equal(adapter.placementRevision(), '');
+    }
+    settings.worldMapVisible = true;
+    mode = '3d';
     world.records.clear();
     assert.equal(adapter.blocksPlacement([]), false);
     world.active = true;

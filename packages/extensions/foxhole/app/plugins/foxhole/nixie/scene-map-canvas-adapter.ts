@@ -45,6 +45,8 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
         const bounds = getFoxholeMapActiveBounds({ ...settings, background: false });
         return { minX: bounds.left, minY: bounds.top, maxX: bounds.right, maxY: bounds.bottom };
     });
+    // Both orthographic and perspective views use the same spatial map geometry.
+    const placementMapVisible = () => context.viewMode() !== 'flat' && mapSettings.value.enabled && mapSettings.value.worldMapVisible;
     const flatWorldBounds = computed(() => {
         const bounds = activeBounds.value;
         const settings = mapSettings.value;
@@ -425,7 +427,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             return strength;
         },
         placementRevision() {
-            if (context.viewMode() !== '3d' || !mapSettings.value.enabled || !mapSettings.value.worldMapVisible) return '';
+            if (!placementMapVisible()) return '';
             let revision = '';
             for (const [id, record] of world.records) {
                 if (record.scene?.placementReady) revision += id + (record.scene.placementRevision || '') + ';';
@@ -433,14 +435,14 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             return revision;
         },
         intersectsRoad(polygon) {
-            if (context.viewMode() !== '3d' || !mapSettings.value.enabled || !mapSettings.value.worldMapVisible) return false;
+            if (!placementMapVisible()) return false;
             for (const record of world.records.values()) {
                 if (record.scene?.intersectsRoad?.(polygon)) return true;
             }
             return false;
         },
         blocksPlacement(polygon, subjectKind?: string) {
-            if (context.viewMode() !== '3d' || !mapSettings.value.enabled || !mapSettings.value.worldMapVisible) return false;
+            if (!placementMapVisible()) return false;
             for (const record of world.records.values()) {
                 if (record.scene?.blocksPlacement?.(polygon, readFoxholePreviewAssetsVersion(), subjectKind)) return true;
             }
