@@ -20,4 +20,4 @@ For each migration, compare the complete generated population against the previo
 
 A separate CUE4Parse scan of default objects under War/Content/Blueprints/Structures found 12 with EmplacedTrackingModifier. Six derive directly from EmplacedWeapon or EmplacedWeaponWithShieldedSeat. Six derive from EmplacedArtillery, including both Flak guns. Three providers set bSupportsEmplacedStructures and reference an EmplacementLocation component. The modifier is corroborating evidence, not an explicit permission flag. Recheck the two populations independently when updating the game.
 
-From the private repository root, run FoxWatchService generate-manifest --strict --pak-path <Paks> --output .tmp/emplacements.json, then node tools/foxwatch/catalog/emplacement-metadata.mjs .tmp/emplacements.json to refresh the old catalog supplement. New catalogs carry these fields directly. Remove the supplement and its decoder when replacing the legacy pin.
+Regenerate the strict FoxWatch manifest and prepare the product catalog with placement fields and all firing modes on each asset. Verify the pinned catalog directly without runtime supplements.

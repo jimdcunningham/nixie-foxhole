@@ -12,7 +12,7 @@ import {bindLocalResources} from './build/local-asset-catalog.ts';
 
 const extensionRoot = fileURLToPath(new URL('./', import.meta.url));
 const ASSETS = '#foxhole-scene-v2-assets', MAPS = '#foxhole-scene-v2-maps';
-const catalogKeys = normalizePath(fileURLToPath(new URL('./src/planner-catalog.mjs', import.meta.url)));
+const catalogKeys = normalizePath(fileURLToPath(new URL('./src/catalog-keys.mjs', import.meta.url)));
 const catalogSource = normalizePath(fileURLToPath(new URL('./src/runtime-catalog-source.ts', import.meta.url)));
 const blueprintCommand = {
     id: 'nixie.foxhole-planner.selection.toggle-blueprint', type: 'editor', name: 'Toggle Blueprint',
@@ -20,7 +20,6 @@ const blueprintCommand = {
     action: {type: 'inspector-action', actionId: 'toggle-blueprint'},
 };
 function catalogPlugin(development: boolean): Plugin {
-    let catalogDigest: string;
     let runtime: ReturnType<typeof buildRuntimeCatalog>, manifest: string;
     let localFiles: ReadonlyMap<string, Buffer> | undefined;
     let flacAudio: string[] = [];
@@ -62,7 +61,6 @@ function catalogPlugin(development: boolean): Plugin {
                     }
                 }
             }
-            catalogDigest = pin.catalog.sha256;
             runtime = buildRuntimeCatalog(bytes);
             const generated = createCatalogRuntimeManifest(authored, catalog, {...pin, catalog: runtime.receipt});
             const preview = process.env.NIXIE_FOXHOLE_PREVIEW_RESOURCES?.trim();
@@ -88,11 +86,11 @@ function catalogPlugin(development: boolean): Plugin {
         load(id) {
             if (id !== '\0' + ASSETS && id !== '\0' + MAPS) return;
             const prefix = 'import {takePlannerCatalogText} from ' + JSON.stringify(catalogSource) + ';'
-                + 'import {decodePlannerCatalog} from ' + JSON.stringify(catalogKeys) + ';'
+                + 'import {decodeFoxholeCatalogMetadata} from ' + JSON.stringify(catalogKeys) + ';'
                 + 'const text=takePlannerCatalogText();'
                 + 'const fallback="../catalog.v1.json";'
                 + 'const packedCatalog=text===undefined?(await import(/* @vite-ignore */ fallback,{with:{type:"json"}})).default:JSON.parse(text);'
-                + 'const catalog=decodePlannerCatalog(packedCatalog,' + JSON.stringify(catalogDigest) + ');';
+                + 'const catalog=decodeFoxholeCatalogMetadata(packedCatalog);';
             if (id === '\0' + MAPS) return 'export {catalogMaps as default} from ' + JSON.stringify(ASSETS) + ';';
             const localeImports = [...runtime.localeModules.keys()].map(path => {
                 const locale = path.split('/').at(-1)!.slice(0,-3);
