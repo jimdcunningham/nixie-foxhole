@@ -53,7 +53,7 @@ function fixture(progressive,layers,{solidMap=false,adaptiveStreaming=progressiv
  if(prebuiltMap){provider.previewTerrain=async()=>{requests.push('prebuilt mesh');return 'preview.glb';};provider.texture=async path=>{requests.push(path);return {};};}
  const load=runInNewContext(source,{solidMapColors,roadMeshBlockers,createFireStaticResolver,createFireStaticMaterial,createRockSnowBlendResolver,createContainedWaterResolver,createTerrainMapImageSource,prepareAtlasRetirement:()=>{},prepareWaterSurfaceDepth,prepareVegetationWindShadows,createVegetationWind,normalizeWorldModelLayers,worldModelLayers,waterSurfaceSampler,regionGroundHeightRange,sampleRegionTopSurface,modelCells,createModelCellStream,RoadTour,buildRoadNetwork,buildClearanceSampler,performance,AbortController,AbortSignal,DOMException,Float64Array,Float32Array,Uint32Array,ArrayBuffer,Map,Set,Math,Promise,
   createNativeWaterMaterial:async({extraBits})=>({material:new Material({extraBits})}),createCompactProvider:async()=>provider,Container3D:Container,Geometry3D:Geometry,Material3D:Material,Mesh3D:Mesh,
-  createTerrainExcavationMask:()=>({bit:{name:'fixtureExcavation'},bind(){},set(){},destroy(){}}),LiveTerrainPass:Terrain,RoadShoulderPass:Shoulders,SurfaceDecalPass:Pass,SafeSsaoEffect:Pass,SceneColorFinishEffect:Pass,
+  createTerrainExcavationMask:()=>({bit:{name:'fixtureExcavation'},bind(){},set(){},destroy(){}}),LiveTerrainPass:Terrain,RoadShoulderPass:Shoulders,SurfaceDecalPass:Pass,SceneColorFinishEffect:Pass,
   catalogLightBudgetFor,effectLayers,setRegionFrustumCulling,createWorldActorVisibility,buildTerrainPreview,terrainTexturePoolFor:()=>({}),createChunkedTerrainLod:options=>{terrainPolicies.push(options.adaptive);const chunks=createChunkedTerrainLod(options),update=chunks.update.bind(chunks);chunks.update=(...args)=>{updates.terrain++;return update(...args);};return chunks;},createRegionRevealQueue,createRegionLayerVisibility,completeLoadTasks,createLayerDemand,craneSpawnPlacements:()=>[],catalogBindingFor:()=>null,loadRailGeometry:async()=>({}),
   createRegionFramePreparation:()=>({frame:new Float32Array([0,0,32,0]),prepare(){}}),framedMaterialBits:bits=>bits,
   parseGlb:path=>({json:{accessors:[{max:[1,8,1]}]},view:index=>index===2?new Uint32Array(path.includes('water')&&!waterGeometry?[]:[0,1,2]):new Float32Array([0,0,0,1,0,0,0,0,1])}),WIDTH:2184,HEIGHT:1890,heightSampler:()=>()=>8,
@@ -240,11 +240,15 @@ test('the compact loader defaults to progressive resident publication with sourc
  f.surface.resolve();const scene=await f.pending;
  try{assert.equal(scene,partial);assert.equal(scene.metrics.progressive,true);assert.equal(scene.metrics.resident,true);assert.equal(scene.metrics.modelLod,false);assert.equal(scene.metrics.terrainLod,false);assert.equal(scene.metrics.adaptiveTextures,false);assert.equal(scene.metrics.terrainGeometry.step,1);}finally{scene.destroy();}
 });
-test('AO can switch during preparation and after readiness without replacing source geometry',async()=>{
+test('map owns only the color finish during preparation and after readiness',async()=>{
  const f=fixture(true,terrainWater,{adaptiveStreaming:false}),scene=await f.visible.promise;
- scene.setAmbientOcclusion(false);assert.equal(scene.sharedPasses.ambientOcclusion.enabled,false);assert.equal(scene.sharedPasses.colorFinish.enabled,true);
- f.surface.resolve();await f.pending;assert.equal(scene.metrics.ambientOcclusion,false);const root=scene.root,geometry=scene.passes[0].current.geometry;
- for(const enabled of [true,false,true]){scene.setAmbientOcclusion(enabled);assert.equal(scene.sharedPasses.ambientOcclusion.enabled,enabled);assert.equal(scene.sharedPasses.colorFinish.enabled,!enabled);assert.equal(scene.metrics.ambientOcclusion,enabled);assert.equal(scene.root,root);assert.equal(scene.passes[0].current.geometry,geometry);}
+ const finish=scene.sharedPasses.colorFinish;
+ assert.ok(finish && finish.enabled!==false);
+ assert.equal('ambientOcclusion' in scene.sharedPasses,false);
+ assert.equal('setAmbientOcclusion' in scene,false);
+ f.surface.resolve();await f.pending;
+ assert.equal(scene.sharedPasses.colorFinish,finish);
+ assert.equal(scene.passes.filter(pass=>pass===finish).length,1);
  scene.destroy();
 });
 

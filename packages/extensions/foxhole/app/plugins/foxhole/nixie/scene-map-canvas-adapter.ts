@@ -296,7 +296,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
     let bakeController: AbortController | null = null;
     const bake = async (scale: FoxholeRegionBakeScale, supersample = false, regionKey?: string, signal?: AbortSignal, onStage?: (stage: string) => void) => {
         const preferences = mapSettings.value;
-        const settings = regionKey ? { ...preferences, terrainSurface: 'native' as const, modelLod: false,
+        const settings = regionKey ? { ...preferences, terrainSurface: 'native' as const,
             worldLayers: Object.fromEntries(Object.keys(preferences.worldLayers).map(key => [key, true])) as typeof preferences.worldLayers } : preferences;
         const selectedKey = regionKey ?? (settings.regionKeys.length === 1 ? settings.regionKeys[0] : null);
         const region = FOXHOLE_MAP_REGIONS.find(candidate => candidate.key === selectedKey

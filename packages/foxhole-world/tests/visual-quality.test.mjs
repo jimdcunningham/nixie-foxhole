@@ -10,14 +10,15 @@ const grass={name:'GroundCoverGrass',file:'grass.glb',kind:'environment',categor
 
 test('AO off builds only the identical colour finish, with no depth sampling or AO targets',()=>{
  const renderer={renderPipes:{view3d:{globalSlots:{opaqueDepth:7}}}},io={renderer,input:{},output:{}};
- function graph(){return{passes:[],colors:[],sceneDepth:{},createColor(options){const handle={options};this.colors.push(handle);return handle;},addPass(pass){this.passes.push(pass);return pass;}};}
+ function graph(){return{passes:[],colors:[],hasSceneOutput:()=>false,sceneDepth:{},createColor(options){const handle={options};this.colors.push(handle);return handle;},addPass(pass){this.passes.push(pass);return pass;}};}
  const on=graph(),off=graph(),original=on.addPass;
  new SafeSsaoEffect().build(on,io);new SceneColorFinishEffect().build(off,io);
- assert.equal(on.addPass,original,'graph method ownership is restored');assert.deepEqual(on.passes.map(p=>p.name),['ssao:compute','ssao:blur','ssao:merge']);assert.equal(on.colors.length,2);
+ assert.equal(on.addPass,original,'graph method ownership is restored');const split=on.passes.length===4;
+ assert.deepEqual(on.passes.map(p=>p.name),split?['ssao:compute','ssao:blurX','ssao:blurY','ssao:merge']:['ssao:compute','ssao:blur','ssao:merge']);assert.equal(on.colors.length,split?3:2);
  assert.deepEqual(off.passes.map(p=>p.name),['scene:color-finish']);assert.equal(off.colors.length,0);assert.deepEqual(Object.keys(off.passes[0]._reads),['color']);
  for(const backend of ['gpu','gl']){
   assert.equal(sceneColorFinish(true)[backend].replace('*sampleColor2(uv).rgb',''),sceneColorFinish(false)[backend]);
-  assert.ok(on.passes[2]._fragment[backend].includes(sceneColorFinish(true)[backend]));assert.ok(off.passes[0]._fragment[backend].includes(sceneColorFinish(false)[backend]));
+  assert.ok(on.passes.at(-1)._fragment[backend].includes(sceneColorFinish(true,split?'r':'rgb')[backend]));assert.ok(off.passes[0]._fragment[backend].includes(sceneColorFinish(false)[backend]));
  }
  for(const p of [...on.passes,...off.passes])p.destroy();
 });
@@ -47,8 +48,8 @@ test('map appearance changes live while shadow maps and filters remain host-owne
  const c=new FoxholeRegionSceneController({baseUrl:'https://test/',fetcher:async()=>new Response(JSON.stringify({version:1,regions:{fixture:{id:'fixture'}}})),loadRegion:async options=>{seen.push(options);return{root:{removeFromParent(){}},passes:[],metrics:{},setAmbientOcclusion(value){changes.push(value);},destroy(){}};}});
  const settings={enabled:true,regionKeys:['fixtureHex'],ambientOcclusion:true,vegetationDensity:'full'},sync=()=>c.sync({view,settings,mode:'3d'}),flush=()=>new Promise(r=>setTimeout(r,0));
  try{
-  sync();await flush();assert.equal(seen[0].ambientOcclusion,true);assert.equal(seen[0].vegetationDensity,'full');
-  for(const soft of [false,true]){settings.softShadows=soft;settings.ambientOcclusion=!settings.ambientOcclusion;sync();await flush();assert.equal(view[appearance].soft,soft);assert.equal(view.shadowQuality,'ultra');assert.equal(view.shadowFilter,'pcf');assert.equal(view[key],'prior');assert.equal(view.cull,'cpu');assert.equal(view._sceneBatch.cull,'cpu');assert.equal(changes.at(-1),settings.ambientOcclusion);assert.equal(seen.length,1);}
+  sync();await flush();assert.equal('ambientOcclusion' in seen[0],false);assert.equal(seen[0].vegetationDensity,'full');
+  for(const soft of [false,true]){settings.softShadows=soft;settings.ambientOcclusion=!settings.ambientOcclusion;sync();await flush();assert.equal(view[appearance].soft,soft);assert.equal(view.shadowQuality,'ultra');assert.equal(view.shadowFilter,'pcf');assert.equal(view[key],'prior');assert.equal(view.cull,'cpu');assert.equal(view._sceneBatch.cull,'cpu');assert.equal(changes.length,0);assert.equal(seen.length,1);}
   view.shadowQuality='low';view.shadowFilter='hard';
   settings.vegetationDensity='minimal';sync();await flush();assert.equal(seen.length,2);assert.equal(seen[0].signal.aborted,true);assert.equal(seen[1].vegetationDensity,'minimal');assert.equal(view.camera,camera);
   settings.enabled=false;sync();assert.equal(view.shadowQuality,'low');assert.equal(view.shadowFilter,'hard');assert.equal(view[key],'prior');assert.equal(view[appearance],undefined);

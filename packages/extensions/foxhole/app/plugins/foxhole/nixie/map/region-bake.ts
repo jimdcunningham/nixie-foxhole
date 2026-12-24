@@ -67,11 +67,10 @@ export async function bakeFoxholeRegion(
             regionKeys: [region.id],
             compactModelTextures: false,
             adaptiveStreaming: false,
-            terrainLod: false,
+            levelOfDetail: 'full',
             adaptiveTextures: false,
             vegetationDensity: 'full',
             frustumCulling: false,
-            ambientOcclusion: false,
             worldLayers: { ...settings.worldLayers, shell: false },
             // RDZ stays enabled when selected. Planning graphics belong to the editor.
             terrainTopo: false,

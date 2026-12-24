@@ -1,23 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { FOXHOLE_MAP_SETTING_KEYS, foxholeMapUserSettings, readFoxholeMapSettings } from '../app/plugins/foxhole/nixie/map-settings.ts';
+import { foxholeMapUserSettings, readFoxholeMapSettings } from '../app/plugins/foxhole/nixie/map-settings.ts';
 
-const key = FOXHOLE_MAP_SETTING_KEYS.compactModelTextures;
-
-test('compact scenery textures default on as a local user preference', () => {
-    const setting = foxholeMapUserSettings.find(entry => entry.id === key);
-    assert.ok(setting);
-    assert.equal(setting.type, 'boolean');
-    assert.equal(setting.scope, 'user');
-    assert.equal(setting.persist, 'local');
-    assert.equal(setting.defaultValue, true);
-    assert.equal(readFoxholeMapSettings({}).compactModelTextures, true);
-    assert.equal(readFoxholeMapSettings({}, id => id === key ? 'false' : undefined).compactModelTextures, true);
+test('Studio texture quality controls scenery and detailed terrain together', () => {
+    for (const name of ['compactModelTextures', 'adaptiveTextures', 'vegetationShadows', 'frustumCulling']) {
+        assert.equal(foxholeMapUserSettings.some(entry => entry.id === 'foxhole.map.' + name), false);
+    }
+    for (const quality of ['low', 'balanced', 'full', 'invalid', undefined]) {
+        const settings = readFoxholeMapSettings({}, id => id === 'nixie.graphics.textureQuality' ? quality : undefined);
+        assert.equal(settings.compactModelTextures, quality !== 'full');
+        assert.equal(settings.adaptiveTextures, quality === 'low');
+    }
 });
 
-test('opting out restores full scenery textures without changing terrain or model detail', () => {
-    const defaults = readFoxholeMapSettings({});
-    const full = readFoxholeMapSettings({ [key]: true }, id => id === key ? false : undefined);
-    assert.deepEqual(full, { ...defaults, compactModelTextures: false });
-    assert.equal(readFoxholeMapSettings({ [key]: false }, id => id === key ? true : undefined).compactModelTextures, true);
+test('vegetation follows Studio shadow quality even with a stale Planner value', () => {
+    for (const quality of ['off', 'low', 'medium', 'high', 'ultra']) {
+        const enabled = !['off', 'low'].includes(quality);
+        const settings = readFoxholeMapSettings({}, id => id === 'nixie.graphics.shadowQuality' ? quality : !enabled);
+        assert.equal(settings.vegetationShadows, enabled);
+    }
 });

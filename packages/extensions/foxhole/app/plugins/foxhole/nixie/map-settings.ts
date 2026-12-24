@@ -1,3 +1,8 @@
+import {
+    NIXIE_GRAPHICS_MODEL_DETAIL_SETTING_ID, normalizeGraphicsModelDetail, type NixieGraphicsModelDetail,
+    NIXIE_GRAPHICS_TEXTURE_QUALITY_SETTING_ID, normalizeGraphicsTextureQuality,
+    NIXIE_GRAPHICS_SHADOW_QUALITY_SETTING_ID, normalizeGraphicsShadowQuality,
+} from '#nixie/plugins/nixie/board/graphics-settings.ts';
 import { NIXIE_SCENE_MATERIAL_STYLE, readSceneMaterialStyle } from '#nixie/utils/nixie-scene-material-style.ts';
 import type {
     NixieSettingDefinition,
@@ -260,16 +265,12 @@ export interface FoxholeMapSettings {
     worldMapVisible: boolean;
     worldLayers: Record<FoxholeWorldLayerKey, boolean>;
     compactModelTextures: boolean;
-    modelLod: boolean;
-    terrainLod: boolean;
+    levelOfDetail: NixieGraphicsModelDetail;
     adaptiveTextures: boolean;
-    ambientOcclusion: boolean;
     modelLights: boolean;
     waterReflections: boolean;
     vegetationShadows: boolean;
     vegetationWind: boolean;
-    softShadows: boolean;
-    shadowStrength: 'light' | 'medium' | 'strong';
     vegetationDensity: 'full' | 'reduced' | 'minimal';
     frustumCulling: boolean;
     terrainRdz: boolean;
@@ -330,17 +331,9 @@ export interface FoxholeMapSettings {
 }
 
 export const FOXHOLE_MAP_SETTING_KEYS = {
-    compactModelTextures: 'foxhole.map.compactModelTextures',
-    modelLod: 'foxhole.map.modelLod',
-    terrainLod: 'foxhole.map.terrainLod',
-    adaptiveTextures: 'foxhole.map.adaptiveTextures',
-    ambientOcclusion: 'foxhole.map.ambientOcclusion',
     waterReflections: 'foxhole.map.waterReflections',
-    vegetationShadows: 'foxhole.map.vegetationShadows',
     vegetationWind: 'foxhole.map.vegetationWind',
-    shadowStrength: 'foxhole.map.shadowStrength',
     vegetationDensity: 'foxhole.map.vegetationDensity',
-    frustumCulling: 'foxhole.map.frustumCulling',
     terrainRdz: 'foxhole.map.terrainRdz',
     terrainTopo: 'foxhole.map.terrainTopo',
     terrainTopoLabels: 'foxhole.map.terrainTopoLabels',
@@ -882,22 +875,14 @@ export const foxholeMapUserSettings: readonly UserSettingDefinition[] = withSett
         231,
         true,
     ),
-    createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.frustumCulling, 'Map Culling', 'Skip drawing map assets outside each camera view without unloading assets or changing model detail.', 'ph:bounding-box', 238, true, { persist: 'local' }),
-    createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.compactModelTextures, 'Compact Scenery Textures', 'Limit textures on map models to 256 pixels to save memory. Placed objects and terrain keep their own detail settings. Changing this reloads selected regions.', 'ph:images', 245, true, { persist: 'local' }),
-    createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.modelLod, 'Map Model LOD', 'Reduce detail on distant map models, including buildings. Distant trees and vegetation already use lighter meshes. Changing this reloads selected regions.', 'ph:cube', 240, true, { persist: 'local' }),
-    createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.terrainLod, 'Terrain LOD', 'Simplify distant terrain geometry and refine it near the camera. Off keeps source geometry. Changing this reloads selected regions.', 'ph:mountains', 241, true, { persist: 'local' }),
-    createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.adaptiveTextures, 'Adaptive Terrain Textures', 'Resize detailed terrain textures with camera distance. Off keeps source resolution. Plain and map surfaces are unaffected. Changing this reloads selected regions.', 'ph:image', 242, false, { persist: 'local' }),
-    createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.ambientOcclusion, 'Ambient Occlusion', 'Shade contacts and crevices. Colour correction stays active when this is off. Changes apply without reloading regions.', 'ph:circle-half-tilt', 243, true, { persist: 'local' }),
-    createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.waterReflections, 'Water Reflections', 'Reflect visible objects in water. Changes apply without reloading regions.', 'ph:drop', 246, true, { persist: 'local' }),
+    createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.waterReflections, 'Water Reflections', 'Reflect visible objects in water. Changes apply without reloading regions.', 'ph:drop', 249, false, { persist: 'local' }),
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.vegetationWind, 'Vegetation Wind', 'Let plants and trees sway with the scene wind. Changes apply without reloading regions.', 'ph:wind', 248, true, { persist: 'local' }),
-    createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.vegetationShadows, 'Vegetation Shadows', 'Allow vegetation to cast shadows. Changes apply without reloading regions.', 'ph:tree', 247, true, { persist: 'local' }),
-    { ...createStringUserSetting(FOXHOLE_MAP_SETTING_KEYS.shadowStrength, 'Map Shadow Strength', 'Choose how strongly cast shadows darken surfaces. Changes apply without reloading regions.', 'ph:circle-half-tilt', 249, 'light'), type: 'select', control: 'select', persist: 'local', options: [{ value: 'light', label: 'Light' }, { value: 'medium', label: 'Medium' }, { value: 'strong', label: 'Strong' }] },
-    { ...createStringUserSetting(FOXHOLE_MAP_SETTING_KEYS.vegetationDensity, 'Vegetation Density', 'Keep all small foliage, about half, or about 15 percent. Trees, rocks and climbing vines remain. Changing this reloads selected regions.', 'ph:plant', 244, 'full'), type: 'select', control: 'select', persist: 'local', options: [{ value: 'full', label: 'Full' }, { value: 'reduced', label: 'Reduced' }, { value: 'minimal', label: 'Minimal' }] },
+    { ...createStringUserSetting(FOXHOLE_MAP_SETTING_KEYS.vegetationDensity, 'Vegetation Density', 'Keep all small foliage, about half, or about 15 percent. Trees, rocks and climbing vines remain. Changing this reloads selected regions.', 'ph:plant', 244, 'reduced'), type: 'select', control: 'select', persist: 'local', options: [{ value: 'full', label: 'Full' }, { value: 'reduced', label: 'Reduced' }, { value: 'minimal', label: 'Minimal' }] },
     ...(import.meta.dev ? [createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.devMultiRegion3d, 'Multi-Region 3D', 'Load explicitly selected 3D regions together for performance testing.', 'ph:map-trifold', 240, false, { persist: 'local' })] : []),
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.solidWaterOverlays, 'Water Overlays (Solid)', 'Continue map overlays across water in Solid view.', 'ph:drop', 239, false, { persist: 'local' }),
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.texturedWaterOverlays, 'Water Overlays (Textured)', 'Continue map overlays across water in Textured view.', 'ph:drop', 261, true, { persist: 'local' }),
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.wireframeWaterOverlays, 'Water Overlays (Wireframe)', 'Continue map overlays across water in Wireframe view.', 'ph:drop', 262, false, { persist: 'local' }),
-    { ...createStringUserSetting(FOXHOLE_MAP_SETTING_KEYS.terrainSurface, 'Terrain Surface', 'Choose map-image or detailed terrain. Map images follow the enabled custom map mod, with processed maps for missing regions. Changing the surface mode reloads selected regions.', 'ph:mountains', 238, 'native'), persist: 'local' },
+    { ...createStringUserSetting(FOXHOLE_MAP_SETTING_KEYS.terrainSurface, 'Terrain Surface', 'Choose map-image or detailed terrain. Map images follow the enabled custom map mod, with processed maps for missing regions. Changing the surface mode reloads selected regions.', 'ph:mountains', 238, 'native'), persist: 'local', type: 'select', control: 'select', options: [{ value: 'native', label: 'Detailed' }, { value: 'map', label: 'Map' }] },
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.terrainRdz, 'Terrain RDZ', 'Shade the 150 m rapid decay zone on terrain, with known 50 m resource and world-base exemptions. Conditional border-base protection is not included.', 'ph:warning-circle', 256, false, { persist: 'local' }),
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.terrainTopoLabels, 'Topo Labels', 'Show elevation in metres along visible terrain contours.', 'ph:text-t', 263, false, { persist: 'local' }),
     createBooleanUserSetting(FOXHOLE_MAP_SETTING_KEYS.terrainTopo, 'Terrain Contours', 'Show 1 m and 5 m contours with stronger 10 m and 50 m lines. Crowded lines fade. In Solid view, water reveals the seabed.', 'ph:mountains', 257, false, { persist: 'local' }),
@@ -914,10 +899,25 @@ export const foxholeMapUserSettings: readonly UserSettingDefinition[] = withSett
     )),
 ], FOXHOLE_MAP_VIEW_SETTINGS_PAGE_SECTION);
 
+// Only graphics quality settings opt into presets. Preserve map style.
+const graphics: Record<string, Pick<NixieSettingDefinition, 'graphicsPresets'>> = {
+    [FOXHOLE_MAP_SETTING_KEYS.terrainSurface]: {},
+    [FOXHOLE_MAP_SETTING_KEYS.vegetationDensity]: { graphicsPresets: { performance: 'minimal', balanced: 'reduced', quality: 'full', ultra: 'full' } },
+    [FOXHOLE_MAP_SETTING_KEYS.vegetationWind]: { graphicsPresets: { performance: false, balanced: true, quality: true, ultra: true } },
+    [FOXHOLE_MAP_SETTING_KEYS.waterReflections]: { graphicsPresets: { performance: false, balanced: false, quality: true, ultra: true } },
+};
+
 export const foxholeMapSettings: readonly NixieSettingDefinition[] = [
     ...foxholeMapProjectSettings,
     ...foxholeMapUserSettings,
-].map(setting => ({ ...setting, viewpoint: true }));
+].map(setting => ({
+    ...setting,
+    viewpoint: true,
+    ...(graphics[setting.id] && {
+        sceneGraphics: { id: 'nixie.foxhole-planner', name: 'Foxhole Planner', order: Object.keys(graphics).indexOf(setting.id) },
+        ...graphics[setting.id],
+    }),
+}));
 
 const FOXHOLE_MAP_USER_SETTING_KEYS = new Set<string>(foxholeMapUserSettings.map(definition => definition.id));
 
@@ -980,6 +980,8 @@ export function readFoxholeMapSettings(
         return readStringList(readSettingValue(source, settingId, getUserSetting));
     };
 
+    const textures = normalizeGraphicsTextureQuality(getUserSetting?.(NIXIE_GRAPHICS_TEXTURE_QUALITY_SETTING_ID));
+    const shadows = normalizeGraphicsShadowQuality(getUserSetting?.(NIXIE_GRAPHICS_SHADOW_QUALITY_SETTING_ID) ?? 'low');
     const hourlyCasualties = readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.hourlyCasualties, true);
     const totalCasualties = !hourlyCasualties && readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.totalCasualties, false);
     const frontAlt = readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.frontAlt, false);
@@ -1000,19 +1002,15 @@ export function readFoxholeMapSettings(
         waterOverlays: readBooleanSetting(waterOverlaySettingId, materialStyle === 'textured'),
         devMultiRegion3d: import.meta.dev && readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.devMultiRegion3d, false),
         terrainSurface: savedTerrainSurface === 'map' ? 'map' : 'native',
-        compactModelTextures: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.compactModelTextures, true),
-        modelLod: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.modelLod, true),
-        terrainLod: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.terrainLod, true),
-        adaptiveTextures: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.adaptiveTextures, false),
-        ambientOcclusion: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.ambientOcclusion, true),
+        compactModelTextures: textures !== 'full',
+        adaptiveTextures: textures === 'low',
+        vegetationShadows: shadows !== 'off' && shadows !== 'low',
+        frustumCulling: true,
+        levelOfDetail: normalizeGraphicsModelDetail(getUserSetting?.(NIXIE_GRAPHICS_MODEL_DETAIL_SETTING_ID)),
         modelLights: getUserSetting?.(FOXHOLE_STRUCTURE_DEBUG_SETTING_IDS.modelLights) === true,
-        waterReflections: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.waterReflections, true),
-        vegetationShadows: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.vegetationShadows, true),
+        waterReflections: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.waterReflections, false),
         vegetationWind: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.vegetationWind, true),
-        softShadows: getUserSetting?.('nixie.graphics.softShadows') !== false,
-        shadowStrength: (['medium', 'strong'].includes(readStringSetting(FOXHOLE_MAP_SETTING_KEYS.shadowStrength)) ? readStringSetting(FOXHOLE_MAP_SETTING_KEYS.shadowStrength) : 'light') as FoxholeMapSettings['shadowStrength'],
-        vegetationDensity: (['reduced', 'minimal'].includes(readStringSetting(FOXHOLE_MAP_SETTING_KEYS.vegetationDensity)) ? readStringSetting(FOXHOLE_MAP_SETTING_KEYS.vegetationDensity) : 'full') as FoxholeMapSettings['vegetationDensity'],
-        frustumCulling: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.frustumCulling, true),
+        vegetationDensity: (['full', 'minimal'].includes(readStringSetting(FOXHOLE_MAP_SETTING_KEYS.vegetationDensity)) ? readStringSetting(FOXHOLE_MAP_SETTING_KEYS.vegetationDensity) : 'reduced') as FoxholeMapSettings['vegetationDensity'],
         worldMapVisible: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.worldMapVisible, true),
         worldLayers: Object.fromEntries(FOXHOLE_WORLD_LAYER_DEFINITIONS.map(layer => [
             layer.id, readBooleanSetting(layer.settingId, true),

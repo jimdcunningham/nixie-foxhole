@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 import { transformSync } from 'esbuild';
 import { computed, ref } from 'vue';
-import { createGraphicsSettingsMenuItems } from '#nixie/utils/nixie-graphics-menu.ts';
+import { foxholeMapSettings, FOXHOLE_MAP_SETTING_KEYS } from '../../app/plugins/foxhole/nixie/map-settings.ts';
 import { foxholeSceneMapRendererSetting } from '../../app/plugins/foxhole/nixie/scene-map-renderer-setting.ts';
 
 const read = (path: string) => readFileSync(new URL(`../../app/${path}`, import.meta.url), 'utf8');
@@ -30,12 +30,14 @@ for (const development of [false, true]) {
         const itemsScript = menuSource.slice(menuSource.indexOf('const items = computed'), menuSource.indexOf('\nonMounted('));
         const sceneV2 = ref(true);
         const items = evaluate(`${itemsScript}\nitems;`, development, {
-            computed, createGraphicsSettingsMenuItems, documentSession: { isSceneV2Active: sceneV2 },
-            mapSettings: ref({ coloredIcons: true, modelLod: true }),
+            computed, documentSession: { isSceneV2Active: sceneV2 },
+            mapSettings: ref({ coloredIcons: true, levelOfDetail: 'balanced' }),
             settingsStore: { getDefinitions: () => [], getValueOr: () => true }, FOXHOLE_USE_SDK_MAP_SETTING_ID: settingId,
             notificationsEnabled: ref(true), shards: ref([]),
         });
-        assert.equal(items.value.some((item: { label: string; }) => item.label === 'Adaptive Streaming'), false);
+        for (const label of ['Adaptive Streaming', 'Graphics', 'Terrain Surface', 'Vegetation Wind', 'Map Model LOD']) {
+            assert.equal(items.value.some((item: { label: string; }) => item.label === label), false);
+        }
         assert.equal(items.value.find((item: { label: string; }) => item.label === 'Use SDK Map').visible, development);
         assert.equal(items.value.find((item: { label: string; }) => item.label === 'Use SDK Map').accessibleInDev, true,
             'checkbox menu rows must display the existing dev badge');
@@ -65,3 +67,27 @@ for (const development of [false, true]) {
         assert.equal(bundledEnabled(), true, 'bundled rendering remains the default');
     });
 }
+
+test('Planner contributes local graphics to every scene preset and preserves surface preferences', () => {
+    const definitions = foxholeMapSettings.filter(item => item.sceneGraphics);
+    assert.deepEqual(definitions.sort((a, b) => a.sceneGraphics!.order! - b.sceneGraphics!.order!).map(d => d.name),
+        ['Terrain Surface', 'Vegetation Density', 'Vegetation Wind', 'Water Reflections']);
+    assert.ok(!foxholeMapSettings.some(d => d.id === 'foxhole.map.ambientOcclusion'));
+    assert.ok(definitions.every(d => !d.graphicsAdvanced), 'Planner graphics appear directly in the extension menu');
+    for (const definition of definitions) {
+        assert.equal(definition.scope, 'user');
+        assert.equal(definition.persist, 'local');
+        assert.equal(definition.sceneGraphics?.id, 'nixie.foxhole-planner');
+        if (definition.id === FOXHOLE_MAP_SETTING_KEYS.terrainSurface) {
+            assert.equal(definition.graphicsPresets, undefined);
+            continue;
+        }
+        assert.equal(definition.defaultValue, definition.graphicsPresets?.balanced, definition.id);
+        for (const preset of ['performance', 'balanced', 'quality', 'ultra'] as const) {
+            const value = definition.graphicsPresets?.[preset];
+            if (definition.type === 'select') assert.ok(definition.options.some(option => option.value === value));
+            else assert.equal(typeof value, 'boolean');
+        }
+    }
+    assert.equal(definitions.find(d => d.id === FOXHOLE_MAP_SETTING_KEYS.waterReflections)?.graphicsPresets?.balanced, false);
+});

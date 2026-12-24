@@ -200,9 +200,9 @@ test('progressive terrain attaches once, inherits live preferences, and complete
 test('switching model detail retires a partial region and rejects stale publication',async()=>{
  const pending=[],destroyed=[],attached=[],view={passes:[],root:{addChild:root=>attached.push(root.id)},camera:{position:{x:0,y:0,z:50}},height:600,width:800};
  const controller=new FoxholeRegionSceneController({baseUrl:'https://world.test/',fetcher:async()=>new Response(JSON.stringify({version:1,regions:{westgate:{id:'westgate'}}})),loadRegion:options=>new Promise(resolve=>pending.push({options,resolve}))});
- const sync=modelLod=>controller.sync({view,settings:{enabled:true,regionKeys:['WestgateHex'],modelLod},mode:'3d',position:{x:0,y:0}});
+ const sync=levelOfDetail=>controller.sync({view,settings:{enabled:true,regionKeys:['WestgateHex'],levelOfDetail},mode:'3d',position:{x:0,y:0}});
  const scene=id=>({root:{id,removeFromParent(){}},passes:[],metrics:{},destroy(){if(!destroyed.includes(id))destroyed.push(id);}});
- sync(true);await flush();const old=scene('old');pending[0].options.onSceneReady(old);sync(false);await flush();assert.equal(pending[0].options.signal.aborted,true);assert.equal(pending.length,1);assert.equal(controller.active,false);
+ sync('balanced');await flush();const old=scene('old');pending[0].options.onSceneReady(old);sync("full");await flush();assert.equal(pending[0].options.signal.aborted,true);assert.equal(pending.length,1);assert.equal(controller.active,false);
  assert.equal(pending[0].options.onSceneReady(scene('late')),false);pending[0].resolve(old);await flush();assert.equal(pending[1].options.progressive,true);assert.equal(pending[1].options.modelLod,false);pending[1].resolve(scene('replacement'));await flush();assert.deepEqual(attached,['old','replacement']);assert.deepEqual(destroyed,['old','late']);controller.destroy();
 });
 
@@ -329,18 +329,23 @@ test('adaptive streaming reloads while retaining progressive reveal and the came
  sync(false);await flush();assert.equal(seen[2].layers,flags);assert.deepEqual(retired,[false,true]);assert.equal(view.camera,camera);assert.equal(camera.position.z,30000*32);c.destroy();
 });
 
-test('retired progressive preference cannot disable early reveal and detail settings reload independently',async()=>{
+test('shared LOD switches adaptive detail live and rebuilds only for full geometry',async()=>{
+ const scales=[];
  const camera={position:{x:0,y:0,z:500}},view={passes:[],camera,height:800,width:1200,root:{addChild(){}}},seen=[],retired=[];
- const c=new FoxholeRegionSceneController({baseUrl:'https://test/',fetcher:async()=>new Response(JSON.stringify({version:1,regions:{fixture:{id:'fixture'}}})),loadRegion:async options=>{seen.push(options);return{root:{removeFromParent(){}},passes:[],metrics:{},destroy(){retired.push(options);}};}});
+ const c=new FoxholeRegionSceneController({baseUrl:'https://test/',fetcher:async()=>new Response(JSON.stringify({version:1,regions:{fixture:{id:'fixture'}}})),loadRegion:async options=>{seen.push(options);return{update:({lodScale})=>scales.push(lodScale),root:{removeFromParent(){}},passes:[],metrics:{},destroy(){retired.push(options);}};}});
  const settings={enabled:true,regionKeys:['fixtureHex'],progressiveLoading:false,worldLayers:{terrain:true,building:true}};
  const sync=()=>c.sync({view,settings,mode:'3d'});
  try{
   sync();await flush();assert.equal(seen[0].progressive,true);
   settings.progressiveLoading=true;sync();await flush();assert.equal(seen.length,1,'obsolete setting changes cannot retire a region');
-  for(const key of ['modelLod','terrainLod','adaptiveTextures','adaptiveStreaming']){
+  assert.equal(seen[0].modelLod,true);assert.equal(seen[0].terrainLod,true);assert.equal(scales.at(-1),1);
+  settings.levelOfDetail='low';sync();await flush();assert.equal(seen.length,1);assert.equal(scales.at(-1),0.5);
+  settings.levelOfDetail='full';sync();await flush();assert.equal(seen.length,2);
+  for(const key of ['modelLod','terrainLod','foliageLod'])assert.equal(seen.at(-1)[key],false);
+  for(const key of ['adaptiveTextures','adaptiveStreaming']){
    const previous=seen.length;settings[key]=true;sync();await flush();assert.equal(seen.length,previous+1);assert.equal(retired.length,previous);
    const options=seen.at(-1);assert.equal(options.progressive,true);
-   for(const name of ['modelLod','terrainLod','adaptiveTextures','adaptiveStreaming'])assert.equal(options[name],settings[name]===true);
+   for(const name of ['adaptiveTextures','adaptiveStreaming'])assert.equal(options[name],settings[name]===true);
    assert.equal(view.camera,camera);assert.equal(camera.position.z,500);sync();await flush();assert.equal(seen.length,previous+1);
    assert.match(c.diagnostics()[0],/mode:progressive/);
   }

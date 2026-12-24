@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { createGraphicsSettingsMenuItems } from '#nixie/utils/nixie-graphics-menu.ts';
 import NixieSidebarHeadingOverflow from '#nixie/components/nixie/NixieSidebarHeadingOverflow.vue';
 import type { ResolvedMenuItem } from '#nixie/plugins/nixie/registry/menu-resolver.ts';
 import { useNixieRuntime } from '#nixie/composables/useNixieRuntime.ts';
@@ -38,28 +37,6 @@ const items = computed<ResolvedMenuItem[]>(() => [
         onClick: () => settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.coloredIcons, !mapSettings.value.coloredIcons, { reason: 'foxhole-war-nx:colored-icons' }),
     },
     {
-        type: 'checkbox',
-        label: 'Compact Scenery Textures',
-        icon: 'ph:images',
-        checked: mapSettings.value.compactModelTextures,
-        closeOnClick: false,
-        adminOnly: false,
-        disabled: false,
-        visible: true,
-        onClick: () => settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.compactModelTextures, !mapSettings.value.compactModelTextures, { reason: 'foxhole-war-nx:compact-model-textures' }),
-    },
-    {
-        type: 'checkbox',
-        label: 'Map Model LOD',
-        icon: 'ph:cube',
-        checked: mapSettings.value.modelLod,
-        closeOnClick: false,
-        adminOnly: false,
-        disabled: false,
-        visible: true,
-        onClick: () => settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.modelLod, !mapSettings.value.modelLod, { reason: 'foxhole-war-nx:model-lod' }),
-    },
-    {
         type: 'checkbox', label: 'Multi-Region 3D', icon: 'ph:map-trifold',
         checked: mapSettings.value.devMultiRegion3d, closeOnClick: false,
         adminOnly: false, disabled: false,
@@ -77,98 +54,6 @@ const items = computed<ResolvedMenuItem[]>(() => [
         checked: mapSettings.value.waterOverlays, closeOnClick: false,
         adminOnly: false, disabled: false, visible: true,
         onClick: () => settingsStore.setValue(mapSettings.value.waterOverlaySettingId, !mapSettings.value.waterOverlays, { reason: 'foxhole-war-nx:water-overlays' }),
-    },
-    {
-        type: 'submenu', label: 'Terrain Surface', icon: 'ph:mountains',
-        badge: { map: 'Map', native: 'Detailed' }[mapSettings.value.terrainSurface],
-        adminOnly: false, disabled: false, visible: true,
-        children: ([['map', 'Map'], ['native', 'Detailed']] as const).map(([value, label]) => ({
-            type: 'checkbox', label, checked: mapSettings.value.terrainSurface === value,
-            closeOnClick: false, adminOnly: false, disabled: false, visible: true,
-            onClick: () => { if (mapSettings.value.terrainSurface !== value) settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.terrainSurface, value, { reason: 'foxhole-war-nx:terrain-surface' }); },
-        })),
-    },
-    {
-        type: 'checkbox',
-        label: 'Terrain LOD',
-        icon: 'ph:mountains',
-        checked: mapSettings.value.terrainLod,
-        closeOnClick: false,
-        adminOnly: false,
-        disabled: false,
-        visible: true,
-        onClick: () => settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.terrainLod, !mapSettings.value.terrainLod, { reason: 'foxhole-war-nx:terrain-lod' }),
-    },
-    {
-        type: 'checkbox',
-        label: 'Adaptive Terrain Textures',
-        icon: 'ph:image',
-        checked: mapSettings.value.adaptiveTextures,
-        closeOnClick: false,
-        adminOnly: false,
-        disabled: false,
-        visible: true,
-        onClick: () => settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.adaptiveTextures, !mapSettings.value.adaptiveTextures, { reason: 'foxhole-war-nx:adaptive-textures' }),
-    },
-    {
-        type: 'checkbox',
-        label: 'Map Culling',
-        icon: 'ph:bounding-box',
-        checked: mapSettings.value.frustumCulling,
-        closeOnClick: false,
-        adminOnly: false,
-        disabled: false,
-        visible: true,
-        onClick: () => settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.frustumCulling, !mapSettings.value.frustumCulling, { reason: 'foxhole-war-nx:frustum-culling' }),
-    },
-    {
-        type: 'checkbox', label: 'Ambient Occlusion', icon: 'ph:circle-half-tilt',
-        checked: mapSettings.value.ambientOcclusion, closeOnClick: false,
-        adminOnly: false, disabled: false, visible: true,
-        onClick: () => settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.ambientOcclusion, !mapSettings.value.ambientOcclusion, { reason: 'foxhole-war-nx:ambient-occlusion' }),
-    },
-    {
-        type: 'checkbox', label: 'Water Reflections', icon: 'ph:drop',
-        checked: mapSettings.value.waterReflections, closeOnClick: false,
-        adminOnly: false, disabled: false, visible: true,
-        onClick: () => settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.waterReflections, !mapSettings.value.waterReflections, { reason: 'foxhole-war-nx:water-reflections' }),
-    },
-    {
-        type: 'checkbox', label: 'Vegetation Wind', icon: 'ph:wind',
-        checked: mapSettings.value.vegetationWind, closeOnClick: false,
-        adminOnly: false, disabled: false, visible: true,
-        onClick: () => settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.vegetationWind, !mapSettings.value.vegetationWind, { reason: 'foxhole-war-nx:vegetation-wind' }),
-    },
-    {
-        type: 'checkbox', label: 'Vegetation Shadows', icon: 'ph:tree',
-        checked: mapSettings.value.vegetationShadows, closeOnClick: false,
-        adminOnly: false, disabled: false, visible: true,
-        onClick: () => settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.vegetationShadows, !mapSettings.value.vegetationShadows, { reason: 'foxhole-war-nx:vegetation-shadows' }),
-    },
-    {
-        type: 'submenu', label: 'Map Shadow Strength', icon: 'ph:circle-half-tilt',
-        badge: { light: 'Light', medium: 'Medium', strong: 'Strong' }[mapSettings.value.shadowStrength],
-        adminOnly: false, disabled: false, visible: true,
-        children: ([['light', 'Light'], ['medium', 'Medium'], ['strong', 'Strong']] as const).map(([value, label]) => ({
-            type: 'checkbox', label, checked: mapSettings.value.shadowStrength === value,
-            closeOnClick: false, adminOnly: false, disabled: false, visible: true,
-            onClick: () => settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.shadowStrength, value, { reason: 'foxhole-war-nx:shadow-strength' }),
-        })),
-    },
-    {
-        type: 'submenu', label: 'Vegetation', icon: 'ph:plant',
-        badge: { full: 'Full', reduced: 'Reduced', minimal: 'Minimal' }[mapSettings.value.vegetationDensity],
-        adminOnly: false, disabled: false, visible: true,
-        children: ([['full', 'Full', 'ph:tree', 'Keep all small foliage.'], ['reduced', 'Reduced', 'ph:plant', 'Keep about half of small foliage.'], ['minimal', 'Minimal', 'ph:leaf', 'Keep about 15 percent of small foliage.']] as const).map(([value, label, icon, description]) => ({
-            type: 'checkbox', label, icon, description, checked: mapSettings.value.vegetationDensity === value,
-            closeOnClick: false, adminOnly: false, disabled: false, visible: true,
-            onClick: () => { if (mapSettings.value.vegetationDensity !== value) settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.vegetationDensity, value, { reason: 'foxhole-war-nx:vegetation-density' }); },
-        })),
-    },
-    {
-        type: 'submenu', label: 'Graphics', icon: 'ph:monitor',
-        adminOnly: false, disabled: false, visible: true,
-        children: createGraphicsSettingsMenuItems(settingsStore),
     },
     {
         type: 'checkbox',

@@ -27,11 +27,10 @@ test('topo labels are opt-in and persist independently from contour visibility',
 
 test('rendering appearance controls default independently and read persisted local preferences',()=>{
  const defaults=readFoxholeMapSettings({},()=>undefined);
- assert.equal(defaults.softShadows,true);assert.equal(defaults.shadowStrength,'light');assert.equal(defaults.vegetationShadows,true);assert.equal(defaults.waterReflections,true);
- const values:Record<string,unknown>={['nixie.graphics.softShadows']:false,[FOXHOLE_MAP_SETTING_KEYS.shadowStrength]:'strong',[FOXHOLE_MAP_SETTING_KEYS.vegetationShadows]:false,[FOXHOLE_MAP_SETTING_KEYS.waterReflections]:false};
- const saved=readFoxholeMapSettings({},id=>values[id]);assert.equal(saved.softShadows,false);assert.equal(saved.shadowStrength,'strong');assert.equal(saved.vegetationShadows,false);assert.equal(saved.waterReflections,false);
- for(const name of ['shadowStrength','vegetationShadows','waterReflections'] as const)assert.equal(isFoxholeMapUserSettingKey(FOXHOLE_MAP_SETTING_KEYS[name]),true);
- assert.equal(readFoxholeMapSettings({},id=>id===FOXHOLE_MAP_SETTING_KEYS.shadowStrength?'invalid':undefined).shadowStrength,'light');
+ assert.equal('shadowStrength' in defaults,false);assert.equal(defaults.vegetationShadows,false);assert.equal(defaults.waterReflections,false);
+ const values:Record<string,unknown>={'nixie.graphics.shadowQuality':'high',[FOXHOLE_MAP_SETTING_KEYS.waterReflections]:true};
+ const saved=readFoxholeMapSettings({},id=>values[id]);assert.equal(saved.vegetationShadows,true);assert.equal(saved.waterReflections,true);
+ for(const name of ['waterReflections'] as const)assert.equal(isFoxholeMapUserSettingKey(FOXHOLE_MAP_SETTING_KEYS[name]),true);
 });
 test('map section visibility masks the selected layers and preserves their settings', () => {
     const keys = FOXHOLE_MAP_SETTING_KEYS;
