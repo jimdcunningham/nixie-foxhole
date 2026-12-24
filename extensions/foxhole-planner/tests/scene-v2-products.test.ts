@@ -306,6 +306,12 @@ test('category pages keep native tier families together and retain ranks when fi
         const index = rooms.indexOf(names[0]!);
         assert.deepEqual(rooms.slice(index, index + 3), names);
     }
+    for (const family of ['trench', 'trenchint', 'trenchconnector', 'fort', 'fortcorner', 'trenchemp']) {
+        const expected = ['buildsite', 't1', 't2', 't3'].map(suffix => 'asset.' + family + suffix);
+        const index = rooms.indexOf(expected[0]!);
+        assert.ok(index >= 0, family);
+        assert.deepEqual(rooms.slice(index, index + 4), expected);
+    }
     const harvesters = page('Harvesters');
     assert.ok(harvesters.some(item => item.product.id.startsWith('upgrade.')));
     let parent = '';
@@ -321,8 +327,8 @@ test('damaged pieces follow their intact family in ascending tiers', () => {
         settings: { 'foxhole.assets.filter.showPreviousTiers': true, 'foxhole.assets.filter.upgrades': true,
             'foxhole.assets.filter.destroyed': true, 'foxhole.assets.filter.breached': true } });
     const ids = result.items.map(item => item.product.id);
-    const start = ids.indexOf('asset.trenchconnectort1');
-    assert.deepEqual(ids.slice(start, start + 7), ['asset.trenchconnectort1', 'asset.trenchconnectort2',
-        'asset.trenchconnectort3', 'asset.trenchconnectorbuildsite', 'asset.trenchconnectordestroyedt1',
+    const start = ids.indexOf('asset.trenchconnectorbuildsite');
+    assert.deepEqual(ids.slice(start, start + 7), ['asset.trenchconnectorbuildsite', 'asset.trenchconnectort1',
+        'asset.trenchconnectort2', 'asset.trenchconnectort3', 'asset.trenchconnectordestroyedt1',
         'asset.trenchconnectordestroyedt2', 'asset.trenchconnectordestroyedt3']);
 });

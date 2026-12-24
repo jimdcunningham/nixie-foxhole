@@ -19,14 +19,17 @@ export function browserAssetOrder(dictionary: Record<string, Asset>): string[] {
     };
 
     // A dig site upgrades to tier one but shouldn't determine its menu position.
-    const sites: [string, string][] = [];
+    const sites = new Map<string, string>();
     for (const id of ids) {
         const asset = dictionary[id]!;
         const lower = resolve(asset.downgradeStructureId ?? asset.parentStructureId);
-        if (lower && asset.tier === 1 && dictionary[lower]!.implicitUpgradeTier === 1) sites.push([id, lower]);
-        else attach(lower, id);
+        const site = lower && dictionary[lower];
+        if (lower && site && asset.tier === 1 && site.implicitUpgradeTier === 1
+            && !site.isDestroyed && !site.isBreached && site.category === asset.category) {
+            sites.set(id, lower);
+            attached.add(lower);
+        } else attach(lower, id);
     }
-    for (const [base, site] of sites) attach(base, site);
 
     // Collect tier-one conversions first. Higher tiers add more choices,
     // but those should not split the dig site from its completed pieces.
@@ -71,6 +74,8 @@ export function browserAssetOrder(dictionary: Record<string, Asset>): string[] {
     function visit(id: string) {
         if (seen.has(id)) return;
         seen.add(id);
+        const site = sites.get(id);
+        if (site) visit(site);
         ordered.push(id);
         for (const child of children.get(id) ?? []) visit(child);
     }
