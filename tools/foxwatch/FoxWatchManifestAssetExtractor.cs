@@ -5114,16 +5114,9 @@ public partial class FoxWatchManifestAssetExtractor
                         continue;
                     }
 
-                    var range = ExtractVehicleWeaponRange(objects, blueprint, defaultObject, item, componentLookup);
-                    if (range == null)
+                    foreach (var range in ExtractMountFiringRanges(objects, blueprint, defaultObject, item, componentLookup))
                     {
-                        continue;
-                    }
-
-                    var rangeKey = BuildManifestRangeKey(range);
-                    if (seen.Add(rangeKey))
-                    {
-                        ranges.Add(range);
+                        if (seen.Add(BuildManifestRangeKey(range))) ranges.Add(range);
                     }
                 }
             }
@@ -5310,7 +5303,7 @@ public partial class FoxWatchManifestAssetExtractor
             ];
         }
 
-        private FoxWatchManifestRange? ExtractVehicleWeaponRange(
+        private IEnumerable<FoxWatchManifestRange> ExtractMountFiringRanges(
             IEnumerable<dynamic> rootObjects,
             UBlueprintGeneratedClass blueprint,
             object defaultObject,
@@ -5320,20 +5313,20 @@ public partial class FoxWatchManifestAssetExtractor
             var isEnabled = ExtractBoolValue(GetInheritedBlueprintComponentProperty(rootObjects, blueprint, component, "bIsEnabled"));
             if (isEnabled == false)
             {
-                return null;
+                yield break;
             }
 
             var mountCodeName = NormalizeString(ExtractText(GetInheritedBlueprintComponentProperty(rootObjects, blueprint, component, "MountCodeName")));
             if (string.IsNullOrWhiteSpace(mountCodeName))
             {
-                return null;
+                yield break;
             }
 
             var seatDirection = NormalizeSeatDirection(GetInheritedBlueprintComponentProperty(rootObjects, blueprint, component, "Direction"));
             var mountDynamicData = ResolveMountDynamicDataEntry(mountCodeName, seatDirection);
             if (mountDynamicData == null || !mountDynamicData.HasWeaponRange)
             {
-                return null;
+                yield break;
             }
 
             var mountComponentPackagePath = GetReferencedPackagePath(component, "MountComponent");
@@ -5341,7 +5334,7 @@ public partial class FoxWatchManifestAssetExtractor
             var rangeType = ClassifyVehicleWeaponRangeType(mountCodeName, mountDynamicData, mountComponentMetadata);
             if (string.IsNullOrWhiteSpace(rangeType))
             {
-                return null;
+                yield break;
             }
 
             var transform = ResolveBlueprintComponentTransform(rootObjects, blueprint, component, componentLookup);
@@ -5358,7 +5351,7 @@ public partial class FoxWatchManifestAssetExtractor
             var firing = muzzle?.Transform ?? transform;
             var aiming = muzzle?.Transform.Rotation ?? Quaternion.Normalize(CreateUnrealRotatorQuaternion(0, facingYawDegrees - transform.YawDegrees, 0) * transform.Rotation);
             aiming = Quaternion.Normalize(CreateUnrealRotatorQuaternion(0, mountDynamicData.YawOffset ?? 0, 0) * aiming);
-            return new FoxWatchManifestRange
+            yield return new FoxWatchManifestRange
             {
                 Type = rangeType,
                 CodeName = mountDynamicData.Key,
@@ -5374,6 +5367,22 @@ public partial class FoxWatchManifestAssetExtractor
                     [firing.X / 100, firing.Y / 100, firing.Z / 100], aiming,
                     mountDynamicData.MinYaw, mountDynamicData.MaxYaw, mountDynamicData.MinPitch, mountDynamicData.MaxPitch), muzzle, transform, rotation),
             };
+
+            // Alternate aim elevation is independent of the direct-fire pitch limits.
+            // Emit planar coverage until the projectile envelope is known.
+            if (mountComponentMetadata?.AntiAircraftRangeMultiplier is > 0 && maxDistance is > 0)
+            {
+                yield return new FoxWatchManifestRange
+                {
+                    Type = "killboxAA",
+                    CodeName = mountDynamicData.Key + ":AntiAircraftMode",
+                    X = RoundRangeDistance(transform.X),
+                    Y = RoundRangeDistance(transform.Y),
+                    Rotation = arc is > 0 and < 360 ? RoundRangeValue(rotation) : null,
+                    Arc = arc is > 0 and < 360 ? RoundRangeValue(arc.Value / 2) : null,
+                    Max = RoundRangeDistance(maxDistance * mountComponentMetadata.AntiAircraftRangeMultiplier),
+                };
+            }
         }
 
         private FoxWatchManifestRange? ExtractAiTurretRange(
@@ -7142,6 +7151,9 @@ public partial class FoxWatchManifestAssetExtractor
                 {
                     var codeName = NormalizeString(Path.GetFileNameWithoutExtension(packagePath));
                     var displayName = NormalizeString(ExtractText(GetNamedValue(defaultObject, "DisplayName")));
+                    var mountBlueprint = exports.OfType<UBlueprintGeneratedClass>().FirstOrDefault();
+                    var antiAircraft = mountBlueprint == null ? GetNamedValue(defaultObject, "AntiAircraftMode")
+                        : GetInheritedBlueprintProperty(exports, mountBlueprint, defaultObject, "AntiAircraftMode");
                     var multiAmmo = GetNamedValue(defaultObject, "MultiAmmo");
                     var compatibleAmmoNames = AsEnumerable(GetNamedValue(multiAmmo, "CompatibleAmmoNames"))
                         .Select(ExtractText)
@@ -7166,6 +7178,8 @@ public partial class FoxWatchManifestAssetExtractor
                         AmmoName = ammoName,
                         CompatibleAmmoNames = compatibleAmmoNames,
                         IsMultiWeapon = ExtractBoolValue(GetNamedValue(defaultObject, "bIsMultiWeapon")) == true,
+                        AntiAircraftRangeMultiplier = ExtractBoolValue(GetNamedValue(antiAircraft, "bIsEnabled")) == true
+                            ? ExtractDouble(GetNamedValue(antiAircraft, "RangeMultiplier")) : null,
                         ExtendedMaxDistance = ExtractDouble(GetNamedValue(defaultObject, "ExtendedMaxDistance")),
                     };
                 }
@@ -14408,6 +14422,8 @@ public partial class FoxWatchManifestAssetExtractor
             public bool IsMultiWeapon { get; set; }
 
             public double? ExtendedMaxDistance { get; set; }
+
+            public double? AntiAircraftRangeMultiplier { get; set; }
         }
 
         private sealed class FoxWatchReferencedAssetMetadata
