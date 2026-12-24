@@ -19,6 +19,9 @@ export async function prepareAuthoringConsumer({extensionSource, fixtureRoot}) {
         await fs.mkdir(override, {recursive: true});
         await fs.copyFile(path.resolve(extensionSource, `../../tools/foxwatch/asset-overrides/fortbaset${tier}/manifest.json`), path.join(override, 'manifest.json'));
     }
+    await fs.copyFile(path.resolve(extensionSource, '../../packages/foxhole-world/runtime/base-sites.json'), path.join(destination, 'base-sites.json'));
+    const supplyTest = path.join(fixtureRoot, 'tests/maintenance-supply.test.ts');
+    await fs.writeFile(supplyTest, (await fs.readFile(supplyTest, 'utf8')).replace('../../../packages/foxhole-world/runtime/base-sites.json', '../build/.nixie-authoring/base-sites.json'));
     const wallTest = path.join(fixtureRoot, 'tests/bunker-base-wall-visibility.test.ts');
     await fs.writeFile(wallTest, (await fs.readFile(wallTest, 'utf8')).replaceAll('../../../tools/foxwatch/asset-overrides/', '../build/.nixie-authoring/asset-overrides/'));
     const shadowTest = path.join(fixtureRoot, 'tests/contact-shadows.test.ts');

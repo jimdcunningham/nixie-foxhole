@@ -4,7 +4,7 @@ import test from 'node:test';
 import { shouldPublishRelease } from './check-published-release.mjs';
 
 test('Planner publishing builds an independent remote package with scoped authority', async () => {
-    const text = await readFile(new URL('../../../.github/workflows/publish-planner.yml', import.meta.url), 'utf8');
+    const text = (await readFile(new URL('../../../.github/workflows/publish-planner.yml', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
     assert.match(text, /permissions:\s+contents: read/);
     assert.match(text, /^"on":\n  workflow_dispatch:\s*\npermissions:/m);
     assert.match(text, /prepare-authoring-consumer\.mjs/);

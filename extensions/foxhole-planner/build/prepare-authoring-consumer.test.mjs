@@ -10,8 +10,12 @@ test('isolated authoring fixtures retain map previews and shadow compiler tests 
     t.after(() => fs.rm(fixtureRoot, {recursive: true, force: true}));
     const extensionSource = path.resolve(import.meta.dirname, '..');
     for (const directory of ['src', 'tests']) await fs.mkdir(path.join(fixtureRoot, directory));
-    for (const name of ['contact-shadows.test.ts', 'bunker-base-wall-visibility.test.ts']) await fs.copyFile(path.join(extensionSource, 'tests', name), path.join(fixtureRoot, 'tests', name));
+    for (const name of ['maintenance-supply.test.ts', 'contact-shadows.test.ts', 'bunker-base-wall-visibility.test.ts']) await fs.copyFile(path.join(extensionSource, 'tests', name), path.join(fixtureRoot, 'tests', name));
     await prepareAuthoringConsumer({extensionSource, fixtureRoot});
+    const supply = await fs.readFile(path.join(fixtureRoot, 'tests/maintenance-supply.test.ts'), 'utf8');
+    assert.ok(supply.includes('../build/.nixie-authoring/base-sites.json'));
+    assert.deepEqual(await fs.readFile(path.join(fixtureRoot, 'build/.nixie-authoring/base-sites.json')),
+        await fs.readFile(path.resolve(extensionSource, '../../packages/foxhole-world/runtime/base-sites.json')));
     const map = await fs.readFile(path.join(fixtureRoot, 'build/.nixie-authoring/map-metadata.ts'), 'utf8');
     assert.match(map, /from '\.\/map-icon-preview\.ts'/);
     assert.doesNotMatch(map, /packages\/extensions/);
