@@ -33,9 +33,17 @@ function catalogEntries(dictionary: Record<string, FoxholeSceneV2AssetMetadata>)
             ? { ...metadata, keywords: [...new Set([...metadata.keywords, ...aliases])] }
             : metadata };
     });
-    const withUpgrades: AssetProductEntry[] = assets.flatMap(entry => {
+    // Keep the physical states of each tier ahead of its optional upgrades.
+    const withUpgrades: AssetProductEntry[] = [];
+    let pending: AssetProductEntry[] = [];
+    for (const entry of assets) {
+        if (entry.metadata.isBreached || entry.metadata.isDestroyed) {
+            withUpgrades.push(entry);
+            continue;
+        }
+        withUpgrades.push(...pending, entry);
         const { assetId, metadata } = entry;
-        const variants = Object.entries(metadata.modifications)
+        pending = Object.entries(metadata.modifications)
             .flatMap(([slotId, slot], slotIndex) => Object.entries(slot.variants).flatMap(([variantId, variant], variantIndex) => variant.isUpgrade
                 ? [{ assetId, metadata: { ...metadata, label: `${metadata.label} (${variant.label ?? variantId})`, isUpgrade: true, parentStructureId: assetId,
                     description: variant.description,
@@ -49,8 +57,8 @@ function catalogEntries(dictionary: Record<string, FoxholeSceneV2AssetMetadata>)
                 },
                 productId: `upgrade.${assetId}.${slotIndex}.${variantIndex}`, selections: [{ slotId, variantId }] }]
                 : []));
-        return [entry, ...variants];
-    });
+    }
+    withUpgrades.push(...pending);
     // Use the same absolute rank in category pages, search and direct lookups.
     const ranks = new Map(withUpgrades.map((entry, index) => [entry.productId ?? entry.assetId, index]));
 
@@ -165,12 +173,12 @@ export function matchesFoxholeSceneV2ProductFilters(metadata: FoxholeSceneV2Asse
     }
     const destroyed = enabled('destroyed');
     const breached = enabled('breached');
-    if (metadata.isBreached ? !destroyed && !breached : metadata.isDestroyed && !destroyed) {
+    if (metadata.isBreached ? !breached : metadata.isDestroyed && !destroyed) {
         return false;
     }
     // Vehicles and explicitly requested damaged states override category exclusions in the Native browser.
     if ((metadata.isVehicle && enabled('category.vehicles', true))
-        || (destroyed && (metadata.isDestroyed || metadata.isBreached)) || (breached && metadata.isBreached)) {
+        || metadata.isDestroyed || metadata.isBreached) {
         return true;
     }
     return !(metadata.isVehicle && !enabled('category.vehicles', true))

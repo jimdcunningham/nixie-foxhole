@@ -22,6 +22,7 @@ export function browserAssetOrder(dictionary: Record<string, Asset>): string[] {
     const sites = new Map<string, string>();
     for (const id of ids) {
         const asset = dictionary[id]!;
+        if (asset.isDestroyed || asset.isBreached) continue;
         const lower = resolve(asset.downgradeStructureId ?? asset.parentStructureId);
         const site = lower && dictionary[lower];
         if (lower && site && asset.tier === 1 && site.implicitUpgradeTier === 1
@@ -52,12 +53,18 @@ export function browserAssetOrder(dictionary: Record<string, Asset>): string[] {
         const destroyed = resolve(dictionary[id]!.destroyedAssetId);
         if (destroyed) damagedParents.set(destroyed, id);
     }
-    const damaged = ids.filter(id => dictionary[id]!.isDestroyed || dictionary[id]!.isBreached)
-        .sort((a, b) => Number(dictionary[a]!.isDestroyed) - Number(dictionary[b]!.isDestroyed)
-            || (dictionary[a]!.tier ?? 0) - (dictionary[b]!.tier ?? 0));
-    for (const id of damaged) {
-        const base = resolve(dictionary[id]!.codeName.replace(/destroyed|breached/ig, '')) ?? damagedParents.get(id);
-        if (base) attach(family(base), id);
+    const states = new Map<string, string[]>();
+    for (const id of ids) {
+        const asset = dictionary[id]!;
+        if (!asset.isDestroyed && !asset.isBreached) continue;
+        const base = resolve(asset.codeName.replace(/destroyed|breached/ig, '')) ?? damagedParents.get(id)
+            ?? resolve(asset.parentStructureId);
+        if (!base || base === id || dictionary[base]!.category !== asset.category) continue;
+        const variants = states.get(base) ?? [];
+        if (asset.isBreached) variants.unshift(id);
+        else variants.push(id);
+        states.set(base, variants);
+        attached.add(id);
     }
 
     // Preserve native conversion order, including nested large foundations.
@@ -77,6 +84,7 @@ export function browserAssetOrder(dictionary: Record<string, Asset>): string[] {
         const site = sites.get(id);
         if (site) visit(site);
         ordered.push(id);
+        for (const state of states.get(id) ?? []) visit(state);
         for (const child of children.get(id) ?? []) visit(child);
     }
     for (const id of ids) if (!attached.has(id)) visit(id);

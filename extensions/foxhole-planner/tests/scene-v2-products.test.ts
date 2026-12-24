@@ -321,14 +321,26 @@ test('category pages keep native tier families together and retain ranks when fi
     }
 });
 
-test('damaged pieces follow their intact family in ascending tiers', () => {
-    const result = listFoxholeSceneV2Products({ contractVersion: 1, query: '', offset: 0, limit: 50,
-        scope: { kind: 'category', name: 'Entrenchments' },
+test('each tier lists breached then destroyed before the next tier or upgrades', () => {
+    const page = (name: string, breached = true, destroyed = true) => listFoxholeSceneV2Products({
+        contractVersion: 1, query: '', offset: 0, limit: 100, scope: { kind: 'category', name },
         settings: { 'foxhole.assets.filter.showPreviousTiers': true, 'foxhole.assets.filter.upgrades': true,
-            'foxhole.assets.filter.destroyed': true, 'foxhole.assets.filter.breached': true } });
-    const ids = result.items.map(item => item.product.id);
+            'foxhole.assets.filter.destroyed': destroyed, 'foxhole.assets.filter.breached': breached },
+    }).items.map(item => item.product.id);
+    const ids = page('Entrenchments');
     const start = ids.indexOf('asset.trenchconnectorbuildsite');
-    assert.deepEqual(ids.slice(start, start + 7), ['asset.trenchconnectorbuildsite', 'asset.trenchconnectort1',
-        'asset.trenchconnectort2', 'asset.trenchconnectort3', 'asset.trenchconnectordestroyedt1',
-        'asset.trenchconnectordestroyedt2', 'asset.trenchconnectordestroyedt3']);
+    assert.deepEqual(ids.slice(start, start + 7), ['asset.trenchconnectorbuildsite', ...[1, 2, 3].flatMap(tier =>
+        ['asset.trenchconnectort' + tier, 'asset.trenchconnectordestroyedt' + tier])]);
+    for (const [breached, destroyed] of [[true, true], [false, true], [true, false], [false, false]] as const) {
+        const rooms = page('Entrenchments', breached, destroyed);
+        const first = rooms.indexOf('asset.rifleait1');
+        const expected = [1, 2, 3].flatMap(tier => {
+            const base = 'asset.rifleait' + tier;
+            return [base, ...(breached ? [base + 'breached'] : []), ...(destroyed ? [base + 'destroyed'] : [])];
+        });
+        assert.deepEqual(rooms.slice(first, first + expected.length), expected);
+    }
+    const harvesters = page('Harvesters');
+    const mine = harvesters.indexOf('asset.facilitymineresource1');
+    assert.equal(harvesters[mine + 1], 'asset.facilitymineresource1destroyed');
 });
