@@ -103,7 +103,7 @@ const runtime = useNixieRuntime();
 const settingsStore = useNixieSettingsStore();
 const playbackPreviewRef = getFoxholeMapPlaybackPreviewRef();
 const mapSettings = computed(() => readFoxholeMapSettings(
-    runtime.projectStore.settings,
+    runtime.projectStore.sceneProperties,
     settingId => settingsStore.getValueOr(settingId, ''),
 ));
 const activePreview = computed(() => playbackPreviewRef.value);

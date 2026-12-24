@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {FOXHOLE_MAP_SETTING_KEYS,readFoxholeMapSettings,isFoxholeMapUserSettingKey} from '../app/plugins/foxhole/nixie/map-settings.ts';
+import {foxholeMapSettings,FOXHOLE_MAP_SETTING_KEYS,readFoxholeMapSettings,isFoxholeMapUserSettingKey} from '../app/plugins/foxhole/nixie/map-settings.ts';
 
 test('terrain overlays default off and stay independent of raster RDZ and asset visibility',()=>{
  const defaults=readFoxholeMapSettings({},()=>undefined);
@@ -61,4 +61,19 @@ test('water overlays retain a local preference per material style and the previo
     assert.equal(read('textured').waterOverlays, false);
     assert.equal(read('solid').waterOverlays, false);
     assert.equal(read('wireframe').waterOverlays, true);
+});
+
+test('map placement belongs to the scene and viewpoints cannot restore a personal shard', () => {
+    const keys = FOXHOLE_MAP_SETTING_KEYS;
+    for (const id of [keys.enabled, keys.regionKeys, keys.cropEnabled, keys.cropX, keys.cropY, keys.cropWidth, keys.cropHeight]) {
+        const definition = foxholeMapSettings.find(setting => setting.id === id);
+        assert.ok(definition?.scope === 'project' && definition.sceneProperty);
+        assert.equal(definition.viewpoint, true);
+        assert.equal(isFoxholeMapUserSettingKey(id), false);
+    }
+    const shard = foxholeMapSettings.find(setting => setting.id === keys.shardId);
+    assert.equal(shard?.scope, 'user');
+    assert.equal(shard?.viewpoint, false);
+    assert.equal(shard?.migrateFromProject, true);
+    assert.equal(readFoxholeMapSettings({ [keys.shardId]: 'old' }, id => id === keys.shardId ? 'mine' : undefined).shardId, 'mine');
 });

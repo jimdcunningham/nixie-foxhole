@@ -78,7 +78,7 @@ export function useFoxholeWarLiveFeed() {
     let relativeNowInterval: ReturnType<typeof setInterval> | null = null;
 
     const mapSettings = computed(() => readFoxholeMapSettings(
-        runtime.projectStore.settings,
+        runtime.projectStore.sceneProperties,
         settingId => settingsStore.getValueOr(settingId, undefined),
     ));
 

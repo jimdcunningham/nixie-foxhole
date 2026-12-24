@@ -1,3 +1,4 @@
+import { activeSceneProperties, patchActiveSceneProperties } from '#nixie/utils/nixie-active-scene-properties.ts';
 import FoxholeWarNxSidebarPanel from '#foxhole/components/nixie/foxhole/FoxholeWarNxSidebarPanel.vue';
 import FoxholeWarNxSidebarTitle from '#foxhole/components/nixie/foxhole/FoxholeWarNxSidebarTitle.vue';
 import FoxholeWarNxSidebarMetadata from '#foxhole/components/nixie/foxhole/FoxholeWarNxSidebarMetadata.vue';
@@ -40,10 +41,10 @@ export default defineContribution({
                 primary: { key: 'm' },
             },
             run: context => {
-                const settings = readFoxholeMapSettings(context.project.settings.value);
-                context.project.patchSettings({
+                const settings = readFoxholeMapSettings(activeSceneProperties(context.project));
+                patchActiveSceneProperties(context.project, {
                     [FOXHOLE_MAP_SETTING_KEYS.enabled]: !settings.enabled,
-                }, 'command:foxhole.map.toggle');
+                });
             },
         },
     ], FOXHOLE_COMMANDS_SETTINGS_PAGE_SECTION),
@@ -65,11 +66,11 @@ export default defineContribution({
                 icon: 'nx:hexagon-bars',
                 type: 'checkbox',
                 visible: () => useNixieProjectStore().ready,
-                checked: () => readFoxholeMapSettings(useNixieProjectStore().settings).enabled,
+                checked: () => readFoxholeMapSettings(useNixieProjectStore().sceneProperties).enabled,
                 onClick: () => {
                     const projectStore = useNixieProjectStore();
-                    const settings = readFoxholeMapSettings(projectStore.settings);
-                    projectStore.patchSettings({
+                    const settings = readFoxholeMapSettings(projectStore.sceneProperties);
+                    projectStore.patchSceneProperties({
                         [FOXHOLE_MAP_SETTING_KEYS.enabled]: !settings.enabled,
                     }, 'menu:foxhole.map.toggle');
                 },
@@ -120,7 +121,7 @@ export default defineContribution({
             getBounds: context => {
                 const settingsStore = useNixieSettingsStore();
                 const settings = readFoxholeMapSettings(
-                    context.project.settings.value,
+                    activeSceneProperties(context.project),
                     settingId => settingsStore.getValueOr(settingId, undefined),
                 );
                 if (!settings.enabled) {

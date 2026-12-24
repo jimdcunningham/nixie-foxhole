@@ -459,7 +459,7 @@ function syncPlaybackEventSubscription(endpoint: string): void {
 export function startFoxholePlaybackEventService(context: NixieRuntimeServiceContext): NixieRuntimeServiceHandle {
     const settingsStore = useNixieSettingsStore();
     const mapSettings = computed(() => readFoxholeMapSettings(
-        context.runtime.projectStore.settings,
+        context.runtime.projectStore.sceneProperties,
         settingId => settingsStore.getValueOr(settingId, undefined),
     ));
     const playbackEnabled = computed(() => context.publicRuntimeConfig?.foxholePlaybackApiEnabled !== false);

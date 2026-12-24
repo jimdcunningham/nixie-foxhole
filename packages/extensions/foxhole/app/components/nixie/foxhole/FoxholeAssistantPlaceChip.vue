@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNixieSettingsStore } from '#nixie/stores/settings.ts';
 import { computed } from 'vue';
 import type { NxAssistantChatBlockPresentation } from '#nixie/plugins/nixie/assistant/chat-blocks-context.ts';
 import type { NxAssistantChatPlaceBlock } from '#nixie/components/nx-assistant-chat.model.ts';
@@ -56,7 +57,7 @@ function focusPlace(): void {
     if (!project) {
         return;
     }
-    const mapSettings = readFoxholeMapSettings(project.settings.value);
+    const mapSettings = readFoxholeMapSettings(runtime.projectStore.sceneProperties);
     const entry = toSearchEntry();
     setFoxholeMapAssistantHighlights([
         {
@@ -69,7 +70,7 @@ function focusPlace(): void {
         runtime,
         mapSettings,
         entry,
-        shardId: String(project.settings.value?.[FOXHOLE_MAP_SETTING_KEYS.shardId] ?? '').trim(),
+        shardId: String(useNixieSettingsStore().getValueOr(FOXHOLE_MAP_SETTING_KEYS.shardId, '')).trim(),
         ensureMapEnabled: true,
         clearPlaybackPreview: true,
         reason: 'foxhole-assistant:focus-place',

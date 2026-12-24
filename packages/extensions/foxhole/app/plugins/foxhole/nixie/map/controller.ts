@@ -226,7 +226,7 @@ export class FoxholeMapViewportPlugin extends Plugin {
     private readonly settingsStore = useNixieSettingsStore();
     private readonly mapSettings = computed(() => {
         const settings = readFoxholeMapSettings(
-            this.pluginContext.projectStore.settings,
+            this.pluginContext.projectStore.sceneProperties,
             settingId => this.settingsStore.getValueOr(settingId, undefined),
         );
         if (this.pluginContext.manualPresentation) {
@@ -405,8 +405,6 @@ export class FoxholeMapViewportPlugin extends Plugin {
                 app: readyApp,
                 viewport: this.parent,
                 world,
-                getProjectSettings: () => this.pluginContext.projectStore.settings,
-                patchProjectSettings: (patch, reason) => this.pluginContext.projectStore.patchSettings(patch, reason),
                 readMapSettings: () => ({ ...this.readMapSettings(), spatialWorldData: this.pluginContext.needsSpatialWorldData?.() === true }),
                 getWarData: () => this.playbackPreviewWarData ?? this.warData,
                 getPlaybackTimestamp: () => {

@@ -1,7 +1,6 @@
 import type * as PIXI from 'pixi.js';
 import type { Viewport } from 'pixi-viewport';
 import type { PointData } from 'pixi.js';
-import type { NixieProjectSettings } from '#nixie/plugins/nixie/project.ts';
 import type { NxAssetIconTileThemeColors, NxCanvasLabelThemeColors } from '#nixie/utils/nx-design-tokens.ts';
 import type { FoxholeMapSettings } from '#foxhole/plugins/foxhole/nixie/map-settings.ts';
 
@@ -9,8 +8,6 @@ export interface FoxholeMapContext {
     app: PIXI.Application;
     viewport: Viewport;
     world: PIXI.Container;
-    getProjectSettings: () => NixieProjectSettings;
-    patchProjectSettings: (patch: Partial<NixieProjectSettings>, reason?: string) => NixieProjectSettings;
     readMapSettings: () => FoxholeMapSettings & { spatialWorldData?: boolean; };
     flatTerrainOverlays?: () => boolean;
     getWarData: () => {

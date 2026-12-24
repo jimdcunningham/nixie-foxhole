@@ -46,7 +46,7 @@ const activeResultIndex = ref(-1);
 const resultButtons = ref<Array<HTMLButtonElement | null>>([]);
 
 const mapSettings = computed(() => readFoxholeMapSettings(
-    runtime.projectStore.settings,
+    runtime.projectStore.sceneProperties,
     settingId => settingsStore.getValueOr(settingId, ''),
 ));
 
@@ -121,7 +121,7 @@ function patchSettings(patch: Record<string, boolean | number | string>, reason:
     }
 
     if (Object.keys(projectPatch).length > 0) {
-        runtime.projectStore.patchSettings(projectPatch, reason);
+        runtime.projectStore.patchSceneProperties(projectPatch, reason);
     }
 }
 

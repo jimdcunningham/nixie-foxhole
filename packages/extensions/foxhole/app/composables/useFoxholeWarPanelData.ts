@@ -919,7 +919,7 @@ export function useFoxholeWarPanelData() {
     const runtimeConfig = useRuntimeConfig();
     const settingsStore = useNixieSettingsStore();
     const mapSettings = computed(() => readFoxholeMapSettings(
-        runtime.projectStore.settings,
+        runtime.projectStore.sceneProperties,
         settingId => settingsStore.getValueOr(settingId, undefined),
     ));
     const playbackEnabled = computed(() => runtimeConfig.public?.foxholePlaybackApiEnabled !== false);

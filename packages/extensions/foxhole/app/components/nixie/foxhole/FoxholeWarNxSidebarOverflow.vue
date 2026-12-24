@@ -24,7 +24,7 @@ const documentSession = useNixieEditorDocumentSessionOptional();
 const settingsStore = useNixieSettingsStore();
 const shards = ref<FoxholeShardOption[]>([]);
 const mapSettings = computed(() => readFoxholeMapSettings(
-    runtime.projectStore.settings,
+    runtime.projectStore.sceneProperties,
     settingId => settingsStore.getValueOr(settingId, ''),
 ));
 const notificationsEnabled = computed(() => Boolean(mapSettings.value.eventFeedToasts));
@@ -81,9 +81,7 @@ const items = computed<ResolvedMenuItem[]>(() => [
             adminOnly: false,
             disabled: false,
             visible: true,
-            onClick: () => runtime.projectStore.patchSettings({
-                [FOXHOLE_MAP_SETTING_KEYS.shardId]: shard.id,
-            }, 'foxhole-war-nx:shard'),
+            onClick: () => settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.shardId, shard.id, { reason: 'foxhole-war-nx:shard' }),
         })),
     },
 ]);
@@ -105,9 +103,7 @@ onMounted(async () => {
     }
     const fallback = shards.value.find(shard => shard.default) ?? shards.value[0];
     if (fallback && fallback.id !== selected) {
-        runtime.projectStore.patchSettings({
-            [FOXHOLE_MAP_SETTING_KEYS.shardId]: fallback.id,
-        }, 'foxhole-war-nx:shard');
+        settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.shardId, fallback.id, { reason: 'foxhole-war-nx:shard' });
     }
 });
 </script>

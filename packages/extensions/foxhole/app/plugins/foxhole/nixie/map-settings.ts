@@ -511,17 +511,10 @@ export const foxholeMapProjectSettings: readonly ProjectSettingDefinition[] = wi
     createBooleanProjectSetting(
         FOXHOLE_MAP_SETTING_KEYS.enabled,
         'Foxhole Map Enabled',
-        'Render the Foxhole world map behind board content in the active project.',
+        'Render the Foxhole world map behind board content in this scene.',
         'ph:map-trifold',
         200,
         false,
-    ),
-    createStringProjectSetting(
-        FOXHOLE_MAP_SETTING_KEYS.shardId,
-        'Foxhole Map Shard',
-        'Foxhole shard identifier used for live map data.',
-        'ph:share-network',
-        201,
     ),
     createStringProjectSetting(
         FOXHOLE_MAP_SETTING_KEYS.regionKeys,
@@ -585,6 +578,8 @@ export const foxholeMapProjectSettings: readonly ProjectSettingDefinition[] = wi
 ], FOXHOLE_MAP_SETTINGS_PAGE_SECTION);
 
 export const foxholeMapUserSettings: readonly UserSettingDefinition[] = withSettingsPageSection([
+    { ...createStringUserSetting(FOXHOLE_MAP_SETTING_KEYS.shardId, 'Foxhole Map Shard',
+        'Your preferred shard for live map data.', 'ph:share-network', 201), migrateFromProject: true },
     createBooleanUserSetting(
         FOXHOLE_MAP_SETTING_KEYS.background,
         'Foxhole Map Background',
@@ -909,7 +904,15 @@ export const foxholeMapSettings: readonly NixieSettingDefinition[] = [
     ...foxholeMapUserSettings,
 ].map(setting => ({
     ...setting,
-    viewpoint: true,
+    viewpoint: setting.id !== FOXHOLE_MAP_SETTING_KEYS.shardId,
+    ...(setting.scope === 'project' && {
+        sceneProperty: {
+            id: 'nixie.foxhole-planner', name: 'Foxhole Planner', icon: 'nx:hexagon-bars',
+            label: setting.id === FOXHOLE_MAP_SETTING_KEYS.enabled ? 'Show Map' : setting.name.replace(/^Foxhole Map /, ''),
+            ...(setting.id.startsWith('foxhole.map.crop.') && setting.id !== FOXHOLE_MAP_SETTING_KEYS.cropEnabled
+                && { enabledBy: FOXHOLE_MAP_SETTING_KEYS.cropEnabled }),
+        },
+    }),
     ...(graphics[setting.id] && {
         sceneGraphics: { id: 'nixie.foxhole-planner', name: 'Foxhole Planner', order: Object.keys(graphics).indexOf(setting.id) },
         ...graphics[setting.id],

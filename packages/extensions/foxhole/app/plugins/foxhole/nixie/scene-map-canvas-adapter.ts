@@ -32,7 +32,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
     let lastSpatialRegion: string | null = null;
     const settingsStore = useNixieSettingsStore();
     // Frame callbacks share one reactive snapshot; Pinia action reads allocate.
-    const mapSettings = computed(() => readFoxholeMapSettings(context.runtime.projectStore.settings, id => settingsStore.getValueOr(id, undefined)));
+    const mapSettings = computed(() => readFoxholeMapSettings(context.runtime.projectStore.sceneProperties, id => settingsStore.getValueOr(id, undefined)));
     const activeBounds = computed(() => {
         const settings = mapSettings.value;
         if (!settings.enabled) return null;

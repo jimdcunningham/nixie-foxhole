@@ -1,3 +1,4 @@
+import { useNixieSettingsStore } from '#nixie/stores/settings.ts';
 import { useRuntimeConfig } from '#imports';
 import { NIXIE_ASSISTANT_ID } from '#nixie/plugins/nixie/assistant/ids.ts';
 import { defineContribution } from '#nixie/plugins/nixie/registry/index.ts';
@@ -126,9 +127,9 @@ function applyPlaceUiBlocks(blocks: readonly NxAssistantChatBlock[]): void {
 
     focusFoxholeMapSearchEntry({
         runtime,
-        mapSettings: readFoxholeMapSettings(project.settings.value),
+        mapSettings: readFoxholeMapSettings(runtime.projectStore.sceneProperties),
         entry,
-        shardId: String(project.settings.value?.[FOXHOLE_MAP_SETTING_KEYS.shardId] ?? '').trim(),
+        shardId: String(useNixieSettingsStore().getValueOr(FOXHOLE_MAP_SETTING_KEYS.shardId, '')).trim(),
         ensureMapEnabled: true,
         clearPlaybackPreview: true,
         reason: 'foxhole-assistant:ui-place-blocks',

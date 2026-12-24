@@ -1,3 +1,4 @@
+import { useNixieSettingsStore } from '#nixie/stores/settings.ts';
 import {computed} from 'vue';
 import type { FoxholePlaybackEventRecord } from '#foxhole/composables/useFoxholeWarPanelData.ts';
 import {
@@ -199,15 +200,15 @@ export function focusFoxholeMapSearchEntry(options: FocusFoxholeMapSearchEntryOp
         clearFoxholeMapPlaybackPreview();
     }
 
+    if (shardId) useNixieSettingsStore().setValue(FOXHOLE_MAP_SETTING_KEYS.shardId, shardId, { reason });
     const patch: Record<string, boolean | string> = {
         ...(options.ensureMapEnabled ? { [FOXHOLE_MAP_SETTING_KEYS.enabled]: true } : {}),
-        ...(shardId ? { [FOXHOLE_MAP_SETTING_KEYS.shardId]: shardId } : {}),
         ...(nextRegionKeys !== currentRegionKeys
             ? { [FOXHOLE_MAP_SETTING_KEYS.regionKeys]: serializeFoxholeMapStringList(nextRegionKeys) }
             : {}),
     };
     if (Object.keys(patch).length > 0) {
-        options.runtime.projectStore.patchSettings(patch, reason);
+        options.runtime.projectStore.patchSceneProperties(patch, reason);
     }
 
     const documentSession = getNixieEditorDocumentSessionBridge();
