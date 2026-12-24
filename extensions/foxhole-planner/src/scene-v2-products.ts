@@ -51,7 +51,8 @@ const upgrades: AssetProductEntry[] = assets.flatMap(({ assetId, metadata }) => 
         : [])));
 
 
-return { assets, upgrades, dictionary };
+const resourcesByCode = new Map(Object.values(dictionary).map(asset => [asset.codeName.toLowerCase(), asset]));
+return { assets, upgrades, dictionary, resourcesByCode };
 }
 const presentationCatalogs = new Map<string, ReturnType<typeof catalogEntries>>();
 function catalogForQuery(settings: Readonly<Record<string, boolean | string>> = {}, preference?: string) {
@@ -77,10 +78,18 @@ function formatDuration(seconds: number): string {
     return minutes ? `${minutes}m${remainder ? ` ${remainder}s` : ''}` : `${remainder}s`;
 }
 
-function productDetails(assetId: string, selections: AssetProductEntry['selections'], dictionary: Record<string, FoxholeSceneV2AssetMetadata>): Pick<NixieProductPresentationV1, 'details'> {
-    const resourcesByCode = new Map(Object.values(dictionary).map(asset => [asset.codeName.toLowerCase(), asset]));
-    const recipes = Object.values(productionRecipesById).filter(recipe => recipe.sourceStructureId === assetId
-        && (selections?.length ? selections.some(selection => selection.variantId === recipe.sourceVariantId) : recipe.sourceVariantId === null));
+// A category request renders many cards from the same immutable catalog.
+const recipesByStructure = new Map<string, (typeof productionRecipesById)[string][]>();
+for (const recipe of Object.values(productionRecipesById)) {
+    const group = recipesByStructure.get(recipe.sourceStructureId) ?? [];
+    group.push(recipe);
+    recipesByStructure.set(recipe.sourceStructureId, group);
+}
+
+function productDetails(assetId: string, selections: AssetProductEntry['selections'], dictionary: Record<string, FoxholeSceneV2AssetMetadata>,
+    resourcesByCode: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>): Pick<NixieProductPresentationV1, 'details'> {
+    const recipes = (recipesByStructure.get(assetId) ?? []).filter(recipe =>
+        selections?.length ? selections.some(selection => selection.variantId === recipe.sourceVariantId) : recipe.sourceVariantId === null);
     if (!recipes.length) {
         return {};
     }
@@ -208,7 +217,7 @@ function catalogSearch(query: string) {
 }
 
 export function listFoxholeSceneV2Products(query: CatalogQuery): CatalogResult {
-    const { assets, upgrades, dictionary } = catalogForQuery(query.settings, query.locale);
+    const { assets, upgrades, dictionary, resourcesByCode } = catalogForQuery(query.settings, query.locale);
     const scope = query.scope;
     const candidates = query.settings?.['foxhole.assets.filter.upgrades'] === true ? [...assets, ...upgrades] : assets;
     const filtered = candidates.filter(({ assetId, metadata }) => !query.settings || matchesFoxholeSceneV2ProductFilters(metadata, query.settings, assetId))
@@ -225,7 +234,6 @@ export function listFoxholeSceneV2Products(query: CatalogQuery): CatalogResult {
         return { contractVersion: 1, total: 0, items: [], categories: [...categories].map(([name, order]) => ({ name, order })) };
     }
     filtered.sort((left, right) => left.metadata.label.localeCompare(right.metadata.label));
-    const resourcesByCode = new Map(Object.values(dictionary).map(asset => [asset.codeName.toLowerCase(), asset]));
     return {
         contractVersion: 1,
         total: filtered.length,
@@ -328,7 +336,7 @@ export function listFoxholeSceneV2Products(query: CatalogQuery): CatalogResult {
                             return { label: resource?.label ?? id, value: `x${quantity.toLocaleString('en-US', { maximumFractionDigits: 2 })}`,
                                 ...(resource?.browserIcon ? { icon: resource.browserIcon } : {}) };
                         }),
-                        ...productDetails(assetId, selections, dictionary),
+                        ...productDetails(assetId, selections, dictionary, resourcesByCode),
                     } }
                     : {}),
                 product,
