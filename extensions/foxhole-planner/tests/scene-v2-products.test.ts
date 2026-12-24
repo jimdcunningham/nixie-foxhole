@@ -344,3 +344,28 @@ test('each tier lists breached then destroyed before the next tier or upgrades',
     const mine = harvesters.indexOf('asset.facilitymineresource1');
     assert.equal(harvesters[mine + 1], 'asset.facilitymineresource1destroyed');
 });
+
+test('Explorer follows legacy menu groups and pairs variants across categories', () => {
+    const page = (name: string) => listFoxholeSceneV2Products({
+        contractVersion: 1, query: '', offset: 0, limit: 100, scope: { kind: 'category', name },
+        settings: { 'foxhole.assets.filter.showPreviousTiers': true, 'foxhole.assets.filter.category.world': true },
+    }).items.map(item => item.product.id.slice('asset.'.length));
+    const together = (category: string, ...expected: string[]) => {
+        const ids = page(category);
+        const start = ids.indexOf(expected[0]!);
+        assert.ok(start >= 0, category);
+        assert.deepEqual(ids.slice(start, start + expected.length), expected, category);
+    };
+    together('Locomotives', 'smalltrainengine', 'smalltrainresource', 'smalltrainmaterial', 'smalltrainliquid',
+        'smalltrainshipping', 'trainengine', 'traincoal', 'trainflatbed', 'traininfantry', 'traincombatcarc', 'traincombatcarw');
+    together('Shippables', 'materialplatform', 'resourcecontainer', 'shippingcontainer', 'liquidcontainer');
+    together('Vehicles', 'bicycle', 'motorcyclec', 'motorcyclew');
+    together('Aquatic', 'barge', 'freighter', 'freighterlight');
+    together('Tanks', 'mediumtankc', 'mediumtankw', 'mediumtank2c', 'mediumtank2w');
+    together('Fortifications', 'relicbase1', 'relicbase2', 'relicbase3', 'townbase1', 'townbase2', 'townbase3');
+    together('Small Arms', 'riflec', 'riflew', 'rifleammo');
+    together('Supplies', 'facilitymaterials9', 'facilitymaterials10', 'facilitymaterials11', 'facilitymaterials12');
+    together('Deployables', 'mgtc', 'deployedmgtc', 'mgtw', 'deployedmgtw');
+    together('Deployables', 'isgtc', 'deployedisg');
+    together('Harvesters', 'facilitymineoil', 'facilitymineresource1', 'facilitymineresource2', 'facilitymineresource4', 'facilitymineresource3');
+});
