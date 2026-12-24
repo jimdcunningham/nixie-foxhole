@@ -9,7 +9,8 @@ import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
 const actions = createFoxholeInspectorRelationships(assets);
 for (const [from, to] of [['tankminespline', 'infantryminespline'], ['infantryminespline', 'tankminespline']] as const) {
     const component = { ownerId: 'nixie.foxhole-planner', version: 1, definitionAvailable: true };
-    const path = { ...createFoxholeSceneV2SplineProductData(from, assets[from]!.connector!), endX: 192 };
+    const path = createFoxholeSceneV2SplineProductData(from, assets[from]!.connector!);
+    path.endX = 192;
     const subject: NixieComponentEntitySnapshotV1 = { entityId: 'field', revision: 1, components: [
         { ...component, componentId: 'asset', data: { assetId: from } },
         { ...component, componentId: 'spline-connector', data: path },
