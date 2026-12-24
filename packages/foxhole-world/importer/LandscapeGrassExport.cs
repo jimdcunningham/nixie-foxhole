@@ -12,7 +12,10 @@ using Newtonsoft.Json.Linq;
 static class LandscapeGrassExport {
  public static void Run(DefaultFileProvider provider,string region,string output){
   Directory.CreateDirectory(output);
-  var file=provider.Files.Keys.Single(k=>k.EndsWith("/"+region+"Hex.umap",StringComparison.OrdinalIgnoreCase));
+  // Accept canonical map package names as well as short region names.
+  // Marban Hollow and the home regions have no Hex suffix.
+  var file=provider.Files.Keys.SingleOrDefault(k=>k.EndsWith("/"+region+".umap",StringComparison.OrdinalIgnoreCase))
+   ??provider.Files.Keys.Single(k=>k.EndsWith("/"+region+"Hex.umap",StringComparison.OrdinalIgnoreCase));
   Export(provider,provider.LoadPackage(file).GetExports().OfType<ULandscapeComponent>(),output);
  }
  public static void Export(DefaultFileProvider provider,IEnumerable<ULandscapeComponent> components,string output){
