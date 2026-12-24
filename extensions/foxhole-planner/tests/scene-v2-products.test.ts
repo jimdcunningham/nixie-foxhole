@@ -281,3 +281,48 @@ test('facility structural tiers do not hide standalone assets or bypass technolo
     assert.ok(listFoxholeSceneV2Products({ contractVersion: 1, query: 'facilitytransfercrate', offset: 0, limit: 50, settings }).items
         .some(item => item.product.id === 'asset.facilitytransfercrate'));
 });
+
+test('category pages keep native tier families together and retain ranks when filtered', () => {
+    const settings = { 'foxhole.assets.filter.upgrades': true, 'foxhole.assets.filter.showPreviousTiers': true };
+    const page = (name: string, offset = 0, limit = 50, previous = true) => listFoxholeSceneV2Products({
+        contractVersion: 1, offset, limit, query: '', scope: { kind: 'category', name },
+        settings: { ...settings, 'foxhole.assets.filter.showPreviousTiers': previous },
+    }).items;
+    const defenses = page('Defenses');
+    const ids = defenses.map(item => item.product.id);
+    const start = ids.indexOf('asset.wallsplinet1');
+    assert.ok(start >= 0);
+    assert.deepEqual(ids.slice(start, start + 7), ['asset.wallsplinet1', 'asset.wallsplinet2', 'asset.wallsplinet3',
+        'asset.gatet1', 'asset.gatet2', 'asset.gatet3', 'asset.watchtower']);
+    const ranks = defenses.map(item => item.presentation!.order!);
+    assert.ok(ranks.every((rank, i) => !i || rank > ranks[i - 1]!));
+    assert.deepEqual(ids.flatMap((_, i) => page('Defenses', i, 1).map(item => item.product.id)), ids);
+    const highest = page('Defenses', 0, 50, false);
+    assert.deepEqual(highest.map(item => item.product.id), ids.filter(id => highest.some(item => item.product.id === id)));
+    assert.equal(highest.find(item => item.product.id === 'asset.gatet3')?.presentation?.order, ranks[start + 5]);
+    const rooms = [...page('Entrenchments'), ...page('Entrenchments', 50)].map(item => item.product.id);
+    for (const family of ['trench', 'trenchconnector', 'fort', 'fortcorner', 'rifleai', 'mgai', 'atgunai']) {
+        const names = [1, 2, 3].map(tier => 'asset.' + family + 't' + tier);
+        const index = rooms.indexOf(names[0]!);
+        assert.deepEqual(rooms.slice(index, index + 3), names);
+    }
+    const harvesters = page('Harvesters');
+    assert.ok(harvesters.some(item => item.product.id.startsWith('upgrade.')));
+    let parent = '';
+    for (const { product } of harvesters) {
+        if (product.id.startsWith('asset.')) parent = product.id.slice(6);
+        else assert.ok(product.id.startsWith('upgrade.' + parent + '.'));
+    }
+});
+
+test('damaged pieces follow their intact family in ascending tiers', () => {
+    const result = listFoxholeSceneV2Products({ contractVersion: 1, query: '', offset: 0, limit: 50,
+        scope: { kind: 'category', name: 'Entrenchments' },
+        settings: { 'foxhole.assets.filter.showPreviousTiers': true, 'foxhole.assets.filter.upgrades': true,
+            'foxhole.assets.filter.destroyed': true, 'foxhole.assets.filter.breached': true } });
+    const ids = result.items.map(item => item.product.id);
+    const start = ids.indexOf('asset.trenchconnectort1');
+    assert.deepEqual(ids.slice(start, start + 7), ['asset.trenchconnectort1', 'asset.trenchconnectort2',
+        'asset.trenchconnectort3', 'asset.trenchconnectorbuildsite', 'asset.trenchconnectordestroyedt1',
+        'asset.trenchconnectordestroyedt2', 'asset.trenchconnectordestroyedt3']);
+});

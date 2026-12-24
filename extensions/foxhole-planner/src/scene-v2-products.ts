@@ -1,3 +1,4 @@
+import { browserAssetOrder } from './browser-asset-order.ts';
 import { spreadsheetFields } from './spreadsheet-fields.ts';
 import { resolveFoxholeCatalogSearchAliases } from './catalog-search-aliases.ts';
 import { localizedFoxholeCatalog, foxholeLocalization } from './catalog-localization.ts';
@@ -25,34 +26,36 @@ interface AssetProductEntry {
 }
 
 function catalogEntries(dictionary: Record<string, FoxholeSceneV2AssetMetadata>) {
-const assets: AssetProductEntry[] = Object.entries(
-    dictionary,
-).map(([assetId, metadata]) => {
-    // Include newly authored aliases even when the pinned catalog predates them.
-    const aliases = resolveFoxholeCatalogSearchAliases(assetId);
-    return { assetId, metadata: aliases.length
-        ? { ...metadata, keywords: [...new Set([...metadata.keywords, ...aliases])] }
-        : metadata };
-})
-    .sort((left, right) => left.metadata.label.localeCompare(right.metadata.label));
-const upgrades: AssetProductEntry[] = assets.flatMap(({ assetId, metadata }) => Object.entries(metadata.modifications)
-    .flatMap(([slotId, slot], slotIndex) => Object.entries(slot.variants).flatMap(([variantId, variant], variantIndex) => variant.isUpgrade
-        ? [{ assetId, metadata: { ...metadata, label: `${metadata.label} (${variant.label ?? variantId})`, isUpgrade: true, parentStructureId: assetId,
-            description: variant.description,
-            ...(metadata.statistics
-                ? { statistics: { ...metadata.statistics, cost: Object.fromEntries(
-                    [...new Set([...Object.keys(metadata.statistics.cost), ...Object.keys(metadata.statistics.modificationCosts[slotId]?.[variantId] ?? {})])]
-                        .map(id => [id, (metadata.statistics!.cost[id] ?? 0) + (metadata.statistics!.modificationCosts[slotId]?.[variantId]?.[id] ?? 0)]),
-                ) } }
-                : {}),
-            browserIcon: variant.browserIcon ?? metadata.browserIcon, browserPreview: variant.browserPreview ?? metadata.browserPreview,
-            order: (metadata.order ?? 0) + variantIndex + 1 },
-        productId: `upgrade.${assetId}.${slotIndex}.${variantIndex}`, selections: [{ slotId, variantId }] }]
-        : [])));
+    const assets: AssetProductEntry[] = browserAssetOrder(dictionary).map(assetId => {
+        const metadata = dictionary[assetId]!;
+        const aliases = resolveFoxholeCatalogSearchAliases(assetId);
+        return { assetId, metadata: aliases.length
+            ? { ...metadata, keywords: [...new Set([...metadata.keywords, ...aliases])] }
+            : metadata };
+    });
+    const withUpgrades: AssetProductEntry[] = assets.flatMap(entry => {
+        const { assetId, metadata } = entry;
+        const variants = Object.entries(metadata.modifications)
+            .flatMap(([slotId, slot], slotIndex) => Object.entries(slot.variants).flatMap(([variantId, variant], variantIndex) => variant.isUpgrade
+                ? [{ assetId, metadata: { ...metadata, label: `${metadata.label} (${variant.label ?? variantId})`, isUpgrade: true, parentStructureId: assetId,
+                    description: variant.description,
+                    ...(metadata.statistics
+                        ? { statistics: { ...metadata.statistics, cost: Object.fromEntries(
+                            [...new Set([...Object.keys(metadata.statistics.cost), ...Object.keys(metadata.statistics.modificationCosts[slotId]?.[variantId] ?? {})])]
+                                .map(id => [id, (metadata.statistics!.cost[id] ?? 0) + (metadata.statistics!.modificationCosts[slotId]?.[variantId]?.[id] ?? 0)]),
+                        ) } }
+                        : {}),
+                    browserIcon: variant.browserIcon ?? metadata.browserIcon, browserPreview: variant.browserPreview ?? metadata.browserPreview,
+                },
+                productId: `upgrade.${assetId}.${slotIndex}.${variantIndex}`, selections: [{ slotId, variantId }] }]
+                : []));
+        return [entry, ...variants];
+    });
+    // Use the same absolute rank in category pages, search and direct lookups.
+    const ranks = new Map(withUpgrades.map((entry, index) => [entry.productId ?? entry.assetId, index]));
 
-
-const resourcesByCode = new Map(Object.values(dictionary).map(asset => [asset.codeName.toLowerCase(), asset]));
-return { assets, upgrades, dictionary, resourcesByCode };
+    const resourcesByCode = new Map(Object.values(dictionary).map(asset => [asset.codeName.toLowerCase(), asset]));
+    return { assets, withUpgrades, ranks, dictionary, resourcesByCode };
 }
 const presentationCatalogs = new Map<string, ReturnType<typeof catalogEntries>>();
 function catalogForQuery(settings: Readonly<Record<string, boolean | string>> = {}, preference?: string) {
@@ -217,9 +220,9 @@ function catalogSearch(query: string) {
 }
 
 export function listFoxholeSceneV2Products(query: CatalogQuery): CatalogResult {
-    const { assets, upgrades, dictionary, resourcesByCode } = catalogForQuery(query.settings, query.locale);
+    const { assets, withUpgrades, ranks, dictionary, resourcesByCode } = catalogForQuery(query.settings, query.locale);
     const scope = query.scope;
-    const candidates = query.settings?.['foxhole.assets.filter.upgrades'] === true ? [...assets, ...upgrades] : assets;
+    const candidates = query.settings?.['foxhole.assets.filter.upgrades'] === true ? withUpgrades : assets;
     const filtered = candidates.filter(({ assetId, metadata }) => !query.settings || matchesFoxholeSceneV2ProductFilters(metadata, query.settings, assetId))
         .filter(({ metadata }) => scope?.kind !== 'category' || (metadata.categoryLabel ?? metadata.category) === scope.name)
         .filter(({ assetId, productId }) => scope?.kind !== 'product' || (productId ?? `asset.${assetId}`) === scope.id)
@@ -233,7 +236,7 @@ export function listFoxholeSceneV2Products(query: CatalogQuery): CatalogResult {
         }
         return { contractVersion: 1, total: 0, items: [], categories: [...categories].map(([name, order]) => ({ name, order })) };
     }
-    filtered.sort((left, right) => left.metadata.label.localeCompare(right.metadata.label));
+    if (query.query?.trim()) filtered.sort((left, right) => left.metadata.label.localeCompare(right.metadata.label));
     return {
         contractVersion: 1,
         total: filtered.length,
@@ -329,7 +332,7 @@ export function listFoxholeSceneV2Products(query: CatalogQuery): CatalogResult {
                 ...(metadata.browserIcon
                     ? { presentation: {
                         icon: metadata.browserIcon, preview: metadata.browserPreview,
-                        description: metadata.description, categoryOrder: metadata.categoryOrder, order: metadata.order,
+                        description: metadata.description, categoryOrder: metadata.categoryOrder, order: ranks.get(productId ?? assetId),
                         attributes: metadata.browserAttributes ?? [],
                         costs: Object.entries(metadata.statistics?.cost ?? {}).map(([id, quantity]) => {
                             const resource = resourcesByCode.get(id.toLowerCase());
