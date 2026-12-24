@@ -61,7 +61,7 @@ export function buildFoxholeInspectorModificationAvailability(request: NixieInsp
         }
         let mask = masks.get(slot);
         if (mask === undefined) {
-            mask = computeModificationSlotConnectionMask(context, slot);
+            mask = computeModificationSlotConnectionMask(context, slot, context.asset.modifications);
             masks.set(slot, mask);
         }
         return (required === null || isSocketConnectionMaskSatisfied(mask, required))

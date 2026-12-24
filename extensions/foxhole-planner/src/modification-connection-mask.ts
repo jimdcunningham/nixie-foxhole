@@ -256,18 +256,32 @@ export function computeFoxholeSocketConnectionMask(
     return connectionMask;
 }
 
+interface ModificationSocketSlot {
+    isLinkedToSocket?: boolean;
+    linkedSocketNames?: readonly string[];
+    componentType?: string | null;
+    blockedByModSlotNames?: readonly string[];
+}
+
 export function computeModificationSlotConnectionMask(
     context: FoxholeModificationSocketContext,
-    slot: { isLinkedToSocket?: boolean; linkedSocketNames?: readonly string[]; componentType?: string | null; },
+    slot: ModificationSocketSlot,
+    slots: Readonly<Record<string, ModificationSocketSlot>>,
 ): bigint {
-    const linkedSocketNames = slot.linkedSocketNames ?? [];
+    // The bridge spans the defense segments it excludes. Only a junction on
+    // those segments cuts the crossing. The roof also conflicts but spans all sockets.
+    const bridge = slot.componentType === 'BPTrenchBridgeModSlot_C' && !slot.isLinkedToSocket;
+    const linkedSocketNames = bridge ? (slot.blockedByModSlotNames ?? []).flatMap(name => {
+        const side = slots[name];
+        return side?.componentType === 'BPTrenchDefenseModSlot_C' ? side.linkedSocketNames ?? [] : [];
+    }) : slot.linkedSocketNames ?? [];
     // Trench corners and connector sides have no socket. A connection elsewhere
     // in the network cannot create an opening on these solid segments.
     if (slot.componentType === 'BPTrenchDefenseModSlot_C'
         && !slot.isLinkedToSocket && linkedSocketNames.length === 0) {
         return BIGINT_ZERO;
     }
-    if (!slot.isLinkedToSocket || linkedSocketNames.length === 0) {
+    if (!bridge && (!slot.isLinkedToSocket || linkedSocketNames.length === 0)) {
         return computeFoxholeSocketConnectionMask(context);
     }
 

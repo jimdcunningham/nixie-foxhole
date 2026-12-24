@@ -43,6 +43,14 @@ test('connected trenches keep wire and sandbags on every solid segment', () => {
         request.related = { entities: [entity('b', 'FrontSocket', 'a', 'BackSocket')], truncated: false };
         const options = inspectFoxholeSceneV2Structure(request).components
             .find(c => c.componentId === 'modification')!.fields[0]!.choices!.options;
+        assert.ok(options.some(option => option.label === 'Bridge'), assetId);
+        for (const side of ['LeftSocket', 'RightSocket']) {
+            const junction = projectNixieInspectorSubjectV1(entity('a', side, 'b', 'FrontSocket'), manifest.id, provider);
+            junction.related = { entities: [entity('b', 'FrontSocket', 'a', side)], truncated: false };
+            const choices = inspectFoxholeSceneV2Structure(junction).components
+                .find(c => c.componentId === 'modification')!.fields[0]!.choices!.options;
+            assert.equal(choices.some(option => option.label === 'Bridge'), false, assetId + ' ' + side);
+        }
         for (const variant of ['barbedwire', 'sandbags']) {
             const slots = options.flatMap(({ value }) => value && typeof value === 'object' && !Array.isArray(value)
                 && value.variantId === variant ? [value.slotId] : []);
