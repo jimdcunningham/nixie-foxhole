@@ -31,23 +31,25 @@ const notificationsEnabled = computed(() => Boolean(mapSettings.value.eventFeedT
 
 const items = computed<ResolvedMenuItem[]>(() => [
     {
-        type: 'checkbox', label: 'Colored Resource Icons', icon: 'ph:palette',
-        checked: mapSettings.value.coloredIcons, closeOnClick: false,
-        adminOnly: false, disabled: false, visible: true,
-        onClick: () => settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.coloredIcons, !mapSettings.value.coloredIcons, { reason: 'foxhole-war-nx:colored-icons' }),
+        type: 'checkbox',
+        label: 'War Event Toasts',
+        icon: 'ph:bell-ringing',
+        checked: notificationsEnabled.value,
+        closeOnClick: false,
+        adminOnly: false,
+        disabled: false,
+        visible: true,
+        onClick: () => settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.eventFeedToasts, !notificationsEnabled.value, {
+            reason: 'foxhole-war-nx:event-feed-toasts',
+        }),
     },
     {
         type: 'checkbox', label: 'Multi-Region 3D', icon: 'ph:map-trifold',
+        accessibleInDev: true,
         checked: mapSettings.value.devMultiRegion3d, closeOnClick: false,
         adminOnly: false, disabled: false,
         visible: import.meta.dev && documentSession?.isSceneV2Active.value === true,
         onClick: () => settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.devMultiRegion3d, !mapSettings.value.devMultiRegion3d, { reason: 'foxhole-war-nx:multi-region-3d' }),
-    },
-    {
-        type: 'checkbox', label: 'Water Overlays', icon: 'ph:drop',
-        checked: mapSettings.value.waterOverlays, closeOnClick: false,
-        adminOnly: false, disabled: false, visible: true,
-        onClick: () => settingsStore.setValue(mapSettings.value.waterOverlaySettingId, !mapSettings.value.waterOverlays, { reason: 'foxhole-war-nx:water-overlays' }),
     },
     {
         type: 'checkbox',
@@ -68,8 +70,8 @@ const items = computed<ResolvedMenuItem[]>(() => [
         label: 'Switch Shard',
         icon: 'ph:share-network',
         adminOnly: false,
-        disabled: shards.value.length === 0,
-        visible: true,
+        disabled: false,
+        visible: shards.value.length > 1,
         children: shards.value.map(shard => ({
             type: 'checkbox',
             label: shard.name,
@@ -83,18 +85,6 @@ const items = computed<ResolvedMenuItem[]>(() => [
                 [FOXHOLE_MAP_SETTING_KEYS.shardId]: shard.id,
             }, 'foxhole-war-nx:shard'),
         })),
-    },
-    {
-        type: 'item',
-        label: notificationsEnabled.value ? 'Disable Notifications' : 'Enable Notifications',
-        icon: notificationsEnabled.value ? 'ph:bell-slash' : 'ph:bell-ringing',
-        closeOnClick: false,
-        adminOnly: false,
-        disabled: false,
-        visible: true,
-        onClick: () => settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.eventFeedToasts, !notificationsEnabled.value, {
-            reason: 'foxhole-war-nx:event-feed-toasts',
-        }),
     },
 ]);
 

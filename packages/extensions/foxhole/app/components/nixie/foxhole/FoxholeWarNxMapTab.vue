@@ -923,10 +923,22 @@ const mapModMenuItems = computed(() => [
                 <template #actions>
                     <NxIconButton
                         class="nixie-sidebar-row__action"
+                        icon="ph:drop"
+                        label="Water Overlays"
+                        tooltip="Water Overlays"
+                        tooltipPosition="bottom"
+                        variant="bare"
+                        size="sm"
+                        :active="mapSettings.waterOverlays"
+                        :aria-pressed="mapSettings.waterOverlays"
+                        @click="setBoolean(mapSettings.waterOverlaySettingId, !mapSettings.waterOverlays)"
+                    />
+                    <NxIconButton
+                        class="nixie-sidebar-row__action"
                         :icon="mapSettings.worldMapVisible ? 'ph:eye' : 'ph:eye-slash'"
                         :label="worldMapVisibilityLabel"
                         :tooltip="worldMapVisibilityLabel"
-                        tooltipPosition="right"
+                        tooltipPosition="bottom"
                         variant="bare"
                         size="sm"
                         :disabled="mapControlsDisabled"
@@ -982,7 +994,7 @@ const mapModMenuItems = computed(() => [
                         :icon="isLayerGroupVisible(group) ? 'ph:eye' : 'ph:eye-slash'"
                         :label="getLayerGroupVisibilityLabel(group)"
                         :tooltip="getLayerGroupVisibilityLabel(group)"
-                        tooltipPosition="right"
+                        tooltipPosition="bottom"
                         variant="bare"
                         size="sm"
                         :disabled="mapControlsDisabled"
@@ -1042,7 +1054,7 @@ const mapModMenuItems = computed(() => [
                     :icon="mapSettings.modded ? 'ph:eye' : 'ph:eye-slash'"
                     :label="mapSettings.modded ? 'Hide Mod' : 'Show Mod'"
                     :tooltip="mapSettings.modded ? 'Hide Mod' : 'Show Mod'"
-                    tooltipPosition="right"
+                    tooltipPosition="bottom"
                     variant="bare"
                     size="sm"
                     :disabled="mapModVisibilityDisabled"
@@ -1124,11 +1136,24 @@ const mapModMenuItems = computed(() => [
         >
             <template #actions>
                 <NxIconButton
+                    v-if="categoryKey === 'resources'"
+                    class="nixie-sidebar-row__action"
+                    icon="ph:palette"
+                    label="Colored Resource Icons"
+                    tooltip="Colored Resource Icons"
+                    tooltipPosition="bottom"
+                    variant="bare"
+                    size="sm"
+                    :active="mapSettings.coloredIcons"
+                    :aria-pressed="mapSettings.coloredIcons"
+                    @click="setBoolean(FOXHOLE_MAP_SETTING_KEYS.coloredIcons, !mapSettings.coloredIcons)"
+                />
+                <NxIconButton
                     class="nixie-sidebar-row__action"
                     :icon="isIconCategoryEnabled(categoryKey) ? 'ph:eye' : 'ph:eye-slash'"
                     :label="isIconCategoryEnabled(categoryKey) ? 'Hide Category' : 'Show Category'"
                     :tooltip="isIconCategoryEnabled(categoryKey) ? 'Hide Category' : 'Show Category'"
-                    tooltipPosition="right"
+                    tooltipPosition="bottom"
                     variant="bare"
                     size="sm"
                     :disabled="mapIconsDisabled"

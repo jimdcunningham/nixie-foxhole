@@ -35,12 +35,18 @@ for (const development of [false, true]) {
             settingsStore: { getDefinitions: () => [], getValueOr: () => true }, FOXHOLE_USE_SDK_MAP_SETTING_ID: settingId,
             notificationsEnabled: ref(true), shards: ref([]),
         });
-        for (const label of ['Adaptive Streaming', 'Graphics', 'Terrain Surface', 'Vegetation Wind', 'Map Model LOD']) {
+        for (const label of ['Adaptive Streaming', 'Graphics', 'Terrain Surface', 'Vegetation Wind', 'Map Model LOD', 'Colored Resource Icons', 'Water Overlays', 'Topo Labels']) {
             assert.equal(items.value.some((item: { label: string; }) => item.label === label), false);
         }
         assert.equal(items.value.find((item: { label: string; }) => item.label === 'Use SDK Map').visible, development);
         assert.equal(items.value.find((item: { label: string; }) => item.label === 'Use SDK Map').accessibleInDev, true,
             'checkbox menu rows must display the existing dev badge');
+        const find = (label: string) => items.value.find((item: { label: string }) => item.label === label);
+        assert.equal(find('Multi-Region 3D').visible, development);
+        assert.equal(find('Multi-Region 3D').accessibleInDev, true);
+        assert.equal(find('War Event Toasts').type, 'checkbox');
+        assert.equal(find('War Event Toasts').checked, true);
+        assert.equal(find('Switch Shard').visible, false);
         sceneV2.value = false;
         assert.equal(items.value.find((item: { label: string; }) => item.label === 'Use SDK Map').visible, false);
     });
