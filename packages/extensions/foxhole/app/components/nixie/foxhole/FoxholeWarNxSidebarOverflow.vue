@@ -44,12 +44,6 @@ const items = computed<ResolvedMenuItem[]>(() => [
         onClick: () => settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.devMultiRegion3d, !mapSettings.value.devMultiRegion3d, { reason: 'foxhole-war-nx:multi-region-3d' }),
     },
     {
-        type: 'checkbox', label: 'Topo Labels', icon: 'ph:text-t',
-        checked: mapSettings.value.terrainTopoLabels, closeOnClick: false,
-        adminOnly: false, disabled: false, visible: true,
-        onClick: () => settingsStore.setValue(FOXHOLE_MAP_SETTING_KEYS.terrainTopoLabels, !mapSettings.value.terrainTopoLabels, { reason: 'foxhole-war-nx:topo-labels' }),
-    },
-    {
         type: 'checkbox', label: 'Water Overlays', icon: 'ph:drop',
         checked: mapSettings.value.waterOverlays, closeOnClick: false,
         adminOnly: false, disabled: false, visible: true,

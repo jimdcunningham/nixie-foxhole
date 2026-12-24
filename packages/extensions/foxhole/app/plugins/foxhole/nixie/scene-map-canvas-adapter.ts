@@ -16,7 +16,6 @@ import { FOXHOLE_MAP_SETTING_KEYS, readFoxholeMapSettings } from './map-settings
 import { getFoxholeMapRegionBillboardGroups } from './map/region-annotations.ts';
 import { useNixieSettingsStore } from '#nixie/stores/settings.ts';
 import { getFoxholeMapActiveBounds, FoxholeMapViewportPlugin } from './map/controller.ts';
-import { TerrainContourLabels } from './terrain-contour-labels.ts';
 import { FoxholeTerrainMarquee } from './terrain-marquee.ts';
 import { SpatialWireframeCache } from '#nixie/plugins/nixie/scene-v2/spatial-wireframe.ts';
 
@@ -29,7 +28,6 @@ const winterRegions = new Set([
 /** Reuse the complete War map on the ECS-owned viewport; no copied scene graph. */
 export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContributionContext): NixieSceneV2CanvasContribution {
     const active = shallowRef(true);
-    const contourLabels = new TerrainContourLabels();
     const terrainMarquee = new FoxholeTerrainMarquee();
     let lastSpatialRegion: string | null = null;
     const settingsStore = useNixieSettingsStore();
@@ -381,7 +379,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             const selected = foxholeWorldAssetDelivery();
             if (!selected) {
                 if (delivery) {retireWorld(); delivery = null; world = createWorld(); roadTour?.stop();}
-                return contourLabels.hide(world);
+                return;
             }
             if (selected.revision !== delivery?.revision) {
                 retireWorld();
@@ -397,7 +395,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
                     worldRetirementStatus = status;
                     reportWorldProgress({ phase: status === 'waiting' ? 'Waiting for the previous map to stop\u2026' : 'idle' });
                 }
-                return contourLabels.hide(world);
+                return;
             }
             worldRetirementStatus = null;
             world.sync({ view, mode, deltaMS, wind: context.wind?.(), settings: { ...settings, regionKeys: regions.map(region => region.key) }, regions: regions.map(region => ({
@@ -405,11 +403,6 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             })) });
             if (settings.enabled && settings.grid) {
                 plugin.updateGridCamera(mode === '3d' ? view : null, (x, y) => Math.max(0, world.sampleGround(x, y) ?? 0));
-            }
-            if (settings.enabled && settings.worldMapVisible && settings.terrainTopo && settings.terrainTopoLabels && mode !== 'flat') {
-                contourLabels.update(view, world);
-            } else {
-                contourLabels.hide(world);
             }
             roadTour?.update(deltaMS);
         },
@@ -512,7 +505,6 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             ];
         },
         destroy() {
-            contourLabels.destroy();
             terrainMarquee.destroy();
             bakeController?.abort();
             if (regionBakeAction.value === bake) regionBakeAction.value = null;

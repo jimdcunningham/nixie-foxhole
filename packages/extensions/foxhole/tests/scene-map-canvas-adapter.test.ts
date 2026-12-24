@@ -32,7 +32,7 @@ test('the War map adapter uses ECS counts, pointer, camera and lifetime instead 
             assert.equal(content, summaries);
             return summaryGroups;
         },
-        regionBakeAction: { value: null }, TerrainContourLabels: class { hide() {} update() {} destroy() {} }, FoxholeTerrainMarquee: class { destroy() {} }, FoxholeRegionSceneController: class { constructor(options: { manageEnvironment?: boolean; }) { assert.equal(options.manageEnvironment, false); return world; } },
+        regionBakeAction: { value: null }, FoxholeTerrainMarquee: class { destroy() {} }, FoxholeRegionSceneController: class { constructor(options: { manageEnvironment?: boolean; }) { assert.equal(options.manageEnvironment, false); return world; } },
         selectedSpatialRegions, regionIdForKey, readFoxholePreviewAssetsVersion: () => new Map(),
         hasSelectedFoxholeSpatialRegion: (key: string) => key === 'HomeRegionC' && homeAvailable.value,
         plannerRoadTourActions: shallowRef(null), plannerRoadTourStatus: shallowRef({}),
@@ -198,7 +198,7 @@ test('mounted spatial worlds retire on catalog revision, clear on disable, and r
     const worlds: any[] = [], jobs = new Map<string, any>(), toasts: any[] = [], dismissed: string[] = [];
     let jobSequence = 0;
     const factory = runInNewContext(stripTypeScriptTypes(source.replaceAll('import.meta.dev', 'false').replace(/^import .*;\r?\n/gm, '').replace('export function', 'function') + '\ncreateFoxholeSceneMapCanvas;'), {
-        regionBakeAction: { value: null }, TerrainContourLabels: class { hide() {} update() {} destroy() {} }, FoxholeTerrainMarquee: class { destroy() {} }, FoxholeRegionSceneController: class {
+        regionBakeAction: { value: null }, FoxholeTerrainMarquee: class { destroy() {} }, FoxholeRegionSceneController: class {
             constructor(options: any) {
                 const record = {options, destroyed: 0, syncs: 0, retries: 0, sync() {this.syncs++;}, retryFailed() {this.retries++; return true;}, whenDisposed() {return Promise.resolve();}, destroy() {this.destroyed++; options.onStatus({phase: 'idle'});}};
                 worlds.push(record); return record;
@@ -308,7 +308,7 @@ test('initial region framing does not wait for catalog delivery or refit after d
  let delivery:any=null;const moves:any[]=[],screen={width:1000,height:700};
  const settings=reactive({enabled:true,worldMapVisible:true,regionKeys:['WestgateHex']});
  const factory=runInNewContext(stripTypeScriptTypes(source.replaceAll('import.meta.dev','false').replace(/^import .*;\r?\n/gm,'').replace('export function','function')+'\ncreateFoxholeSceneMapCanvas;'),{
-  regionBakeAction: { value: null }, TerrainContourLabels: class { hide() {} update() {} destroy() {} }, FoxholeTerrainMarquee: class { destroy() {} }, FoxholeRegionSceneController:class{sync(){}destroy(){}whenDisposed(){return Promise.resolve();}},
+  regionBakeAction: { value: null }, FoxholeTerrainMarquee: class { destroy() {} }, FoxholeRegionSceneController:class{sync(){}destroy(){}whenDisposed(){return Promise.resolve();}},
   FoxholeMapViewportPlugin:class{destroy(){}getSpatialWarState(){return null;}},
   selectedSpatialRegions,regionIdForKey,computed,shallowRef,
   beginShellProgressJob:()=>'job',updateShellProgressJob(){},finishShellProgressJob(){},setTimeout:()=>1,clearTimeout(){},
@@ -336,7 +336,7 @@ test('switching a positioned region from 2D to spatial views preserves the camer
     const moves: unknown[] = [];
     const settings = reactive({ enabled: true, worldMapVisible: true, regionKeys: ['WestgateHex'] });
     const factory = runInNewContext(stripTypeScriptTypes(source.replaceAll('import.meta.dev', 'false').replace(/^import .*;\r?\n/gm, '').replace('export function', 'function') + '\ncreateFoxholeSceneMapCanvas;'), {
-        regionBakeAction: { value: null }, TerrainContourLabels: class { hide() {} update() {} destroy() {} }, FoxholeTerrainMarquee: class { destroy() {} }, FoxholeRegionSceneController: class { sync() {} destroy() {} whenDisposed() { return Promise.resolve(); } },
+        regionBakeAction: { value: null }, FoxholeTerrainMarquee: class { destroy() {} }, FoxholeRegionSceneController: class { sync() {} destroy() {} whenDisposed() { return Promise.resolve(); } },
         FoxholeMapViewportPlugin: class { destroy() {} getSpatialWarState() { return null; } },
         selectedSpatialRegions, regionIdForKey,
         hasSelectedFoxholeSpatialRegion: () => false, computed, shallowRef,

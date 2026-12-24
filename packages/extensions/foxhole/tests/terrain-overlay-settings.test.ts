@@ -11,18 +11,16 @@ test('terrain overlays default off and stay independent of raster RDZ and asset 
  const legacy=readFoxholeMapSettings({},id=>id===FOXHOLE_MAP_SETTING_KEYS.rdz?true:undefined);assert.equal(legacy.rdz,true);assert.equal(legacy.terrainRdz,false);
 });
 
-test('topo labels are opt-in and persist independently from contour visibility', () => {
+test('production ignores saved development and retired label preferences', () => {
     const keys = FOXHOLE_MAP_SETTING_KEYS;
-    const values: Record<string, boolean> = { [keys.terrainTopo]: true };
-    const read = () => readFoxholeMapSettings({}, id => values[id]);
-    assert.equal(isFoxholeMapUserSettingKey(keys.terrainTopoLabels), true);
-    assert.equal(read().terrainTopoLabels, false);
-    values[keys.terrainTopoLabels] = true;
-    assert.equal(read().terrainTopo, true);
-    assert.equal(read().terrainTopoLabels, true);
-    values[keys.terrainTopo] = false;
-    assert.equal(read().terrainTopo, false);
-    assert.equal(read().terrainTopoLabels, true);
+    const saved: Record<string, boolean> = { [keys.devMultiRegion3d]: true, 'foxhole.map.terrainTopoLabels': true, [keys.terrainTopo]: true };
+    const settings = readFoxholeMapSettings(saved, id => saved[id]);
+    assert.equal(settings.devMultiRegion3d, false);
+    assert.equal(isFoxholeMapUserSettingKey(keys.devMultiRegion3d), false);
+    assert.equal('terrainTopoLabels' in settings, false);
+    assert.equal(settings.terrainTopo, true);
+    assert.equal(settings.coloredIcons, false);
+    assert.equal(readFoxholeMapSettings({}, id => id === keys.coloredIcons ? true : undefined).coloredIcons, true);
 });
 
 test('rendering appearance controls default independently and read persisted local preferences',()=>{

@@ -279,12 +279,6 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
    return regionGroundHeightRange(frame, terrainEnabled && terrainLoaded ? sample : null,
     waterEnabled && layerFlags.water !== false ? sampleWater : null, minX, minY, maxX, maxY);
   },
-  setContourLabels(labels){
-   if(liveTerrainPass.planning.setGaps(labels))liveTerrainPass.current?.uniforms.update();
-  },
-  contourTiles(){
-   return terrainOverlays.topo&&liveTerrainPass.visible?terrainChunks?.contourTiles():undefined;
-  },
   terrainMarqueeSource(terrainEnabled, waterEnabled) {
    if (disposed || (frame && (!(frame.scale > 0) || !Number.isFinite(frame.scale)))) return null;
    const terrain = terrainEnabled && terrainLoaded, water = waterEnabled && sampleWater && layerFlags.water !== false;

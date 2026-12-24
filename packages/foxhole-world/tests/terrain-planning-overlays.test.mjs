@@ -85,19 +85,3 @@ for(const api of ['gpu','gl'])test(api+' terrain contours preserve native height
  assert.ok(contourDistance(-3,1)<1e-10);
  assert.ok(contourDistance(5,5)<1e-10);
 });
-
-test('label gaps affect only contours and clear without changing water materials',()=>{
- const overlays=createTerrainPlanningOverlays();
- try{
-  const labels=[{x:15,z:-8,level:-5,radius:1.4}];
-  assert.equal(overlays.setGaps(labels),true);
-  assert.equal(overlays.setGaps(labels),false);
-  assert.deepEqual([...overlays.gapUniforms.contourGap0.value],[15,-8,-5,Math.fround(1.4)]);
-  for(const api of ['gl','gpu']){
-   assert.match(overlays.filteredBit[api].fragment.end,api==='gpu'?/terrain\.contourGap0\.xy/:/contourGap0\.xy/);
-   assert.doesNotMatch(overlays.waterBit[api].fragment.end,/contourGap/);
-  }
-  assert.equal(overlays.setGaps([]),true);
-  assert.equal(overlays.gapUniforms.contourGap0.value[3],0);
- }finally{overlays.destroy();}
-});
