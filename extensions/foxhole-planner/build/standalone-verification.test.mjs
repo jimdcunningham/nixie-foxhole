@@ -21,7 +21,7 @@ async function fixture(t) {
     await fs.mkdir(path.join(fixtureRoot, 'src'), {recursive: true});
     await write(path.join(fixtureRoot, 'tests/catalog.test.ts'), "const source = '../../../packages/extensions/foxhole/public/foxhole/assets/models/manifest.v1.json';");
     // The authoring preparation also rewrites these existing consumer tests.
-    for (const name of ['bunker-base-wall-visibility.test.ts', 'contact-shadows.test.ts']) {
+    for (const name of ['bunker-base-wall-visibility.test.ts', 'contact-shadows.test.ts', 'maintenance-supply.test.ts']) {
         await fs.copyFile(new URL('../tests/' + name, import.meta.url), path.join(fixtureRoot, 'tests', name));
     }
     const modelManifest = {schemaVersion: 1, assets: {hospital: {path: 'types/structures/hospital/hospital.glb'}},
