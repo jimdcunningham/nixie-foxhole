@@ -1,3 +1,4 @@
+import { defaultFoxholeColor } from './default-color.ts';
 import { browserAssetOrder } from './browser-asset-order.ts';
 import { spreadsheetFields } from './spreadsheet-fields.ts';
 import { resolveFoxholeCatalogSearchAliases } from './catalog-search-aliases.ts';
@@ -250,6 +251,7 @@ export function listFoxholeSceneV2Products(query: CatalogQuery): CatalogResult {
         total: filtered.length,
         items: filtered.slice(query.offset, query.offset + query.limit).map(({ assetId, metadata, productId, selections }) => {
             // Existing catalogs predate the FoxWatch trench spline classification.
+            const colorHex = defaultFoxholeColor(assetId, metadata);
             const connector = metadata.connector;
             const spline = connector && (connector.spline || isTrenchConnector(assetId));
             const product: NixieProductResultV1['items'][number]['product'] = metadata.isItem
@@ -286,7 +288,7 @@ export function listFoxholeSceneV2Products(query: CatalogQuery): CatalogResult {
                         : []), ...(spline
                         ? [{ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1,
                             data: createFoxholeSceneV2SplineProductData(assetId, connector) }]
-                        : [{ ownerId: 'nixie.foxhole-planner', componentId: 'appearance', version: 1, data: {} }]), {
+                        : [{ ownerId: 'nixie.foxhole-planner', componentId: 'appearance', version: 1, data: colorHex ? { colorHex } : {} }]), {
                         ownerId: 'nixie.foxhole-planner',
                         componentId: 'modification',
                         version: 1,

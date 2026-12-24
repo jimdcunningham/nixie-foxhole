@@ -67,6 +67,7 @@ import { isFoxholeEcsBunkerMember } from './bunker-statistics.ts';
 import { buildFoxholeModelLightOverrides, shouldEnableFoxholePoweredModelLights } from './model-light-presentation.ts';
 import {buildFoxholeModelTextureTransforms, FOXHOLE_SCENE_FACTION_SETTING_ID} from './model-texture-presentation.ts';
 import foxholeSceneV2Assets, { productionOutputsByRecipeId, productionRecipesById, modelLightHintsByResourceId, flagAtlasesByResourceId } from '#foxhole-scene-v2-assets';
+import { defaultFoxholeColor } from './default-color.ts';
 import { resolveFoxholeRecipePowerDelta } from './production-statistics.ts';
 import type {
     FoxholeSceneV2AssetMetadata,
@@ -223,19 +224,13 @@ function baseFoxholeSceneV2Visual(
     };
 }
 
-const defaultContainerColors: Readonly<Record<string, string>> = {
-    liquidcontainer: 'fd9d06',
-    resourcecontainer: '080909',
-    shippingcontainer: '231111',
-};
-
 function resolveFoxholeSceneV2Visual(
     assetId: string,
     metadata: FoxholeSceneV2AssetMetadata,
     appearance: FoxholeSceneV2Appearance,
 ): FoxholeSceneV2VisualMetadata {
     // The base images for these containers can be inventory icons.
-    const base = metadata.colorVariants[defaultContainerColors[assetId] ?? ''] ?? baseFoxholeSceneV2Visual(assetId, metadata);
+    const base = metadata.colorVariants[defaultFoxholeColor(assetId, metadata) ?? ''] ?? baseFoxholeSceneV2Visual(assetId, metadata);
     if (appearance.packaged) {
         return metadata.packaged?.structure
             ?? (appearance.colorHex ? metadata.colorVariants[appearance.colorHex] : undefined)
