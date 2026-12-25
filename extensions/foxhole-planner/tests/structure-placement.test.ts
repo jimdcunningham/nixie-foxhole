@@ -441,3 +441,28 @@ test('buried links leave the facing wall intact without closing the ordinary soc
         assert.deepEqual(host, before);
     }
 });
+
+test('a trench leaves the bunker wall intact until a door replaces it', () => {
+    for (const tier of [1, 2, 3]) {
+        const id = 'fortt' + tier;
+        const profile = foxholeSceneV2Assets[id]!.model!.structuralProfile!;
+        const door = profile.modifications!.find(part => part.slotId === 'FrontModSlot' && part.variantId === 'door')!;
+        for (const key of ['trencht', 'trenchconnectort', 'trenchintt', 'fortt']) {
+            const fort = entity('fort', id);
+            const other = entity('other', key + tier, 240);
+            attach(fort, other, 'FrontFortSocket', key === 'fortt' ? 'BackFortSocket' : 'BackSocket');
+            const hidden = () => renderFoxholeSceneV2Entity(fort, { contractVersion: 1, entities: [fort, other], settings: {} })
+                .spatial?.hiddenModelNodes ?? [];
+            const wall = profile.layers.frontwall![0]!;
+            assert.equal(hidden().includes(wall), key === 'fortt', key + tier);
+            if (key === 'fortt') continue;
+            if (profile.layers.dirtfront) assert.ok(hidden().includes(profile.layers.dirtfront[0]!));
+            assert.ok(hidden().includes(door.nodeNames[0]!));
+            fort.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'modification', version: 1,
+                definitionAvailable: true, data: { selections: [{ slotId: door.slotId, variantId: door.variantId }] } });
+            fort.revision++;
+            assert.ok(hidden().includes(wall));
+            assert.ok(!hidden().includes(door.nodeNames[0]!));
+        }
+    }
+});

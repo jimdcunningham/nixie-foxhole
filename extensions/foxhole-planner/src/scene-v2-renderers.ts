@@ -75,7 +75,7 @@ import type {
     FoxholeSceneV2ModificationVariantMetadata,
     FoxholeSceneV2VisualMetadata,
 } from './scene-v2-asset-metadata.ts';
-import { isFoxholeFloorRenderLayer, orderFoxholeStructureRenderLayers, resolveFoxholeOccupiedSocketTags, resolveFoxholeStructureRenderLane,
+import { isFoxholeDirtRenderLayer, isFoxholeFloorRenderLayer, orderFoxholeStructureRenderLayers, resolveFoxholeOccupiedSocketTags, resolveFoxholeStructureRenderLane,
     shouldCompositeFoxholeStructureBaseTexture, shouldShowFoxholeStructureRenderLayer } from './structure-render-layer-visibility.ts';
 import {
     renderFoxholeSceneV2TacticalLine,
@@ -311,7 +311,7 @@ function renderFoxholeSceneV2Asset(
     assetId: string,
     assetMetadata: FoxholeSceneV2AssetMetadata,
     settings: Record<string, boolean> = {},
-    occupiedTags: ReturnType<typeof resolveStructureOccupiedTags>,
+    { occupiedTags, dirtTags }: ReturnType<typeof resolveStructureOccupiedTags>,
     railPose?: ReturnType<typeof poseFoxholeRailBogies>,
 ): NixieExtensionRenderNodeV1[] {
     const appearance = readFoxholeSceneV2Appearance(entity);
@@ -386,7 +386,7 @@ function renderFoxholeSceneV2Asset(
         : [];
     const layerNodes = useLayers
         ? layers
-            .filter(layer => shouldShowFoxholeStructureRenderLayer(layer, occupiedTags, { structureCodeName: assetMetadata.codeName,
+            .filter(layer => shouldShowFoxholeStructureRenderLayer(layer, isFoxholeDirtRenderLayer(layer) ? dirtTags : occupiedTags, { structureCodeName: assetMetadata.codeName,
                 hideRoofs: settings['foxhole.structure.hideRoofs'], hideFloors: settings['foxhole.structure.hideFloors'],
                 hideWalls: settings['foxhole.structure.hideWalls'], hideDirt: settings['foxhole.structure.hideDirt'], hideCorners: settings['foxhole.structure.hideCorners'] }))
             .flatMap((layer): NixieExtensionRenderNodeV1[] => {
@@ -1040,12 +1040,13 @@ function renderFoxholeSceneV2EntityPlan(
         && !!assetMetadata.renderLayers['rail-body'] && settings['foxhole.structure.useStaticRender'] !== true;
     const railPose = (splitRail || settings['nixie.scene.modelNodeTransforms'] === true) && !appearance.destroyed && !appearance.packaged
         ? poseFoxholeRailBogies(entity, assetId, context, assetMetadataById) : undefined;
-    const occupiedTags = resolveStructureOccupiedTags(entity, assetMetadata, context.entities ?? [],
+    const occupancy = resolveStructureOccupiedTags(entity, assetMetadata, context.entities ?? [],
         context.settings?.['nixie.scene.roadCrossingAttachments']);
-    const rendered = renderFoxholeSceneV2Asset(entity, assetId, assetMetadata, settings, occupiedTags, railPose);
+    const { occupiedTags } = occupancy;
+    const rendered = renderFoxholeSceneV2Asset(entity, assetId, assetMetadata, settings, occupancy, railPose);
     const structural = assetMetadata.model?.structuralProfile;
     const spatialRendered = structural ? renderFoxholeSceneV2Asset(entity, assetId, assetMetadata,
-        {...settings, 'foxhole.structure.useStaticRender': false}, occupiedTags) : rendered;
+        {...settings, 'foxhole.structure.useStaticRender': false}, occupancy) : rendered;
     const renderedLayers = new Set(spatialRendered.map(node => node.id));
     const hiddenModelNodes = !structural && renderedLayers.has('building-texture') ? [] : Object.entries((assetMetadata as FoxholeModelLayerMetadata).modelLayerNodes ?? {})
         .flatMap(([layerId, names]) => renderedLayers.has(`structure-layer-${layerId}`) ? [] : names);
@@ -1203,6 +1204,7 @@ function resolveStructureOccupiedTags(entity: NixieComponentEntitySnapshotV1, as
     const attachments = entity.components.find(component => component.ownerId === 'nixie.foxhole-planner'
         && component.componentId === 'socket-attachments' && component.definitionAvailable)?.data.attachments;
     const occupiedKeys = new Set<string>();
+    const trenches = new Set<string>();
     if (Array.isArray(attachments)) {
         for (const [index, attachment] of attachments.entries()) {
             if (typeof buried === 'string' && buried[index] === '1') continue;
@@ -1213,12 +1215,19 @@ function resolveStructureOccupiedTags(entity: NixieComponentEntitySnapshotV1, as
                     && component.componentId === 'asset' && component.definitionAvailable)?.data.assetId;
                 const neighborConnector = neighbor?.components.find(component => component.ownerId === 'nixie.foxhole-planner'
                     && component.componentId === 'spline-connector' && component.definitionAvailable)?.data.foxholeKey;
-                if (canFoxholeSocketConnectionOpenWalls(assetMetadata.codeName,
-                    typeof neighborAsset === 'string' ? assetMetadataById[neighborAsset]?.codeName ?? neighborAsset : neighborConnector)) {
-                    occupiedKeys.add(`${entity.entityId}:${attachment.localSocketName ?? attachment.socketName}`);
-                }
+                const neighborKey = typeof neighborAsset === 'string' ? neighborAsset : neighborConnector;
+                const target = typeof neighborKey === 'string' ? assetMetadataById[neighborKey.toLowerCase()] : undefined;
+                if (!canFoxholeSocketConnectionOpenWalls(assetMetadata.codeName, target?.codeName ?? neighborKey)) continue;
+                // Trenches clear the berm but keep the fort wall for its door modification.
+                const trenchJoin = assetMetadata.isBunker && assetMetadata.bunker?.profileType !== 'Trench'
+                    && (target?.bunker?.profileType === 'Trench' || (typeof neighborKey === 'string' && isTrenchConnector(neighborKey)));
+                const keys = trenchJoin ? trenches : occupiedKeys;
+                keys.add(`${entity.entityId}:${attachment.localSocketName ?? attachment.socketName}`);
             }
         }
     }
-    return resolveFoxholeOccupiedSocketTags(assetMetadata.buildSockets, occupiedKeys, entity.entityId, assetMetadata.codeName);
+    const tags = () => resolveFoxholeOccupiedSocketTags(assetMetadata.buildSockets, occupiedKeys, entity.entityId, assetMetadata.codeName);
+    const occupiedTags = tags();
+    for (const key of trenches) occupiedKeys.add(key);
+    return { occupiedTags, dirtTags: trenches.size ? tags() : occupiedTags };
 }
