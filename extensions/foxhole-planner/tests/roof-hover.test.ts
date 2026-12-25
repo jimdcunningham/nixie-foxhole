@@ -11,6 +11,31 @@ const entity = (assetId: string): NixieComponentEntitySnapshotV1 => ({ entityId:
         data: { catalogId: 'foxhole.structures', assetId } },
 ] });
 
+test('the fortress basement stays below surrounding bunkers while the hatch stays above them', () => {
+    const layers = (assetId: string, hideRoofs = false) => {
+        const subject = entity(assetId);
+        const plan = renderFoxholeSceneV2Entity(subject, { contractVersion: 1, entities: [subject],
+            settings: { 'foxhole.structure.hideRoofs': hideRoofs } });
+        return new Map(plan.root.children.map(node => [node.id, node.laneOrder]));
+    };
+    const bunker = layers('fortt3');
+    const floor = bunker.get('structure-layer-floor')!;
+    const roof = bunker.get('structure-layer-roof')!;
+    for (const hideRoofs of [false, true]) {
+        const fortress = layers('fortgarrisonstation', hideRoofs);
+        for (const name of ['basementmesh', 'basementmetal', 'groundfloormetal']) {
+            assert.ok(fortress.get('structure-layer-' + name)! < floor, name);
+        }
+        const stairs = fortress.get('structure-layer-groundstaircasemesh')!;
+        assert.ok(stairs > floor && stairs < roof);
+        for (const name of ['roofmesh', 'roofleft', 'roofright']) {
+            const id = 'structure-layer-' + name;
+            if (hideRoofs) assert.ok(!fortress.has(id), name);
+            else assert.ok(fortress.get(id)! > roof, name);
+        }
+    }
+});
+
 test('observation bunker flags hide together with their roofs in planar and model views', () => {
     for (const id of ['observationbunkert1', 'observationbunkert2', 'observationbunkert3']) {
         const asset = assets[id]!;

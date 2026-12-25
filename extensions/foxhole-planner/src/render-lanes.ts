@@ -42,6 +42,11 @@ export function resolveFoxholeTrenchShellLane(
 }
 
 export const FOXHOLE_STRUCTURE_RENDER_LANES = {
+    basement: {
+        laneId: 'foxhole:structure:basement',
+        laneOrder: -2,
+        label: 'Underground structure interiors beneath bunker floors',
+    },
     bunkerDirt: {
         laneId: 'foxhole:structure:bunker-dirt',
         laneOrder: -1,
@@ -221,7 +226,19 @@ export function resolveFoxholeAssetHeightLane(assetId: string | null | undefined
     return undefined;
 }
 
-export function resolveFoxholeAssetComponentLane(assetId: string | null | undefined, fallback: FoxholeBoardRenderLaneDefinition): FoxholeBoardRenderLaneDefinition {
+export function resolveFoxholeAssetComponentLane(assetId: string | null | undefined, fallback: FoxholeBoardRenderLaneDefinition, nodeId?: string): FoxholeBoardRenderLaneDefinition {
+    // The fortress spans nine cells below ground. Only its hatch and ladders
+    // should inherit the elevated asset lane above the surrounding bunkers.
+    if (assetId === 'fortgarrisonstation') {
+        switch (nodeId) {
+            case 'structure-layer-basementmesh':
+            case 'structure-layer-basementmetal':
+            case 'structure-layer-groundfloormetal':
+                return FOXHOLE_STRUCTURE_RENDER_LANES.basement;
+            case 'structure-layer-groundstaircasemesh':
+                return FOXHOLE_STRUCTURE_RENDER_LANES.floorDetail;
+        }
+    }
     const shell = resolveFoxholeTrenchShellLane(assetId, fallback);
     if (shell !== fallback) return shell;
     if (fallback === FOXHOLE_STRUCTURE_RENDER_LANES.hitboxDebug || fallback === FOXHOLE_STRUCTURE_RENDER_LANES.spotlight) {
@@ -329,6 +346,7 @@ export const FOXHOLE_MODIFICATION_VARIANT_RENDER_PRIORITY_DEFAULT = 20;
  * - lane 180: bunker spotlight meshes; lane 200: range overlays
  */
 export const FOXHOLE_BOARD_RENDER_LANE_STACK = [
+    FOXHOLE_STRUCTURE_RENDER_LANES.basement,
     FOXHOLE_STRUCTURE_RENDER_LANES.bunkerDirt,
     NIXIE_DEFAULT_RENDER_LANE,
     FOXHOLE_STRUCTURE_RENDER_LANES.floor,
