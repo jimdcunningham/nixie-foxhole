@@ -8,10 +8,32 @@ import {createHash} from 'node:crypto';
 import {brotliCompressSync, brotliDecompressSync} from 'node:zlib';
 import {buildAssetPublicationInventory} from './asset-publication-inventory.mjs';
 import {prepareAssetPublication, readPublicationPlan, hash} from './asset-pack-publication.mjs';
-import {publishAssetPublication} from './asset-pack-publisher.mjs';
+import {publishAssetPublication, publicationReporter} from './asset-pack-publisher.mjs';
 import {createAssetPublicationS3} from './asset-pack-s3.mjs';
 
 const target = {endpoint: 'https://example.r2.cloudflarestorage.com', publicBaseUrl: 'https://assets.example.org/', bucket: 'test-assets', prefix: 'foxwatch-test'};
+test('compact progress preserves phase transitions, heartbeats and final totals', () => {
+    let time = 100;
+    const events = [];
+    const report = publicationReporter({now: () => time, log: line => {
+        assert.ok(line.startsWith('asset-publication: '));
+        events.push(JSON.parse(line.slice(19)));
+    }});
+    report({phase: 'testing', planSha256: 'abc'});
+    for (let completed = 1; completed <= 28019; completed++) {
+        report({phase: 'assets', completed, total: 28019});
+    }
+    assert.equal(events.length, 8);
+    assert.equal(events.at(-1).completed, 28019);
+    report({objects: 1, path: 'a'});
+    time += 15000;
+    report({objects: 2, path: 'b'});
+    report({phase: 'prepared'});
+    assert.equal(events.at(-2).phaseMs, 15000);
+    assert.equal(events.at(-1).elapsedMs, 15000);
+    assert.equal(events.at(-1).phaseMs, 0);
+});
+
 async function fixture(t) {
     const parent = await fs.mkdtemp(path.join(os.tmpdir(), 'foxwatch-publish-')), root = path.join(parent, 'assets');
     t.after(() => fs.rm(parent, {recursive: true, force: true})); await fs.mkdir(root);

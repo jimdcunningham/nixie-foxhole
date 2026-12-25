@@ -48,6 +48,7 @@ export async function inspectAssetPublication({planPath, transport, concurrency 
 export async function publishAssetPublication({planPath, expectedPlanSha256, transport, concurrency = 8, readConcurrency = concurrency, signal = new AbortController().signal, onProgress = () => {}}) {
     if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 16) throw new Error('Concurrency must be between 1 and 16');
     if (!Number.isInteger(readConcurrency) || readConcurrency < 1 || readConcurrency > 40) throw Error('Invalid receipt concurrency');
+    onProgress({phase: 'checking-payloads'});
     const {directory, plan, receipts} = await readPublicationPlan(planPath);
     if (expectedPlanSha256 !== undefined && expectedPlanSha256 !== plan.planSha256) throw Error('Publication plan changed before upload');
     const releaseObject = plan.objects.find(row => row.phase === 'release');
@@ -60,6 +61,7 @@ export async function publishAssetPublication({planPath, expectedPlanSha256, tra
     for (const phase of ['assets', 'indexes', 'release']) {
         // Keep high fan-out confined to metadata requests. Never infer a
         // match from LIST: content encoding, cache policy and hashes need HEAD.
+        onProgress({phase, ...stats});
         const rows = plan.objects.filter(row => row.phase === phase);
         let cursor = 0, failure;
         const missing = [];
@@ -114,6 +116,7 @@ export async function publishAssetPublication({planPath, expectedPlanSha256, tra
             if (!object || object.phase !== 'indexes' || object.decodedSha256 !== catalog.sha256 || object.decodedBytes !== catalog.byteLength) throw Error('Completion catalog differs from publication plan');
             channelDocument = {schemaVersion: 1, pin: {schemaVersion: 1, baseUrl: plan.target.publicBaseUrl, catalog, completion: plan.release}};
         }
+        onProgress({phase: 'promoting', planSha256: plan.planSha256});
         const channelBody = Buffer.from(JSON.stringify(channelDocument));
         const channelSha256 = createHash('sha256').update(channelBody).digest('hex');
         const channel = {key: plan.target.prefix + '/channels/stable.json', sha256: channelSha256, bytes: channelBody.length,
@@ -147,12 +150,30 @@ export async function readPublicationConfig(file, repoRoot) {
     return {readConcurrency: 40, ...config, assetsRoot: path.resolve(repoRoot, config.assetsRoot), outputRoot: path.resolve(repoRoot, config.outputRoot),
         ktxEncoder: config.ktxEncoder && path.resolve(repoRoot, config.ktxEncoder)};
 }
+// Preserve the Desktop monitor's JSON events without streaming a line per object.
+export function publicationReporter({verbose = false, log = console.log, now = Date.now} = {}) {
+    const start = now();
+    let phase, last, phaseStart, count;
+    return event => {
+        const time = now(), next = event.phase ?? 'prepare';
+        const position = event.completed ?? event.objects;
+        if (next !== phase) {
+            phase = next;
+            phaseStart = time;
+        } else if (!verbose && position !== undefined && position !== event.total
+            && position - count < 5000 && time - last < 15000) return;
+        last = time;
+        count = position ?? 0;
+        log('asset-publication: ' + JSON.stringify({...event, phase, elapsedMs: time - start, phaseMs: time - phaseStart}));
+    };
+}
+
 export async function runAssetPublicationCommand(command, args, repoRoot = process.cwd()) {
-    const {values} = parseArgs({args, options: {config: {type: 'string'}, plan: {type: 'string'}, output: {type: 'string'}, upload: {type: 'boolean'}, verify: {type: 'boolean'}, help: {type: 'boolean'}}});
-    if (values.help) {console.log('FoxWatch assets-prepare|assets-publish --config <config.json> [--plan <plan.json>] [--verify] [--upload]. Publishing is a dry run unless --upload is passed.'); return;}
+    const {values} = parseArgs({args, options: {config: {type: 'string'}, plan: {type: 'string'}, output: {type: 'string'}, upload: {type: 'boolean'}, verify: {type: 'boolean'}, verbose: {type: 'boolean'}, help: {type: 'boolean'}}});
+    if (values.help) {console.log('FoxWatch assets-prepare|assets-publish --config <config.json> [--plan <plan.json>] [--verify] [--upload] [--verbose]. Publishing is a dry run unless --upload is passed.'); return;}
     const configPath = path.resolve(repoRoot, values.config ?? 'tools/foxwatch/local/asset-publication.json');
     const config = await readPublicationConfig(configPath, repoRoot);
-    const onProgress = progress => console.log('asset-publication: ' + JSON.stringify(progress));
+    const onProgress = publicationReporter({verbose: values.verbose});
     if (command === 'assets-prepare') {
         if (values.upload || values.plan || values.verify) throw new Error('Prepare does not upload or consume a prepared plan');
         const output = path.resolve(repoRoot, values.output ?? path.join(config.outputRoot, 'catalog-' + randomUUID()));
@@ -188,6 +209,7 @@ export async function runAssetPublicationCommand(command, args, repoRoot = proce
     const planPath = path.resolve(repoRoot, values.plan ?? JSON.parse(await fs.readFile(path.join(config.outputRoot, 'latest-plan.json'), 'utf8')).planPath);
     // Upload validates every payload immediately before writing. Bind that pass
     // to the exact target and plan selected here, without reading all bytes twice.
+    onProgress({phase: 'reading-plan'});
     const {plan, directory} = await (values.upload ? readPublicationMetadata : readPublicationPlan)(planPath);
     if (JSON.stringify(validateTarget(config.target)) !== JSON.stringify(plan.target)) throw new Error('Config target differs from prepared plan; prepare a new publication');
     if ((values.verify || values.upload) && plan.target.prefix === 'foxhole-planner') {
