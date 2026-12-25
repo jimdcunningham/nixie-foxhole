@@ -4,7 +4,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {brotliDecompressSync} from 'node:zlib';
 import {parseArgs} from 'node:util';
 import {fileURLToPath} from 'node:url';
-import {readPublicationPlan, validateTarget} from './asset-pack-publication.mjs';
+import {readPublicationMetadata, readPublicationPlan, validateTarget} from './asset-pack-publication.mjs';
 
 const matches = (remote, row) => remote && ['sha256', 'bytes', 'mediaType', 'contentEncoding', 'cacheControl', 'decodedSha256', 'decodedBytes']
     .every(key => remote[key] === row[key]);
@@ -45,9 +45,10 @@ export async function inspectAssetPublication({planPath, transport, concurrency 
 }
 
 /** All payloads verify before network writes. Each phase finishes before the next starts. */
-export async function publishAssetPublication({planPath, transport, concurrency = 8, signal = new AbortController().signal, onProgress = () => {}}) {
+export async function publishAssetPublication({planPath, expectedPlanSha256, transport, concurrency = 8, signal = new AbortController().signal, onProgress = () => {}}) {
     if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 16) throw new Error('Concurrency must be between 1 and 16');
     const {directory, plan, receipts} = await readPublicationPlan(planPath);
+    if (expectedPlanSha256 !== undefined && expectedPlanSha256 !== plan.planSha256) throw Error('Publication plan changed before upload');
     const releaseObject = plan.objects.find(row => row.phase === 'release');
     const releaseBytes = await fs.readFile(path.join(directory, releaseObject.file));
     const releaseDocument = JSON.parse((releaseObject.contentEncoding === 'br' ? brotliDecompressSync(releaseBytes, {maxOutputLength: 8 * 1024 ** 2}) : releaseBytes).toString('utf8'));
@@ -155,7 +156,9 @@ export async function runAssetPublicationCommand(command, args, repoRoot = proce
     }
     if (command !== 'assets-publish') throw new Error('Unknown asset publication command');
     const planPath = path.resolve(repoRoot, values.plan ?? JSON.parse(await fs.readFile(path.join(config.outputRoot, 'latest-plan.json'), 'utf8')).planPath);
-    const {plan} = await readPublicationPlan(planPath);
+    // Upload validates every payload immediately before writing. Bind that pass
+    // to the exact target and plan selected here, without reading all bytes twice.
+    const {plan} = await (values.upload ? readPublicationMetadata : readPublicationPlan)(planPath);
     if (JSON.stringify(validateTarget(config.target)) !== JSON.stringify(plan.target)) throw new Error('Config target differs from prepared plan; prepare a new publication');
     if (!values.upload) {onProgress({phase: 'dry-run', planPath, ...plan.summary, target: plan.target, release: plan.release}); return {plan};}
     if (config.credentialEnvFile) process.loadEnvFile(path.resolve(repoRoot, config.credentialEnvFile));
@@ -165,7 +168,7 @@ export async function runAssetPublicationCommand(command, args, repoRoot = proce
     const stop = () => controller.abort(new Error('Asset publication stopped; rerun the same plan to resume'));
     process.once('SIGINT', stop); process.once('SIGTERM', stop);
     try {
-        const receipt = await publishAssetPublication({planPath, transport, concurrency: config.concurrency ?? 8, signal: controller.signal, onProgress});
+        const receipt = await publishAssetPublication({planPath, expectedPlanSha256: plan.planSha256, transport, concurrency: config.concurrency ?? 8, signal: controller.signal, onProgress});
         onProgress({phase: 'published', ...receipt}); return receipt;
     } finally {transport.close(); process.off('SIGINT', stop); process.off('SIGTERM', stop);}
 }

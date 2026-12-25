@@ -93,6 +93,8 @@ test('rejects invalid inventories, unsafe output, changed input and corrupted pr
 
 test('uploads objects before indexes and release, reuses matching remote bytes, and retains old release pins', async t => {
     const f = await fixture(t), prepared = await f.prepare('publish'), planPath = path.join(prepared.directory, 'plan.json'), transport = fakeTransport();
+    await assert.rejects(publishAssetPublication({planPath, transport, expectedPlanSha256: '0'.repeat(64)}), /plan changed/);
+    assert.equal(transport.puts.length, 0);
     const first = await publishAssetPublication({planPath, transport, concurrency: 2}); assert.equal(first.stats.uploaded, prepared.plan.objects.length);
     assert.equal(transport.puts.at(-1), prepared.plan.objects.find(row => row.phase === 'release').key);
     const phases = transport.puts.map(key => prepared.plan.objects.find(row => row.key === key).phase);
