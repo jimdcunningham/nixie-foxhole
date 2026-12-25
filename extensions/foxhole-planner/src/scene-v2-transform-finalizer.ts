@@ -989,7 +989,7 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
             finalizedTransform = pose.transform;
         } else {
             let endpointProjection = projection;
-            if (placingFirstEnd && (power || readRailPathSocket(best.target.socket.name) || readFixedRailEndpoint(best.target.entityId))) {
+            if (placingFirstEnd && (power || pipeline || readRailPathSocket(best.target.socket.name) || readFixedRailEndpoint(best.target.entityId))) {
                 // Keep the free preview end at the socket's height as the pointer crosses uneven model surfaces.
                 const snap = socketSnapPose(request, moved, moving, best.target, false, true);
                 if (snap) {

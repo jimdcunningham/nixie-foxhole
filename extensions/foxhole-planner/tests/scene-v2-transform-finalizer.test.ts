@@ -1421,6 +1421,26 @@ test('placing the first pipe endpoint points the draft straight out of the snapp
     assert.ok(Math.abs(Number(geometry.endY) - Number(geometry.startY) - 48) < 1e-8);
 });
 
+test('a pipeline snapped to a pipe starts at the socket height even when the pointer hits the flange', () => {
+    const target = withFoxholeSceneV2TransformProposal(pipe('target', 0), {}, 12);
+    const transform = { x: 300, y: 0, rotation: 0, scaleX: 1, scaleY: 1 };
+    for (const phase of ['preview', 'commit'] as const) {
+        for (const z of [0, 12, 61]) {
+            const draft = withFoxholeSceneV2TransformProposal(pipe('draft', 0), transform, z);
+            const result = finalizeFoxholeSceneV2Transform({
+                contractVersion: 1, entityId: draft.entityId, interaction: 'placement', transform, groundElevation: z,
+                geometryGesture: { phase, handleId: 'start', snappingEnabled: true,
+                    worldPoint: { x: 300, y: 0, z }, hoveredEntityIds: [target.entityId] },
+                context: { contractVersion: 1, entities: [draft, target] },
+            });
+            const patch = result.transaction?.operations.find(op => op.entityId === draft.entityId);
+            assert.ok(patch?.op === 'patch');
+            assert.equal(patch.set?.startAttachmentSocketName, 'FrontSocket');
+            assert.equal(result.transform.elevation ?? z, 12);
+        }
+    }
+});
+
 test('a pipe endpoint uses the shared zoom-scaled capture and release ranges', () => {
     const moving = pipe('pipe', 0);
     const facility = structure('facility', 100);
