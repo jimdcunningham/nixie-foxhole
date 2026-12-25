@@ -291,6 +291,7 @@ function layerMatchesOccupiedSocketTags(
 // These authored components sit above the interior, but their source names
 // do not carry the usual Roof tag. Keep the aliases scoped to each asset.
 const additionalRoofLayerIdsByStructure: Readonly<Record<string, readonly string[]>> = {
+    fortgarrisonstation: ['roofmesh', 'roofleft', 'roofright'],
     fortlargeradar: ['roofmesh', 'skeletalmesh', 'flag', 'flag2'],
     intelcenter: ['roofbasemesh', 'roofmesh', 'skeletalmesh', 'flag', 'flag2'],
     lrartillery: ['roofmesh', 'skeletalmesh', 'flag', 'flag2'],
@@ -538,6 +539,13 @@ export function shouldShowFoxholeStructureRenderLayer(
         return false;
     }
 
+    // The fortress side tags also label the roof panels above the ladders.
+    // Only the ladders disappear when a bunker connects on that side.
+    if (normalizeSocketTag(options?.structureCodeName) === 'fortgarrisonstation') {
+        const id = normalizeSocketTag(layer.id);
+        if (id === 'roofleftdamaged' || id === 'roofrightdamaged') return false;
+        if (id === 'roofleft' || id === 'roofright') return true;
+    }
     const componentTags = resolveLayerSocketVisibilityTags(layer, options?.structureCodeName);
     if (componentTags.length === 0) {
         return true;

@@ -466,3 +466,99 @@ test('a trench leaves the bunker wall intact until a door replaces it', () => {
         }
     }
 });
+
+test('a rotated fortress keeps both roof panels and tolerates rounded seams but still rejects overlaps', () => {
+    const angle = Math.PI / 4;
+    const at = (x: number, y: number) => entity(x + ',' + y, x || y ? 'fortt3' : 'fortgarrisonstation',
+        +(100000 + 160 * (x * Math.cos(angle) - y * Math.sin(angle))).toFixed(3),
+        +(-50000 + 160 * (x * Math.sin(angle) + y * Math.cos(angle))).toFixed(3), angle);
+    const entities = [-1, 0, 1].flatMap(y => [-1, 0, 1].map(x => at(x, y)));
+    const center = entities[4]!;
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    assert.deepEqual(collectFoxholeInvalidPlacements(entities, assets), new Set());
+    attach(center, entities[1]!, 'LeftFortSocket', 'RightFortSocket');
+    const hidden = (hideRoofs: boolean) => renderFoxholeSceneV2Entity(center, { contractVersion: 1, entities,
+        settings: { 'foxhole.structure.hideRoofs': hideRoofs } }).spatial?.hiddenModelNodes ?? [];
+    const normal = hidden(false);
+    assert.ok(normal.includes('structure-layer-ladderleft'));
+    assert.ok(normal.includes('structure-layer-roofleftdamaged'));
+    for (const name of ['roofleft', 'roofright', 'roofmesh']) {
+        assert.ok(!normal.includes('structure-layer-' + name));
+        assert.ok(hidden(true).includes('structure-layer-' + name));
+    }
+    assert.ok(collectFoxholeInvalidPlacements([center, at(0.99, 0)], assets).has(center.entityId));
+});
+
+test('dragging a linked fortress into its neighbor invalidates both before the links are finalized', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const center = entity('center', 'fortgarrisonstation');
+    const right = entity('right', 'fortt3', 160);
+    attach(right, center, 'BackFortSocket', 'FrontFortSocket');
+    const ring = [-1, 0, 1].flatMap(y => [-1, 0, 1].flatMap(x =>
+        (x || y) && !(x === 1 && !y) ? [entity(x + ',' + y, 'fortt3', x * 160, y * 160)] : []));
+    const invalid = () => collectFoxholeInvalidPlacements([center, right, ...ring], assets);
+    const pose = center.components.find(component => component.componentId === 'transform')!.data;
+    assert.deepEqual(invalid(), new Set());
+    for (const x of [1, 50, 160]) {
+        pose.x = x;
+        assert.deepEqual(invalid(), new Set(['center', 'right']));
+    }
+    pose.x = 0;
+    assert.deepEqual(invalid(), new Set());
+    const trench = entity('trench', 'trencht3', 240);
+    attach(trench, center, 'TrenchCommon:BackSocket', 'FrontFortSocket');
+    assert.deepEqual(collectFoxholeInvalidPlacements([center, trench], assets), new Set(['center']));
+});
+
+test('3x3 support follows every live neighbor pose for the foundation and its entire conversion family', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const foundation = assets.get('fortempt3')!;
+    for (const key of [foundation.codeName, ...foundation.conversionStructureIds!]) {
+        const center = entity('center', key.toLowerCase());
+        const ring = [-1, 0, 1].flatMap(y => [-1, 0, 1].flatMap(x =>
+            x || y ? [entity(x + ',' + y, 'fortt3', x * 160, y * 160)] : []));
+        const invalid = () => collectFoxholeInvalidPlacements([center, ...ring], assets);
+        assert.deepEqual(collectFoxholeInvalidPlacements([center], assets), new Set(['center']), key);
+        for (const piece of ring) {
+            const pose = piece.components.find(c => c.componentId === 'transform')!.data;
+            const before = { ...pose };
+            pose.x = Number(pose.x) * 1.25;
+            pose.y = Number(pose.y) * 1.25;
+            assert.deepEqual(invalid(), new Set(['center']), key + ' missing ' + piece.entityId);
+            Object.assign(pose, before);
+            assert.deepEqual(invalid(), new Set(), key + ' restored ' + piece.entityId);
+        }
+    }
+});
+
+test('3x3 support checks concrete rooms, modifications, height and the orientation of corners', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const center = entity('center', 'lrartillery');
+    const ring = [-1, 0, 1].flatMap(y => [-1, 0, 1].flatMap(x =>
+        x || y ? [entity(x + ',' + y, 'fortt3', x * 160, y * 160)] : []));
+    const valid = () => !collectFoxholeInvalidPlacements([center, ...ring], assets).has('center');
+    for (const id of ['fortt2', 'rifleait3', 'fortcornert3', 'trencht3', 'fortbuildsite']) {
+        ring[4] = entity('east', id, 160, 0);
+        assert.equal(valid(), false, id);
+    }
+    for (const id of ['engineroomt3', 'medicalroomt3', 'ammoroomt3', 'fortartillerysheltert3', 'fortflamet3', 'fortt3']) {
+        ring[4] = entity('east', id, 160, 0);
+        assert.equal(valid(), true, id);
+    }
+    const east = ring[4]!;
+    east.components.push(elevation(80));
+    assert.equal(valid(), false);
+    east.components.pop();
+    const mod = { slotId: 'BackInfraModSlot', variantId: 'bunkbed' };
+    east.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'modification', definitionAvailable: true,
+        version: 1, data: { selections: [mod] } });
+    assert.equal(valid(), true);
+    mod.slotId = 'BackDefenseModSlot';
+    mod.variantId = 'sandbags';
+    assert.equal(valid(), false);
+    east.components.pop();
+    ring[7] = entity('corner', 'fortcornert3', 160, 160);
+    assert.equal(valid(), true);
+    ring[7] = entity('corner', 'fortcornert3', 160, 160, Math.PI);
+    assert.equal(valid(), false);
+});

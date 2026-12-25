@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseNixieExtensionRenderPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { NixieComponentEntitySnapshotV1 } from '@nixiejs/extension-sdk/scene-v2';
+import { collectFoxholeInvalidPlacements } from '../src/structure-placement.ts';
 import assets from '#foxhole-scene-v2-assets';
 import { finalizeFoxholeSceneV2Transform } from '../src/scene-v2-transform-finalizer.ts';
 import { isFoxholePowerSocketConnectionAvailable } from '../src/power-socket-capacity.ts';
@@ -1061,6 +1062,41 @@ test('a foundation connects every aligned neighbor and clears every reciprocal l
         assert.deepEqual(operation.set!.attachments, []);
     }
 });
+
+// Follow FoxWatch's conversion list so new large structures inherit the same checks.
+const foundation = assets.fortempt3!;
+for (const codeName of [foundation.codeName, ...foundation.conversionStructureIds!]) {
+    const assetId = codeName.toLowerCase();
+    test(`${codeName} clears both sides of every seam and marks only overlapping bunker tiles on drag`, () => {
+        const scene = [-1, 0, 1].flatMap(y => [-1, 0, 1].map(x => {
+            const item = structure(x + ',' + y, x * 160);
+            item.components[0]!.data.y = y * 160;
+            item.components[1]!.data.assetId = x || y ? 'fortt3' : assetId;
+            return item;
+        }));
+        const center = scene[4]!;
+        const neighbors = [scene[1]!, scene[3]!, scene[5]!, scene[7]!];
+        const directions = ['Left', 'Back', 'Front', 'Right'];
+        center.components[2]!.data.attachments = neighbors.map((neighbor, i) => {
+            const localSocketName = directions[i] + 'FortSocket';
+            const targetSocketName = directions[3 - i] + 'FortSocket';
+            neighbor.components[2]!.data.attachments = [{ localSocketName: targetSocketName, targetEntityId: center.entityId, targetSocketName: localSocketName }];
+            return { localSocketName, targetEntityId: neighbor.entityId, targetSocketName };
+        });
+        const catalog = new Map(Object.entries(assets));
+        assert.equal(collectFoxholeInvalidPlacements(scene, catalog).size, 0);
+        const transform = { x: 60, y: 60, rotation: 0, scaleX: 1, scaleY: 1 };
+        const moved = scene.map(item => item === center ? withFoxholeSceneV2TransformProposal(item, transform) : item);
+        assert.deepEqual(collectFoxholeInvalidPlacements(moved, catalog), new Set(['0,0', '0,1', '1,0', '1,1']));
+        for (const snappingEnabled of [true, false]) {
+            const result = finalizeFoxholeSceneV2Transform({ contractVersion: 1, entityId: center.entityId,
+                interaction: 'planar-translation', snappingEnabled, transform, context: { contractVersion: 1, entities: moved } });
+            const cleared = result.transaction?.operations.filter(op => op.componentId === 'socket-attachments'
+                && op.op === 'patch' && Array.isArray(op.set?.attachments) && !op.set.attachments.length);
+            assert.deepEqual(new Set(cleared?.map(op => op.entityId)), new Set([center, ...neighbors].map(item => item.entityId)));
+        }
+    });
+}
 
 test('detaches reciprocal attachments when a structure is moved out of range', () => {
     const moving = structure('moving', 0);
