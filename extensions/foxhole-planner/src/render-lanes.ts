@@ -226,7 +226,13 @@ export function resolveFoxholeAssetHeightLane(assetId: string | null | undefined
     return undefined;
 }
 
-export function resolveFoxholeAssetComponentLane(assetId: string | null | undefined, fallback: FoxholeBoardRenderLaneDefinition, nodeId?: string): FoxholeBoardRenderLaneDefinition {
+export function resolveFoxholeAssetComponentLane(
+    assetId: string | null | undefined,
+    fallback: FoxholeBoardRenderLaneDefinition,
+    nodeId?: string,
+    isBunker = false,
+): FoxholeBoardRenderLaneDefinition {
+    if (isBunker && nodeId === 'structure-layer-floormesh') return FOXHOLE_STRUCTURE_RENDER_LANES.floor;
     // The fortress spans nine cells below ground. Only its hatch and ladders
     // should inherit the elevated asset lane above the surrounding bunkers.
     if (assetId === 'fortgarrisonstation') {

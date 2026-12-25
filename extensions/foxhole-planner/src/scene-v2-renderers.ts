@@ -447,7 +447,7 @@ function renderFoxholeSceneV2Asset(
     const bodyLayers = layerNodes.map(node => {
         const componentLane = Object.values(FOXHOLE_STRUCTURE_RENDER_LANES).find(lane => lane.laneId === node.laneId)
             ?? { laneId: node.laneId ?? 'default', laneOrder: node.laneOrder ?? 0, label: '' };
-        return { ...node, ...foxholeRenderLane(resolveFoxholeAssetComponentLane(assetId, componentLane, node.id)) };
+        return { ...node, ...foxholeRenderLane(resolveFoxholeAssetComponentLane(assetId, componentLane, node.id, assetMetadata.isBunker)) };
     });
     const railParts = operational && !replacement && settings['foxhole.structure.useStaticRender'] !== true
         ? renderFoxholePlanarRailParts(assetId, assetMetadata, railPose, settings['nixie.scene.planarModelMotion'] === true) : null;
