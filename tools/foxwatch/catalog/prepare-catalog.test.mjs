@@ -79,7 +79,8 @@ test('FoxWatch produces one catalog and shared content objects that resumes with
     const transport = {head: async key => stored.get(key), put: async row => {
         if (failCatalog && row.phase === 'indexes') throw Error('Interrupted');
         assert.equal(stored.has(row.key), false); stored.set(row.key, {...row});
-    }, putChannel: async row => {stored.set(row.key,{...row});}};
+    }, readEncoded: async key => stored.get(key).body,
+        putChannel: async row => {stored.set(row.key, {...row, body: await fs.readFile(row.sourceFile)});}};
     await assert.rejects(publishAssetPublication({planPath: prepared.planPath, transport}), /Interrupted/);
     assert.equal(stored.has(plan.objects.find(row => row.phase === 'release').key), false);
     failCatalog = false;

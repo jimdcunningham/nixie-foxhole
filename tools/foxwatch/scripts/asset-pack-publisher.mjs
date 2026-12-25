@@ -45,8 +45,9 @@ export async function inspectAssetPublication({planPath, transport, concurrency 
 }
 
 /** All payloads verify before network writes. Each phase finishes before the next starts. */
-export async function publishAssetPublication({planPath, expectedPlanSha256, transport, concurrency = 8, readConcurrency = concurrency, signal = new AbortController().signal, onProgress = () => {}}) {
+export async function publishAssetPublication({planPath, expectedPlanSha256, transport, stageOnly = false, promoteOnly = false, concurrency = 8, readConcurrency = concurrency, signal = new AbortController().signal, onProgress = () => {}}) {
     if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 16) throw new Error('Concurrency must be between 1 and 16');
+    if (stageOnly && promoteOnly) throw Error('Choose either staging or promotion');
     if (!Number.isInteger(readConcurrency) || readConcurrency < 1 || readConcurrency > 40) throw Error('Invalid receipt concurrency');
     onProgress({phase: 'checking-payloads'});
     const {directory, plan, receipts} = await readPublicationPlan(planPath);
@@ -71,6 +72,7 @@ export async function publishAssetPublication({planPath, expectedPlanSha256, tra
                 const row = rows[cursor++];
                 try {
                     const remote = await retry(() => transport.head(row.key, activeSignal), activeSignal);
+                    if (!remote && promoteOnly) throw Error('Cannot promote with a missing staged object: ' + row.key);
                     if (!remote) missing.push(row);
                     else {
                         if (!matches(remote, row)) throw new Error('Immutable object already exists with different bytes or headers: ' + row.key);
@@ -103,6 +105,12 @@ export async function publishAssetPublication({planPath, expectedPlanSha256, tra
         if (failure) throw failure;
         const rejected = results.find(result => result.status === 'rejected'); if (rejected) throw rejected.reason;
     }
+    if (stageOnly) {
+        const receipt = {schemaVersion: 1, status: 'staged', planSha256: plan.planSha256, target: plan.target,
+            release: plan.release, stats, completedAt: new Date().toISOString()};
+        await writeAtomic(path.join(directory, 'staging-receipt.json'), receipt);
+        return receipt;
+    }
     let channelUrl;
     const canonical = releaseDocument.schemaVersion === 1 && releaseDocument.format === 'foxwatch-product-catalog-release-v1';
     if (canonical || releaseDocument.schemaVersion === 1 && releaseDocument.format === 'foxwatch-asset-release-v1') {
@@ -125,7 +133,20 @@ export async function publishAssetPublication({planPath, expectedPlanSha256, tra
         const channelFile = path.join(directory, '.channel-' + randomUUID() + '.json');
         try {
             await fs.writeFile(channelFile, channelBody, {flag: 'wx'});
-            if (!matches(await retry(() => transport.head(channel.key, activeSignal), activeSignal), channel)) await retry(() => transport.putChannel({...channel, sourceFile: channelFile}, activeSignal), activeSignal);
+            const previous = await retry(() => transport.head(channel.key, activeSignal), activeSignal);
+            if (!matches(previous, channel)) {
+                if (previous) {
+                    // Keep the exact rollback pointer before attempting cutover.
+                    // A retry after a successful write must preserve this file.
+                    if (!(previous.bytes > 0 && previous.bytes <= 64 * 1024)) throw Error('Previous channel exceeds the pointer budget');
+                    const prior = await retry(() => transport.readEncoded(channel.key, activeSignal), activeSignal);
+                    if (prior.length !== previous.bytes || createHash('sha256').update(prior).digest('hex') !== previous.sha256) {
+                        throw Error('Previous channel differs from its receipt');
+                    }
+                    await writeAtomic(path.join(directory, 'previous-channel.json'), prior);
+                }
+                await retry(() => transport.putChannel({...channel, sourceFile: channelFile}, activeSignal), activeSignal);
+            }
             if (!matches(await retry(() => transport.head(channel.key, activeSignal), activeSignal), channel)) throw new Error('Published channel receipt does not match');
         } finally {await fs.unlink(channelFile).catch(error => {if (error.code !== 'ENOENT') throw error;});}
         channelUrl = new URL(channel.key, plan.target.publicBaseUrl).href;
@@ -137,7 +158,7 @@ export async function publishAssetPublication({planPath, expectedPlanSha256, tra
 }
 async function writeAtomic(file, value) {
     const temporary = `${file}.${randomUUID()}.tmp`;
-    await fs.writeFile(temporary, JSON.stringify(value, null, 2) + '\n', {flag: 'wx'});
+    await fs.writeFile(temporary, Buffer.isBuffer(value) ? value : JSON.stringify(value, null, 2) + '\n', {flag: 'wx'});
     await fs.rename(temporary, file);
 }
 export async function readPublicationConfig(file, repoRoot) {
@@ -169,8 +190,12 @@ export function publicationReporter({verbose = false, log = console.log, now = D
 }
 
 export async function runAssetPublicationCommand(command, args, repoRoot = process.cwd()) {
-    const {values} = parseArgs({args, options: {config: {type: 'string'}, plan: {type: 'string'}, output: {type: 'string'}, upload: {type: 'boolean'}, verify: {type: 'boolean'}, verbose: {type: 'boolean'}, help: {type: 'boolean'}}});
-    if (values.help) {console.log('FoxWatch assets-prepare|assets-publish --config <config.json> [--plan <plan.json>] [--verify] [--upload] [--verbose]. Publishing is a dry run unless --upload is passed.'); return;}
+    const {values} = parseArgs({args, options: {config: {type: 'string'}, plan: {type: 'string'}, output: {type: 'string'}, upload: {type: 'boolean'}, verify: {type: 'boolean'}, verbose: {type: 'boolean'}, 'stage-only': {type: 'boolean'}, 'promote-only': {type: 'boolean'}, help: {type: 'boolean'}}});
+    if (values.help) {console.log('FoxWatch assets-prepare|assets-publish --config <config.json> [--plan <plan.json>] [--verify] [--upload [--stage-only | --promote-only]] [--verbose]. Publishing is a dry run unless --upload is passed.'); return;}
+    const stageOnly = values['stage-only'], promoteOnly = values['promote-only'];
+    if ((stageOnly || promoteOnly) && (!values.upload || !values.plan || (stageOnly && promoteOnly))) {
+        throw Error('Staging or promotion requires --upload, an explicit --plan and exactly one mode');
+    }
     const configPath = path.resolve(repoRoot, values.config ?? 'tools/foxwatch/local/asset-publication.json');
     const config = await readPublicationConfig(configPath, repoRoot);
     const onProgress = publicationReporter({verbose: values.verbose});
@@ -226,8 +251,8 @@ export async function runAssetPublicationCommand(command, args, repoRoot = proce
     const stop = () => controller.abort(new Error('Asset publication stopped; rerun the same plan to resume'));
     process.once('SIGINT', stop); process.once('SIGTERM', stop);
     try {
-        const receipt = await publishAssetPublication({planPath, expectedPlanSha256: plan.planSha256, readConcurrency: config.readConcurrency, transport, concurrency: config.concurrency ?? 8, signal: controller.signal, onProgress});
-        onProgress({phase: 'published', ...receipt}); return receipt;
+        const receipt = await publishAssetPublication({planPath, expectedPlanSha256: plan.planSha256, stageOnly, promoteOnly, readConcurrency: config.readConcurrency, transport, concurrency: config.concurrency ?? 8, signal: controller.signal, onProgress});
+        onProgress({phase: stageOnly ? 'staged' : 'published', ...receipt}); return receipt;
     } finally {transport.close(); process.off('SIGINT', stop); process.off('SIGTERM', stop);}
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
