@@ -11,6 +11,51 @@ const entity = (assetId: string): NixieComponentEntitySnapshotV1 => ({ entityId:
         data: { catalogId: 'foxhole.structures', assetId } },
 ] });
 
+test('the fortress basement stays below surrounding bunkers while the hatch stays above them', () => {
+    const layers = (assetId: string, hideRoofs = false) => {
+        const subject = entity(assetId);
+        const plan = renderFoxholeSceneV2Entity(subject, { contractVersion: 1, entities: [subject],
+            settings: { 'foxhole.structure.hideRoofs': hideRoofs } });
+        return new Map(plan.root.children.map(node => [node.id, node.laneOrder]));
+    };
+    const bunker = layers('fortt3');
+    const floor = bunker.get('structure-layer-floor')!;
+    const roof = bunker.get('structure-layer-roof')!;
+    for (const hideRoofs of [false, true]) {
+        const fortress = layers('fortgarrisonstation', hideRoofs);
+        for (const name of ['basementmesh', 'basementmetal', 'groundfloormetal']) {
+            const id = 'structure-layer-' + name;
+            assert.ok(fortress.get(id)! < floor, name);
+            assert.ok(fortress.get(id + '-contact-shadow')! < floor, name + ' shadow');
+        }
+        assert.ok(fortress.get('structure-layer-groundstaircasemesh-contact-shadow')! > floor);
+        const stairs = fortress.get('structure-layer-groundstaircasemesh')!;
+        assert.ok(stairs > floor && stairs < roof);
+        for (const name of ['roofmesh', 'roofleft', 'roofright']) {
+            const id = 'structure-layer-' + name;
+            if (hideRoofs) assert.ok(!fortress.has(id), name);
+            else assert.ok(fortress.get(id)! > roof, name);
+        }
+    }
+});
+
+test('large bunker floors stay below neighboring roofs without lowering rooftop equipment', () => {
+    const layers = (id: string) => renderFoxholeSceneV2Entity(entity(id)).root.children;
+    const roof = layers('fortt3').find(node => node.id === 'structure-layer-roof')!.laneOrder!;
+    const foundation = assets.fortempt3!;
+    for (const code of [foundation.codeName, ...foundation.conversionStructureIds!]) {
+        const id = code.toLowerCase();
+        const asset = assets[id]!;
+        if (!asset.renderLayers.floormesh) continue;
+        const nodes = layers(id);
+        assert.ok(nodes.find(node => node.id === 'structure-layer-floormesh')!.laneOrder! < roof, id);
+        for (const name of ['roofmesh', 'roofbasemesh', 'skeletalmesh']) {
+            if (!asset.renderLayers[name]) continue;
+            assert.ok(nodes.find(node => node.id === 'structure-layer-' + name)!.laneOrder! > roof, id + ' ' + name);
+        }
+    }
+});
+
 test('observation bunker flags hide together with their roofs in planar and model views', () => {
     for (const id of ['observationbunkert1', 'observationbunkert2', 'observationbunkert3']) {
         const asset = assets[id]!;

@@ -72,12 +72,13 @@ retrieve the fixtures and resolve their model inputs through that catalog.
 
 ## Publication Order
 
-Only after approving remote publication, submit the prepared plan through the
-existing `assets-publish --plan <plan.json> --upload` command. It verifies the
-whole snapshot before writing, creates media first, then the catalog, then
-`release.json`. Identical objects are reused on retry; conflicting bytes/headers
-are rejected. The completion document does not use the private world's stable
-channel and does not change its publication pin.
+Run `assets-publish --plan <plan.json> --verify` to check all payloads and
+the Planner suite locally. For an approved publication, `--upload` rechecks
+the suite and payloads before writing media, the catalog and the completion
+document in order. Matching objects are reused. Conflicting receipts block
+promotion. The Planner inspection pointer is separate from the extension
+pin and the private world's channel. See [the publication guide](asset-publication.md#prepare-and-publish-a-pinned-release)
+for staged uploads and recovery.
 
 After completion verifies, adopt the generated catalog pin and publish a new
 extension package. R2 retains a copy of the exact catalog for public CI build

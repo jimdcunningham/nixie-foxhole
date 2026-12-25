@@ -4,6 +4,7 @@ import test from 'node:test';
 import { parseNixieExtensionRenderPlanV1, SPLINE_PATH_INVALID_TINT } from '@nixiejs/extension-sdk/scene-v2';
 import type { NixieComponentEntitySnapshotV1 as Entity, NixieExtensionRenderNodeV1 } from '@nixiejs/extension-sdk/scene-v2';
 import {
+    createFoxholePlacementSnapshotCache, prepareFoxholeFoundationSupportNeighbors,
     collectFoxholeRoadCrossings, collectFoxholeInvalidPlacements, foxholeRoadCrossingAttachments, foxholeCrossingSubject,
     foxholeTerrainSubject,
     FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
@@ -440,4 +441,316 @@ test('buried links leave the facing wall intact without closing the ordinary soc
         assert.ok(render().spatial?.hiddenModelNodes?.includes('structure-layer-frontwall'), id);
         assert.deepEqual(host, before);
     }
+});
+
+test('base cores open only the joined wall and retain its static frame', () => {
+    for (const tier of [1, 2, 3]) {
+        const id = 'fortbaset' + tier;
+        for (const side of ['Front', 'Back', 'Left']) {
+            for (const key of ['trencht', 'trenchintt', 'trenchconnectort', 'fortt']) {
+                const base = entity('core', id);
+                const other = entity('other', key + tier, 240);
+                const hidden = () => renderFoxholeSceneV2Entity(base, { contractVersion: 1, entities: [base, other], settings: {} })
+                    .spatial?.hiddenModelNodes ?? [];
+                const wall = 'structure-layer-side' + side.toLowerCase();
+                assert.ok(!hidden().includes(wall));
+                attach(base, other, side + (tier === 1 ? 'FortSocket' : 'Socket'), key === 'fortt' ? 'BackFortSocket' : 'BackSocket');
+                const joined = hidden();
+                assert.ok(joined.includes(wall), [id, side, key].join(' '));
+                assert.ok(!joined.includes(wall + 'static'));
+                assert.ok(!joined.includes(side === 'Front' ? 'structure-layer-sideback' : 'structure-layer-sidefront'));
+            }
+        }
+    }
+});
+
+test('base core walls stay closed for build sites and underground connectors', () => {
+    for (const id of ['trencht3', 'trenchconnectort3', 'trenchbuildsite', 'trenchconnectorbuildsite']) {
+        const core = entity('base', 'fortbaset3');
+        const other = entity('other', id, 240);
+        const spline = id === 'trenchconnectort3';
+        if (spline) other.components[0] = { ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector',
+            definitionAvailable: true, version: 1, data: { foxholeKey: id, blueprint: false } };
+        attach(core, other, 'FrontSocket', 'BackSocket');
+        const open = (buried = '0') => renderFoxholeSceneV2Entity(core, { contractVersion: 1, entities: [core, other],
+            settings: { 'nixie.scene.roadCrossingAttachments': buried } }).spatial?.hiddenModelNodes?.includes('structure-layer-sidefront') ?? false;
+        assert.equal(open(), !id.includes('buildsite'), id);
+        if (spline) {
+            assert.equal(open('1'), false);
+            other.components[0]!.data.blueprint = true;
+        } else {
+            other.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'appearance', definitionAvailable: true,
+                version: 1, data: { blueprint: true } });
+        }
+        other.revision++;
+        assert.equal(open(), false, id);
+    }
+});
+
+test('a trench leaves the bunker wall intact until a door replaces it', () => {
+    for (const tier of [1, 2, 3]) {
+        for (const [family, side] of [['fortt', 'Front'], ['fortcornert', 'Angle'], ['fortcornert', 'Left'], ['fortcornert', 'Back']] as const) {
+            const id = family + tier;
+            const profile = foxholeSceneV2Assets[id]!.model!.structuralProfile!;
+            const door = profile.modifications!.find(part => part.slotId === side + 'ModSlot' && part.variantId === 'door')!;
+            for (const key of ['trencht', 'trenchconnectort', 'trenchintt', 'fortt']) {
+                const fort = entity('fort', id);
+                const other = entity('other', key + tier, 240);
+                attach(fort, other, side + 'FortSocket', key === 'fortt' ? 'BackFortSocket' : 'BackSocket');
+                const hidden = () => renderFoxholeSceneV2Entity(fort, { contractVersion: 1, entities: [fort, other], settings: {} })
+                    .spatial?.hiddenModelNodes ?? [];
+                const wall = profile.layers[side.toLowerCase() + 'wall']![0]!;
+                assert.equal(hidden().includes(wall), key === 'fortt', key + tier);
+                if (key === 'fortt') continue;
+                if (side === 'Front' && profile.layers.dirtfront) assert.ok(hidden().includes(profile.layers.dirtfront[0]!));
+                assert.ok(hidden().includes(door.nodeNames[0]!));
+                fort.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'modification', version: 1,
+                    definitionAvailable: true, data: { selections: [{ slotId: door.slotId, variantId: door.variantId }] } });
+                fort.revision++;
+                assert.ok(hidden().includes(wall));
+                assert.ok(!hidden().includes(door.nodeNames[0]!));
+            }
+        }
+    }
+});
+
+test('host placement queries reuse geometry only for the same snapshot and asset generation', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const snapshot = [entity('a', 'fortt3'), entity('b', 'fortt3')];
+    const prepare = createFoxholePlacementSnapshotCache();
+    const scene = prepare(snapshot, assets);
+    prepareFoxholeFoundationSupportNeighbors(snapshot, assets, prepare)('a');
+    const invalid = (entities: Entity[]) => collectFoxholeInvalidPlacements(entities, assets, undefined, undefined, prepare);
+    assert.deepEqual(invalid(snapshot), new Set(['a', 'b']));
+    assert.equal(prepare(snapshot, assets), scene);
+    const moved = [snapshot[0]!, entity('b', 'fortt3', 320)];
+    assert.deepEqual(invalid(moved), new Set());
+    assert.notEqual(prepare(moved, assets), scene);
+    assert.notEqual(prepare(snapshot, new Map(assets)), scene);
+});
+
+test('a rotated fortress keeps both roof panels and tolerates rounded seams but still rejects overlaps', () => {
+    const angle = Math.PI / 4;
+    const at = (x: number, y: number) => entity(x + ',' + y, x || y ? 'fortt3' : 'fortgarrisonstation',
+        +(100000 + 160 * (x * Math.cos(angle) - y * Math.sin(angle))).toFixed(3),
+        +(-50000 + 160 * (x * Math.sin(angle) + y * Math.cos(angle))).toFixed(3), angle);
+    const entities = [-1, 0, 1].flatMap(y => [-1, 0, 1].map(x => at(x, y)));
+    const center = entities[4]!;
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    assert.deepEqual(collectFoxholeInvalidPlacements(entities, assets), new Set());
+    attach(center, entities[1]!, 'LeftFortSocket', 'RightFortSocket');
+    const hidden = (hideRoofs: boolean) => renderFoxholeSceneV2Entity(center, { contractVersion: 1, entities,
+        settings: { 'foxhole.structure.hideRoofs': hideRoofs } }).spatial?.hiddenModelNodes ?? [];
+    const normal = hidden(false);
+    assert.ok(normal.includes('structure-layer-ladderleft'));
+    assert.ok(normal.includes('structure-layer-roofleftdamaged'));
+    for (const name of ['roofleft', 'roofright', 'roofmesh']) {
+        assert.ok(!normal.includes('structure-layer-' + name));
+        assert.ok(hidden(true).includes('structure-layer-' + name));
+    }
+    assert.ok(collectFoxholeInvalidPlacements([center, at(0.99, 0)], assets).has(center.entityId));
+});
+
+test('dragging a linked fortress into its neighbor invalidates both before the links are finalized', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const center = entity('center', 'fortgarrisonstation');
+    const right = entity('right', 'fortt3', 160);
+    attach(right, center, 'BackFortSocket', 'FrontFortSocket');
+    const ring = [-1, 0, 1].flatMap(y => [-1, 0, 1].flatMap(x =>
+        (x || y) && !(x === 1 && !y) ? [entity(x + ',' + y, 'fortt3', x * 160, y * 160)] : []));
+    const invalid = () => collectFoxholeInvalidPlacements([center, right, ...ring], assets);
+    const pose = center.components.find(component => component.componentId === 'transform')!.data;
+    assert.deepEqual(invalid(), new Set());
+    for (const x of [1, 50, 160]) {
+        pose.x = x;
+        assert.deepEqual(invalid(), new Set(['center', 'right']));
+    }
+    pose.x = 0;
+    assert.deepEqual(invalid(), new Set());
+    const trench = entity('trench', 'trencht3', 240);
+    attach(trench, center, 'TrenchCommon:BackSocket', 'FrontFortSocket');
+    assert.deepEqual(collectFoxholeInvalidPlacements([center, trench], assets), new Set(['center']));
+});
+
+test('3x3 support follows every live neighbor pose for the foundation and its entire conversion family', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const foundation = assets.get('fortempt3')!;
+    for (const key of [foundation.codeName, ...foundation.conversionStructureIds!]) {
+        const center = entity('center', key.toLowerCase());
+        const ring = [-1, 0, 1].flatMap(y => [-1, 0, 1].flatMap(x =>
+            x || y ? [entity(x + ',' + y, 'fortt3', x * 160, y * 160)] : []));
+        const invalid = () => collectFoxholeInvalidPlacements([center, ...ring], assets);
+        assert.deepEqual(collectFoxholeInvalidPlacements([center], assets), new Set(['center']), key);
+        for (const piece of ring) {
+            const pose = piece.components.find(c => c.componentId === 'transform')!.data;
+            const before = { ...pose };
+            pose.x = Number(pose.x) * 1.25;
+            pose.y = Number(pose.y) * 1.25;
+            assert.deepEqual(invalid(), new Set(['center']), key + ' missing ' + piece.entityId);
+            Object.assign(pose, before);
+            assert.deepEqual(invalid(), new Set(), key + ' restored ' + piece.entityId);
+        }
+    }
+});
+
+test('mixed concrete supports work around every large structure at a rotated site', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const foundation = assets.get('fortempt3')!;
+    const angle = 127 * Math.PI / 180;
+    const at = (x: number, y: number, id: string, turn = 0) => entity(x + ',' + y, id,
+        -10197.094 + 160 * (x * Math.cos(angle) - y * Math.sin(angle)),
+        7781.001 + 160 * (x * Math.sin(angle) + y * Math.cos(angle)), angle + turn);
+    for (const key of [foundation.codeName, ...foundation.conversionStructureIds!]) {
+        const center = at(0, 0, key.toLowerCase());
+        const ring = [at(-1, -1, 'fortt3'), at(0, -1, 'engineroomt3'), at(1, -1, 'fortt3'),
+            at(-1, 0, 'fortflamet3', Math.PI / 2), at(1, 0, 'ammoroomt3'), at(-1, 1, 'medicalroomt3'),
+            at(0, 1, 'fortartillerysheltert3'), at(1, 1, 'fortcornert3')];
+        const invalid = () => collectFoxholeInvalidPlacements([center, ...ring], assets);
+        assert.deepEqual(invalid(), new Set(), key + ' rooms');
+        ring[0] = at(-1, -1, 'fortrampt3');
+        assert.deepEqual(invalid(), new Set(), key + ' ramp');
+        ring[0] = at(-1, -1, 'fortt3');
+        const connection = { slotId: 'LeftModSlot', variantId: 'powerconnection' };
+        const modification = { ownerId: 'nixie.foxhole-planner', componentId: 'modification', definitionAvailable: true,
+            version: 1, data: { selections: [connection] } };
+        ring[1]!.components.push(modification);
+        assert.deepEqual(invalid(), new Set(), key + ' power connection');
+        ring[0] = at(-1, -1, 'fortrampt3');
+        assert.deepEqual(invalid(), new Set(), key + ' ramp and power connection');
+        connection.variantId = 'door';
+        assert.ok(invalid().has(center.entityId), key + ' engine room doorway');
+        connection.variantId = 'powerconnection';
+        ring[1]!.components.pop();
+        ring[0]!.components.push(modification);
+        assert.ok(invalid().has(center.entityId), key + ' power on a non-engine slot');
+        for (const id of ['observationbunkert3', 'fortradart3', 'mgait3', 'rifleait3', 'atgunait3', 'fortrampt2']) {
+            ring[0] = at(-1, -1, id);
+            assert.ok(invalid().has(center.entityId), key + ' ' + id);
+        }
+    }
+});
+
+test('3x3 support checks concrete rooms, modifications, height and the orientation of corners', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const center = entity('center', 'lrartillery');
+    const ring = [-1, 0, 1].flatMap(y => [-1, 0, 1].flatMap(x =>
+        x || y ? [entity(x + ',' + y, 'fortt3', x * 160, y * 160)] : []));
+    const valid = () => !collectFoxholeInvalidPlacements([center, ...ring], assets).has('center');
+    for (const id of ['fortt2', 'rifleait3', 'fortcornert3', 'trencht3', 'fortbuildsite']) {
+        ring[4] = entity('east', id, 160, 0);
+        assert.equal(valid(), false, id);
+    }
+    for (const id of ['engineroomt3', 'medicalroomt3', 'ammoroomt3', 'fortartillerysheltert3', 'fortflamet3', 'fortt3']) {
+        ring[4] = entity('east', id, 160, 0);
+        assert.equal(valid(), true, id);
+    }
+    const east = ring[4]!;
+    east.components.push(elevation(80));
+    assert.equal(valid(), false);
+    east.components.pop();
+    const mod = { slotId: 'BackInfraModSlot', variantId: 'bunkbed' };
+    east.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'modification', definitionAvailable: true,
+        version: 1, data: { selections: [mod] } });
+    assert.equal(valid(), true);
+    mod.slotId = 'BackDefenseModSlot';
+    mod.variantId = 'sandbags';
+    assert.equal(valid(), false);
+    east.components.pop();
+    ring[7] = entity('corner', 'fortcornert3', 160, 160);
+    assert.equal(valid(), true);
+    ring[7] = entity('corner', 'fortcornert3', 160, 160, Math.PI);
+    assert.equal(valid(), false);
+});
+
+test('stationary harvesters use the required field, live poses and three slots per site', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const pairs = Object.entries(foxholeSceneV2Assets).filter(([, asset]) => asset.requiredResourceFieldCodeName);
+    // The public release pin predates this metadata. Exercise the same projection on a native fixture too.
+    const fixture = createFoxholeSceneV2AssetMetadata({ assets: [
+        { id: 'test-harvester', sprite: { width: 32, height: 32 }, codeName: 'TestHarvester', requiredResourceFieldCodeName: 'SalvageField' },
+    ] }).assets['test-harvester']!;
+    assert.equal(fixture.requiredResourceFieldCodeName, 'SalvageField');
+    assets.set('test-harvester', fixture);
+    pairs.push(['test-harvester', fixture]);
+    for (const [key, asset] of pairs) {
+        const kind = asset.requiredResourceFieldCodeName!;
+        if (kind === 'OilField') continue;
+        const field = entity('field', kind.toLowerCase());
+        const mine = (id: string, x: number, y = 0) => entity(id, key, x * 32, y * 32);
+        const first = mine('a', 20);
+        assert.ok(foxholeTerrainSubject(first, assets));
+        assert.ok(foxholeTerrainSubject(field, assets));
+        const invalid = (...entities: Entity[]) => collectFoxholeInvalidPlacements(entities, assets);
+        assert.ok(invalid(first).has('a'));
+        assert.ok(invalid(entity('wrong', kind === 'CoalField' ? 'salvagefield' : 'coalfield'), first).has('a'));
+        for (const distance of [14.99, 15, 27, 27.01]) {
+            assert.equal(invalid(field, mine('a', distance)).has('a'), distance < 15 || distance > 27, key);
+        }
+        const three = [first, mine('b', -20), mine('c', 0, 20)];
+        const fourth = mine('d', 0, -20);
+        assert.deepEqual(invalid(field, ...three), new Set(), key);
+        assert.deepEqual(invalid(field, ...three, fourth), new Set(['d']), key);
+        const map = () => [{ kind, x: 0, y: 0 }];
+        assert.deepEqual(collectFoxholeInvalidPlacements([...three, fourth], assets, undefined, map), new Set(['d']));
+        const second = entity('second', kind.toLowerCase(), 0, -38 * 32);
+        assert.deepEqual(invalid(field, second, ...three, fourth), new Set());
+        first.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'appearance', definitionAvailable: true,
+            version: 1, data: { blueprint: true } });
+        assert.ok(invalid(field, ...three, fourth).has('d'));
+        first.components.pop();
+        first.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'appearance', definitionAvailable: true,
+            version: 1, data: { packaged: true } });
+        assert.ok(!invalid(field, ...three, fourth).has('d'));
+    }
+});
+
+test('a bunker inlet obstructs the adjacent ramp only when it faces into it', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    for (const tier of [2, 3]) {
+        const room = entity('room', 'fortflamet' + tier);
+        const ramp = entity('ramp', 'fortrampt' + tier, 0, 160);
+        const blocked = new Set(['room', 'ramp']);
+        assert.deepEqual(collectFoxholeInvalidPlacements([room, ramp], assets), blocked);
+        attach(ramp, room, 'FortCommon:LeftFortSocket', 'FortFlameCommon:RightFortSocket');
+        assert.deepEqual(collectFoxholeInvalidPlacements([room, ramp], assets), blocked);
+        assert.deepEqual(collectFoxholeInvalidPlacements([entity('room', 'fortflamet' + tier, 0, 0, Math.PI), ramp], assets), new Set());
+        assert.deepEqual(collectFoxholeInvalidPlacements([room, entity('ramp', 'fortrampt' + tier, 0, -80)], assets), blocked);
+        assert.deepEqual(collectFoxholeInvalidPlacements([entity('room', 'engineroomt' + tier), ramp], assets), new Set());
+    }
+});
+
+test('rotated bridge and pier obstruction follows the moved ramp without including kill boxes', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    for (const id of ['fieldbridge', 'fieldpier']) {
+        const span = entity('span', id, 400, -200, Math.PI / 2);
+        const data = { foxholeKey: id, startX: 0, startY: 0, startRotation: 0, endX: 500, endY: 0, endRotation: Math.PI,
+            minLength: 80, maxLength: 800, minRadius: 0, maxRadius: 0, maxBuffer: 0, curveT: 1, blueprint: false };
+        span.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1, definitionAvailable: true, data });
+        const scene = [span, entity('block', 'fortt1', 400, 405)];
+        assert.deepEqual(collectFoxholeInvalidPlacements(scene, assets), new Set(['span', 'block']), id);
+        assert.equal(collectFoxholeInvalidPlacements([span], assets,
+            polygon => foxholePointInPolygon({ x: 400, y: 550 }, polygon)).size, 0, id);
+        data.endX = 240;
+        assert.equal(collectFoxholeInvalidPlacements(scene, assets).size, 0, id);
+    }
+});
+
+test('ground pipe uses the narrow spline profile, excluding interaction boxes and attached structures', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const pipe = assets.get('facilitypipe')!;
+    assets.set('facilitypipe', { ...pipe, connector: { ...pipe.connector!, footprints: [
+        { componentName: 'SplineConnector', shape: 'Box', dimensionsCm: { Width: 66, Height: 154, Length: 33, VerticalOffset: 77 } },
+    ] } });
+    const span = entity('span', 'facilitypipe');
+    const data = { foxholeKey: 'facilitypipe', startX: 0, startY: 0, startRotation: 0, endX: 400, endY: 0, endRotation: Math.PI,
+        minLength: 96, maxLength: 640, minRadius: 16, maxRadius: 96, maxBuffer: 96, curveT: 0, blueprint: false };
+    span.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1, definitionAvailable: true, data });
+    const blocked = (x: number, y: number) => collectFoxholeInvalidPlacements([span], assets,
+        polygon => foxholePointInPolygon({ x, y }, polygon)).has('span');
+    assert.ok(blocked(398, 9));
+    assert.ok(!blocked(398, 12) && !blocked(430, 0));
+    const target = entity('block', 'fortt1', 400, 0);
+    assert.deepEqual(collectFoxholeInvalidPlacements([span, target], assets), new Set(['span', 'block']));
+    attach(span, target, 'FrontSocket', 'BackSocket');
+    assert.equal(collectFoxholeInvalidPlacements([span, target], assets).size, 0);
 });

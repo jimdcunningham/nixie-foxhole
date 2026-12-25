@@ -1,6 +1,6 @@
 {
   "categoryId": "vehicles",
-  "buildOrder": 4,
+  "buildOrder": 3,
   "previewDirection": "sw",
   "markedCargoOverlay": {
     "offsetX": -52

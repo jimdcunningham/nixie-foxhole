@@ -296,6 +296,7 @@ export interface FoxholeSceneV2AssetMetadata {
     /** Authored Foxhole build footprint polygons in metres from the asset origin. */
     footprintPolygons?: FoxholeFootprintPolygon[];
     isEmplacedWeapon?: boolean;
+    requiredResourceFieldCodeName?: string;
     supportsEmplacedStructures?: boolean;
     emplacementLocation?: { x?: number | null; y?: number | null; z?: number | null } | null;
     foundationBuildSurfaces?: FoxholeFoundationBuildSurface[];
@@ -343,6 +344,7 @@ export interface FoxholeSceneV2AssetMetadata {
     isDestroyed?: boolean;
     isBreached?: boolean;
     factionVariants: Partial<Record<'c' | 'w', FoxholeSceneV2VisualMetadata>>;
+    defaultColorHex?: string;
     colorVariants: Record<string, FoxholeSceneV2VisualMetadata>;
     destroyed?: FoxholeSceneV2VisualMetadata;
     destroyedAssetId?: string;
@@ -605,6 +607,7 @@ export interface PublishedFoxholeAssetForSceneV2 {
     lineOfSightPolygons?: Array<{ shape: number[]; }>;
     footprintPolygons?: FoxholeFootprintPolygon[];
     isEmplacedWeapon?: boolean;
+    requiredResourceFieldCodeName?: string;
     supportsEmplacedStructures?: boolean;
     emplacementLocation?: { x?: number | null; y?: number | null; z?: number | null } | null;
     foundationBuildSurfaces?: unknown;
@@ -844,6 +847,8 @@ export function createFoxholeSceneV2AssetMetadata(
             const visual = resourceId ? createVisualMetadata(resourceId, sprite, sprite) : null;
             return visual ? [[faction, visual]] : [];
         })) as Partial<Record<'c' | 'w', FoxholeSceneV2VisualMetadata>>;
+        // Preserve the published palette order before integer-like hex keys move to the front.
+        let primaryColor: { hex: string; preview?: string } | undefined;
         const colorVariants = Object.fromEntries((asset.colors ?? []).flatMap(color => {
             const colorHex = String(color.hex ?? '').trim().replace(/^#/u, '').toLowerCase();
             if (!/^[a-f0-9]{6}$/u.test(colorHex)) {
@@ -851,8 +856,10 @@ export function createFoxholeSceneV2AssetMetadata(
             }
             const resourceId = addVisualResource(`${asset.id}-color-${colorHex}`, color.textureUrl);
             const visual = resourceId ? createVisualMetadata(resourceId, sprite, sprite) : null;
+            if (visual) primaryColor ??= { hex: colorHex, preview: color.previewUrl };
             return visual ? [[colorHex, visual]] : [];
         }));
+        const renderedIcon = primaryColor?.preview ?? asset.icons?.rendered ?? asset.icons?.default;
         const destroyedSource = visualResourceSourceUrl(asset.destroyed?.sprite?.source ?? asset.destroyed?.textureUrl);
         const destroyedResourceId = destroyedSource
             ? addVisualResource(`${asset.id}-destroyed`, destroyedSource)
@@ -1117,6 +1124,7 @@ export function createFoxholeSceneV2AssetMetadata(
             ...(waterStencils.length ? { waterStencils } : {}),
             footprintPolygons: asset.footprintPolygons ?? [],
             ...(asset.isEmplacedWeapon ? { isEmplacedWeapon: true } : {}),
+            ...(asset.requiredResourceFieldCodeName && { requiredResourceFieldCodeName: asset.requiredResourceFieldCodeName }),
             ...(asset.supportsEmplacedStructures && asset.emplacementLocation
                 ? { supportsEmplacedStructures: true, emplacementLocation: asset.emplacementLocation } : {}),
             foundationBuildSurfaces: normalizeFoundationBuildSurfaces(asset.foundationBuildSurfaces),
@@ -1133,9 +1141,9 @@ export function createFoxholeSceneV2AssetMetadata(
             categoryOrder: categoryOrders.get(asset.categoryId ?? '') ?? 0,
             order: assetIndex * 10,
             localizedText: { name: asset.name, description: asset.description, category: manifest.categories?.find(category => category.id === asset.categoryId)?.name },
-            browserRenderedIcon: browserImage(asset.icons?.rendered ?? asset.icons?.default),
+            browserRenderedIcon: browserImage(renderedIcon),
             browserIcon: browserImage(asset.icons?.default),
-            browserPreview: browserImage(asset.icons?.rendered ?? asset.icons?.default),
+            browserPreview: browserImage(renderedIcon),
             browserAttributes: [asset.inventorySlots ? `Slots: ${Math.round(asset.inventorySlots)}` : '',
                 // Native's badge uses the explicit blueprint flag. Keep the
                 // separate placement-support inference above out of presentation.
@@ -1261,6 +1269,7 @@ export function createFoxholeSceneV2AssetMetadata(
             isDestroyed: asset.isDestroyed === true,
             isBreached: asset.isBreached === true,
             factionVariants,
+            ...(primaryColor ? { defaultColorHex: primaryColor.hex } : {}),
             colorVariants,
             ...(destroyed ? { destroyed } : {}),
             ...(destroyedAsset

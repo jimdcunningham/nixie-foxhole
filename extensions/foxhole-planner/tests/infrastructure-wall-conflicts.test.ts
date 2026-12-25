@@ -43,3 +43,23 @@ test('saved same-wall conflicts retain the firing port without rendering or char
         assert.notDeepEqual(costs([port, adjacent]), costs([port]));
     }
 });
+
+test('saved slot conflicts use the first selection for both rendering and costs', () => {
+    const bridge = { slotId: 'BridgeModSlot', variantId: 'bridge' };
+    const wire = { slotId: 'RightMiddleDefenseModSlot', variantId: 'barbedwire' };
+    const snapshot = (selections: typeof wire[]): NixieComponentEntitySnapshotV1 => ({
+        entityId: 'trench', revision: 1, components: [
+            { ownerId: 'nixie.foxhole-planner', componentId: 'asset', version: 1,
+                definitionAvailable: true, data: { catalogId: 'foxhole.structures', assetId: 'trencht3' } },
+            { ownerId: 'nixie.foxhole-planner', componentId: 'modification', version: 1,
+                definitionAvailable: true, data: { selections } },
+        ],
+    });
+    for (const selections of [[bridge, wire], [wire, bridge]]) {
+        const actual = snapshot(selections);
+        const expected = snapshot(selections.slice(0, 1));
+        assert.deepEqual(renderFoxholeSceneV2Entity(actual), renderFoxholeSceneV2Entity(expected));
+        assert.deepEqual(aggregateFoxholeEcsResources([actual], assets, 3600).costs,
+            aggregateFoxholeEcsResources([expected], assets, 3600).costs);
+    }
+});

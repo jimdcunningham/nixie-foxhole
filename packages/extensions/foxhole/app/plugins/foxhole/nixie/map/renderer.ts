@@ -1,6 +1,8 @@
 import { gridEdgeOffset } from './grid-edge.ts';
 import { regionIdForKey } from './region-scene-controller.mjs';
-import baseSites from '../../../../../../../foxhole-world/runtime/base-sites.json';
+import baseSites from '../../../../../../../foxhole-world/runtime/base-sites.json' with { type: 'json' };
+import { harvestRangeFor } from '../../../../../../../../extensions/foxhole-planner/src/harvest-range.ts';
+import { LEGACY_PLAN_BUILDING_KEY_MAP } from '../../legacy/plan-building-key-map.ts';
 import { worldBaseCoverage } from '../../../../../../../../extensions/foxhole-planner/src/maintenance-supply.ts';
 import { FOXHOLE_RANGE_OVERLAY_DEFINITIONS } from '../range-settings.ts';
 import { RDZ_WIDTH, rdzExemptions } from '../../../../../../../foxhole-world/authoring/terrain-overlay-policy.mjs';
@@ -201,6 +203,7 @@ interface FoxholeMapRegionView {
     activityHeatSignature: string;
     activityHeatIntensity: number;
     liveIcons: PIXI.Container;
+    harvestSites?: { kind: string; x: number; y: number }[];
     coverage?: { graphic: PIXI.Graphics; signature: string; rings: number[][] };
     majorLabels: PIXI.Container;
     minorLabels: PIXI.Container;
@@ -1229,6 +1232,7 @@ export class FoxholeMapRenderer {
             view.minorLabels.destroy({ children: true });
         }
 
+        if (this.regionViews.some(view => view.harvestSites?.length)) this.harvestRevision++;
         this.regionViews.length = 0;
         this.regionViewByKey.clear();
     }
@@ -1949,12 +1953,42 @@ export class FoxholeMapRenderer {
         }));
     }
 
+    harvestRevision = 0;
+    getHarvestSites() {
+        return this.regionViews.flatMap(view => view.harvestSites ?? []);
+    }
+
     private syncBaseCoverage(view: FoxholeMapRegionView, settings: FoxholeMapSettingsSnapshot,
         icons: FoxholeMapServerRegionData['icons']): void {
-        const sites = view.container.visible && (settings.garrisonCoverage || settings.supplyCoverage)
-            ? worldBaseCoverage([...view.region.staticIcons, ...(icons?.items ?? this.baseSiteIcons(view.region.key))]) : [];
+        const markers = view.container.visible
+            ? [...view.region.staticIcons, ...(icons?.items ?? this.baseSiteIcons(view.region.key))] : [];
+        const baseColor = FOXHOLE_RANGE_OVERLAY_DEFINITIONS[settings.garrisonCoverage ? 'garrison' : 'supply'].color;
+        const sites = (settings.garrisonCoverage || settings.supplyCoverage ? worldBaseCoverage(markers) : [])
+            .map(site => ({ ...site, min: 0, color: baseColor }));
+        // Map fields are placement inputs even when both Icons and Harvest are hidden.
+        const fields: NonNullable<FoxholeMapRegionView['harvestSites']> = [];
+        {
+            const seen = new Set<string>();
+            for (const { iconType, x, y } of markers) {
+                const key = FOXHOLE_MAP_ICONS[String(iconType)]?.assetKey;
+                const kind = key && (LEGACY_PLAN_BUILDING_KEY_MAP[key] ?? key);
+                const range = kind && harvestRangeFor(kind);
+                const position = x + ',' + y;
+                if (!kind || !range || seen.has(position) || !(x >= 0 && x <= 1 && y >= 0 && y <= 1)) continue;
+                seen.add(position);
+                fields.push({ kind, x: view.container.x + (x - .5) * FOXHOLE_REGION_WIDTH,
+                    y: view.container.y + (y - .5) * FOXHOLE_REGION_HEIGHT });
+                if (settings.harvestCoverage) sites.push({ x, y, radius: range.max, min: range.min, color: FOXHOLE_RANGE_OVERLAY_DEFINITIONS.harvest.color });
+            }
+        }
+        const previous = view.harvestSites ?? [];
+        if (fields.length !== previous.length || fields.some(({ kind, x, y }, i) =>
+            previous[i]?.kind !== kind || previous[i]?.x !== x || previous[i]?.y !== y)) {
+            view.harvestSites = fields;
+            this.harvestRevision++;
+        }
         const zoom = settings.spatialWorldData ? 0 : Math.max(this.context.getZoom(), .0001);
-        const signature = JSON.stringify([sites, settings.garrisonCoverage, settings.supplyCoverage, zoom]);
+        const signature = JSON.stringify([sites, zoom]);
         if (view.coverage?.signature === signature) return;
         view.coverage?.graphic.destroy();
         view.coverage = undefined;
@@ -1962,14 +1996,17 @@ export class FoxholeMapRenderer {
         const graphic = new PIXI.Graphics();
         graphic.eventMode = 'none';
         graphic.visible = !settings.spatialWorldData;
-        // Equal-radius supply and garrison coverage share one outline.
-        const color = FOXHOLE_RANGE_OVERLAY_DEFINITIONS[settings.garrisonCoverage ? 'garrison' : 'supply'].color;
-        const rings = sites.map(({ x, y, radius }) => {
+        const rings = sites.map(({ x, y, radius, min, color }) => {
             const dx = (x - .5) * FOXHOLE_REGION_WIDTH;
             const dy = (y - .5) * FOXHOLE_REGION_HEIGHT;
-            if (zoom) graphic.circle(view.container.x + dx, view.container.y + dy, radius * 32)
-                .fill({ color, alpha: .12 }).stroke({ color, alpha: .85, width: 2 / zoom });
-            return [dx / 32, -dy / 32, radius, color];
+            if (zoom) {
+                const cx = view.container.x + dx, cy = view.container.y + dy;
+                const stroke = { color, alpha: .85, width: 2 / zoom };
+                graphic.circle(cx, cy, radius * 32).fill({ color, alpha: .12 });
+                if (min) graphic.circle(cx, cy, min * 32).cut().circle(cx, cy, min * 32).stroke(stroke);
+                graphic.circle(cx, cy, radius * 32).stroke(stroke);
+            }
+            return [dx / 32, -dy / 32, radius, color, min];
         });
         this.root.addChildAt(graphic, this.root.getChildIndex(this.liveIcons));
         view.coverage = { graphic, signature, rings };

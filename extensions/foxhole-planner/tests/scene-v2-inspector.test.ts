@@ -11,19 +11,122 @@ import assets, { productionOutputsByRecipeId } from '#foxhole-scene-v2-assets';
 
 const manifest = parseNixieExtensionManifestV1(JSON.parse(await readFile(new URL('../nixie.extension.json', import.meta.url), 'utf8')));
 const provider = manifest.contributes.inspectorProviders![0]!;
-function inspect(assetId: string, overrides: Record<string, Record<string, unknown> | undefined> = {}, faction?: string, locale?: string) {
+function inspect(assetId: string, overrides: Record<string, Record<string, unknown> | undefined> = {}, faction?: string, locale?: string, exchange = false) {
     const data = { 'asset': { catalogId: 'foxhole.structures', assetId }, 'appearance': {}, 'modification': { selections: [] },
         'cargo': { items: [] }, 'production-order': { orders: [] }, 'socket-attachments': { attachments: [] }, ...overrides };
     const subject = { entityId: 'fixture', revision: 1, components: Object.entries(data).flatMap(([componentId, value]) => value ? [{
         ownerId: manifest.id, componentId, version: 1, definitionAvailable: true, data: value,
     }] : []) };
     const request = projectNixieInspectorSubjectV1(subject as Parameters<typeof projectNixieInspectorSubjectV1>[0], manifest.id, provider);
+    if (exchange) request.supportsTileReplacements = true;
     if (locale) request.locale = locale;
     if (faction) request.settings = { 'foxhole.assets.filter.faction': faction };
     const result = inspectFoxholeSceneV2Structure(request);
     validateNixieInspectorResultV1(result, provider, manifest.contributes.components!.components, request);
     return result;
 }
+
+test('connected trenches keep wire and sandbags on every solid segment', () => {
+    for (const tier of [1, 2, 3]) {
+        const assetId = 'trencht' + tier;
+        const base = { ownerId: manifest.id, version: 1, definitionAvailable: true };
+        const entity = (entityId: string, local: string, targetEntityId: string, target: string):
+            Parameters<typeof projectNixieInspectorSubjectV1>[0] => ({
+            entityId, revision: 1, components: [
+                { ...base, componentId: 'asset', data: { catalogId: 'foxhole.structures', assetId } },
+                { ...base, componentId: 'modification', data: { selections: [] } },
+                { ...base, componentId: 'socket-attachments', data: { attachments: [
+                    { localSocketName: local, targetEntityId, targetSocketName: target },
+                ] } },
+            ],
+        });
+        const request = projectNixieInspectorSubjectV1(entity('a', 'BackSocket', 'b', 'FrontSocket'), manifest.id, provider);
+        request.related = { entities: [entity('b', 'FrontSocket', 'a', 'BackSocket')], truncated: false };
+        const options = inspectFoxholeSceneV2Structure(request).components
+            .find(c => c.componentId === 'modification')!.fields[0]!.choices!.options;
+        assert.ok(options.some(option => option.label === 'Bridge'), assetId);
+        for (const side of ['LeftSocket', 'RightSocket']) {
+            const junction = projectNixieInspectorSubjectV1(entity('a', side, 'b', 'FrontSocket'), manifest.id, provider);
+            junction.related = { entities: [entity('b', 'FrontSocket', 'a', side)], truncated: false };
+            junction.supportsTileReplacements = true;
+            const choices = inspectFoxholeSceneV2Structure(junction).components
+                .find(c => c.componentId === 'modification')!.fields[0]!.choices!.options;
+            assert.equal(choices.some(option => option.label === 'Bridge'), false, assetId + ' ' + side);
+        }
+        for (const variant of ['barbedwire', 'sandbags']) {
+            const slots = options.flatMap(({ value }) => value && typeof value === 'object' && !Array.isArray(value)
+                && value.variantId === variant ? [value.slotId] : []);
+            assert.deepEqual(slots.sort(), ['Front', 'LeftBack', 'LeftFront', 'LeftMiddle', 'RightBack', 'RightFront',
+                'RightMiddle'].map(side => side + 'DefenseModSlot'), assetId + ' ' + variant);
+        }
+    }
+});
+
+test('tile exchange removes exact conflicts and preserves independent placements', () => {
+    const row = (slotId: string, variantId: string) => ({ slotId, variantId });
+    const bridge = row('BridgeModSlot', 'bridge');
+    const roof = row('BPTrenchRoofModSlot', 'trenchroof');
+    const left = row('LeftMiddleDefenseModSlot', 'barbedwire');
+    const right = row('RightMiddleDefenseModSlot', 'sandbags');
+    const corner = row('RightFrontDefenseModSlot', 'barbedwire');
+    function replacements(id: string, target: typeof bridge, ...selections: typeof bridge[]) {
+        const options = inspect(id, { modification: { selections } }, undefined, undefined, true)
+            .components.find(component => component.componentId === 'modification')!.fields[0]!.choices!.options;
+        const option = options.find(({ value }) => value && typeof value === 'object'
+            && value.slotId === target.slotId && value.variantId === target.variantId);
+        assert.ok(option, id + ' ' + target.slotId);
+        return option.replaces ?? [];
+    }
+    for (const id of ['trencht1', 'trencht2', 'trencht3']) {
+        assert.deepEqual(replacements(id, bridge, left, right, corner), [left, right]);
+        assert.deepEqual(replacements(id, left, bridge, corner), [bridge]);
+        assert.deepEqual(replacements(id, right, bridge), [bridge]);
+        assert.deepEqual(replacements(id, corner, bridge), []);
+    }
+    assert.deepEqual(replacements('trencht3', bridge, roof, left, right), [roof, left, right]);
+    assert.deepEqual(replacements('trencht3', roof, bridge), [bridge]);
+    for (const [id, first, second] of [
+        ['fortt3', row('FortRoofModSlot', 'ladder'), row('FrontFortInteriorFiringPortModSlot', 'interiorfiringport')],
+        ['fortt2', row('BackModSlot', 'firingport'), row('BackFortStairsModSlot', 'stairs')],
+        ['fortt3', row('BackModSlot', 'firingport'), row('BackInfraModSlot', 'kitchen')],
+        ['engineroomt2', row('FrontModSlot', 'powerconnection'), row('BackModSlot', 'powerconnection')],
+    ] as const) {
+        assert.deepEqual(replacements(id, first, second), [second]);
+        assert.deepEqual(replacements(id, second, first), [first]);
+    }
+});
+
+test('older hosts hide conflicting choices but allow removal of saved conflicts', () => {
+    const choices = (assetId: string, ...selections: { slotId: string; variantId: string }[]) => {
+        const options = inspect(assetId, { modification: { selections } }).components
+            .find(c => c.componentId === 'modification')!.fields[0]!.choices!.options;
+        return (slotId: string, variantId: string) => options.some(({ value }) => value && typeof value === 'object'
+            && !Array.isArray(value) && value.slotId === slotId && value.variantId === variantId);
+    };
+    const bridge = { slotId: 'BridgeModSlot', variantId: 'bridge' };
+    for (const assetId of ['trencht1', 'trencht2', 'trencht3']) {
+        const crossed = choices(assetId, bridge);
+        for (const variantId of ['barbedwire', 'sandbags']) {
+            for (const side of ['Left', 'Right']) {
+                const slotId = side + 'MiddleDefenseModSlot';
+                assert.equal(crossed(slotId, variantId), false);
+                assert.ok(crossed(side + 'BackDefenseModSlot', variantId));
+                assert.equal(choices(assetId, { slotId, variantId })('BridgeModSlot', 'bridge'), false);
+                const legacy = choices(assetId, bridge, { slotId, variantId });
+                assert.ok(legacy(slotId, variantId) && legacy('BridgeModSlot', 'bridge'));
+            }
+        }
+    }
+    assert.equal(choices('trencht3', bridge)('BPTrenchRoofModSlot', 'trenchroof'), false);
+    assert.equal(choices('trencht3', { slotId: 'BPTrenchRoofModSlot', variantId: 'trenchroof' })('BridgeModSlot', 'bridge'), false);
+    const ladder = choices('fortt3', { slotId: 'FortRoofModSlot', variantId: 'ladder' });
+    assert.equal(ladder('FrontFortInteriorFiringPortModSlot', 'interiorfiringport'), false);
+    for (const assetId of ['fortt2', 'fortt3', 'fortcornert2', 'fortcornert3']) {
+        const stairs = choices(assetId, { slotId: 'BackFortStairsModSlot', variantId: 'stairs' });
+        assert.equal(stairs('BackModSlot', 'firingport'), false);
+        assert.ok(stairs('LeftModSlot', 'firingport'));
+    }
+});
 
 test('all published assets return bounded Inspector choices validated against their real schemas', () => {
     for (const assetId of Object.keys(assets)) {
@@ -497,4 +600,51 @@ test('modification faces read clockwise from the front', async () => {
     assert.equal(modificationFace('BPTrenchConnectorRoofModSlot').text, 'Trench Connector Roof');
     assert.ok(modificationFace('AngleDefenseModSlot').order < modificationFace('RightDefenseModSlot').order);
     assert.ok(modificationFace('RightFrontModSlot').order < modificationFace('RightBackModSlot').order);
+});
+
+test('every authored bunker doorway follows its own trench attachment', () => {
+    const base = { ownerId: manifest.id, version: 1, definitionAvailable: true };
+    let count = 0;
+    for (const [assetId, asset] of Object.entries(assets)) {
+        for (const [slotId, slot] of Object.entries(asset.modifications ?? {})) {
+            if (!slot.variants.door) continue;
+            count++;
+            const localSocketName = slot.linkedSocketNames![0]!;
+            for (const [other, targetSocketName, trench] of [
+                ['trencht1', 'TrenchCommon:FrontSocket', true],
+                ['trenchconnectort2', 'TrenchConnectorCommon:BackSocket', true],
+                ['trenchintt3', 'TrenchIntCommon:LeftSocket', true],
+                ['fortt2', 'FortCommon:FrontFortSocket', false],
+                ['fortcornert1', 'FortCornerCommonSockets:AngleFortSocket', false],
+            ] as const) {
+                const request = projectNixieInspectorSubjectV1({ entityId: 'a', revision: 1, components: [
+                    { ...base, componentId: 'asset', data: { catalogId: 'foxhole.structures', assetId } },
+                    { ...base, componentId: 'modification', data: { selections: [] } },
+                    { ...base, componentId: 'socket-attachments', data: { attachments: [
+                        { localSocketName, targetEntityId: 'b', targetSocketName },
+                    ] } },
+                ] }, manifest.id, provider);
+                request.related = { entities: [{ entityId: 'b', revision: 1, components: [
+                    other === 'trenchconnectort2'
+                        ? { ...base, componentId: 'spline-connector', data: { foxholeKey: other } }
+                        : { ...base, componentId: 'asset', data: { catalogId: 'foxhole.structures', assetId: other } },
+                ] }], truncated: false };
+                const options = inspectFoxholeSceneV2Structure(request).components
+                    .find(c => c.componentId === 'modification')!.fields[0]!.choices!.options;
+                const doors = options.flatMap(({ value }) => value && typeof value === 'object'
+                    && !Array.isArray(value) && value.variantId === 'door' ? [value.slotId] : []);
+                assert.deepEqual(doors, trench ? [slotId] : [], [assetId, slotId, other].join(' '));
+                for (const [id, linked] of Object.entries(asset.modifications)) {
+                    if (!linked.linkedSocketNames?.includes(localSocketName)) continue;
+                    for (const variantId of ['firingport', 'powerconnection', 'sandbags', 'kitchen']) {
+                        if (!linked.variants[variantId] || (variantId === 'kitchen' && asset.tier === 1)) continue;
+                        const visible = options.some(({ value }) => value && typeof value === 'object'
+                            && !Array.isArray(value) && value.slotId === id && value.variantId === variantId);
+                        assert.equal(visible, trench, [assetId, id, variantId, other].join(' '));
+                    }
+                }
+            }
+        }
+    }
+    assert.ok(count > 100);
 });

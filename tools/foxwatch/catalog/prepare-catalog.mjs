@@ -21,7 +21,7 @@ const suffix = mediaType => {
 };
 
 /** Prepare shared immutable objects and a pinned catalog; never contacts R2. */
-export async function prepareProductCatalog({assetsRoot, output, target: rawTarget, sources, existingInventory, readExistingObject,
+export async function prepareProductCatalog({assetsRoot, output, target: rawTarget, sources, sourceDigest, existingInventory, readExistingObject,
     ktxEncoder = process.env.FOXWATCH_KTX_ENCODER || 'ktx', atlas = createBrowserAtlas, onProgress = () => {}}) {
     const target = validateTarget(rawTarget);
     const existing = existingAssetObjects(existingInventory, target);
@@ -187,21 +187,32 @@ export async function prepareProductCatalog({assetsRoot, output, target: rawTarg
             contentResources[row.path.slice('world/'.length)] = {a: row.decodedSha256, b: row.decodedBytes, c: row.contentType};
             sourceFiles++;
         }
-        for (const row of sources.world.objects) {
-            if (row.path.startsWith('world/content/')) {
-                const actual = await fs.realpath(path.join(root, row.path));
+        // Copy and rehash bounded batches. Drain all writes before returning
+        // an error, and record results in inventory order for stable catalog bytes.
+        const rows = sources.world.objects;
+        for (let start = 0; start < rows.length; start += 8) {
+            const batch = rows.slice(start, start + 8);
+            const copies = await Promise.allSettled(batch.map(async row => {
+                if (!row.path.startsWith('world/content/')) return;
+                const actual = await fs.realpath(path.join(root, portablePath(row.path)));
                 if (!inside(root, actual)) throw Error('World source escapes generated assets');
-                const file = 'payload/' + row.path;
-                await fs.mkdir(path.dirname(path.join(directory, file)), {recursive: true});
-                await fs.copyFile(actual, path.join(directory, file));
-                const copied = await fileHash(path.join(directory, file));
+                const file = path.join(directory, 'payload', row.path);
+                await fs.mkdir(path.dirname(file), {recursive: true});
+                await fs.copyFile(actual, file, fs.constants.COPYFILE_EXCL);
+                const copied = await fileHash(file);
                 if (copied.sha256 !== row.sha256 || copied.bytes !== row.bytes) throw Error('World resource changed after inventory: ' + row.path);
-                recordWorldFile(row);
-            } else if (!privateFiles[row.path]) {
-                const source = row.path === 'world/index.json'
-                    ? previewDocuments.size ? Buffer.from(JSON.stringify(worldIndexSource)) : indexBytes : row.path;
-                await privateResource(row.path, source, row.contentType);
+            }));
+            const failure = copies.find(copy => copy.status === 'rejected');
+            if (failure) throw failure.reason;
+            for (const row of batch) {
+                if (row.path.startsWith('world/content/')) recordWorldFile(row);
+                else if (!privateFiles[row.path]) {
+                    const source = row.path === 'world/index.json'
+                        ? previewDocuments.size ? Buffer.from(JSON.stringify(worldIndexSource)) : indexBytes : row.path;
+                    await privateResource(row.path, source, row.contentType);
+                }
             }
+            onProgress({phase: 'world', completed: Math.min(start + batch.length, rows.length), total: rows.length});
         }
         for (const [resourcePath, bytes] of previewDocuments) {
             const relative = 'world/' + resourcePath;
@@ -268,7 +279,7 @@ export async function prepareProductCatalog({assetsRoot, output, target: rawTarg
     const completionReceipt = await snapshot('completion.json', completion, 'application/json', 'release');
     const release = {url: new URL(objectPath(completionReceipt, 'application/json'), target.publicBaseUrl).href, ...completionReceipt};
     const rows = [...objects.values()].sort((a,b) => a.key.localeCompare(b.key,'en'));
-    const body = {schemaVersion: 1, target, ...(existing.proof ? {reuseInventory:existing.proof} : {}), inventorySha256: document.sha256, release, objects: rows,
+    const body = {schemaVersion: 1, target, ...(sourceDigest ? {sourceDigest} : {}), ...(existing.proof ? {reuseInventory:existing.proof} : {}), inventorySha256: document.sha256, release, objects: rows,
         summary: {sourceFiles: sourceFiles - 2, objects: rows.length, bytes: rows.reduce((sum,row) => sum + row.bytes, 0), packs: 1}};
     await fs.writeFile(path.join(directory, 'plan.json'), JSON.stringify({...body, planSha256: hash(Buffer.from(JSON.stringify(body)))}, null, 2) + '\n', {flag: 'wx'});
     const pin = {schemaVersion: 1, baseUrl: target.publicBaseUrl, catalog: document, completion: release};

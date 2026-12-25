@@ -73,6 +73,7 @@ export interface FoxholeStructureAsset {
     profileType: string | null;
     armourType: string | null;
     canBlueprint: boolean;
+    requiredResourceFieldCodeName?: string;
     supportsEmplacedStructures: boolean;
     isEmplacedWeapon: boolean;
     emplacementLocation: { x: number | null; y: number | null; z: number | null; } | null;
@@ -600,6 +601,7 @@ function createStructureAsset(
         profileType: structure.profileType ?? null,
         armourType: structure.armourType ?? null,
         canBlueprint: structure.canBlueprint === true,
+        requiredResourceFieldCodeName: structure.requiredResourceFieldCodeName ?? undefined,
         supportsEmplacedStructures: structure.supportsEmplacedStructures === true,
         isEmplacedWeapon: structure.isEmplacedWeapon === true,
         emplacementLocation: structure.emplacementLocation

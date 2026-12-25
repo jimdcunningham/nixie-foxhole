@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import {pathToFileURL} from 'node:url';
 import {prepareAuthoringConsumer} from './prepare-authoring-consumer.mjs';
 
 test('isolated authoring fixtures retain map previews and shadow compiler tests without sibling sources', async t => {
@@ -12,6 +13,10 @@ test('isolated authoring fixtures retain map previews and shadow compiler tests 
     for (const directory of ['src', 'tests']) await fs.mkdir(path.join(fixtureRoot, directory));
     for (const name of ['maintenance-supply.test.ts', 'contact-shadows.test.ts', 'bunker-base-wall-visibility.test.ts']) await fs.copyFile(path.join(extensionSource, 'tests', name), path.join(fixtureRoot, 'tests', name));
     await prepareAuthoringConsumer({extensionSource, fixtureRoot});
+    const {applyExplorerOrder} = await import(pathToFileURL(path.join(fixtureRoot, 'build/explorer-order.mjs')).href);
+    const cars = ['smalltrainmaterial', 'smalltrainresource'].map((id, order) => ({id, data: {category: 'trains', order}}));
+    applyExplorerOrder(cars);
+    assert.deepEqual(cars.map(car => car.data.order), [1, 0]);
     const supply = await fs.readFile(path.join(fixtureRoot, 'tests/maintenance-supply.test.ts'), 'utf8');
     assert.ok(supply.includes('../build/.nixie-authoring/base-sites.json'));
     assert.deepEqual(await fs.readFile(path.join(fixtureRoot, 'build/.nixie-authoring/base-sites.json')),

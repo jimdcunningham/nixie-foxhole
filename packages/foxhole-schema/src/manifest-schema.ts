@@ -1579,6 +1579,7 @@ const structureManifestSchema = z.preprocess(value => {
     bIsBuiltOnFoundation: optionalBooleanSchema,
     bBuildOnWater: optionalBooleanSchema,
     bIsBuiltOnLandscape: optionalBooleanSchema,
+    requiredResourceFieldCodeName: z.string().nullable().optional(),
     supportsEmplacedStructures: z.boolean().default(false),
     isEmplacedWeapon: z.boolean().default(false),
     hideInList: z.boolean().default(false),

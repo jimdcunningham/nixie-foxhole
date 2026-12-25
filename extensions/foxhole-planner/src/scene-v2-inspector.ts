@@ -13,7 +13,7 @@ import { resolveFoxholeSceneV2HitboxFrame } from './scene-v2-renderers.ts';
 import { FOXHOLE_HITBOX_SETTING_ID, resolveFoxholeDefaultHitboxPolygons } from './scene-v2-hitbox-overlays.ts';
 import { formatFoxholeStockpileLimits, labelFoxholeStockpileGroups } from './stockpile-groups.ts';
 import { usesPipeCurveScale } from './pipe-spline-constraints.ts';
-import { hasFoxholeModificationTypeConflict, hasFoxholeSameWallModificationConflict, isFoxholeInfrastructureModificationSlot } from './modification-wall-conflicts.ts';
+import { hasFoxholeModificationSlotConflict, hasFoxholeModificationTypeConflict, hasFoxholeSameWallModificationConflict, isFoxholeInfrastructureModificationSlot } from './modification-wall-conflicts.ts';
 import { FOXHOLE_TACTICAL_PRESET_FIELDS, FOXHOLE_TACTICAL_PRESET_CHOICES } from './tactical-line-presets.ts';
 
 export const FOXHOLE_INSPECTOR_SYSTEM_ID = 'inspect.structure';
@@ -247,9 +247,17 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
     const modifications = Object.entries(asset.modifications)
         .sort(([a, first], [b, second]) => modificationFace(first.name ?? a).order - modificationFace(second.name ?? b).order)
         .flatMap(([slotId, slot]) => Object.entries(slot.variants)
-        .filter(([variantId, variant]) => availableModification(slot, variant) && !hasFoxholeSameWallModificationConflict(slot, variantId, asset.modifications, wallSelections)
-            && !hasFoxholeModificationTypeConflict(slot, variantId, asset.modifications, wallSelections))
-        .map(([variantId, variant]) => {
+        .filter(([, variant]) => availableModification(slot, variant))
+        .flatMap(([variantId, variant]) => {
+            // Same-slot edits already use uniqueBy. Exchange other incompatible
+            // choices in the same array edit, retaining the old UI on earlier hosts.
+            const replaces = wallSelections.filter(entry => entry.slotId !== slotId && (
+                hasFoxholeModificationSlotConflict(slotId, asset.modifications, [entry])
+                || hasFoxholeSameWallModificationConflict(slot, variantId, asset.modifications, [entry])
+                || hasFoxholeModificationTypeConflict(slot, variantId, asset.modifications, [entry])
+            ));
+            if (replaces.length && !request.supportsTileReplacements
+                && !wallSelections.some(entry => entry.slotId === slotId && entry.variantId === variantId)) return [];
             const name = label(variant.label ?? variantId);
             const description = variant.description && label(variant.description, 1024);
             const costs = Object.entries(asset.statistics?.modificationCosts[slotId]?.[variantId] ?? {}).map(([code, quantity]) => {
@@ -261,6 +269,7 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
             const category = isFoxholeInfrastructureModificationSlot(slot) ? 'Infrastructure'
                 : variant.isUpgrade ? 'Structure Upgrades' : 'Modifications';
             return { label: name, value: { slotId, variantId }, category,
+                ...(request.supportsTileReplacements && replaces.length ? { replaces } : {}),
                 image: variant.browserIcon ?? asset.browserIcon, preview: variant.browserPreview,
                 ...(description ? { description } : {}), ...(costs.length ? { costs } : {}),
                 ...(variant.isUpgrade ? {} : { tileGroup: {
@@ -347,8 +356,9 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
         const applied = source === 'modification' && selections.some(selection => selection.slotId === slotId && selection.variantId === variantId);
         let actionId: string | undefined;
         if (source === 'modification' && !applied) {
+            const choice = modifications.find(option => option.value.slotId === slotId && option.value.variantId === variantId);
             if (!slot || !slotId || !variant?.isUpgrade || !variantId || !data('modification') || !data('production-order')
-                || !modifications.some(option => option.value.slotId === slotId && option.value.variantId === variantId)) return [];
+                || !choice) return [];
             const key = slotId + ':' + variantId;
             let action = productionActions.get(key);
             if (!action) {
@@ -356,7 +366,9 @@ export function inspectFoxholeSceneV2Structure(request: NixieInspectorRequestV1)
                     label: label(variant.label ?? variantId), icon: 'ph:arrow-up',
                     collection: { componentId: 'production-order', propertyId: 'orders' },
                     patches: [{ componentId: 'modification', set: {
-                        selections: [...selections.filter(selection => selection.slotId !== slotId), { slotId, variantId }],
+                        selections: [...selections.filter(selection => selection.slotId !== slotId
+                            && !choice.replaces?.some(row => row.slotId === selection.slotId && row.variantId === selection.variantId)),
+                        { slotId, variantId }],
                     } }],
                 };
                 productionActions.set(key, action);

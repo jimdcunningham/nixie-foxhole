@@ -8,10 +8,32 @@ import {createHash} from 'node:crypto';
 import {brotliCompressSync, brotliDecompressSync} from 'node:zlib';
 import {buildAssetPublicationInventory} from './asset-publication-inventory.mjs';
 import {prepareAssetPublication, readPublicationPlan, hash} from './asset-pack-publication.mjs';
-import {publishAssetPublication} from './asset-pack-publisher.mjs';
+import {publishAssetPublication, publicationReporter, runAssetPublicationCommand} from './asset-pack-publisher.mjs';
 import {createAssetPublicationS3} from './asset-pack-s3.mjs';
 
 const target = {endpoint: 'https://example.r2.cloudflarestorage.com', publicBaseUrl: 'https://assets.example.org/', bucket: 'test-assets', prefix: 'foxwatch-test'};
+test('compact progress preserves phase transitions, heartbeats and final totals', () => {
+    let time = 100;
+    const events = [];
+    const report = publicationReporter({now: () => time, log: line => {
+        assert.ok(line.startsWith('asset-publication: '));
+        events.push(JSON.parse(line.slice(19)));
+    }});
+    report({phase: 'testing', planSha256: 'abc'});
+    for (let completed = 1; completed <= 28019; completed++) {
+        report({phase: 'assets', completed, total: 28019});
+    }
+    assert.equal(events.length, 8);
+    assert.equal(events.at(-1).completed, 28019);
+    report({objects: 1, path: 'a'});
+    time += 15000;
+    report({objects: 2, path: 'b'});
+    report({phase: 'prepared'});
+    assert.equal(events.at(-2).phaseMs, 15000);
+    assert.equal(events.at(-1).elapsedMs, 15000);
+    assert.equal(events.at(-1).phaseMs, 0);
+});
+
 async function fixture(t) {
     const parent = await fs.mkdtemp(path.join(os.tmpdir(), 'foxwatch-publish-')), root = path.join(parent, 'assets');
     t.after(() => fs.rm(parent, {recursive: true, force: true})); await fs.mkdir(root);
@@ -36,7 +58,7 @@ async function fixture(t) {
 }
 function fakeTransport(failKey) {
     const remote = new Map(), puts = [], channels = [];
-    return {remote, puts, channels, async putChannel(row) { channels.push({key: row.key, document: JSON.parse(await fs.readFile(row.sourceFile))}); remote.set(row.key, {...row}); }, async head(key) {return remote.get(key) ?? null;}, async put(row) {
+    return {remote, puts, channels, async readEncoded() {return Buffer.from(JSON.stringify(channels.at(-1).document));}, async putChannel(row) { channels.push({key: row.key, document: JSON.parse(await fs.readFile(row.sourceFile))}); remote.set(row.key, {...row}); }, async head(key) {return remote.get(key) ?? null;}, async put(row) {
         puts.push(row.key); if (failKey?.(row)) throw new Error('Disconnected');
         remote.set(row.key, {...row});
     }};
@@ -91,8 +113,34 @@ test('rejects invalid inventories, unsafe output, changed input and corrupted pr
     assert.equal(transport.puts.length, 0);
 });
 
+test('receipt fan-out does not increase write concurrency or accept stale metadata', async t => {
+    const f = await fixture(t), prepared = await f.prepare('parallel'), planPath = path.join(prepared.directory, 'plan.json');
+    const transport = fakeTransport();
+    const peaks = {};
+    for (const method of ['head', 'put']) {
+        let active = 0;
+        peaks[method] = 0;
+        const original = transport[method].bind(transport);
+        transport[method] = async (...args) => {
+            peaks[method] = Math.max(peaks[method], ++active);
+            await new Promise(resolve => setImmediate(resolve));
+            try {return await original(...args);} finally {active--;}
+        };
+    }
+    const run = () => publishAssetPublication({planPath, transport, readConcurrency: 40, concurrency: 1});
+    await run();
+    assert.ok(peaks.head > 1);
+    assert.equal(peaks.put, 1);
+    const asset = prepared.plan.objects.find(row => row.phase === 'assets');
+    transport.remote.set(asset.key, {...asset, cacheControl: 'no-store'});
+    await assert.rejects(run(), /different bytes or headers/);
+    assert.equal(transport.channels.length, 1);
+});
+
 test('uploads objects before indexes and release, reuses matching remote bytes, and retains old release pins', async t => {
     const f = await fixture(t), prepared = await f.prepare('publish'), planPath = path.join(prepared.directory, 'plan.json'), transport = fakeTransport();
+    await assert.rejects(publishAssetPublication({planPath, transport, expectedPlanSha256: '0'.repeat(64)}), /plan changed/);
+    assert.equal(transport.puts.length, 0);
     const first = await publishAssetPublication({planPath, transport, concurrency: 2}); assert.equal(first.stats.uploaded, prepared.plan.objects.length);
     assert.equal(transport.puts.at(-1), prepared.plan.objects.find(row => row.phase === 'release').key);
     const phases = transport.puts.map(key => prepared.plan.objects.find(row => row.key === key).phase);
@@ -148,6 +196,43 @@ test('actual S3 wire requests are signed, conditional and preserve encoding and 
     t.after(() => transport.close());
     const receipt = await publishAssetPublication({planPath: path.join(prepared.directory, 'plan.json'), transport, concurrency: 2});
     assert.equal(receipt.status, 'complete'); assert.equal(objects.size, prepared.plan.objects.length + 1); assert.ok(signed >= prepared.plan.objects.length * 3 + 2);
+});
+
+test('separate publication phases require explicit upload and a plan', async () => {
+    for (const args of [['--stage-only'], ['--promote-only', '--upload'], ['--stage-only', '--promote-only', '--upload', '--plan', 'ignored']]) {
+        await assert.rejects(runAssetPublicationCommand('assets-publish', args), /requires --upload/);
+    }
+});
+
+test('staging preserves the channel and promotion only rechecks existing objects', async t => {
+    const f = await fixture(t), prepared = await f.prepare('staging');
+    const planPath = path.join(prepared.directory, 'plan.json'), transport = fakeTransport();
+    const key = target.prefix + '/channels/stable.json';
+    const previous = Buffer.from(JSON.stringify({schemaVersion: 1, release: {url: 'old'}}));
+    transport.remote.set(key, {sha256: hash(previous), bytes: previous.length});
+    const staged = await publishAssetPublication({planPath, transport, stageOnly: true});
+    assert.equal(staged.status, 'staged');
+    assert.equal(transport.channels.length, 0);
+    assert.equal(transport.remote.get(key).sha256, hash(previous));
+    await assert.rejects(fs.stat(path.join(prepared.directory, 'publication-receipt.json')), {code:'ENOENT'});
+    const asset = prepared.plan.objects.find(row => row.phase === 'assets');
+    const row = transport.remote.get(asset.key);
+    transport.remote.delete(asset.key);
+    const promote = () => publishAssetPublication({planPath, transport, promoteOnly: true});
+    await assert.rejects(promote(), /missing staged object/);
+    assert.equal(transport.puts.length, staged.stats.total);
+    transport.remote.set(asset.key, row);
+    transport.readEncoded = async () => Buffer.from('incorrect');
+    await assert.rejects(promote(), /Previous channel/);
+    assert.equal(transport.channels.length, 0);
+    transport.readEncoded = async () => previous;
+    const result = await promote();
+    assert.equal(result.stats.uploaded, 0);
+    assert.equal(transport.channels.length, 1);
+    assert.deepEqual(await fs.readFile(path.join(prepared.directory, 'previous-channel.json')), previous);
+    assert.equal((await promote()).stats.uploaded, 0);
+    assert.equal(transport.channels.length, 1);
+    assert.deepEqual(await fs.readFile(path.join(prepared.directory, 'previous-channel.json')), previous);
 });
 
 test('channel failure preserves the previous pointer and can resume after immutable uploads', async t => {

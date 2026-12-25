@@ -1,3 +1,5 @@
+import { defaultFoxholeColor } from './default-color.ts';
+import { browserAssetOrder } from './browser-asset-order.ts';
 import { spreadsheetFields } from './spreadsheet-fields.ts';
 import { resolveFoxholeCatalogSearchAliases } from './catalog-search-aliases.ts';
 import { localizedFoxholeCatalog, foxholeLocalization } from './catalog-localization.ts';
@@ -25,33 +27,44 @@ interface AssetProductEntry {
 }
 
 function catalogEntries(dictionary: Record<string, FoxholeSceneV2AssetMetadata>) {
-const assets: AssetProductEntry[] = Object.entries(
-    dictionary,
-).map(([assetId, metadata]) => {
-    // Include newly authored aliases even when the pinned catalog predates them.
-    const aliases = resolveFoxholeCatalogSearchAliases(assetId);
-    return { assetId, metadata: aliases.length
-        ? { ...metadata, keywords: [...new Set([...metadata.keywords, ...aliases])] }
-        : metadata };
-})
-    .sort((left, right) => left.metadata.label.localeCompare(right.metadata.label));
-const upgrades: AssetProductEntry[] = assets.flatMap(({ assetId, metadata }) => Object.entries(metadata.modifications)
-    .flatMap(([slotId, slot], slotIndex) => Object.entries(slot.variants).flatMap(([variantId, variant], variantIndex) => variant.isUpgrade
-        ? [{ assetId, metadata: { ...metadata, label: `${metadata.label} (${variant.label ?? variantId})`, isUpgrade: true, parentStructureId: assetId,
-            description: variant.description,
-            ...(metadata.statistics
-                ? { statistics: { ...metadata.statistics, cost: Object.fromEntries(
-                    [...new Set([...Object.keys(metadata.statistics.cost), ...Object.keys(metadata.statistics.modificationCosts[slotId]?.[variantId] ?? {})])]
-                        .map(id => [id, (metadata.statistics!.cost[id] ?? 0) + (metadata.statistics!.modificationCosts[slotId]?.[variantId]?.[id] ?? 0)]),
-                ) } }
-                : {}),
-            browserIcon: variant.browserIcon ?? metadata.browserIcon, browserPreview: variant.browserPreview ?? metadata.browserPreview,
-            order: (metadata.order ?? 0) + variantIndex + 1 },
-        productId: `upgrade.${assetId}.${slotIndex}.${variantIndex}`, selections: [{ slotId, variantId }] }]
-        : [])));
+    const assets: AssetProductEntry[] = browserAssetOrder(dictionary).map(assetId => {
+        const metadata = dictionary[assetId]!;
+        const aliases = resolveFoxholeCatalogSearchAliases(assetId);
+        return { assetId, metadata: aliases.length
+            ? { ...metadata, keywords: [...new Set([...metadata.keywords, ...aliases])] }
+            : metadata };
+    });
+    // Keep the physical states of each tier ahead of its optional upgrades.
+    const withUpgrades: AssetProductEntry[] = [];
+    let pending: AssetProductEntry[] = [];
+    for (const entry of assets) {
+        if (entry.metadata.isBreached || entry.metadata.isDestroyed) {
+            withUpgrades.push(entry);
+            continue;
+        }
+        withUpgrades.push(...pending, entry);
+        const { assetId, metadata } = entry;
+        pending = Object.entries(metadata.modifications)
+            .flatMap(([slotId, slot], slotIndex) => Object.entries(slot.variants).flatMap(([variantId, variant], variantIndex) => variant.isUpgrade
+                ? [{ assetId, metadata: { ...metadata, label: `${metadata.label} (${variant.label ?? variantId})`, isUpgrade: true, parentStructureId: assetId,
+                    description: variant.description,
+                    ...(metadata.statistics
+                        ? { statistics: { ...metadata.statistics, cost: Object.fromEntries(
+                            [...new Set([...Object.keys(metadata.statistics.cost), ...Object.keys(metadata.statistics.modificationCosts[slotId]?.[variantId] ?? {})])]
+                                .map(id => [id, (metadata.statistics!.cost[id] ?? 0) + (metadata.statistics!.modificationCosts[slotId]?.[variantId]?.[id] ?? 0)]),
+                        ) } }
+                        : {}),
+                    browserIcon: variant.browserIcon ?? metadata.browserIcon, browserPreview: variant.browserPreview ?? metadata.browserPreview,
+                },
+                productId: `upgrade.${assetId}.${slotIndex}.${variantIndex}`, selections: [{ slotId, variantId }] }]
+                : []));
+    }
+    withUpgrades.push(...pending);
+    // Use the same absolute rank in category pages, search and direct lookups.
+    const ranks = new Map(withUpgrades.map((entry, index) => [entry.productId ?? entry.assetId, index]));
 
-
-return { assets, upgrades, dictionary };
+    const resourcesByCode = new Map(Object.values(dictionary).map(asset => [asset.codeName.toLowerCase(), asset]));
+    return { assets, withUpgrades, ranks, dictionary, resourcesByCode };
 }
 const presentationCatalogs = new Map<string, ReturnType<typeof catalogEntries>>();
 function catalogForQuery(settings: Readonly<Record<string, boolean | string>> = {}, preference?: string) {
@@ -77,10 +90,18 @@ function formatDuration(seconds: number): string {
     return minutes ? `${minutes}m${remainder ? ` ${remainder}s` : ''}` : `${remainder}s`;
 }
 
-function productDetails(assetId: string, selections: AssetProductEntry['selections'], dictionary: Record<string, FoxholeSceneV2AssetMetadata>): Pick<NixieProductPresentationV1, 'details'> {
-    const resourcesByCode = new Map(Object.values(dictionary).map(asset => [asset.codeName.toLowerCase(), asset]));
-    const recipes = Object.values(productionRecipesById).filter(recipe => recipe.sourceStructureId === assetId
-        && (selections?.length ? selections.some(selection => selection.variantId === recipe.sourceVariantId) : recipe.sourceVariantId === null));
+// A category request renders many cards from the same immutable catalog.
+const recipesByStructure = new Map<string, (typeof productionRecipesById)[string][]>();
+for (const recipe of Object.values(productionRecipesById)) {
+    const group = recipesByStructure.get(recipe.sourceStructureId) ?? [];
+    group.push(recipe);
+    recipesByStructure.set(recipe.sourceStructureId, group);
+}
+
+function productDetails(assetId: string, selections: AssetProductEntry['selections'], dictionary: Record<string, FoxholeSceneV2AssetMetadata>,
+    resourcesByCode: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>): Pick<NixieProductPresentationV1, 'details'> {
+    const recipes = (recipesByStructure.get(assetId) ?? []).filter(recipe =>
+        selections?.length ? selections.some(selection => selection.variantId === recipe.sourceVariantId) : recipe.sourceVariantId === null);
     if (!recipes.length) {
         return {};
     }
@@ -153,12 +174,12 @@ export function matchesFoxholeSceneV2ProductFilters(metadata: FoxholeSceneV2Asse
     }
     const destroyed = enabled('destroyed');
     const breached = enabled('breached');
-    if (metadata.isBreached ? !destroyed && !breached : metadata.isDestroyed && !destroyed) {
+    if (metadata.isBreached ? !breached : metadata.isDestroyed && !destroyed) {
         return false;
     }
     // Vehicles and explicitly requested damaged states override category exclusions in the Native browser.
     if ((metadata.isVehicle && enabled('category.vehicles', true))
-        || (destroyed && (metadata.isDestroyed || metadata.isBreached)) || (breached && metadata.isBreached)) {
+        || metadata.isDestroyed || metadata.isBreached) {
         return true;
     }
     return !(metadata.isVehicle && !enabled('category.vehicles', true))
@@ -208,9 +229,9 @@ function catalogSearch(query: string) {
 }
 
 export function listFoxholeSceneV2Products(query: CatalogQuery): CatalogResult {
-    const { assets, upgrades, dictionary } = catalogForQuery(query.settings, query.locale);
+    const { assets, withUpgrades, ranks, dictionary, resourcesByCode } = catalogForQuery(query.settings, query.locale);
     const scope = query.scope;
-    const candidates = query.settings?.['foxhole.assets.filter.upgrades'] === true ? [...assets, ...upgrades] : assets;
+    const candidates = query.settings?.['foxhole.assets.filter.upgrades'] === true ? withUpgrades : assets;
     const filtered = candidates.filter(({ assetId, metadata }) => !query.settings || matchesFoxholeSceneV2ProductFilters(metadata, query.settings, assetId))
         .filter(({ metadata }) => scope?.kind !== 'category' || (metadata.categoryLabel ?? metadata.category) === scope.name)
         .filter(({ assetId, productId }) => scope?.kind !== 'product' || (productId ?? `asset.${assetId}`) === scope.id)
@@ -224,13 +245,13 @@ export function listFoxholeSceneV2Products(query: CatalogQuery): CatalogResult {
         }
         return { contractVersion: 1, total: 0, items: [], categories: [...categories].map(([name, order]) => ({ name, order })) };
     }
-    filtered.sort((left, right) => left.metadata.label.localeCompare(right.metadata.label));
-    const resourcesByCode = new Map(Object.values(dictionary).map(asset => [asset.codeName.toLowerCase(), asset]));
+    if (query.query?.trim()) filtered.sort((left, right) => left.metadata.label.localeCompare(right.metadata.label));
     return {
         contractVersion: 1,
         total: filtered.length,
         items: filtered.slice(query.offset, query.offset + query.limit).map(({ assetId, metadata, productId, selections }) => {
             // Existing catalogs predate the FoxWatch trench spline classification.
+            const colorHex = defaultFoxholeColor(assetId, metadata);
             const connector = metadata.connector;
             const spline = connector && (connector.spline || isTrenchConnector(assetId));
             const product: NixieProductResultV1['items'][number]['product'] = metadata.isItem
@@ -267,7 +288,7 @@ export function listFoxholeSceneV2Products(query: CatalogQuery): CatalogResult {
                         : []), ...(spline
                         ? [{ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1,
                             data: createFoxholeSceneV2SplineProductData(assetId, connector) }]
-                        : [{ ownerId: 'nixie.foxhole-planner', componentId: 'appearance', version: 1, data: {} }]), {
+                        : [{ ownerId: 'nixie.foxhole-planner', componentId: 'appearance', version: 1, data: colorHex ? { colorHex } : {} }]), {
                         ownerId: 'nixie.foxhole-planner',
                         componentId: 'modification',
                         version: 1,
@@ -321,14 +342,14 @@ export function listFoxholeSceneV2Products(query: CatalogQuery): CatalogResult {
                 ...(metadata.browserIcon
                     ? { presentation: {
                         icon: metadata.browserIcon, preview: metadata.browserPreview,
-                        description: metadata.description, categoryOrder: metadata.categoryOrder, order: metadata.order,
+                        description: metadata.description, categoryOrder: metadata.categoryOrder, order: ranks.get(productId ?? assetId),
                         attributes: metadata.browserAttributes ?? [],
                         costs: Object.entries(metadata.statistics?.cost ?? {}).map(([id, quantity]) => {
                             const resource = resourcesByCode.get(id.toLowerCase());
                             return { label: resource?.label ?? id, value: `x${quantity.toLocaleString('en-US', { maximumFractionDigits: 2 })}`,
                                 ...(resource?.browserIcon ? { icon: resource.browserIcon } : {}) };
                         }),
-                        ...productDetails(assetId, selections, dictionary),
+                        ...productDetails(assetId, selections, dictionary, resourcesByCode),
                     } }
                     : {}),
                 product,

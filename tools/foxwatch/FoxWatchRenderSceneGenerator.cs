@@ -14,8 +14,6 @@ public sealed class FoxWatchRenderSceneGenerator
     private const string SharedModificationHashDiagnosticsRelativeDirectory = "tools/foxwatch/tmp/diagnostics/shared-modification-hash";
     private const string SharedPackagedPalletStructureId = "packaged-pallets";
     private const string LargeCranePoseOverrideEnvironmentVariableName = "FOXWATCH_LARGE_CRANE_POSE";
-    private const string DeployableTripodHeightPoseOverrideEnvironmentVariableName = "FOXWATCH_DEPLOYABLE_TRIPOD_HEIGHT_POSE";
-    private const string DeployableTripodNeutralPoseOverrideEnvironmentVariableName = "FOXWATCH_DEPLOYABLE_TRIPOD_NEUTRAL_POSE";
     private const string WindsockPoseOverrideEnvironmentVariableName = "FOXWATCH_WINDSOCK_POSE";
     private const string BargePoseOverrideEnvironmentVariableName = "FOXWATCH_BARGE_POSE";
     private const string BargeStructureId = "barge";
@@ -54,8 +52,6 @@ public sealed class FoxWatchRenderSceneGenerator
     private const double FacilityCatwalkDeckMeshScale = 0.95;
     private const double FacilityCatwalkCrossbeamNativeLengthCm = 127.35235595703125;
     private const string DeployableTripodMountedAttachmentBoneName = "vertical_pivot";
-    private const string DeployableTripodHeightPoseAnimationPackagePath = "War/Content/Animation/Weapons/DeployableTripod/Tripod_POSE_h200_r60.uasset";
-    private const string DeployableTripodNeutralPoseAnimationPackagePath = "War/Content/Animation/Weapons/DeployableTripod/Tripod_POSE_neutral.uasset";
     private const string BargeClosedNeutralPoseAnimationPackagePath = "War/Content/Animation/WaterVehicles/Barge/Anim_Barge_POSE_closedNeutral.uasset";
     private const string WindsockPoseAnimationPackagePath = "War/Content/Animation/Weapons/DeployableTripod/ANIM_Windsock_level0.uasset";
     private static readonly IReadOnlyList<string> SharedPackagedPalletShippableTypes = ["normal", "large", "extralarge"];
@@ -107,8 +103,6 @@ public sealed class FoxWatchRenderSceneGenerator
     private IReadOnlyList<string>? _largeCranePoseAnimationPackagePaths;
     private FoxWatchRenderScenePose? _bargePose;
     private bool _bargePoseInitialized;
-    private FoxWatchRenderScenePose? _deployableTripodNeutralPose;
-    private bool _deployableTripodNeutralPoseInitialized;
     private FoxWatchRenderScenePose? _windsockPose;
     private bool _windsockPoseInitialized;
 
@@ -4931,11 +4925,9 @@ public sealed class FoxWatchRenderSceneGenerator
             !string.Equals(structure.Id, DeployedTripodStructureId, StringComparison.OrdinalIgnoreCase) &&
             ContainsMeshId(roots, DeployableTripodMeshId))
         {
-            // Grounded banner/windsock classes use the deployed-tripod pose so their base meets
-            // the root-relative sandbags while mounted children remain attached to the tripod bone.
-            var tripodPose = ContainsMeshId(roots, BannerSandbagsMeshId)
-                ? await _poseOverrideLoader.TryLoadDefaultPoseAsync(DeployedTripodStructureId, cancellationToken)
-                : await TryCreateDeployableTripodNeutralPoseAsync(cancellationToken);
+            // All mounted equipment shares the standalone tripod's ground-relative pose.
+            // The height animation translates the whole assembly, including its feet.
+            var tripodPose = await _poseOverrideLoader.TryLoadDefaultPoseAsync(DeployedTripodStructureId, cancellationToken);
             if (tripodPose == null)
             {
                 return false;
@@ -5854,51 +5846,6 @@ public sealed class FoxWatchRenderSceneGenerator
         return pose;
     }
 
-    private async Task<FoxWatchRenderScenePose?> TryCreateDeployableTripodNeutralPoseAsync(CancellationToken cancellationToken)
-    {
-        if (_deployableTripodNeutralPoseInitialized)
-        {
-            return ClonePose(_deployableTripodNeutralPose);
-        }
-
-        _deployableTripodNeutralPoseInitialized = true;
-        var basePose = await TryCreateSampledPoseAsync(
-            profile: "deployable-tripod",
-            animationPackagePath: GetEnvironmentVariableString(
-                DeployableTripodHeightPoseOverrideEnvironmentVariableName,
-                DeployableTripodHeightPoseAnimationPackagePath),
-            referenceMeshAssetPath: DeployableTripodMeshSourcePath,
-            parameters: CreateDeployableTripodPoseParameters(),
-            cancellationToken);
-        var neutralAimPose = await TryCreateSampledPoseAsync(
-            profile: "deployable-tripod",
-            animationPackagePath: GetEnvironmentVariableString(
-                DeployableTripodNeutralPoseOverrideEnvironmentVariableName,
-                DeployableTripodNeutralPoseAnimationPackagePath),
-            referenceMeshAssetPath: DeployableTripodMeshSourcePath,
-            parameters: CreateDeployableTripodPoseParameters(),
-            cancellationToken);
-
-        if (basePose != null && neutralAimPose != null)
-        {
-            OverlayPoseBones(basePose, neutralAimPose, ["horizontal_pivot", "vertical_pivot"]);
-            ApplyDeployableTripodMountFlip(basePose);
-            ApplyDeployableTripodLegSpread(basePose);
-            _deployableTripodNeutralPose = basePose;
-        }
-        else
-        {
-            _deployableTripodNeutralPose = basePose ?? neutralAimPose;
-            if (_deployableTripodNeutralPose != null)
-            {
-                ApplyDeployableTripodMountFlip(_deployableTripodNeutralPose);
-                ApplyDeployableTripodLegSpread(_deployableTripodNeutralPose);
-            }
-        }
-
-        return ClonePose(_deployableTripodNeutralPose);
-    }
-
     private async Task<FoxWatchRenderScenePose?> TryCreateWindsockPoseAsync(CancellationToken cancellationToken)
     {
         if (_windsockPoseInitialized)
@@ -5960,11 +5907,6 @@ public sealed class FoxWatchRenderSceneGenerator
     {
         RotatePoseBoneZAxisDegrees(pose, ["frontLegLeft_pivot"], 15.0);
         RotatePoseBoneZAxisDegrees(pose, ["frontLegRight_pivot"], -15.0);
-    }
-
-    private static void ApplyDeployableTripodMountFlip(FoxWatchRenderScenePose pose)
-    {
-        RotatePoseBoneXAxisDegrees(pose, ["horizontal_pivot", "vertical_pivot"], 180.0);
     }
 
     private static Dictionary<string, double> CreatePoseParameters()

@@ -235,3 +235,18 @@ test('existing Line of Sight preference controls model occlusion without changin
         assert.equal(Boolean(plan.spatial!.volumes![0]!.groundProjection!.lineOfSightOrigin), enabled);
     }
 });
+
+test('Harvest uses the legacy field band only when no authored range exists', () => {
+    const settings = { 'foxhole.ranges.harvest': true, 'foxhole.ranges.selectionOnly': false };
+    const draw = (id: string, ranges = assets[id]!.ranges) => renderFoxholeStructureRangeOverlays(
+        { ...assets[id]!, ranges }, settings, { destroyed: false, packaged: false });
+    for (const [id, asset] of Object.entries(assets)) {
+        if (!asset.label.endsWith(' Field')) continue;
+        if (id === 'oilfield') { assert.equal(draw(id).length, 0); continue; }
+        const output = JSON.stringify(draw(id));
+        assert.ok(output.includes('"radius":480') && output.includes('"radius":864'), id);
+        assert.equal(draw(id, [{ type: 'resourceField', max: 30 }]).length, 1);
+        assert.ok(!JSON.stringify(draw(id, [{ type: 'resourceField', max: 30 }])).includes('"radius":864'));
+    }
+    assert.equal(draw('salvagefield').length, 1);
+});

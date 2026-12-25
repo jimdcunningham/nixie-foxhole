@@ -144,27 +144,44 @@ export async function prepareAssetPublication({assetsRoot, output, target: input
     return {directory, plan: result};
 }
 
-export async function readPublicationPlan(planPath) {
+export async function readPublicationMetadata(planPath) {
     const directory = await fs.realpath(path.dirname(planPath));
     if ((await fs.stat(planPath)).size > 64 * 1024 ** 2) throw new Error('Publication plan exceeds metadata budget');
     const plan = JSON.parse(await fs.readFile(planPath, 'utf8')), {planSha256, ...body} = plan;
     if (plan.schemaVersion !== 1 || hash(json(body)) !== planSha256) throw new Error('Publication plan receipt mismatch');
     validateTarget(plan.target);
     if (!Array.isArray(plan.objects) || plan.objects.length > 100000) throw new Error('Invalid publication objects');
-    const keys = new Set(), receipts = new Map();
+    const keys = new Set();
     for (const row of plan.objects) {
         portablePath(row.key); portablePath(row.file);
         if (!row.key.startsWith(plan.target.prefix + '/') || keys.has(row.key) || !['assets', 'indexes', 'release'].includes(row.phase)
             || !/^[a-f0-9]{64}$/.test(row.sha256) || !Number.isSafeInteger(row.bytes) || row.bytes < 0) throw new Error('Invalid publication object');
         keys.add(row.key);
-        const file = await fs.realpath(path.join(directory, row.file));
-        if (!inside(directory, file)) throw new Error('Prepared payload escapes plan directory');
-        const receipt = await fileHash(file);
-        if (receipt.sha256 !== row.sha256 || receipt.bytes !== row.bytes) throw new Error('Prepared payload changed: ' + row.file);
-        receipts.set(row.key, receipt);
     }
     const releases = plan.objects.filter(row => row.phase === 'release');
     if (releases.length !== 1 || new URL(releases[0].key, plan.target.publicBaseUrl).href !== plan.release.url
         || releases[0].decodedSha256 !== plan.release.sha256 || releases[0].decodedBytes !== plan.release.byteLength) throw new Error('Publication release pin mismatch');
+    return {directory, plan};
+}
+
+export async function readPublicationPlan(planPath) {
+    const {directory, plan} = await readPublicationMetadata(planPath);
+    const receipts = new Map();
+    let cursor = 0, failure;
+    // Stream a bounded set of payloads. Drain outstanding reads before a
+    // failed check returns so callers can safely dispose of the snapshot.
+    await Promise.all(Array.from({length: Math.min(8, plan.objects.length)}, async () => {
+        while (!failure && cursor < plan.objects.length) {
+            const row = plan.objects[cursor++];
+            try {
+                const file = await fs.realpath(path.join(directory, row.file));
+                if (!inside(directory, file)) throw new Error('Prepared payload escapes plan directory');
+                const receipt = await fileHash(file);
+                if (receipt.sha256 !== row.sha256 || receipt.bytes !== row.bytes) throw new Error('Prepared payload changed: ' + row.file);
+                receipts.set(row.key, receipt);
+            } catch (error) { failure ??= error; }
+        }
+    }));
+    if (failure) throw failure;
     return {directory, plan, receipts};
 }

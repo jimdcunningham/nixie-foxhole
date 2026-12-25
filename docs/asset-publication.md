@@ -103,7 +103,7 @@ Cloudflare account settings.
 
 ```powershell
 node tools/foxwatch/run-foxwatch.mjs assets-prepare --config tools/foxwatch/local/asset-publication.json
-node tools/foxwatch/run-foxwatch.mjs assets-publish --config tools/foxwatch/local/asset-publication.json
+node tools/foxwatch/run-foxwatch.mjs assets-publish --config tools/foxwatch/local/asset-publication.json --verify
 # Explicit upload of the checked snapshot:
 node tools/foxwatch/run-foxwatch.mjs assets-publish --config tools/foxwatch/local/asset-publication.json --upload
 ```
@@ -113,6 +113,14 @@ an earlier prepared release instead of the latest local plan. Prepare can use
 `--output <new-directory>`; it refuses to overwrite an existing snapshot and must
 write outside the served assets tree. Commands share FoxWatch's refresh lock,
 preventing a local export and publication from changing the same inputs.
+
+If Studio's `release:plan --foxwatch-snapshot <directory>` already prepared
+the candidate, skip `assets-prepare` and pass `--plan <directory>/plan.json`
+to every subsequent command. Review the reported SHA-256. Use a fresh directory
+if the inputs, tools or target change. Preparation probes KTX creation and
+validation, checks the destination and validates generated model hashes before
+listing storage. Configure `readConcurrency` for storage receipts (default and
+maximum 40). The separate write setting `concurrency` stays capped at 16.
 
 Preparation builds a fresh validated inventory, snapshots each payload, checks
 its encoded hash again, and produces content-addressed objects, SDK-compatible
@@ -133,18 +141,34 @@ more region packs than one installed extension mounts at once. The current
 planner consumes the pinned release through its remote asset integration. This
 publisher does not update the extension's pin or deploy Nixie.
 
-The first `assets-publish` command above is a dry run: it verifies the snapshot
-without sending requests or needing credentials. `--upload` performs bounded
+The first `assets-publish` command above is a dry run. It verifies local
+payloads and, for Planner, runs all regression tests using the frozen catalog,
+extraction inputs and model files. See `planner-tests.log` beside the plan.
+Uploads run that suite again before writing, including retries. The CLI reports
+phase changes, timings and periodic counts. Use `--verbose` for per-object
+events and redirect them to a local file when needed.
+
+For separate review before promotion, use `--upload --stage-only --plan <file>`
+to write immutable objects and a local `staging-receipt.json` while keeping
+the inspection channel unchanged. After review, `--upload --promote-only
+--plan <file>` checks the same local plan and every remote receipt again.
+Missing or conflicting objects stop promotion. The default combined
+`--upload` performs bounded
 concurrent S3 requests, checks existing object metadata before reusing bytes,
 uses conditional creates, and verifies receipts after each upload. Payloads must
-finish before indexes; the pinned release descriptor is published last. The
+finish before indexes. The pinned release descriptor is the final immutable object. The
 supported conditional-create and Content-MD5 behavior is documented in
 [Cloudflare's S3 compatibility table](https://developers.cloudflare.com/r2/api/s3/api/).
 Transient failures retry with backoff; each retry opens a fresh stream. Stop or
 failure leaves the completed immutable objects available for the next attempt.
-Rerun the same plan to resume; remote receipts are checked again rather than
-trusting a local success journal. The uploader never deletes or replaces objects,
-updates a `latest` channel, or silently accepts header/hash mismatches.
+Rerun the same plan to resume. Remote receipts are checked again.
+Only the inspection pointer at `channels/stable.json` is mutable. Before
+replacing it, the publisher saves its verified original bytes as
+`previous-channel.json` in the snapshot. It checks the new pointer after
+writing. If that check fails, inspect the remote pointer before retrying.
+To restore an earlier channel use its retained, verified plan with
+`--upload --promote-only` and confirm the restored pin. Keep deployments
+serialized through promotion so two releases cannot race the channel.
 
 A successful upload writes `publication-receipt.json` next to the prepared plan,
 including the pinned release URL, decoded hash and length, target, uploaded and

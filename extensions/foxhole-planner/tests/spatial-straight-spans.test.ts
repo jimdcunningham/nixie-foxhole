@@ -28,3 +28,15 @@ test('straight connector models follow the edited span in the shared spatial ren
         }
     }
 });
+
+test('diagonal bridge end instances stay inside the SDK path while stretching', () => {
+    const asset = assets.fieldbridge!;
+    const data = createFoxholeSceneV2SplineProductData('fieldbridge', asset.connector!) as unknown as FoxholeSceneV2SplineConnectorData;
+    for (const endX of [173.92000000000007, 780.32, 905.77]) {
+        const plan = parseNixieSpatialPlanV1(renderFoxholeSpatialConnector({ entityId: 'bridge', revision: 1, components: [] },
+            { ...data, startX: 0, startY: 0, startZ: 15, endX, endY: endX * 0.17, endZ: 22 }, asset));
+        const ramp = plan.nodes.find(node => node.id === 'end-ramp');
+        assert.ok(ramp?.kind === 'model-path');
+        assert.equal(ramp.instances?.[0]?.distance, Math.hypot(endX, endX * 0.17, 7));
+    }
+});

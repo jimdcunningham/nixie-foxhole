@@ -1,6 +1,6 @@
 {
   "categoryId": "vehicles",
-  "buildOrder": 3,
+  "buildOrder": 20,
   "previewDirection": "sw",
   "lineOfSightPolygons": [
     {

@@ -281,3 +281,91 @@ test('facility structural tiers do not hide standalone assets or bypass technolo
     assert.ok(listFoxholeSceneV2Products({ contractVersion: 1, query: 'facilitytransfercrate', offset: 0, limit: 50, settings }).items
         .some(item => item.product.id === 'asset.facilitytransfercrate'));
 });
+
+test('category pages keep native tier families together and retain ranks when filtered', () => {
+    const settings = { 'foxhole.assets.filter.upgrades': true, 'foxhole.assets.filter.showPreviousTiers': true };
+    const page = (name: string, offset = 0, limit = 50, previous = true) => listFoxholeSceneV2Products({
+        contractVersion: 1, offset, limit, query: '', scope: { kind: 'category', name },
+        settings: { ...settings, 'foxhole.assets.filter.showPreviousTiers': previous },
+    }).items;
+    const defenses = page('Defenses');
+    const ids = defenses.map(item => item.product.id);
+    const start = ids.indexOf('asset.wallsplinet1');
+    assert.ok(start >= 0);
+    assert.deepEqual(ids.slice(start, start + 7), ['asset.wallsplinet1', 'asset.wallsplinet2', 'asset.wallsplinet3',
+        'asset.gatet1', 'asset.gatet2', 'asset.gatet3', 'asset.watchtower']);
+    const ranks = defenses.map(item => item.presentation!.order!);
+    assert.ok(ranks.every((rank, i) => !i || rank > ranks[i - 1]!));
+    assert.deepEqual(ids.flatMap((_, i) => page('Defenses', i, 1).map(item => item.product.id)), ids);
+    const highest = page('Defenses', 0, 50, false);
+    assert.deepEqual(highest.map(item => item.product.id), ids.filter(id => highest.some(item => item.product.id === id)));
+    assert.equal(highest.find(item => item.product.id === 'asset.gatet3')?.presentation?.order, ranks[start + 5]);
+    const rooms = [...page('Entrenchments'), ...page('Entrenchments', 50)].map(item => item.product.id);
+    for (const family of ['trench', 'trenchconnector', 'fort', 'fortcorner', 'rifleai', 'mgai', 'atgunai']) {
+        const names = [1, 2, 3].map(tier => 'asset.' + family + 't' + tier);
+        const index = rooms.indexOf(names[0]!);
+        assert.deepEqual(rooms.slice(index, index + 3), names);
+    }
+    for (const family of ['trench', 'trenchint', 'trenchconnector', 'fort', 'fortcorner', 'trenchemp']) {
+        const expected = ['buildsite', 't1', 't2', 't3'].map(suffix => 'asset.' + family + suffix);
+        const index = rooms.indexOf(expected[0]!);
+        assert.ok(index >= 0, family);
+        assert.deepEqual(rooms.slice(index, index + 4), expected);
+    }
+    const harvesters = page('Harvesters');
+    assert.ok(harvesters.some(item => item.product.id.startsWith('upgrade.')));
+    let parent = '';
+    for (const { product } of harvesters) {
+        if (product.id.startsWith('asset.')) parent = product.id.slice(6);
+        else assert.ok(product.id.startsWith('upgrade.' + parent + '.'));
+    }
+});
+
+test('each tier lists breached then destroyed before the next tier or upgrades', () => {
+    const page = (name: string, breached = true, destroyed = true) => listFoxholeSceneV2Products({
+        contractVersion: 1, query: '', offset: 0, limit: 100, scope: { kind: 'category', name },
+        settings: { 'foxhole.assets.filter.showPreviousTiers': true, 'foxhole.assets.filter.upgrades': true,
+            'foxhole.assets.filter.destroyed': destroyed, 'foxhole.assets.filter.breached': breached },
+    }).items.map(item => item.product.id);
+    const ids = page('Entrenchments');
+    const start = ids.indexOf('asset.trenchconnectorbuildsite');
+    assert.deepEqual(ids.slice(start, start + 7), ['asset.trenchconnectorbuildsite', ...[1, 2, 3].flatMap(tier =>
+        ['asset.trenchconnectort' + tier, 'asset.trenchconnectordestroyedt' + tier])]);
+    for (const [breached, destroyed] of [[true, true], [false, true], [true, false], [false, false]] as const) {
+        const rooms = page('Entrenchments', breached, destroyed);
+        const first = rooms.indexOf('asset.rifleait1');
+        const expected = [1, 2, 3].flatMap(tier => {
+            const base = 'asset.rifleait' + tier;
+            return [base, ...(breached ? [base + 'breached'] : []), ...(destroyed ? [base + 'destroyed'] : [])];
+        });
+        assert.deepEqual(rooms.slice(first, first + expected.length), expected);
+    }
+    const harvesters = page('Harvesters');
+    const mine = harvesters.indexOf('asset.facilitymineresource1');
+    assert.equal(harvesters[mine + 1], 'asset.facilitymineresource1destroyed');
+});
+
+test('Explorer follows legacy menu groups and pairs variants across categories', () => {
+    const page = (name: string) => listFoxholeSceneV2Products({
+        contractVersion: 1, query: '', offset: 0, limit: 100, scope: { kind: 'category', name },
+        settings: { 'foxhole.assets.filter.showPreviousTiers': true, 'foxhole.assets.filter.category.world': true },
+    }).items.map(item => item.product.id.slice('asset.'.length));
+    const together = (category: string, ...expected: string[]) => {
+        const ids = page(category);
+        const start = ids.indexOf(expected[0]!);
+        assert.ok(start >= 0, category);
+        assert.deepEqual(ids.slice(start, start + expected.length), expected, category);
+    };
+    together('Locomotives', 'smalltrainengine', 'smalltrainresource', 'smalltrainmaterial', 'smalltrainliquid',
+        'smalltrainshipping', 'trainengine', 'traincoal', 'trainflatbed', 'traininfantry', 'traincombatcarc', 'traincombatcarw');
+    together('Shippables', 'materialplatform', 'resourcecontainer', 'shippingcontainer', 'liquidcontainer');
+    together('Vehicles', 'bicycle', 'motorcyclec', 'motorcyclew');
+    together('Aquatic', 'barge', 'freighter', 'freighterlight');
+    together('Tanks', 'mediumtankc', 'mediumtankw', 'mediumtank2c', 'mediumtank2w');
+    together('Fortifications', 'relicbase1', 'relicbase2', 'relicbase3', 'townbase1', 'townbase2', 'townbase3');
+    together('Small Arms', 'riflec', 'riflew', 'rifleammo');
+    together('Supplies', 'facilitymaterials9', 'facilitymaterials10', 'facilitymaterials11', 'facilitymaterials12');
+    together('Deployables', 'mgtc', 'deployedmgtc', 'mgtw', 'deployedmgtw');
+    together('Deployables', 'isgtc', 'deployedisg');
+    together('Harvesters', 'facilitymineoil', 'facilitymineresource1', 'facilitymineresource2', 'facilitymineresource4', 'facilitymineresource3');
+});

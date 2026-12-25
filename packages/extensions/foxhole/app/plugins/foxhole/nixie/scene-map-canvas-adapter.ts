@@ -426,9 +426,11 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             }
             return strength;
         },
+        placementSites: () => mapSettings.value.enabled && mapSettings.value.worldMapVisible ? plugin.getHarvestSites() : [],
         placementRevision() {
-            if (!placementMapVisible()) return '';
-            let revision = '';
+            if (!mapSettings.value.enabled || !mapSettings.value.worldMapVisible) return '';
+            let revision = plugin.harvestRevision ? 'fields:' + plugin.harvestRevision + ';' : '';
+            if (!placementMapVisible()) return revision;
             for (const [id, record] of world.records) {
                 if (record.scene?.placementReady) revision += id + (record.scene.placementRevision || '') + ';';
             }

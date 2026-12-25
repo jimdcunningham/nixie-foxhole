@@ -7,6 +7,7 @@ import {pipeline} from 'node:stream/promises';
 import {brotliDecompressSync, createBrotliDecompress} from 'node:zlib';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
+import {mapWithConcurrency} from './publish-concurrency.mjs';
 import {worldRuntimePublicationRoots} from '../../../packages/foxhole-world/publication-roots.mjs';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -73,19 +74,26 @@ export async function buildAssetPublicationInventory({assetsRoot, runtimeRoots =
     worldOnly = false, maxDecodedBytes = 512 * 1024 ** 2, onProgress = () => {}}) {
     if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 16) throw new Error('Concurrency must be between 1 and 16');
     if (!Number.isSafeInteger(maxDecodedBytes) || maxDecodedBytes <= 0) throw new Error('Decoded byte budget must be positive');
-    const root = await fs.realpath(assetsRoot), files = new Map(), issues = [], warnings = [], selected = new Map(), receipts = [];
+    const root = await fs.realpath(assetsRoot), files = new Set(), issues = [], warnings = [], selected = new Map(), receipts = [];
     const groups = new Map(), worldRegions = new Map(), catalogModels = new Map(), transportBundles = new Set();
     const issue = (code, file, message, group) => issues.push({code, path: file, ...(group ? {group} : {}), message});
-    async function walk(directory = '') {
+    // The receipt pass reads every selected file. Only unreferenced world
+    // content needs a separate stat for the inventory size report.
+    const directories = [''];
+    async function walk(directory) {
         for (const entry of await fs.readdir(path.join(root, directory), {withFileTypes: true})) {
             if (entry.name === '.git' || entry.name === '.github') continue;
             const file = directory ? `${directory}/${entry.name}` : entry.name;
             if (entry.isSymbolicLink()) {issue('symlink', file, 'Publication assets must not contain symbolic links'); continue;}
-            if (entry.isDirectory()) await walk(file);
-            else if (entry.isFile()) files.set(file, (await fs.stat(path.join(root, file))).size);
+            if (entry.isDirectory()) directories.push(file);
+            else if (entry.isFile()) files.add(file);
         }
     }
-    await walk();
+    for (let index = 0; index < directories.length;) {
+        const batch = directories.slice(index, index + concurrency);
+        index += batch.length;
+        await Promise.all(batch.map(walk));
+    }
     function add(file, group, receipt, use) {
         publicationPath(file);
         const item = selected.get(file) || {path: file, groups: new Set(), encodings: new Set(), uses: new Map()};
@@ -110,7 +118,7 @@ export async function buildAssetPublicationInventory({assetsRoot, runtimeRoots =
         if (ref?.decodedHash && sha(data) !== ref.decodedHash) throw new Error('Metadata decoded receipt mismatch');
         return JSON.parse(data.toString());
     }
-    for (const [file] of files) if (!worldOnly && !file.startsWith('world/') && assetExtension.test(file)) add(file, file.split('/')[0] === 'types' ? 'catalog' : 'support');
+    for (const file of files) if (!worldOnly && !file.startsWith('world/') && assetExtension.test(file)) add(file, file.split('/')[0] === 'types' ? 'catalog' : 'support');
     let catalog;
     if (files.has('models/manifest.v1.json')) {
         catalog = await readJSON('models/manifest.v1.json');
@@ -229,7 +237,10 @@ export async function buildAssetPublicationInventory({assetsRoot, runtimeRoots =
         const users = regionUsage.get(p) || new Set(); users.add(id); regionUsage.set(p, users);
     }
     const shared = worldObjects.filter(o => regionUsage.get(o.path)?.size > 1);
-    const unusedWorld = [...files].filter(([p]) => p.startsWith('world/content/') && !selected.has(p)).map(([p, bytes]) => ({path: p, bytes})).sort((a, b) => a.path.localeCompare(b.path, 'en'));
+    const unusedPaths = sorted([...files].filter(p => p.startsWith('world/content/') && !selected.has(p)));
+    const unusedWorld = await mapWithConcurrency(unusedPaths, concurrency, async file => ({
+        path: file, bytes: (await fs.stat(path.join(root, file))).size,
+    }));
     const rows = [...objects.values()].sort((a, b) => a.path.localeCompare(b.path, 'en'));
     for (const row of rows) row.dependencies = sorted(new Set(row.dependencies));
     const sharingByMedia = {};

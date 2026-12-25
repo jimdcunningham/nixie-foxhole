@@ -73,6 +73,9 @@ export function createFoxholeInspectorRelationships(assets: AssetCatalog) {
             const patches: Patches = [];
             if (!clearUpgrade) {
                 patches.push({ componentId: 'asset', set: { assetId: targetId } });
+                if (data('spline-connector') && target.connector) {
+                    patches.push({ componentId: 'spline-connector', set: { foxholeKey: targetId } });
+                }
                 if (target.model) {
                     const next = getFoxholeSceneV2ModelComponentData(target.model);
                     const current = data('model');

@@ -2,14 +2,18 @@ import type {
     NixieComponentEntitySnapshotV1,
     NixieEntityRendererContextV1,
 } from '@nixiejs/extension-sdk/scene-v2';
+import { normalizeFoxholeBuildSocketName } from './bunker-statistics-sockets.ts';
 import { structuralGroundCutouts } from './scene-v2-ground-cutouts.ts';
 import { resolveSpatialAttachments } from './scene-v2-spatial-sockets.ts';
+import { groundSpanPolygons, hasGroundSpan } from './spline-volume-geometry.ts';
 import { trenchFloorPolygon } from './trench-connector-pieces.ts';
 import { sceneV2TrenchLayers, trenchConnectedEnds } from './scene-v2-trench-pieces.ts';
 import { isTrenchConnector } from './trench-connector.ts';
+import { harvestRangeFor, validateHarvesters, type HarvestSite, type Harvester } from './harvest-range.ts';
 import { resolveFoxholeSceneV2SplineAttachments, resolveFoxholeSceneV2WorldMatrices, transformFoxholeSceneV2Point, type FoxholeSceneV2Matrix } from './scene-v2-attachments.ts';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import {
+    FOXHOLE_BOARD_UNITS_PER_METRE,
     foxholeFootprintHelpers,
     foxholeFootprintMatchesVolume,
     foxholeFootprintPolygons,
@@ -88,7 +92,7 @@ function entityAsset(
     const assetId = componentData(entity, 'nixie.foxhole-planner', 'asset')?.assetId;
     if (typeof assetId === 'string') return lookup(assetId);
     const key = componentData(entity, 'nixie.foxhole-planner', 'spline-connector')?.foxholeKey;
-    return typeof key === 'string' && isTrenchConnector(key) ? lookup(key) : undefined;
+    return typeof key === 'string' && (isTrenchConnector(key) || hasGroundSpan(key)) ? lookup(key) : undefined;
 }
 
 function isSpline(entity: NixieComponentEntitySnapshotV1): boolean {
@@ -180,13 +184,20 @@ interface FoxholePlacementSceneEntry {
     lastQuery?: number;
 }
 
-/** A recorded socket connection exempts only the two structures it joins. */
-function connectedStructurePairs(entities: readonly NixieComponentEntitySnapshotV1[]): Map<string, Set<string>> {
+function bunkerSocketPosition(entry: FoxholePlacementSceneEntry, name: unknown) {
+    const key = normalizeFoxholeBuildSocketName(name).toLowerCase();
+    const socket = entry.asset?.buildSockets?.find(candidate => normalizeFoxholeBuildSocketName(candidate.name).toLowerCase() === key);
+    return socket && entry.world && transformFoxholeSceneV2Point(entry.world, socket.x, socket.y);
+}
+
+// A drag preview can retain the old socket links until the transform is finalized.
+
+function connectedStructurePairs(entities: readonly NixieComponentEntitySnapshotV1[], entries: ReadonlyMap<string, FoxholePlacementSceneEntry>): Map<string, Set<string>> {
     const connected = new Map(entities.map(entity => [entity.entityId, new Set<string>()]));
     for (const entity of entities) {
         // A placed trench span may only carry the endpoint references.
         const span = componentData(entity, 'nixie.foxhole-planner', 'spline-connector');
-        if (span && typeof span.foxholeKey === 'string' && isTrenchConnector(span.foxholeKey)) {
+        if (span && typeof span.foxholeKey === 'string' && (isTrenchConnector(span.foxholeKey) || hasGroundSpan(span.foxholeKey))) {
             for (const role of ['start', 'end']) {
                 const id = span[role + 'AttachmentNodeId'];
                 if (typeof id !== 'string' || !span[role + 'AttachmentSocketName'] || !connected.has(id)) continue;
@@ -203,6 +214,13 @@ function connectedStructurePairs(entities: readonly NixieComponentEntitySnapshot
                 || typeof link.targetSocketName !== 'string') continue;
             const target = connected.get(link.targetEntityId);
             if (!target) continue;
+            const sourceEntry = entries.get(entity.entityId);
+            const targetEntry = entries.get(link.targetEntityId);
+            if (sourceEntry?.asset?.isBunker && targetEntry?.asset?.isBunker && !sourceEntry.spline && !targetEntry.spline) {
+                const a = bunkerSocketPosition(sourceEntry, link.localSocketName ?? link.socketName);
+                const b = bunkerSocketPosition(targetEntry, link.targetSocketName);
+                if (!a || !b || Math.hypot(a.x - b.x, a.y - b.y) > FOXHOLE_BOARD_UNITS_PER_METRE / 1000) continue;
+            }
             connected.get(entity.entityId)!.add(link.targetEntityId);
             target.add(entity.entityId);
         }
@@ -249,7 +267,7 @@ function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
     const collision = footprints.filter(polygon => polygon.source === 'collision');
     // Native mask bits have no verified mapping to Planner structures. Keep masked
     // footprints out of generic obstruction warnings until their targets are known.
-    const obstruction = foxholeFootprintPolygons({ footprintPolygons: [...authored, ...collision].filter(polygon =>
+    const obstruction = foxholeFootprintPolygons({ footprintPolygons: (asset.isBunker ? authored : [...authored, ...collision]).filter(polygon =>
         polygon.bCheckForObstructions !== false && !polygon.ignoreMask) });
     const landscape = authored.filter(polygon => polygon.bCheckForLandscape === true);
     const needsSupport = requiresFoundationSupport(asset);
@@ -294,6 +312,12 @@ function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
         polygons = structuralGroundCutouts(asset, new Set()).map(({ polygon }) =>
             Array.from({ length: polygon.length / 2 }, (_, i) => ({ x: polygon[i * 2]!, y: polygon[i * 2 + 1]! })));
     }
+    // Bunker inlet hulls supplement the room cutout. Using one as the entire
+    // footprint would let other structures overlap the room itself.
+    if (asset.isBunker && collision.length) {
+        polygons = polygons.concat(foxholeFootprintPolygons({ footprintPolygons: collision.filter(polygon =>
+            polygon.bCheckForObstructions !== false && !polygon.ignoreMask) }));
+    }
     const origin = needsSupport && !supportPolygons.length ? [{ x: 0, y: 0 }] : [];
     const points = [...polygons.flat(), ...supportPolygons.flat(), ...foundationSurfaces.flat(), ...origin];
     const bounds = pointBounds(points);
@@ -322,6 +346,21 @@ function worldPolygon(entry: FoxholePlacementSceneEntry, polygon: readonly Foxho
     return polygon.map(point => transformFoxholeSceneV2Point(entry.world!, point.x, point.y));
 }
 
+// FoxWatch rounds footprints to millimetres. A rotated corner can intrude
+// by a fraction of that precision even when all neighboring sockets line up.
+function touchesBunkerEdge(a: readonly FoxholeSceneV2Point[], b: readonly FoxholeSceneV2Point[]): boolean {
+    const tolerance = FOXHOLE_BOARD_UNITS_PER_METRE / 1000;
+    return a.some((start, i) => {
+        const end = a[(i + 1) % a.length]!;
+        const nx = start.y - end.y, ny = end.x - start.x;
+        const length = Math.hypot(nx, ny);
+        if (!length) return false;
+        const project = (point: FoxholeSceneV2Point) => (point.x - start.x) * nx + (point.y - start.y) * ny;
+        const left = a.map(project), right = b.map(project);
+        return Math.min(Math.max(...left), Math.max(...right)) - Math.max(Math.min(...left), Math.min(...right)) <= tolerance * length;
+    });
+}
+
 function worldFootprints(entry: FoxholePlacementSceneEntry): FoxholeSceneV2Point[][] {
     return entry.polygons ??= entry.local?.polygons.map(polygon => worldPolygon(entry, polygon)) ?? [];
 }
@@ -332,8 +371,9 @@ export function foxholeTerrainSubject(entity: NixieComponentEntitySnapshotV1,
     if (!asset || asset.isVehicle || asset.isItem || asset.isDestroyed || asset.isBreached) return false;
     const appearance = componentData(entity, 'nixie.foxhole-planner', 'appearance');
     if (appearance?.destroyed || appearance?.packaged) return false;
-    if (isSpline(entity)) return isTrenchConnector(asset.codeName);
-    return Boolean(localFootprint(asset).polygons.length || asset.landscapeHoles?.length
+    if (isSpline(entity)) return isTrenchConnector(asset.codeName) || hasGroundSpan(asset.codeName.toLowerCase());
+    return Boolean(harvestRangeFor(asset.requiredResourceFieldCodeName) || harvestRangeFor(asset.codeName)
+        || localFootprint(asset).polygons.length || asset.landscapeHoles?.length
         || (asset.bunker && asset.model?.structuralProfile));
 }
 
@@ -371,9 +411,12 @@ function preparePlacementScene(
     let context: NixieEntityRendererContextV1 | undefined;
     let catalog: Record<string, FoxholeSceneV2AssetMetadata> | undefined;
     const connectedSpans = new Set<string>();
-    function trenchPolygon(entry: FoxholePlacementSceneEntry) {
+    function connectorPolygons(entry: FoxholePlacementSceneEntry) {
         const { entity, asset } = entry;
-        if (!asset || !isTrenchConnector(asset.codeName)) return undefined;
+        if (!asset || asset.isDestroyed || asset.isBreached) return undefined;
+        const appearance = componentData(entity, 'nixie.foxhole-planner', 'appearance');
+        if (appearance?.destroyed || appearance?.packaged) return undefined;
+        if (!isTrenchConnector(asset.codeName) && !hasGroundSpan(asset.codeName.toLowerCase())) return undefined;
         const input = componentData(entity, 'nixie.foxhole-planner', 'spline-connector') as unknown as FoxholeSceneV2SplineConnectorData;
         context ??= { contractVersion: 1, entities: [...entities] };
         projection ??= createFoxholeSpatialProjection(entities);
@@ -390,14 +433,22 @@ function preparePlacementScene(
         const data = resolveSpatialAttachments(entity, planar, context, catalog, projection);
         const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
         if (Math.hypot(end.x - start.x, end.y - start.y) < 1e-6) return undefined;
+        if (hasGroundSpan(data.foxholeKey)) {
+            const frame = projection;
+            const polygons = groundSpanPolygons(data, asset);
+            return polygons.length ? polygons.map(polygon => polygon.map(p => {
+                const [x, y] = frame.toWorld(entity, [p.x, p.y, p.z]);
+                return { x, y };
+            })) : undefined;
+        }
         const { back, front } = trenchConnectedEnds(data);
         if (back && front) connectedSpans.add(entity.entityId);
         const polygon = trenchFloorPolygon(start, end, sceneV2TrenchLayers(asset), back, front);
         const frame = projection;
-        return polygon.map(p => {
+        return [polygon.map(p => {
             const [x, y] = frame.toWorld(entity, [p.x, p.y, 0]);
             return { x, y };
-        });
+        })];
     }
 
     const largeFootprints: FoxholePlacementSceneEntry[] = [];
@@ -406,11 +457,11 @@ function preparePlacementScene(
         const world = matrices.get(entity.entityId);
         const spline = isSpline(entity);
         const local = asset && world && !asset.isVehicle && !asset.isItem && !spline ? localFootprint(asset) : undefined;
-        const connector = spline && world ? trenchPolygon({ entity, asset, spline, world, cellKeys: [] }) : undefined;
-        const bounds = connector ? pointBounds(connector) : local?.bounds && world ? worldBounds(local.bounds, world) : undefined;
+        const connector = spline && world ? connectorPolygons({ entity, asset, spline, world, cellKeys: [] }) : undefined;
+        const bounds = connector ? pointBounds(connector.flat()) : local?.bounds && world ? worldBounds(local.bounds, world) : undefined;
         const cellKeys = bounds ? footprintCells(bounds) : [];
         const entry: FoxholePlacementSceneEntry = { entity, asset, spline, bounds, world, local, cellKeys };
-        if (connector) entry.polygons = [connector];
+        if (connector) entry.polygons = connector;
         entries.set(entity.entityId, entry);
         if (!bounds) continue;
         if (!cellKeys.length) largeFootprints.push(entry);
@@ -420,7 +471,7 @@ function preparePlacementScene(
             else cells.set(key, [entry]);
         }
     }
-    const connected = connectedStructurePairs(entities);
+    const connected = connectedStructurePairs(entities, entries);
     let spatialProjection: ReturnType<typeof createFoxholeSpatialProjection> | undefined;
     let queryId = 0;
     function* nearby(subject: FoxholePlacementSceneEntry) {
@@ -460,7 +511,10 @@ function preparePlacementScene(
             if ((entry.asset.supportsEmplacedStructures && candidate.asset.isEmplacedWeapon)
                 || (entry.asset.isEmplacedWeapon && candidate.asset.supportsEmplacedStructures)) continue;
             if (!boundsOverlap(entry.bounds, candidate.bounds) || isFoundation !== (candidate.asset.category === 'foundation') || attached?.has(candidate.entity.entityId)) continue;
-            if (worldFootprints(entry).some(subject => worldFootprints(candidate).some(polygon => foxholePolygonsOverlap(subject, polygon)))) {
+            const bunkerPair = entry.asset.isBunker && candidate.asset.isBunker;
+            if (worldFootprints(entry).some(subject => worldFootprints(candidate).some(polygon =>
+                foxholePolygonsOverlap(subject, polygon) && !(bunkerPair
+                    && (touchesBunkerEdge(subject, polygon) || touchesBunkerEdge(polygon, subject)))))) {
                 overlapEntityIds.push(candidate.entity.entityId);
                 if (firstOverlapOnly) return { overlapEntityIds, requiresFoundation, foundationSupported: !requiresFoundation };
             }
@@ -540,10 +594,38 @@ export function inspectFoxholeStructureFoundationSupport(entity: NixieComponentE
     return { polygons: entry.local?.supportPolygons ?? [], samples: [...grid.values()] };
 }
 
+type PlacementCatalog = ReadonlyMap<string, FoxholeSceneV2AssetMetadata>;
+type PlacementSnapshot = readonly NixieComponentEntitySnapshotV1[];
+const prepareCatalogScene = (entities: PlacementSnapshot, assets: PlacementCatalog) =>
+    preparePlacementScene(entities, id => assets.get(id));
+
+/** Only the host supplies immutable snapshot arrays. Mutable callers use fresh geometry by default. */
+export function createFoxholePlacementSnapshotCache(): typeof prepareCatalogScene {
+    const snapshots = new WeakMap<PlacementSnapshot, { assets: PlacementCatalog; scene: ReturnType<typeof prepareCatalogScene> }>();
+    return (entities, assets) => {
+        const cached = snapshots.get(entities);
+        if (cached?.assets === assets) return cached.scene;
+        const scene = prepareCatalogScene(entities, assets);
+        snapshots.set(entities, { assets, scene });
+        return scene;
+    };
+}
+
 /** Supply the trusted renderer with only foundations near the support checks. */
+// Bunker walls read spline identity and build state in resolveStructureOccupiedTags.
+// Socket names, buried connections and placement warnings remain on the subject.
+export function bunkerSplineDependencyKey(subject: NixieComponentEntitySnapshotV1,
+    neighbor: NixieComponentEntitySnapshotV1, assets: PlacementCatalog): string | undefined {
+    const owner = 'nixie.foxhole-planner';
+    const spline = componentData(neighbor, owner, 'spline-connector');
+    if (!spline || isSpline(subject) || !entityAsset(subject, id => assets.get(id))?.isBunker) return;
+    return JSON.stringify([componentData(neighbor, owner, 'asset')?.assetId, spline.foxholeKey,
+        spline.blueprint, componentData(neighbor, owner, 'appearance')]);
+}
+
 export function prepareFoxholeFoundationSupportNeighbors(entities: readonly NixieComponentEntitySnapshotV1[],
-    assets: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>): (entityId: string) => readonly string[] {
-    const { entries, nearby } = preparePlacementScene(entities, id => assets.get(id));
+    assets: PlacementCatalog, prepare = prepareCatalogScene): (entityId: string) => readonly string[] {
+    const { entries, nearby } = prepare(entities, assets);
     return (id) => {
         const entry = entries.get(id);
         if (!entry?.world) return [];
@@ -584,28 +666,115 @@ export function foxholeRoadCrossingAttachments(entity: NixieComponentEntitySnaps
 }
 
 export function collectFoxholeRoadCrossings(entities: readonly NixieComponentEntitySnapshotV1[],
-    assets: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>, intersects: (polygon: readonly FoxholeSceneV2Point[]) => boolean) {
+    assets: PlacementCatalog, intersects: (polygon: readonly FoxholeSceneV2Point[]) => boolean, prepare = prepareCatalogScene) {
     const crossings = new Set<string>();
     if (!entities.some(entity => isTrenchConnector(componentData(entity, 'nixie.foxhole-planner', 'spline-connector')?.foxholeKey as string | undefined))) return crossings;
-    const { entries, connectedSpans } = preparePlacementScene(entities, id => assets.get(id));
+    const { entries, connectedSpans } = prepare(entities, assets);
     for (const id of connectedSpans) {
         if (entries.get(id)?.polygons?.some(intersects)) crossings.add(id);
     }
     return crossings;
 }
 
+// BPFortEmpT3.FortUpgrades supplies the family via FoxWatch conversionStructureIds.
+// The decoded FortEmp, FortT3 and BPStructureDynamicData exports don't expose the
+// native neighbor predicate. Replace these exceptions if FoxWatch gains that rule.
+// https://foxhole.wiki.gg/wiki/Large_Structure_Foundation#Construction
+// Planner also accepts reported T3 ramp layouts and engine room power connections.
+// Neither exception is explicit in the wiki list or the exported neighbor data.
+const concreteSupports = new Set(['fortt3', 'fortcornert3', 'fortrampt3', 'engineroomt3', 'ammoroomt3',
+    'fortartillerysheltert3', 'fortflamet3', 'medicalroomt3']);
+
+function allowsLargeStructure(entry: FoxholePlacementSceneEntry, center: boolean) {
+    const asset = entry.asset;
+    if (!asset || asset.isDestroyed || asset.isBreached) return false;
+    const appearance = componentData(entry.entity, 'nixie.foxhole-planner', 'appearance');
+    if (appearance?.destroyed || appearance?.breached || appearance?.packaged || (!center && appearance?.blueprint)) return false;
+    const selections = componentData(entry.entity, 'nixie.foxhole-planner', 'modification')?.selections;
+    return !Array.isArray(selections) || selections.every(selection => {
+        if (center || !selection || typeof selection !== 'object' || Array.isArray(selection)
+            || typeof selection.slotId !== 'string') return false;
+        const slot = asset.modifications?.[selection.slotId];
+        return slot?.componentType === 'BPFortInfraModSlot_C'
+            || (slot?.componentType === 'BPFortEngineRoomModSlot_C' && selection.variantId === 'powerconnection'
+                && Boolean(slot.variants.powerconnection));
+    });
+}
+
+// Compare live socket geometry, not authored links. A planner layout can be
+// aligned by hand, and dragging a neighbor can leave its last link in the snapshot.
+function hasConcreteRing(center: FoxholePlacementSceneEntry,
+    nearby: (entry: FoxholePlacementSceneEntry) => Iterable<FoxholePlacementSceneEntry>,
+    projection: ReturnType<typeof createFoxholeSpatialProjection>) {
+    if (!allowsLargeStructure(center, true)) return false;
+    const sockets = center.asset!.buildSockets;
+    const front = sockets.find(s => normalizeFoxholeBuildSocketName(s.name) === 'FrontFortSocket');
+    const right = sockets.find(s => normalizeFoxholeBuildSocketName(s.name) === 'RightFortSocket');
+    if (!front || !right) return false;
+    const at = (x: number, y: number) => projection.toWorld(center.entity, [x * front.x + y * right.x, x * front.y + y * right.y, 0]);
+    const close = (a: FoxholeSpatialPoint, b: FoxholeSpatialPoint) =>
+        Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= FOXHOLE_BOARD_UNITS_PER_METRE / 1000;
+    const slots: { position: FoxholeSpatialPoint; seams: FoxholeSpatialPoint[] }[] = [];
+    for (const x of [-2, 0, 2]) for (const y of [-2, 0, 2]) {
+        if (!x && !y) continue;
+        const seams: FoxholeSpatialPoint[] = [];
+        if (x) seams.push(at(x / 2, y));
+        if (y) seams.push(at(x, y / 2));
+        slots.push({ position: at(x, y), seams });
+    }
+    const bounds = pointBounds(slots.map(({ position: [x, y] }) => ({ x, y })))!;
+    for (const candidate of nearby({ ...center, cellKeys: footprintCells(bounds) })) {
+        const asset = candidate.asset;
+        if (!asset || !concreteSupports.has(asset.codeName?.toLowerCase()) || asset.tier !== center.asset!.tier) continue;
+        const position = projection.toWorld(candidate.entity, [0, 0, 0]);
+        const index = slots.findIndex(slot => close(position, slot.position));
+        if (index < 0 || !allowsLargeStructure(candidate, false)) continue;
+        const { seams } = slots[index]!;
+        if (asset.codeName.toLowerCase() === 'fortcornert3' && seams.length !== 2) continue;
+        // A triangular corner must expose both straight faces toward the ring.
+        const faces = asset.buildSockets.filter(s => ['FrontFortSocket', 'BackFortSocket', 'LeftFortSocket', 'RightFortSocket']
+            .includes(normalizeFoxholeBuildSocketName(s.name))).map(s => projection.toWorld(candidate.entity, [s.x, s.y, 0]));
+        if (!seams.every(seam => faces.some(face => close(face, seam)))) continue;
+        slots.splice(index, 1);
+        if (!slots.length) return true;
+    }
+    return false;
+}
+
 export function collectFoxholeInvalidPlacements(entities: readonly NixieComponentEntitySnapshotV1[],
     assets: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>,
-    blocksPlacement?: (polygon: readonly FoxholeSceneV2Point[], subjectKind?: string) => boolean): ReadonlySet<string> {
-    const { entries, state, connectedSpans } = preparePlacementScene(entities, id => assets.get(id));
+    blocksPlacement?: (polygon: readonly FoxholeSceneV2Point[], subjectKind?: string) => boolean,
+    mapSites?: () => readonly HarvestSite[], prepare = prepareCatalogScene): ReadonlySet<string> {
+    const { entries, state, connectedSpans, nearby } = prepare(entities, assets);
+    // Only this full-scene pass can prove a diagonal neighbor is missing.
+    // Individual renderer contexts may contain only directly connected pieces.
+    const foundation = assets.get('fortempt3');
+    const centers = new Set(foundation ? [foundation.codeName, ...foundation.conversionStructureIds ?? []] : []);
+    let projection: ReturnType<typeof createFoxholeSpatialProjection> | undefined;
     const invalid = new Set<string>();
+    const sites: HarvestSite[] = [];
+    const harvesters: Harvester[] = [];
     for (const [id, entry] of entries) {
+        const { asset, world, entity } = entry;
+        if (asset && world && (asset.requiredResourceFieldCodeName || harvestRangeFor(asset.codeName))
+            && !asset.isDestroyed && !asset.isBreached) {
+            const appearance = componentData(entity, 'nixie.foxhole-planner', 'appearance');
+            if (!appearance?.packaged && !appearance?.destroyed
+                && componentData(entity, 'nixie.foxhole-planner', 'asset')?.catalogId !== 'foxhole.icons') {
+                const position = { x: world.tx, y: world.ty };
+                if (asset.requiredResourceFieldCodeName) harvesters.push({ id, kind: asset.requiredResourceFieldCodeName, ...position });
+                else if (asset.codeName) sites.push({ kind: asset.codeName, ...position });
+            }
+        }
         const placement = state(entry, true);
         // Only a connector attached at both ends qualifies for the road exemption.
         const kind = entry.spline && !connectedSpans.has(id) ? undefined : entry.asset?.codeName;
         if (placement.overlapEntityIds.length || !placement.foundationSupported
+            || (entry.asset && centers.has(entry.asset.codeName)
+                && !hasConcreteRing(entry, nearby, projection ??= createFoxholeSpatialProjection(entities)))
             || (blocksPlacement && foxholeTerrainSubject(entry.entity, assets) && worldFootprints(entry).some(p => blocksPlacement(p, kind)))) invalid.add(id);
     }
+    if (harvesters.length) validateHarvesters(harvesters, [...sites, ...(mapSites?.() ?? [])], FOXHOLE_BOARD_UNITS_PER_METRE, invalid);
     return invalid;
 }
 

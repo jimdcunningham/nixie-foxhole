@@ -165,7 +165,7 @@ export function isFoxholeModificationVariantAvailable(
         'id' | 'requiredSocketConnectionMask' | 'hiddenBySocketConnectionMask'
     >,
     context: FoxholeStructureModAvailabilityContext,
-    slot: Pick<FoxholeStructureModificationSlotAsset, 'isLinkedToSocket' | 'linkedSocketNames'> & Partial<Pick<FoxholeStructureModificationSlotAsset, 'componentType'>>,
+    slot: Pick<FoxholeStructureModificationSlotAsset, 'isLinkedToSocket' | 'linkedSocketNames'> & Partial<Pick<FoxholeStructureModificationSlotAsset, 'componentType' | 'blockedByModSlotNames'>>,
 ): boolean {
     if (!isFoxholeModificationSlotTierEligible(slot.componentType, context.asset.tier)) {
         return false;
@@ -176,7 +176,7 @@ export function isFoxholeModificationVariantAvailable(
         selectedWallModifications(context.asset, context.modificationVariantIds))) {
         return false;
     }
-    const connectionMask = computeModificationSlotConnectionMask(context, slot);
+    const connectionMask = computeModificationSlotConnectionMask(context, slot, context.asset.modificationSlotById);
     const hiddenMask = toSocketConnectionMask(variant.hiddenBySocketConnectionMask);
     if (hiddenMask !== null && isSocketConnectionMaskSatisfied(connectionMask, hiddenMask)) {
         return false;

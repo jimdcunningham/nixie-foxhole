@@ -232,6 +232,7 @@ if (command === 'export-3d') {
 if (command === 'publish-manifest') {
     const parsedArgs = parseCliArgs(args);
     await run('node', ['--experimental-strip-types', publishManifestScriptPath, ...args]);
+    if (hasCliFlag(parsedArgs, 'placement-only')) process.exit(0);
     await publishPlannerCompat();
     await syncMissingStructureDefaultIcons(
         resolveSourceManifestPath(parsedArgs),

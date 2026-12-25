@@ -1,4 +1,5 @@
 {
+  "buildOrder": 80,
   "categoryId": "naval",
   "previewDirection": "sw",
   "renderExcludedMeshIds": ["mesh-minitorpedoammo"]

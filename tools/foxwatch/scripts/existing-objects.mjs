@@ -8,7 +8,7 @@ const validSize = value => Number.isSafeInteger(value) && value >= 0 && value <=
 /** Metadata is discovered with LIST/HEAD; this helper cannot write to storage. */
 export async function inspectExistingAssetObjects({target: input, transport, concurrency = 8, signal, onProgress = () => {}}) {
     const target = validateTarget(input);
-    if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 16) throw Error('Invalid inspection concurrency');
+    if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 40) throw Error('Invalid inspection concurrency');
     const listed = await transport.list(signal), objects = new Array(listed.length); let cursor = 0, completed = 0;
     await Promise.all(Array.from({length:Math.min(concurrency,listed.length)},async()=>{
         while(cursor < listed.length){

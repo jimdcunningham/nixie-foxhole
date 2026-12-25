@@ -1,9 +1,13 @@
+import {applyExplorerOrder} from './explorer-order.mjs';
 import {createHash} from 'node:crypto';
 import {decodeFoxholeCatalogMetadata} from '../src/catalog-keys.mjs';
 
 /** Keep host asset aliases intact and defer translations to separately loadable modules. */
 export function buildRuntimeCatalog(source) {
     const catalog = JSON.parse(source);
+    // Reapply FoxWatch presentation overrides for pins predating the ordering pass.
+    // The verified source stays untouched. The runtime receipt covers the result.
+    const reordered = applyExplorerOrder(catalog.products, catalog.data?.compactKeys?.dictionary);
     const {catalogLocalizations, ...data} = catalog.data ?? {};
     const localeModules = new Map();
     if (catalogLocalizations) {
@@ -16,6 +20,6 @@ export function buildRuntimeCatalog(source) {
             localeModules.set(`assets/catalog-locales/${locale}.js`, Buffer.from('export default JSON.parse(' + JSON.stringify(JSON.stringify(messages)) + ');\n'));
         }
     }
-    const bytes = catalogLocalizations === undefined ? source : Buffer.from(JSON.stringify({...catalog, data}));
+    const bytes = catalogLocalizations === undefined && !reordered ? source : Buffer.from(JSON.stringify({...catalog, data}));
     return {bytes, localeModules, receipt: {sha256: createHash('sha256').update(bytes).digest('hex'), byteLength: bytes.length}};
 }

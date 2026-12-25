@@ -4,7 +4,7 @@ import { FOXHOLE_NIGHT_RANGE_SETTING_IDS } from './night-ranges.ts';
 export const FOXHOLE_STRUCTURE_RANGE_DEFINITIONS = {
     supply: { label: 'Supply', description: 'Show maintenance supply coverage ranges.', icon: 'ph:package', type: 'preventDecay', color: 0x4ECDC4, legacy: 'logistics.utility' },
     garrison: { label: 'Garrison', description: 'Show garrison coverage ranges.', icon: 'ph:shield-check', type: 'garrison', color: 0xD2B48C, legacy: 'coverage.support' },
-    harvest: { label: 'Harvest', description: 'Show resource field ranges.', icon: 'ph:plant', type: 'resourceField', color: 0x5BC0FF, legacy: 'logistics.utility' },
+    harvest: { label: 'Harvest', description: 'Show estimated stationary harvester placement ranges.', icon: 'ph:plant', type: 'resourceField', color: 0x5BC0FF, legacy: 'logistics.utility' },
     crane: { label: 'Crane', description: 'Show crane operating ranges.', icon: 'ph:crane', type: 'crane', color: 0x70D6FF, legacy: 'logistics.utility' },
     rifle: { label: 'Rifle', description: 'Show rifle garrison ranges.', icon: 'ph:crosshair', type: 'killbox', color: 0xE16931, legacy: 'defense.smallArms' },
     machineGun: { label: 'MG', description: 'Show machine gun garrison ranges.', icon: 'ph:crosshair-simple', type: 'killboxMG', color: 0x3A86FF, legacy: 'defense.smallArms' },

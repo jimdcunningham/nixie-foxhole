@@ -1043,6 +1043,7 @@ public partial class FoxWatchManifestAssetExtractor
                 bIsBuiltOnFoundation = ExtractBoolValue(inheritedProperty("bIsBuiltOnFoundation")),
                 bBuildOnWater = ExtractBoolValue(inheritedProperty("bBuildOnWater")),
                 bIsBuiltOnLandscape = ExtractBoolValue(inheritedProperty("bIsBuiltOnLandscape")),
+                RequiredResourceFieldCodeName = NullIfWhiteSpace(NormalizeString(ExtractText(inheritedProperty("RequiredResourceFieldCodeName")))),
                 SupportsEmplacedStructures = supportsEmplacedStructures,
                 IsEmplacedWeapon = isEmplacedWeapon,
                 EmplacementLocation = emplacementLocation,
@@ -1083,7 +1084,9 @@ public partial class FoxWatchManifestAssetExtractor
                 CraneSpawns = craneSpawns,
                 FootprintPolygons = BuildFootprintPolygons(buildFootprintBoxes).Concat(
                     buildFootprintBoxes.All(box => box.IsHelper)
-                        ? ExtractPlacementObstruction(structureId, blueprint, structureVolumes) : []).ToList(),
+                        ? ExtractPlacementObstruction(structureId, blueprint, structureVolumes) : []).Concat(
+                    categoryId == "bunker" && buildSockets.Any(socket => socket.PipeType == "Input")
+                        ? ExtractBunkerInletCollision(blueprint, buildSockets) : []).ToList(),
                 FoundationBuildSurfaces = categoryId == "foundation" ? ExtractFoundationBuildSurfaces(objects, blueprint) : null,
                 StructureVolumes = structureVolumes,
                 WaterStencils = ExtractWaterStencils(blueprint),
@@ -3639,6 +3642,8 @@ public partial class FoxWatchManifestAssetExtractor
             {
                 preferredStructure.ConversionEntries = [.. supplementalStructure.ConversionEntries];
             }
+
+            preferredStructure.RequiredResourceFieldCodeName ??= supplementalStructure.RequiredResourceFieldCodeName;
 
             if (preferredStructure.ConversionCodeNames.Count == 0 && supplementalStructure.ConversionCodeNames.Count > 0)
             {
@@ -7570,7 +7575,7 @@ public partial class FoxWatchManifestAssetExtractor
             }
 
             var pipeType = InferPipeType(componentReference);
-            if (!LooksLikeManifestBuildSocket(componentType, componentName, hasSocketTags: componentReference.SocketTags.Count > 0, pipeType))
+            if (componentReference.SocketTagsCleared || !LooksLikeManifestBuildSocket(componentType, componentName, hasSocketTags: componentReference.SocketTags.Count > 0, pipeType))
             {
                 return null;
             }
@@ -7616,7 +7621,12 @@ public partial class FoxWatchManifestAssetExtractor
                 return null;
             }
 
-            var socketTags = ExtractSocketTags(GetNamedValue(component, "SocketTags"));
+            var rawTags = GetNamedValue(component, "SocketTags");
+            if (rawTags is System.Collections.ICollection { Count: 0 })
+            {
+                return null;
+            }
+            var socketTags = ExtractSocketTags(rawTags);
             var pipeType = NormalizeEnumValue(GetNamedValue(GetNamedValue(component, "PipeInfo"), "Type"));
 
             if (!LooksLikeManifestBuildSocket(componentType, componentName, socketTags.Count > 0, pipeType))
@@ -7995,6 +8005,34 @@ public partial class FoxWatchManifestAssetExtractor
             var top = vertices.Max(vertex => vertex.Z);
             var hull = ProjectColliderHull(vertices.Where(vertex => top - vertex.Z <= 0.1f));
             return hull == null ? null : new FoxWatchManifestBuildSurface { Shape = hull, ElevationMetres = top / UnrealUnitsPerMeter };
+        }
+
+        private List<FoxWatchManifestHitPolygon> ExtractBunkerInletCollision(UBlueprintGeneratedClass blueprint,
+            IEnumerable<FoxWatchManifestBuildSocket> sockets)
+        {
+            if (_meshAssetExporter == null) return [];
+            var inputs = sockets.Where(socket => socket.PipeType == "Input").Select(socket => socket.Name)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var references = InspectStructureComponentReferences(blueprint);
+            var polygons = new List<FoxWatchManifestHitPolygon>();
+            foreach (var reference in references)
+            {
+                if (string.IsNullOrEmpty(reference.MeshPath) || !inputs.Contains(NormalizeComponentReferenceName(
+                        reference.AttachParentName).Replace("_GEN_VARIABLE", "", StringComparison.OrdinalIgnoreCase))) continue;
+                var transform = ResolveComponentReferenceTransform(reference, references);
+                var offset = new Vector3((float)transform.X, (float)transform.Y, (float)transform.Z);
+                var scaleText = string.IsNullOrWhiteSpace(reference.AbsoluteScale) ? reference.RelativeScale : reference.AbsoluteScale;
+                var scale = new Vector3((float)(ParseVectorValue(scaleText, "x") ?? 1),
+                    (float)(ParseVectorValue(scaleText, "y") ?? 1), (float)(ParseVectorValue(scaleText, "z") ?? 1));
+                foreach (var vertices in _meshAssetExporter.ReadStaticMeshCollisionParts(reference.MeshPath))
+                {
+                    var points = vertices.Select(vertex => Vector3.Transform(new Vector3(vertex.X, vertex.Y, vertex.Z) * scale,
+                        transform.Rotation) + offset);
+                    if (ProjectColliderHull(points) is { } shape)
+                        polygons.Add(new FoxWatchManifestHitPolygon { Source = "collision", Shape = shape });
+                }
+            }
+            return polygons;
         }
 
         private List<FoxWatchManifestHitPolygon> ExtractPlacementObstruction(string structureId,
@@ -12009,7 +12047,7 @@ public partial class FoxWatchManifestAssetExtractor
             }
 
             var pipeType = InferPipeType(componentReference);
-            if (!LooksLikeManifestBuildSocket(componentType, componentName, hasSocketTags: componentReference.SocketTags.Count > 0, pipeType))
+            if (componentReference.SocketTagsCleared || !LooksLikeManifestBuildSocket(componentType, componentName, hasSocketTags: componentReference.SocketTags.Count > 0, pipeType))
             {
                 return null;
             }
@@ -12328,7 +12366,12 @@ public partial class FoxWatchManifestAssetExtractor
                 return null;
             }
 
-            var socketTags = ExtractSocketTags(GetNamedValue(component, "SocketTags"));
+            var rawTags = GetNamedValue(component, "SocketTags");
+            if (rawTags is System.Collections.ICollection { Count: 0 })
+            {
+                return null;
+            }
+            var socketTags = ExtractSocketTags(rawTags);
             var pipeType = NormalizeEnumValue(GetNamedValue(GetNamedValue(component, "PipeInfo"), "Type"));
 
             if (!LooksLikeManifestBuildSocket(componentType, componentName, socketTags.Count > 0, pipeType))

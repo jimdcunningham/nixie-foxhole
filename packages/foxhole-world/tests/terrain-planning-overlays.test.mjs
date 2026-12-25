@@ -62,12 +62,28 @@ test('Plain and Map terrain keep geometry and bindings while toggles and war exe
  }
 });
 
+test('flat riverbeds reject float32 noise without losing real shallow slopes at high zoom',()=>{
+ for(const api of ['gpu','gl'])for(const filtered of [false,true]){
+  const shader=terrainPlanningOverlayBit({filtered})[api].fragment.end;
+  const scale=Number(shader.match(/contourNoise=max\(1\.0,abs\(contourHeight\)\)\*([\d.]+);/)?.[1]);
+  assert.match(shader,/planningWidth>contourNoise\)/);
+  assert.match(shader,/contourAlpha=max\(thinLines,boldLines\)\*smoothstep\(contourNoise,contourNoise\*2\.0,planningWidth\)/);
+  // Deadlands has flat beds at precisely -20 m and -10 m. Adjacent pixels
+  // can round in opposite directions on a perspective-correct varying.
+  for(const height of [-20,-10,0,2,30]){
+   const noise=Math.max(1,Math.abs(height))*scale;
+   const step=2**(Math.floor(Math.log2(Math.max(1,Math.abs(height))))-23);
+   assert.ok(Math.hypot(2*step,2*step)<noise);
+   assert.ok(noise*2<0.00005);
+  }
+ }
+});
+
 for(const api of ['gpu','gl'])test(api+' terrain contours preserve native heights and fade dense lines before they alias',()=>{
  const shader=terrainPlanningOverlayBit()[api].fragment.end;
  assert.match(shader,/contourStep\*0\.1,planningWidth/);
  assert.match(shader,/contourStep\*0\.5,planningWidth/);
  assert.match(shader,/contourStep\*5\.0,planningWidth/);
- assert.match(shader,/planningWidth>0\.0\)/);
  assert.match(shader,/planningWidth=length\(/);
  assert.match(shader,api==='gpu'?/dpdx\(contourHeight\)/:/dFdx\(contourHeight\)/);
  const filtered=terrainPlanningOverlayBit({filtered:true});

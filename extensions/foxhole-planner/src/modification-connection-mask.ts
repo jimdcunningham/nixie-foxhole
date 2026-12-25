@@ -1,5 +1,4 @@
 import { normalizeFoxholeBuildSocketName } from './bunker-statistics-sockets.ts';
-import { trenchConnectorTier } from './trench-connector.ts';
 
 type SocketAttachments = Readonly<Record<string, { nodeId: string; socketName: string; }>>;
 interface FoxholeModificationSocket {
@@ -14,7 +13,6 @@ export interface FoxholeModificationSocketNode {
 }
 
 interface FoxholeModificationSocketContext extends FoxholeModificationSocketNode {
-    asset?: { foxholeKey?: string; };
     sceneNodes: readonly FoxholeModificationSocketNode[];
 }
 
@@ -258,19 +256,32 @@ export function computeFoxholeSocketConnectionMask(
     return connectionMask;
 }
 
+interface ModificationSocketSlot {
+    isLinkedToSocket?: boolean;
+    linkedSocketNames?: readonly string[];
+    componentType?: string | null;
+    blockedByModSlotNames?: readonly string[];
+}
+
 export function computeModificationSlotConnectionMask(
     context: FoxholeModificationSocketContext,
-    slot: { isLinkedToSocket?: boolean; linkedSocketNames?: readonly string[]; componentType?: string | null; },
+    slot: ModificationSocketSlot,
+    slots: Readonly<Record<string, ModificationSocketSlot>>,
 ): bigint {
-    const linkedSocketNames = slot.linkedSocketNames ?? [];
-    // Connector defense slots run along the two solid sides. Their inherited
-    // trench mask must not treat a Front/Back endpoint connection as a side opening.
-    if (trenchConnectorTier(context.asset?.foxholeKey) !== null
-        && slot.componentType === 'BPTrenchDefenseModSlot_C'
+    // The bridge spans the defense segments it excludes. Only a junction on
+    // those segments cuts the crossing. The roof also conflicts but spans all sockets.
+    const bridge = slot.componentType === 'BPTrenchBridgeModSlot_C' && !slot.isLinkedToSocket;
+    const linkedSocketNames = bridge ? (slot.blockedByModSlotNames ?? []).flatMap(name => {
+        const side = slots[name];
+        return side?.componentType === 'BPTrenchDefenseModSlot_C' ? side.linkedSocketNames ?? [] : [];
+    }) : slot.linkedSocketNames ?? [];
+    // Trench corners and connector sides have no socket. A connection elsewhere
+    // in the network cannot create an opening on these solid segments.
+    if (slot.componentType === 'BPTrenchDefenseModSlot_C'
         && !slot.isLinkedToSocket && linkedSocketNames.length === 0) {
         return BIGINT_ZERO;
     }
-    if (!slot.isLinkedToSocket || linkedSocketNames.length === 0) {
+    if (!bridge && (!slot.isLinkedToSocket || linkedSocketNames.length === 0)) {
         return computeFoxholeSocketConnectionMask(context);
     }
 
@@ -279,12 +290,20 @@ export function computeModificationSlotConnectionMask(
     const linkedNames = new Set(linkedSocketNames.map(normalizeBuildSocketLookupName));
     const occupiedNames = new Set([...resolveOccupiedLocalSocketNames(context.socketAttachments)]
         .filter(name => linkedNames.has(name)));
+    const neighbors = resolveNeighborSocketLists(context, occupiedNames);
+    // Corner sockets advertise both trench and fort masks. Only a fort on
+    // the opposite end closes the wall to doors, firing ports and fixtures.
+    const fortWall = context.buildSockets.some(socket => occupiedNames.has(normalizeBuildSocketLookupName(socket.name))
+        && socketHasFortConnectionCategory(socket));
+    if (fortWall && !neighbors.some(sockets => sockets.length)) return BIGINT_ZERO;
     let connectionMask = orSocketTagMasks(context.buildSockets, occupiedNames);
-    for (const neighborSockets of resolveNeighborSocketLists(context, occupiedNames)) {
+    for (const neighborSockets of neighbors) {
         connectionMask |= orSocketTagMasks(neighborSockets);
     }
     if (resolveFortConnectedSocketNames(context.buildSockets, occupiedNames, context.socketAttachments, context.sceneNodes).length > 0) {
         connectionMask |= FORT_SOCKET_CONNECTION_BITS;
+    } else if (fortWall) {
+        connectionMask &= ~(FORT_SOCKET_CONNECTION_BITS | FORT_SOCKET_CONNECTION_CATEGORY);
     }
     return connectionMask;
 }

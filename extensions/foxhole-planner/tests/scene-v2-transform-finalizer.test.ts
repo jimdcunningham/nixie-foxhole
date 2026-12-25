@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseNixieExtensionRenderPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { NixieComponentEntitySnapshotV1 } from '@nixiejs/extension-sdk/scene-v2';
+import { collectFoxholeInvalidPlacements } from '../src/structure-placement.ts';
 import assets from '#foxhole-scene-v2-assets';
 import { finalizeFoxholeSceneV2Transform } from '../src/scene-v2-transform-finalizer.ts';
 import { isFoxholePowerSocketConnectionAvailable } from '../src/power-socket-capacity.ts';
@@ -1062,6 +1063,41 @@ test('a foundation connects every aligned neighbor and clears every reciprocal l
     }
 });
 
+// Follow FoxWatch's conversion list so new large structures inherit the same checks.
+const foundation = assets.fortempt3!;
+for (const codeName of [foundation.codeName, ...foundation.conversionStructureIds!]) {
+    const assetId = codeName.toLowerCase();
+    test(`${codeName} clears both sides of every seam and marks only overlapping bunker tiles on drag`, () => {
+        const scene = [-1, 0, 1].flatMap(y => [-1, 0, 1].map(x => {
+            const item = structure(x + ',' + y, x * 160);
+            item.components[0]!.data.y = y * 160;
+            item.components[1]!.data.assetId = x || y ? 'fortt3' : assetId;
+            return item;
+        }));
+        const center = scene[4]!;
+        const neighbors = [scene[1]!, scene[3]!, scene[5]!, scene[7]!];
+        const directions = ['Left', 'Back', 'Front', 'Right'];
+        center.components[2]!.data.attachments = neighbors.map((neighbor, i) => {
+            const localSocketName = directions[i] + 'FortSocket';
+            const targetSocketName = directions[3 - i] + 'FortSocket';
+            neighbor.components[2]!.data.attachments = [{ localSocketName: targetSocketName, targetEntityId: center.entityId, targetSocketName: localSocketName }];
+            return { localSocketName, targetEntityId: neighbor.entityId, targetSocketName };
+        });
+        const catalog = new Map(Object.entries(assets));
+        assert.equal(collectFoxholeInvalidPlacements(scene, catalog).size, 0);
+        const transform = { x: 60, y: 60, rotation: 0, scaleX: 1, scaleY: 1 };
+        const moved = scene.map(item => item === center ? withFoxholeSceneV2TransformProposal(item, transform) : item);
+        assert.deepEqual(collectFoxholeInvalidPlacements(moved, catalog), new Set(['0,0', '0,1', '1,0', '1,1']));
+        for (const snappingEnabled of [true, false]) {
+            const result = finalizeFoxholeSceneV2Transform({ contractVersion: 1, entityId: center.entityId,
+                interaction: 'planar-translation', snappingEnabled, transform, context: { contractVersion: 1, entities: moved } });
+            const cleared = result.transaction?.operations.filter(op => op.componentId === 'socket-attachments'
+                && op.op === 'patch' && Array.isArray(op.set?.attachments) && !op.set.attachments.length);
+            assert.deepEqual(new Set(cleared?.map(op => op.entityId)), new Set([center, ...neighbors].map(item => item.entityId)));
+        }
+    });
+}
+
 test('detaches reciprocal attachments when a structure is moved out of range', () => {
     const moving = structure('moving', 0);
     const target = structure('target', 160);
@@ -1590,4 +1626,48 @@ test('moving within the same power socket capture range preserves both spatial p
     const withoutSurfaceHeight = preview(portX + 15, portY + 15);
     assert.ok(first.every((value, axis) => Math.abs(value - withoutSurfaceHeight[axis]!) < 1e-6),
         `missing surface height moved the free end from ${first} to ${withoutSurfaceHeight}`);
+});
+
+test('fire suppression retires the shared wall on both pieces but still accepts a pipeline', () => {
+    for (const tier of [2, 3]) {
+        const id = 'fortflamet' + tier;
+        const room = structure('room', 0);
+        room.components[1]!.data.assetId = id;
+        const ramp = structure('ramp', 0);
+        ramp.components[0]!.data.y = 160;
+        ramp.components[1]!.data.assetId = 'fortrampt' + tier;
+        const context = { contractVersion: 1 as const, entities: [room, ramp], settings: {} };
+        const hidden = (entity: NixieComponentEntitySnapshotV1) =>
+            renderFoxholeSceneV2Entity(entity, context).spatial?.hiddenModelNodes ?? [];
+        const closed = [hidden(room), hidden(ramp)];
+        const local = 'FortCommon:RightFortSocket', peer = 'FortCommon:LeftFortSocket';
+        room.components[2]!.data.attachments = [{ localSocketName: local, targetEntityId: 'ramp', targetSocketName: peer }];
+        ramp.components[2]!.data.attachments = [{ localSocketName: peer, targetEntityId: 'room', targetSocketName: local }];
+        room.revision++;
+        ramp.revision++;
+        assert.deepEqual([hidden(room), hidden(ramp)], closed);
+        const transform = { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 };
+        const result = finalizeFoxholeSceneV2Transform({ contractVersion: 1, entityId: 'room', interaction: 'exchange', transform, context });
+        for (const entity of context.entities) {
+            const patch = result.transaction?.operations.find(op => op.entityId === entity.entityId && op.componentId === 'socket-attachments');
+            assert.ok(patch?.op === 'patch');
+            assert.deepEqual(patch.set?.attachments, []);
+        }
+        assert.ok(!assets[id]!.buildSockets.some(s => s.name.endsWith('RightFortSocket')));
+        for (const side of ['Front', 'Back', 'Left', 'Right']) {
+            const hasSide = (key: string) => assets[key]!.buildSockets.some(s => s.name.endsWith(side + 'FortSocket'));
+            assert.equal(hasSide('engineroomt' + tier), true);
+            assert.equal(hasSide(id), side !== 'Right');
+        }
+        const input = assets[id]!.buildSockets.find(s => s.name.startsWith('PipeInput'))!;
+        const moving = pipe('pipe', 0);
+        const [x, y, z] = createFoxholeSpatialProjection([room]).toWorld(room, [input.x, input.y, input.z ?? 0]);
+        const snap = finalizeFoxholeSceneV2Transform({ contractVersion: 1, entityId: 'pipe', interaction: 'placement', transform,
+            geometryGesture: { phase: 'commit', handleId: 'start', snappingEnabled: true, worldPoint: { x, y, z }, hoveredEntityIds: [] },
+            context: { contractVersion: 1, entities: [moving, room] } });
+        const link = snap.transaction?.operations.find(op => op.entityId === 'pipe' && op.op === 'patch');
+        assert.ok(link?.op === 'patch');
+        assert.equal(link.set?.startAttachmentSocketName, input.name);
+        assert.equal(link.set?.startAttachmentNodeId, room.entityId);
+    }
 });

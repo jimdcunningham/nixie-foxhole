@@ -240,6 +240,22 @@ test('invalid Pipeline angles retain the original 2D color over custom and bluep
     assert.ok(textured.every(node => 'tint' in node && node.tint === SPLINE_PATH_INVALID_TINT));
 });
 
+test('straight pipeline spans keep only the textured end sections while elbows retain their shape', () => {
+    const asset = assets.facilitypipe!;
+    const template = createFoxholeSceneV2SplineProductData('facilitypipe', asset.connector!);
+    function span(endX: number, endY: number, endRotation: number) {
+        const data = connector('facilitypipe', { ...template, endX, endY, endRotation });
+        const mesh = renderFoxholeSceneV2SplineConnector(data, asset).find(node => node.id === 'spline-connector-span');
+        assert.ok(mesh?.kind === 'mesh');
+        return mesh;
+    }
+    const straight = span(500, 0, Math.PI);
+    assert.equal(straight.positions.length, 8);
+    assert.equal(straight.indices.length, 6);
+    assert.ok(straight.uvs[4]! > straight.uvs[0]!);
+    assert.ok(span(0, 500, 0).positions.length > 8);
+});
+
 test('ground pipe curvature rounds the ends while keeping a straight run between bends', () => {
     const asset = assets.facilitypipe!;
     const template = createFoxholeSceneV2SplineProductData('facilitypipe', asset.connector!) as unknown as FoxholeSceneV2SplineConnectorData;

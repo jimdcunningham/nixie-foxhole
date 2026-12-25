@@ -67,6 +67,7 @@ import { isFoxholeEcsBunkerMember } from './bunker-statistics.ts';
 import { buildFoxholeModelLightOverrides, shouldEnableFoxholePoweredModelLights } from './model-light-presentation.ts';
 import {buildFoxholeModelTextureTransforms, FOXHOLE_SCENE_FACTION_SETTING_ID} from './model-texture-presentation.ts';
 import foxholeSceneV2Assets, { productionOutputsByRecipeId, productionRecipesById, modelLightHintsByResourceId, flagAtlasesByResourceId } from '#foxhole-scene-v2-assets';
+import { defaultFoxholeColor } from './default-color.ts';
 import { resolveFoxholeRecipePowerDelta } from './production-statistics.ts';
 import type {
     FoxholeSceneV2AssetMetadata,
@@ -74,7 +75,7 @@ import type {
     FoxholeSceneV2ModificationVariantMetadata,
     FoxholeSceneV2VisualMetadata,
 } from './scene-v2-asset-metadata.ts';
-import { isFoxholeFloorRenderLayer, orderFoxholeStructureRenderLayers, resolveFoxholeOccupiedSocketTags, resolveFoxholeStructureRenderLane,
+import { isFoxholeDirtRenderLayer, isFoxholeFloorRenderLayer, orderFoxholeStructureRenderLayers, resolveFoxholeOccupiedSocketTags, resolveFoxholeStructureRenderLane,
     shouldCompositeFoxholeStructureBaseTexture, shouldShowFoxholeStructureRenderLayer } from './structure-render-layer-visibility.ts';
 import {
     renderFoxholeSceneV2TacticalLine,
@@ -223,19 +224,13 @@ function baseFoxholeSceneV2Visual(
     };
 }
 
-const defaultContainerColors: Readonly<Record<string, string>> = {
-    liquidcontainer: 'fd9d06',
-    resourcecontainer: '080909',
-    shippingcontainer: '231111',
-};
-
 function resolveFoxholeSceneV2Visual(
     assetId: string,
     metadata: FoxholeSceneV2AssetMetadata,
     appearance: FoxholeSceneV2Appearance,
 ): FoxholeSceneV2VisualMetadata {
     // The base images for these containers can be inventory icons.
-    const base = metadata.colorVariants[defaultContainerColors[assetId] ?? ''] ?? baseFoxholeSceneV2Visual(assetId, metadata);
+    const base = metadata.colorVariants[defaultFoxholeColor(assetId, metadata) ?? ''] ?? baseFoxholeSceneV2Visual(assetId, metadata);
     if (appearance.packaged) {
         return metadata.packaged?.structure
             ?? (appearance.colorHex ? metadata.colorVariants[appearance.colorHex] : undefined)
@@ -316,7 +311,7 @@ function renderFoxholeSceneV2Asset(
     assetId: string,
     assetMetadata: FoxholeSceneV2AssetMetadata,
     settings: Record<string, boolean> = {},
-    occupiedTags: ReturnType<typeof resolveStructureOccupiedTags>,
+    { occupiedTags, dirtTags }: ReturnType<typeof resolveStructureOccupiedTags>,
     railPose?: ReturnType<typeof poseFoxholeRailBogies>,
 ): NixieExtensionRenderNodeV1[] {
     const appearance = readFoxholeSceneV2Appearance(entity);
@@ -391,7 +386,7 @@ function renderFoxholeSceneV2Asset(
         : [];
     const layerNodes = useLayers
         ? layers
-            .filter(layer => shouldShowFoxholeStructureRenderLayer(layer, occupiedTags, { structureCodeName: assetMetadata.codeName,
+            .filter(layer => shouldShowFoxholeStructureRenderLayer(layer, isFoxholeDirtRenderLayer(layer) ? dirtTags : occupiedTags, { structureCodeName: assetMetadata.codeName,
                 hideRoofs: settings['foxhole.structure.hideRoofs'], hideFloors: settings['foxhole.structure.hideFloors'],
                 hideWalls: settings['foxhole.structure.hideWalls'], hideDirt: settings['foxhole.structure.hideDirt'], hideCorners: settings['foxhole.structure.hideCorners'] }))
             .flatMap((layer): NixieExtensionRenderNodeV1[] => {
@@ -452,7 +447,7 @@ function renderFoxholeSceneV2Asset(
     const bodyLayers = layerNodes.map(node => {
         const componentLane = Object.values(FOXHOLE_STRUCTURE_RENDER_LANES).find(lane => lane.laneId === node.laneId)
             ?? { laneId: node.laneId ?? 'default', laneOrder: node.laneOrder ?? 0, label: '' };
-        return { ...node, ...foxholeRenderLane(resolveFoxholeAssetComponentLane(assetId, componentLane)) };
+        return { ...node, ...foxholeRenderLane(resolveFoxholeAssetComponentLane(assetId, componentLane, node.id, assetMetadata.isBunker)) };
     });
     const railParts = operational && !replacement && settings['foxhole.structure.useStaticRender'] !== true
         ? renderFoxholePlanarRailParts(assetId, assetMetadata, railPose, settings['nixie.scene.planarModelMotion'] === true) : null;
@@ -694,7 +689,9 @@ export function renderFoxholeSceneV2Entity(
                 const neighborId = neighbor?.components.find(component => component.ownerId === 'nixie.foxhole-planner'
                     && component.componentId === 'asset' && component.definitionAvailable)?.data.assetId;
                 const neighborAsset = typeof neighborId === 'string' ? assetMetadataById[neighborId] : undefined;
-                return neighborAsset && bunker(neighborAsset) ? [attachment.targetEntityId] : [];
+                return neighborAsset && bunker(neighborAsset)
+                    && (typeof attachment.targetSocketName !== 'string' || hasBunkerWallSocket(neighborAsset, attachment.targetSocketName))
+                    ? [attachment.targetEntityId] : [];
             }))]
             : [];
         const hover = { contractVersion: 1 as const, opacity: 0, fadeDurationMs: 110, relatedEntityIds,
@@ -852,8 +849,8 @@ function renderFoxholeSceneV2EntityPlan(
         // The asset selected in the inspector owns its construction stage.
         const tier = entity.components.find(c => c.ownerId === 'nixie.foxhole-planner'
             && c.componentId === 'asset' && c.definitionAvailable)?.data.assetId;
-        const path = typeof tier === 'string' && tier !== spline.foxholeKey && isTrenchConnector(tier)
-            && isTrenchConnector(spline.foxholeKey) && assetMetadataById[tier] ? { ...spline, foxholeKey: tier } : spline;
+        const path = typeof tier === 'string' && tier !== spline.foxholeKey
+            && assetMetadataById[tier]?.connector ? { ...spline, foxholeKey: tier } : spline;
         const resolved = resolveFoxholeSceneV2SplineAttachments(entity, path, context, assetMetadataById);
         const attachments = entity.components.find(component => component.ownerId === 'nixie.foxhole-planner' && component.componentId === 'socket-attachments'
             && component.definitionAvailable)?.data.attachments;
@@ -876,10 +873,10 @@ function renderFoxholeSceneV2EntityPlan(
             && !appearance.packaged && splineAsset
             && !hasFoxholePlacedSplineFoundationSupport(entity, spatialResolved, splineAsset, context.entities, assetMetadataById);
         // Check the resolved placement once so flat and spatial views agree.
-        const treeBlocked = trench && settings[FOXHOLE_PLACEMENT_WARNING_SETTING_ID] === true
+        const placementBlocked = settings[FOXHOLE_PLACEMENT_WARNING_SETTING_ID] === true
             && settings['nixie.scene.invalidPlacement'] === true && !appearance.destroyed && !appearance.packaged;
         const buried = trench && !overstretched && !appearance.destroyed && settings?.['nixie.scene.roadCrossing'] === true;
-        const invalid = overstretched || unsupportedSpline || treeBlocked || (trench ? !isTrenchConnectorViable(start, end, buried)
+        const invalid = overstretched || unsupportedSpline || placementBlocked || (trench ? !isTrenchConnectorViable(start, end, buried)
             : resolved.foxholeKey !== 'powerline' && isFoxholeSplineConnectorInvalid(resolved, splineAsset));
         const volumes = overstretched ? undefined : renderFoxholeSplineVolumeOverlays(spatialResolved, splineAsset, settings ?? {}, appearance);
         const planarVolumes = volumes?.planar.length && (['startX', 'startY', 'startRotation', 'endX', 'endY', 'endRotation'] as const)
@@ -1045,12 +1042,13 @@ function renderFoxholeSceneV2EntityPlan(
         && !!assetMetadata.renderLayers['rail-body'] && settings['foxhole.structure.useStaticRender'] !== true;
     const railPose = (splitRail || settings['nixie.scene.modelNodeTransforms'] === true) && !appearance.destroyed && !appearance.packaged
         ? poseFoxholeRailBogies(entity, assetId, context, assetMetadataById) : undefined;
-    const occupiedTags = resolveStructureOccupiedTags(entity, assetMetadata, context.entities ?? [],
+    const occupancy = resolveStructureOccupiedTags(entity, assetMetadata, context.entities ?? [],
         context.settings?.['nixie.scene.roadCrossingAttachments']);
-    const rendered = renderFoxholeSceneV2Asset(entity, assetId, assetMetadata, settings, occupiedTags, railPose);
+    const { occupiedTags } = occupancy;
+    const rendered = renderFoxholeSceneV2Asset(entity, assetId, assetMetadata, settings, occupancy, railPose);
     const structural = assetMetadata.model?.structuralProfile;
     const spatialRendered = structural ? renderFoxholeSceneV2Asset(entity, assetId, assetMetadata,
-        {...settings, 'foxhole.structure.useStaticRender': false}, occupiedTags) : rendered;
+        {...settings, 'foxhole.structure.useStaticRender': false}, occupancy) : rendered;
     const renderedLayers = new Set(spatialRendered.map(node => node.id));
     const hiddenModelNodes = !structural && renderedLayers.has('building-texture') ? [] : Object.entries((assetMetadata as FoxholeModelLayerMetadata).modelLayerNodes ?? {})
         .flatMap(([layerId, names]) => renderedLayers.has(`structure-layer-${layerId}`) ? [] : names);
@@ -1204,11 +1202,22 @@ function renderFoxholeSceneV2EntityPlan(
     };
 }
 
+// Saved links may outlive their sockets after a catalog correction or upgrade.
+// Check the far wall too, so a retired socket cannot open the adjacent room.
+function hasBunkerWallSocket(asset: FoxholeSceneV2AssetMetadata, name: unknown) {
+    const canonical = (value: unknown) => normalizeFoxholeBuildSocketName(value).toLowerCase()
+        .replace(/^(front|back|left|right)fortsocket$/, '$1socket');
+    const key = canonical(name);
+    return asset.buildSockets.some(socket => canonical(socket.name) === key);
+}
+
 function resolveStructureOccupiedTags(entity: NixieComponentEntitySnapshotV1, assetMetadata: FoxholeSceneV2AssetMetadata, entities: readonly NixieComponentEntitySnapshotV1[], buried?: boolean | string) {
     const attachments = entity.components.find(component => component.ownerId === 'nixie.foxhole-planner'
         && component.componentId === 'socket-attachments' && component.definitionAvailable)?.data.attachments;
     const occupiedKeys = new Set<string>();
-    if (Array.isArray(attachments)) {
+    const trenches = new Set<string>();
+    const baseCore = Boolean(assetMetadata.model?.structuralProfile?.layers?.sidebackstatic?.length);
+    if (Array.isArray(attachments) && !readFoxholeSceneV2Appearance(entity).blueprint) {
         for (const [index, attachment] of attachments.entries()) {
             if (typeof buried === 'string' && buried[index] === '1') continue;
             if (attachment && typeof attachment === 'object' && !Array.isArray(attachment)
@@ -1217,13 +1226,24 @@ function resolveStructureOccupiedTags(entity: NixieComponentEntitySnapshotV1, as
                 const neighborAsset = neighbor?.components.find(component => component.ownerId === 'nixie.foxhole-planner'
                     && component.componentId === 'asset' && component.definitionAvailable)?.data.assetId;
                 const neighborConnector = neighbor?.components.find(component => component.ownerId === 'nixie.foxhole-planner'
-                    && component.componentId === 'spline-connector' && component.definitionAvailable)?.data.foxholeKey;
-                if (canFoxholeSocketConnectionOpenWalls(assetMetadata.codeName,
-                    typeof neighborAsset === 'string' ? assetMetadataById[neighborAsset]?.codeName ?? neighborAsset : neighborConnector)) {
-                    occupiedKeys.add(`${entity.entityId}:${attachment.localSocketName ?? attachment.socketName}`);
-                }
+                    && component.componentId === 'spline-connector' && component.definitionAvailable)?.data;
+                if (neighborConnector?.blueprint === true || (neighbor && readFoxholeSceneV2Appearance(neighbor).blueprint)) continue;
+                const neighborKey = typeof neighborAsset === 'string' ? neighborAsset : neighborConnector?.foxholeKey;
+                const target = typeof neighborKey === 'string' ? assetMetadataById[neighborKey.toLowerCase()] : undefined;
+                if (!canFoxholeSocketConnectionOpenWalls(assetMetadata.codeName, target?.codeName ?? neighborKey)) continue;
+                if (assetMetadata.isBunker && target?.isBunker && typeof attachment.targetSocketName === 'string'
+                    && !hasBunkerWallSocket(target, attachment.targetSocketName)) continue;
+                // FoxWatch base cores split the removable side from its static frame.
+                // They open like a fort join. Ordinary bunker walls need their doorway mod.
+                const trenchJoin = !baseCore && assetMetadata.isBunker && assetMetadata.bunker?.profileType !== 'Trench'
+                    && (target?.bunker?.profileType === 'Trench' || (typeof neighborKey === 'string' && isTrenchConnector(neighborKey)));
+                const keys = trenchJoin ? trenches : occupiedKeys;
+                keys.add(`${entity.entityId}:${attachment.localSocketName ?? attachment.socketName}`);
             }
         }
     }
-    return resolveFoxholeOccupiedSocketTags(assetMetadata.buildSockets, occupiedKeys, entity.entityId, assetMetadata.codeName);
+    const tags = () => resolveFoxholeOccupiedSocketTags(assetMetadata.buildSockets, occupiedKeys, entity.entityId, assetMetadata.codeName);
+    const occupiedTags = tags();
+    for (const key of trenches) occupiedKeys.add(key);
+    return { occupiedTags, dirtTags: trenches.size ? tags() : occupiedTags };
 }

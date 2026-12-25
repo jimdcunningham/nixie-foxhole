@@ -1,3 +1,4 @@
+import { preserveUntargetedVariants, refreshPlacement } from './partial-publication.mjs';
 import { finalizeGeneratedAssetPublication } from './prune-obsolete-previews.mjs';
 import { normalizeRenderedIconAssociations, publishedRenderedIconValidator } from './rendered-icon-associations.mjs';
 import { alignFiringVolume } from './firing-volume-metadata.mjs';
@@ -8089,6 +8090,18 @@ try {
         logPublishSummary(`publish-manifest: quiet logging enabled (concurrency ${publishConcurrency}; pass --verbose for per-file logs)`);
     }
 
+    if (hasCliFlag(cliArgs, 'placement-only')) {
+        if (targetFilter.category.size) throw Error('Placement refresh accepts --only, not --category');
+        const original = JSON.parse(await readFile(publishedManifestPath, 'utf8'));
+        const source = JSON.parse(await readFile(sourceManifestPath, 'utf8'));
+        const patched = refreshPlacement(original, source, targetFilter.only, compactBuildSocket, compactHitPolygon);
+        foxholeManifestSchema.parse(patched);
+        for (const file of [publishedManifestPath, fixtureManifestPath]) {
+            await writeTextFileIfChanged(file, stringifyJsonAscii(patched));
+        }
+        logPublishSummary('Updated placement metadata for ' + targetFilter.only.size + ' assets');
+        process.exit(0);
+    }
     const sourceManifest = await loadSourceManifest(sourceManifestPath);
     let publishedManifestBeforeWrite = null;
     if (await pathExists(publishedManifestPath)) {
@@ -8287,7 +8300,7 @@ try {
         structuresWithVisibleRawDestroyedRenders,
         vehicleDestroyedPublishAllowlist,
     );
-    if (!metadataOnlyPublish) {
+    if (!metadataOnlyPublish && !publishedBaseManifest) {
         await removeDestroyedArtifactsWithoutManifestEntry(mergedManifestWithoutUnavailableDestroyedVisuals);
         await removeStaleRootStructureArtifacts(mergedManifestWithoutUnavailableDestroyedVisuals);
     }
@@ -8384,6 +8397,10 @@ try {
             applyPublishedCanBlueprintFlags(normalizedIconManifest, prunedMergedManifest),
         )),
     ));
+    if (publishedBaseManifest) {
+        const original = JSON.parse(await readFile(publishedManifestPath, 'utf8'));
+        preserveUntargetedVariants(manifest, original, manifestWithPreservedAuthoredPreviewDirections);
+    }
     const serializedManifest = stringifyJsonAscii(manifest);
 
     const outputPaths = [
