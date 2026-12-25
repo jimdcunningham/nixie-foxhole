@@ -28,7 +28,8 @@ export function renderFoxholeStraightSpatialSpan(
     const length2D = Math.hypot(end.x - start.x, end.y - start.y);
     const startZ = data.startZ ?? 0;
     const endZ = data.endZ ?? 0;
-    const length = Math.hypot(length2D, endZ - startZ);
+    // Match the SDK's 3D path length exactly. Nested hypot can overshoot by one ULP.
+    const length = Math.hypot(end.x - start.x, end.y - start.y, endZ - startZ);
     if (length2D < 1e-6) return undefined;
 
     const nodes: ModelPath[] = [];
@@ -41,7 +42,9 @@ export function renderFoxholeStraightSpatialSpan(
     const rigid = (id: string, meshIndex: number, sourceX: number, distances: number[]) => {
         if (distances.length) {
             nodes.push({ ...common, id, meshIndex, sourceOrigin: [sourceX, 0, 0],
-                instances: distances.map(distance => ({ distance: distance * length / length2D })) });
+                instances: distances.map(distance => ({
+                    distance: distance >= length2D ? length : Math.min(length, distance * (length / length2D)),
+                })) });
         }
     };
     const atIntervals = (step: number, endInset: number) => Array.from({
