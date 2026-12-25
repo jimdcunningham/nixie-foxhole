@@ -728,8 +728,11 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
     });
     type Candidate = { target: WorldSocket; distance: number; angle: number; inCapture: boolean; };
     const bestByEndpoint = new Map<typeof endpoints[number], Candidate>();
+    // Match the SDK's endpoint tie-break after the whole connector's alignment rules.
+    const compareId = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
     const compareCandidates = (a: Candidate, b: Candidate) => Number(b.inCapture) - Number(a.inCapture)
-        || a.distance - b.distance || a.angle - b.angle;
+        || a.distance - b.distance || a.angle - b.angle
+        || compareId(a.target.entityId, b.target.entityId) || compareId(a.target.socket.name, b.target.socket.name);
     const eligibleTargets = (endpoint: typeof endpoints[number]) => {
         const moving = movingSockets.find(socket => socket.socket.name === endpoint.socket.name)!;
         const opposite = endpoints.find(other => other.role !== endpoint.role);

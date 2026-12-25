@@ -1468,6 +1468,27 @@ test('a pipe endpoint uses the shared zoom-scaled capture and release ranges', (
         'capture also beats a lock in the outer release range');
 });
 
+test('whole connectors and endpoint handles break equal socket ties in the same stable order', () => {
+    const moving = pipe('moving', 0), first = pipe('a', 0), second = pipe('b', 0);
+    Object.assign(first.components[0]!.data, { x: 300, y: -16 });
+    Object.assign(second.components[0]!.data, { x: 300, y: 16 });
+    const snap = (targets: typeof moving[], handle: boolean) => finalizeFoxholeSceneV2Transform({
+        contractVersion: 1, entityId: moving.entityId, interaction: handle ? 'transform' : 'planar-translation',
+        transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+        ...(handle ? { geometryGesture: { phase: 'preview' as const, handleId: 'end', snappingEnabled: true,
+            worldPoint: { x: 300, y: 0 }, hoveredEntityIds: [] } } : {}),
+        context: { contractVersion: 1, entities: [moving, ...targets], settings: { 'nixie.scene.snapFeedback': true } },
+    }).snap?.id;
+    const expected = snap([first], true);
+    assert.ok(expected);
+    for (const handle of [true, false]) {
+        assert.equal(snap([first, second], handle), expected);
+        assert.equal(snap([second, first], handle), expected);
+    }
+    second.components[0]!.data.y = 15;
+    assert.equal(snap([first, second], false), snap([second], false));
+});
+
 test('rails, pipes, and walls share capture and release ranges for anchors and whole connectors', () => {
     for (const foxholeKey of ['railtracksplinefoundation', 'facilitypipe', 'barbedwirewallspline']) {
         const moving = pipe('moving', 0), target = pipe('target', 0);
