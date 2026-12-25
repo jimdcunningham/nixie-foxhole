@@ -612,6 +612,17 @@ export function createFoxholePlacementSnapshotCache(): typeof prepareCatalogScen
 }
 
 /** Supply the trusted renderer with only foundations near the support checks. */
+// Bunker walls read spline identity and build state in resolveStructureOccupiedTags.
+// Socket names, buried connections and placement warnings remain on the subject.
+export function bunkerSplineDependencyKey(subject: NixieComponentEntitySnapshotV1,
+    neighbor: NixieComponentEntitySnapshotV1, assets: PlacementCatalog): string | undefined {
+    const owner = 'nixie.foxhole-planner';
+    const spline = componentData(neighbor, owner, 'spline-connector');
+    if (!spline || isSpline(subject) || !entityAsset(subject, id => assets.get(id))?.isBunker) return;
+    return JSON.stringify([componentData(neighbor, owner, 'asset')?.assetId, spline.foxholeKey,
+        spline.blueprint, componentData(neighbor, owner, 'appearance')]);
+}
+
 export function prepareFoxholeFoundationSupportNeighbors(entities: readonly NixieComponentEntitySnapshotV1[],
     assets: PlacementCatalog, prepare = prepareCatalogScene): (entityId: string) => readonly string[] {
     const { entries, nearby } = prepare(entities, assets);

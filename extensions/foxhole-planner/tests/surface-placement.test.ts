@@ -13,7 +13,7 @@ import { createFoxholeSpatialProjection } from '../src/scene-v2-spatial-transfor
 import { withFoxholeSceneV2TransformProposal } from '../src/scene-v2-core-transforms.ts';
 import type { FoxholeSceneV2SplineConnectorData } from '../src/scene-v2-spline-connectors.ts';
 import { FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID, FOXHOLE_PLACEMENT_WARNING_SETTING_ID, collectFoxholeInvalidPlacements, inspectFoxholeStructureFoundationSupport,
-    prepareFoxholeFoundationSupportNeighbors } from '../src/structure-placement.ts';
+    bunkerSplineDependencyKey, prepareFoxholeFoundationSupportNeighbors } from '../src/structure-placement.ts';
 import { FOXHOLE_BOARD_UNITS_PER_METRE as metre } from '../src/scene-v2-footprints.ts';
 
 const floorHeight = foxholeFoundationBuildSurfaces(assets.foundation012x2t1!)[0]!.elevation;
@@ -25,6 +25,21 @@ function entity(id: string, assetId: string, x = 0, elevation = 0, parentId?: st
         { ownerId: 'nixie.core', componentId: 'hierarchy', version: 1, definitionAvailable: true, data: { ...(parentId ? { parentId } : {}), order: 0 } },
     ] };
 }
+test('bunker visuals depend on attached spline type and blueprint state, not span shape', () => {
+    const catalog = new Map(Object.entries(assets));
+    const room = entity('room', 'fortflamet3');
+    const pipe = entity('pipe', 'facilitypipe');
+    const key = (endX: number, blueprint = false, foxholeKey = 'facilitypipe', subject = room) =>
+        bunkerSplineDependencyKey(subject, { ...pipe, revision: endX, components: [
+            { ...pipe.components[0]!, componentId: 'spline-connector', data: { foxholeKey, endX, blueprint } },
+        ] }, catalog);
+    assert.ok(key(100));
+    assert.equal(key(100), key(200));
+    assert.notEqual(key(100), key(100, true));
+    assert.notEqual(key(100), key(100, false, 'trenchconnector'));
+    assert.equal(key(100, false, 'facilitypipe', pipe), undefined);
+});
+
 const building = entity('building', 'facilitypowerdiesel');
 function run(entities: Entity[], x = 0, interaction: 'placement' | 'planar-translation' | 'transform' = 'planar-translation', id = 'building') {
     return finalizeFoxholeSurfacePlacement({ contractVersion: 1, entityId: id, interaction,
