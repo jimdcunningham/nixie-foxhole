@@ -59,6 +59,47 @@ export async function preflightEncoder(config) {
     }
 }
 
+// Cheap regressions from the Planner suite that previously surfaced only
+// after a complete world build. Test the actual projection, not compact keys.
+export function checkPlannerMetadata(assets) {
+    const failures = [];
+    const fieldCodes = new Set(Object.values(assets).map(asset => asset.codeName).filter(Boolean));
+    const harvesters = Object.entries(assets).filter(([, asset]) => asset.requiredResourceFieldCodeName);
+    if (!harvesters.length) failures.push('no harvesters with a required field');
+    for (const [id, asset] of harvesters) {
+        if (!fieldCodes.has(asset.requiredResourceFieldCodeName)) failures.push(id + ' references an absent resource field');
+    }
+    for (const id of ['emplacedaac', 'emplacedaaw']) {
+        const ranges = assets[id]?.ranges ?? [];
+        const mount = ranges.find(row => row.firingVolume);
+        const aa = ranges.find(row => row.codeName?.endsWith(':AntiAircraftMode'));
+        if (!assets[id]?.isEmplacedWeapon || !mount?.max || !(aa?.max > mount.max)) failures.push(id + ' needs both firing modes');
+    }
+    for (const id of ['trenchempt1', 'trenchempt2', 'trenchempt3']) {
+        const sockets = assets[id]?.buildSockets ?? [];
+        if (!['Front', 'Left', 'Back', 'Right'].every(side => sockets.some(socket => socket.name.endsWith(':' + side + 'Socket')))) {
+            failures.push(id + ' missing emplacement sockets');
+        }
+    }
+    for (const id of ['fortflamet2', 'fortflamet3']) {
+        const sockets = assets[id]?.buildSockets ?? [];
+        if (!sockets.some(socket => socket.name.startsWith('PipeInput')) || sockets.some(socket => socket.name.endsWith('RightFortSocket'))) {
+            failures.push(id + ' needs a pipe inlet without a shared wall socket');
+        }
+    }
+    if (failures.length) throw Error('Refresh FoxWatch manifest.v1.json before preparing Planner. ' + failures.join(', '));
+}
+
+export async function preflightPublication(config) {
+    const encoder = await preflightEncoder(config);
+    if (config.target.prefix === 'foxhole-planner') {
+        const {createFoxholeSceneV2AssetMetadata} = await import('./product-metadata.ts');
+        const manifest = JSON.parse(await fs.readFile(path.join(config.assetsRoot, 'manifest.v1.json'), 'utf8'));
+        checkPlannerMetadata(createFoxholeSceneV2AssetMetadata(manifest).assets);
+    }
+    return encoder;
+}
+
 /** Check local prerequisites before starting a potentially long remote inventory. */
 export async function preflightCatalog({config, sources, output}) {
     const root = await fs.realpath(config.assetsRoot);

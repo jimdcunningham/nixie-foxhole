@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {hash} from '../scripts/asset-pack-publication.mjs';
-import {preflightCatalog, preflightEncoder} from './publication-preflight.mjs';
+import {checkPlannerMetadata, preflightCatalog, preflightEncoder} from './publication-preflight.mjs';
 
 async function fixture(t) {
     const root = await fs.mkdtemp(path.join(tmpdir(), 'foxwatch-preflight-'));
@@ -49,4 +49,25 @@ test('refuse overlapping, occupied and insufficient snapshot storage before prep
     await assert.rejects(preflightCatalog({...input, output: path.dirname(input.output)}), /already exists/);
     input.sources.world = {objects: [{path: 'world/content/large.glb', bytes: Number.MAX_SAFE_INTEGER}]};
     await assert.rejects(preflightCatalog(input), /Insufficient space/);
+});
+
+test('rejects stale Planner gameplay data before world discovery, without prescribing ranges', () => {
+    const gun = {isEmplacedWeapon: true, ranges: [
+        {max: 21, firingVolume: {}}, {codeName: 'Gunner:AntiAircraftMode', max: 79},
+    ]};
+    const pad = {buildSockets: ['Front', 'Back', 'Left', 'Right'].map(side => ({name: 'Pad:' + side + 'Socket'}))};
+    const room = {buildSockets: [{name: 'PipeInput1'}]};
+    const assets = {
+        emplacedaac: gun, emplacedaaw: gun, trenchempt1: pad, trenchempt2: pad, trenchempt3: pad,
+        field: {codeName: 'Field'}, harvester: {requiredResourceFieldCodeName: 'Field'},
+        fortflamet2: room, fortflamet3: room,
+    };
+    checkPlannerMetadata(assets);
+    assert.throws(() => checkPlannerMetadata({...assets, emplacedaac: {...gun, ranges: gun.ranges.slice(1)}}), /emplacedaac/);
+    assert.throws(() => checkPlannerMetadata({...assets, trenchempt2: {}}), /trenchempt2/);
+    assert.throws(() => checkPlannerMetadata({...assets, field: {}}), /harvester references/);
+    assert.throws(() => checkPlannerMetadata({...assets, harvester: {}}), /no harvesters/);
+    assert.throws(() => checkPlannerMetadata({...assets, fortflamet3: {
+        buildSockets: [...room.buildSockets, {name: 'FortFlameCommon:RightFortSocket'}],
+    }}), /fortflamet3/);
 });

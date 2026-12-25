@@ -204,10 +204,10 @@ export async function runAssetPublicationCommand(command, args, repoRoot = proce
         const output = path.resolve(repoRoot, values.output ?? path.join(config.outputRoot, 'catalog-' + randomUUID()));
         const {prepareProductCatalog} = await import('../catalog/prepare-catalog.mjs');
         if (config.credentialEnvFile) process.loadEnvFile(path.resolve(repoRoot, config.credentialEnvFile));
-        const {preflightEncoder, preflightCatalog} = await import('../catalog/publication-preflight.mjs');
+        const {preflightPublication, preflightCatalog} = await import('../catalog/publication-preflight.mjs');
         const {readCatalogSources} = await import('../catalog/read-catalog-sources.mjs');
         onProgress({phase: 'preflight'});
-        const encoder = await preflightEncoder(config);
+        const encoder = await preflightPublication(config);
         const sources = await readCatalogSources(config.assetsRoot);
         const {modelCount, buildInputs} = await preflightCatalog({config, sources, output});
         const {catalogSourceDigest} = await import('../catalog/catalog-snapshot.mjs');
