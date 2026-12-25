@@ -21,7 +21,7 @@ test('water uses the shared RDZ mask without terrain contours or changing refrac
  try{
   const descriptor=material.getPrimaryDescriptor(view);
   for(const bits of [descriptor.bitsGpu,descriptor.bitsGl])assert.ok(bits.some(bit=>bit.name==='waterPlanningOverlays'),'water must paint RDZ on its visible surface');
-  const framed=new material.constructor({extraBits:framedMaterialBits([...material._featureBits,...material._extraBits])});
+  const framed=new material.constructor({extraBits:framedMaterialBits([...(material._featureBits??[]),...(material.extraBits??material._extraBits)])});
   try {
    mask.bind(framed);
    assert.ok(framed._textures.length<=8);
