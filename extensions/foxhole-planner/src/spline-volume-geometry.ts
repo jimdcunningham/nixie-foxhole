@@ -132,3 +132,35 @@ export function splineVolumeGeometry(data: Span, asset: FoxholeSceneV2AssetMetad
     const outlines = footprints.flatMap(footprint => footprintOutlines(footprint, frameAt, path.lengths, length));
     return { anchored, outlines };
 }
+
+export function hasGroundSpan(key: string) {
+    return key === 'fieldbridge' || key === 'fieldpier' || key === 'facilitypipe';
+}
+
+export function groundSpanPolygons(data: Span, asset: FoxholeSceneV2AssetMetadata) {
+    // Use the authored build strip, never UseArea, Dock or KillVolume copies.
+    const ramps = data.foxholeKey === 'fieldbridge' || data.foxholeKey === 'fieldpier' ? fieldSpans[data.foxholeKey] : undefined;
+    const geometry = splineVolumeGeometry(data, asset, v => !!ramps && v.category === 'footprint',
+        asset.connector?.footprints ?? []);
+    if (!geometry) return [];
+    const polygons = geometry.outlines.map(outline => outline.points);
+    if (!ramps) return polygons;
+
+    // FoxWatch also exports a duplicate footprint for each tagged ramp and kill box.
+    // Identify the original ramp boxes before rebasing, when matching copies coincide.
+    const volumes = asset.structureVolumes ?? [];
+    for (const [index, v] of volumes.entries()) {
+        if (v.category !== 'footprint' || volumes.some((other, i) =>
+            (i < index || other.category === 'killVolume') && other.x === v.x && other.y === v.y
+            && other.width === v.width && other.length === v.length)) continue;
+        const front = v.x * UNITS_PER_CM >= ramps.sockets[1];
+        if (front ? data.endAttachmentNodeId || (data.endSocketName && data.socketAttachments?.[data.endSocketName])
+            : data.startAttachmentNodeId || (data.startSocketName && data.socketAttachments?.[data.startSocketName])) continue;
+        const box = geometry.anchored[index]!;
+        const frame = { x: box.x * UNITS_PER_CM, y: box.y * UNITS_PER_CM, z: (box.z ?? 0) * UNITS_PER_CM,
+            tangent: box.rotation * Math.PI / 180 };
+        polygons.push(rectangle(frame, box.width * UNITS_PER_CM, box.length * UNITS_PER_CM, 0, 0,
+            front ? 'endBox' : 'startBox').points);
+    }
+    return polygons;
+}

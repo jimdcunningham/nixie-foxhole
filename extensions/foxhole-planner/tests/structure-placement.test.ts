@@ -702,3 +702,39 @@ test('a bunker inlet obstructs the adjacent ramp only when it faces into it', ()
         assert.deepEqual(collectFoxholeInvalidPlacements([entity('room', 'engineroomt' + tier), ramp], assets), new Set());
     }
 });
+
+test('rotated bridge and pier obstruction follows the moved ramp without including kill boxes', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    for (const id of ['fieldbridge', 'fieldpier']) {
+        const span = entity('span', id, 400, -200, Math.PI / 2);
+        const data = { foxholeKey: id, startX: 0, startY: 0, startRotation: 0, endX: 500, endY: 0, endRotation: Math.PI,
+            minLength: 80, maxLength: 800, minRadius: 0, maxRadius: 0, maxBuffer: 0, curveT: 1, blueprint: false };
+        span.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1, definitionAvailable: true, data });
+        const scene = [span, entity('block', 'fortt1', 400, 405)];
+        assert.deepEqual(collectFoxholeInvalidPlacements(scene, assets), new Set(['span', 'block']), id);
+        assert.equal(collectFoxholeInvalidPlacements([span], assets,
+            polygon => foxholePointInPolygon({ x: 400, y: 550 }, polygon)).size, 0, id);
+        data.endX = 240;
+        assert.equal(collectFoxholeInvalidPlacements(scene, assets).size, 0, id);
+    }
+});
+
+test('ground pipe uses the narrow spline profile, excluding interaction boxes and attached structures', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const pipe = assets.get('facilitypipe')!;
+    assets.set('facilitypipe', { ...pipe, connector: { ...pipe.connector!, footprints: [
+        { componentName: 'SplineConnector', shape: 'Box', dimensionsCm: { Width: 66, Height: 154, Length: 33, VerticalOffset: 77 } },
+    ] } });
+    const span = entity('span', 'facilitypipe');
+    const data = { foxholeKey: 'facilitypipe', startX: 0, startY: 0, startRotation: 0, endX: 400, endY: 0, endRotation: Math.PI,
+        minLength: 96, maxLength: 640, minRadius: 16, maxRadius: 96, maxBuffer: 96, curveT: 0, blueprint: false };
+    span.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1, definitionAvailable: true, data });
+    const blocked = (x: number, y: number) => collectFoxholeInvalidPlacements([span], assets,
+        polygon => foxholePointInPolygon({ x, y }, polygon)).has('span');
+    assert.ok(blocked(398, 9));
+    assert.ok(!blocked(398, 12) && !blocked(430, 0));
+    const target = entity('block', 'fortt1', 400, 0);
+    assert.deepEqual(collectFoxholeInvalidPlacements([span, target], assets), new Set(['span', 'block']));
+    attach(span, target, 'FrontSocket', 'BackSocket');
+    assert.equal(collectFoxholeInvalidPlacements([span, target], assets).size, 0);
+});

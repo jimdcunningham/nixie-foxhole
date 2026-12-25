@@ -5,6 +5,7 @@ import type {
 import { normalizeFoxholeBuildSocketName } from './bunker-statistics-sockets.ts';
 import { structuralGroundCutouts } from './scene-v2-ground-cutouts.ts';
 import { resolveSpatialAttachments } from './scene-v2-spatial-sockets.ts';
+import { groundSpanPolygons, hasGroundSpan } from './spline-volume-geometry.ts';
 import { trenchFloorPolygon } from './trench-connector-pieces.ts';
 import { sceneV2TrenchLayers, trenchConnectedEnds } from './scene-v2-trench-pieces.ts';
 import { isTrenchConnector } from './trench-connector.ts';
@@ -91,7 +92,7 @@ function entityAsset(
     const assetId = componentData(entity, 'nixie.foxhole-planner', 'asset')?.assetId;
     if (typeof assetId === 'string') return lookup(assetId);
     const key = componentData(entity, 'nixie.foxhole-planner', 'spline-connector')?.foxholeKey;
-    return typeof key === 'string' && isTrenchConnector(key) ? lookup(key) : undefined;
+    return typeof key === 'string' && (isTrenchConnector(key) || hasGroundSpan(key)) ? lookup(key) : undefined;
 }
 
 function isSpline(entity: NixieComponentEntitySnapshotV1): boolean {
@@ -196,7 +197,7 @@ function connectedStructurePairs(entities: readonly NixieComponentEntitySnapshot
     for (const entity of entities) {
         // A placed trench span may only carry the endpoint references.
         const span = componentData(entity, 'nixie.foxhole-planner', 'spline-connector');
-        if (span && typeof span.foxholeKey === 'string' && isTrenchConnector(span.foxholeKey)) {
+        if (span && typeof span.foxholeKey === 'string' && (isTrenchConnector(span.foxholeKey) || hasGroundSpan(span.foxholeKey))) {
             for (const role of ['start', 'end']) {
                 const id = span[role + 'AttachmentNodeId'];
                 if (typeof id !== 'string' || !span[role + 'AttachmentSocketName'] || !connected.has(id)) continue;
@@ -311,13 +312,13 @@ function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
         polygons = structuralGroundCutouts(asset, new Set()).map(({ polygon }) =>
             Array.from({ length: polygon.length / 2 }, (_, i) => ({ x: polygon[i * 2]!, y: polygon[i * 2 + 1]! })));
     }
-    const origin = needsSupport && !supportPolygons.length ? [{ x: 0, y: 0 }] : [];
     // Bunker inlet hulls supplement the room cutout. Using one as the entire
     // footprint would let other structures overlap the room itself.
     if (asset.isBunker && collision.length) {
         polygons = polygons.concat(foxholeFootprintPolygons({ footprintPolygons: collision.filter(polygon =>
             polygon.bCheckForObstructions !== false && !polygon.ignoreMask) }));
     }
+    const origin = needsSupport && !supportPolygons.length ? [{ x: 0, y: 0 }] : [];
     const points = [...polygons.flat(), ...supportPolygons.flat(), ...foundationSurfaces.flat(), ...origin];
     const bounds = pointBounds(points);
     const result = { polygons, supportPolygons, bounds, foundationSurfaces };
@@ -370,7 +371,7 @@ export function foxholeTerrainSubject(entity: NixieComponentEntitySnapshotV1,
     if (!asset || asset.isVehicle || asset.isItem || asset.isDestroyed || asset.isBreached) return false;
     const appearance = componentData(entity, 'nixie.foxhole-planner', 'appearance');
     if (appearance?.destroyed || appearance?.packaged) return false;
-    if (isSpline(entity)) return isTrenchConnector(asset.codeName);
+    if (isSpline(entity)) return isTrenchConnector(asset.codeName) || hasGroundSpan(asset.codeName.toLowerCase());
     return Boolean(harvestRangeFor(asset.requiredResourceFieldCodeName) || harvestRangeFor(asset.codeName)
         || localFootprint(asset).polygons.length || asset.landscapeHoles?.length
         || (asset.bunker && asset.model?.structuralProfile));
@@ -410,9 +411,12 @@ function preparePlacementScene(
     let context: NixieEntityRendererContextV1 | undefined;
     let catalog: Record<string, FoxholeSceneV2AssetMetadata> | undefined;
     const connectedSpans = new Set<string>();
-    function trenchPolygon(entry: FoxholePlacementSceneEntry) {
+    function connectorPolygons(entry: FoxholePlacementSceneEntry) {
         const { entity, asset } = entry;
-        if (!asset || !isTrenchConnector(asset.codeName)) return undefined;
+        if (!asset || asset.isDestroyed || asset.isBreached) return undefined;
+        const appearance = componentData(entity, 'nixie.foxhole-planner', 'appearance');
+        if (appearance?.destroyed || appearance?.packaged) return undefined;
+        if (!isTrenchConnector(asset.codeName) && !hasGroundSpan(asset.codeName.toLowerCase())) return undefined;
         const input = componentData(entity, 'nixie.foxhole-planner', 'spline-connector') as unknown as FoxholeSceneV2SplineConnectorData;
         context ??= { contractVersion: 1, entities: [...entities] };
         projection ??= createFoxholeSpatialProjection(entities);
@@ -429,14 +433,22 @@ function preparePlacementScene(
         const data = resolveSpatialAttachments(entity, planar, context, catalog, projection);
         const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
         if (Math.hypot(end.x - start.x, end.y - start.y) < 1e-6) return undefined;
+        if (hasGroundSpan(data.foxholeKey)) {
+            const frame = projection;
+            const polygons = groundSpanPolygons(data, asset);
+            return polygons.length ? polygons.map(polygon => polygon.map(p => {
+                const [x, y] = frame.toWorld(entity, [p.x, p.y, p.z]);
+                return { x, y };
+            })) : undefined;
+        }
         const { back, front } = trenchConnectedEnds(data);
         if (back && front) connectedSpans.add(entity.entityId);
         const polygon = trenchFloorPolygon(start, end, sceneV2TrenchLayers(asset), back, front);
         const frame = projection;
-        return polygon.map(p => {
+        return [polygon.map(p => {
             const [x, y] = frame.toWorld(entity, [p.x, p.y, 0]);
             return { x, y };
-        });
+        })];
     }
 
     const largeFootprints: FoxholePlacementSceneEntry[] = [];
@@ -445,11 +457,11 @@ function preparePlacementScene(
         const world = matrices.get(entity.entityId);
         const spline = isSpline(entity);
         const local = asset && world && !asset.isVehicle && !asset.isItem && !spline ? localFootprint(asset) : undefined;
-        const connector = spline && world ? trenchPolygon({ entity, asset, spline, world, cellKeys: [] }) : undefined;
-        const bounds = connector ? pointBounds(connector) : local?.bounds && world ? worldBounds(local.bounds, world) : undefined;
+        const connector = spline && world ? connectorPolygons({ entity, asset, spline, world, cellKeys: [] }) : undefined;
+        const bounds = connector ? pointBounds(connector.flat()) : local?.bounds && world ? worldBounds(local.bounds, world) : undefined;
         const cellKeys = bounds ? footprintCells(bounds) : [];
         const entry: FoxholePlacementSceneEntry = { entity, asset, spline, bounds, world, local, cellKeys };
-        if (connector) entry.polygons = [connector];
+        if (connector) entry.polygons = connector;
         entries.set(entity.entityId, entry);
         if (!bounds) continue;
         if (!cellKeys.length) largeFootprints.push(entry);
