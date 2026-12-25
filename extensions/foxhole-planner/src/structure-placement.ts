@@ -594,10 +594,27 @@ export function inspectFoxholeStructureFoundationSupport(entity: NixieComponentE
     return { polygons: entry.local?.supportPolygons ?? [], samples: [...grid.values()] };
 }
 
+type PlacementCatalog = ReadonlyMap<string, FoxholeSceneV2AssetMetadata>;
+type PlacementSnapshot = readonly NixieComponentEntitySnapshotV1[];
+const prepareCatalogScene = (entities: PlacementSnapshot, assets: PlacementCatalog) =>
+    preparePlacementScene(entities, id => assets.get(id));
+
+/** Only the host supplies immutable snapshot arrays. Mutable callers use fresh geometry by default. */
+export function createFoxholePlacementSnapshotCache(): typeof prepareCatalogScene {
+    const snapshots = new WeakMap<PlacementSnapshot, { assets: PlacementCatalog; scene: ReturnType<typeof prepareCatalogScene> }>();
+    return (entities, assets) => {
+        const cached = snapshots.get(entities);
+        if (cached?.assets === assets) return cached.scene;
+        const scene = prepareCatalogScene(entities, assets);
+        snapshots.set(entities, { assets, scene });
+        return scene;
+    };
+}
+
 /** Supply the trusted renderer with only foundations near the support checks. */
 export function prepareFoxholeFoundationSupportNeighbors(entities: readonly NixieComponentEntitySnapshotV1[],
-    assets: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>): (entityId: string) => readonly string[] {
-    const { entries, nearby } = preparePlacementScene(entities, id => assets.get(id));
+    assets: PlacementCatalog, prepare = prepareCatalogScene): (entityId: string) => readonly string[] {
+    const { entries, nearby } = prepare(entities, assets);
     return (id) => {
         const entry = entries.get(id);
         if (!entry?.world) return [];
@@ -638,10 +655,10 @@ export function foxholeRoadCrossingAttachments(entity: NixieComponentEntitySnaps
 }
 
 export function collectFoxholeRoadCrossings(entities: readonly NixieComponentEntitySnapshotV1[],
-    assets: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>, intersects: (polygon: readonly FoxholeSceneV2Point[]) => boolean) {
+    assets: PlacementCatalog, intersects: (polygon: readonly FoxholeSceneV2Point[]) => boolean, prepare = prepareCatalogScene) {
     const crossings = new Set<string>();
     if (!entities.some(entity => isTrenchConnector(componentData(entity, 'nixie.foxhole-planner', 'spline-connector')?.foxholeKey as string | undefined))) return crossings;
-    const { entries, connectedSpans } = preparePlacementScene(entities, id => assets.get(id));
+    const { entries, connectedSpans } = prepare(entities, assets);
     for (const id of connectedSpans) {
         if (entries.get(id)?.polygons?.some(intersects)) crossings.add(id);
     }
@@ -716,8 +733,8 @@ function hasConcreteRing(center: FoxholePlacementSceneEntry,
 export function collectFoxholeInvalidPlacements(entities: readonly NixieComponentEntitySnapshotV1[],
     assets: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>,
     blocksPlacement?: (polygon: readonly FoxholeSceneV2Point[], subjectKind?: string) => boolean,
-    mapSites?: () => readonly HarvestSite[]): ReadonlySet<string> {
-    const { entries, state, connectedSpans, nearby } = preparePlacementScene(entities, id => assets.get(id));
+    mapSites?: () => readonly HarvestSite[], prepare = prepareCatalogScene): ReadonlySet<string> {
+    const { entries, state, connectedSpans, nearby } = prepare(entities, assets);
     // Only this full-scene pass can prove a diagonal neighbor is missing.
     // Individual renderer contexts may contain only directly connected pieces.
     const foundation = assets.get('fortempt3');

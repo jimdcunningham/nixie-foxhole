@@ -4,6 +4,7 @@ import test from 'node:test';
 import { parseNixieExtensionRenderPlanV1, SPLINE_PATH_INVALID_TINT } from '@nixiejs/extension-sdk/scene-v2';
 import type { NixieComponentEntitySnapshotV1 as Entity, NixieExtensionRenderNodeV1 } from '@nixiejs/extension-sdk/scene-v2';
 import {
+    createFoxholePlacementSnapshotCache, prepareFoxholeFoundationSupportNeighbors,
     collectFoxholeRoadCrossings, collectFoxholeInvalidPlacements, foxholeRoadCrossingAttachments, foxholeCrossingSubject,
     foxholeTerrainSubject,
     FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
@@ -511,6 +512,21 @@ test('a trench leaves the bunker wall intact until a door replaces it', () => {
             }
         }
     }
+});
+
+test('host placement queries reuse geometry only for the same snapshot and asset generation', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const snapshot = [entity('a', 'fortt3'), entity('b', 'fortt3')];
+    const prepare = createFoxholePlacementSnapshotCache();
+    const scene = prepare(snapshot, assets);
+    prepareFoxholeFoundationSupportNeighbors(snapshot, assets, prepare)('a');
+    const invalid = (entities: Entity[]) => collectFoxholeInvalidPlacements(entities, assets, undefined, undefined, prepare);
+    assert.deepEqual(invalid(snapshot), new Set(['a', 'b']));
+    assert.equal(prepare(snapshot, assets), scene);
+    const moved = [snapshot[0]!, entity('b', 'fortt3', 320)];
+    assert.deepEqual(invalid(moved), new Set());
+    assert.notEqual(prepare(moved, assets), scene);
+    assert.notEqual(prepare(snapshot, new Map(assets)), scene);
 });
 
 test('a rotated fortress keeps both roof panels and tolerates rounded seams but still rejects overlaps', () => {

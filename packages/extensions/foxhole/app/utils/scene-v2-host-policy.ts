@@ -2,7 +2,7 @@ import { foxholeLegacyEditingCapabilities } from './legacy-scene-editing.ts';
 import { foxholeRailPresentation } from './spatial-foxhole-rail-bed.ts';
 import { readFoxholeModelLightHints } from '../../../../../extensions/foxhole-planner/src/model-light-hints.ts';
 import { foxholePlanarBrightness } from '../../../../../extensions/foxhole-planner/src/scene-v2-brightness.ts';
-import { collectFoxholeRoadCrossings, foxholeCrossingSubject, foxholeRoadCrossingAttachments, collectFoxholeInvalidPlacements, FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID, FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
+import { createFoxholePlacementSnapshotCache, collectFoxholeRoadCrossings, foxholeCrossingSubject, foxholeRoadCrossingAttachments, collectFoxholeInvalidPlacements, FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID, FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
     foxholeFoundationSupportPoseRole, foxholeTerrainSubject, prepareFoxholeFoundationSupportNeighbors } from '../../../../../extensions/foxhole-planner/src/structure-placement.ts';
 import { readFoxholePreviewAssetsVersion } from './scene-v2-preview-assets.ts';
 import { registerNixieInternalSceneV2Adapter } from '#nixie-internal/desktop-extensions/internal-scene-v2-adapters.ts';
@@ -12,6 +12,7 @@ import { regionIdForKey } from '../../../../foxhole-world/runtime/region-id.mjs'
 import { FOXHOLE_SCENE_FACTION_SETTING_ID, normalizeFoxholeSceneFaction } from './scene-faction.ts';
 
 const OWNER_ID = 'nixie.foxhole-planner';
+const preparePlacementSnapshot = createFoxholePlacementSnapshotCache();
 const foundationCandidateProjection = { stationaryComponentIds: ['asset', 'appearance'], retainReferencedComponentId: 'spline-connector' };
 export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
     compactInspectorNumbers: tabId => tabId === 'supply',
@@ -28,15 +29,15 @@ export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
         terrainSubject: entity => foxholeTerrainSubject(entity, readFoxholePreviewAssetsVersion()),
         crossingSubject: foxholeCrossingSubject,
         roadCrossingAttachments: foxholeRoadCrossingAttachments,
-        roadCrossings: (entities, intersects) => collectFoxholeRoadCrossings(entities, readFoxholePreviewAssetsVersion(), intersects),
+        roadCrossings: (entities, intersects) => collectFoxholeRoadCrossings(entities, readFoxholePreviewAssetsVersion(), intersects, preparePlacementSnapshot),
         invalidEntities(entities, blocksPlacement) {
             const assets = readFoxholePreviewAssetsVersion();
-            return assets.size ? collectFoxholeInvalidPlacements(entities, assets, blocksPlacement, blocksPlacement?.sites) : undefined;
+            return assets.size ? collectFoxholeInvalidPlacements(entities, assets, blocksPlacement, blocksPlacement?.sites, preparePlacementSnapshot) : undefined;
         },
     },
     rendererNeighbors: {
         settingIds: [FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID, FOXHOLE_PLACEMENT_WARNING_SETTING_ID],
-        prepare: entities => prepareFoxholeFoundationSupportNeighbors(entities, readFoxholePreviewAssetsVersion()),
+        prepare: entities => prepareFoxholeFoundationSupportNeighbors(entities, readFoxholePreviewAssetsVersion(), preparePlacementSnapshot),
         poseRole: entity => foxholeFoundationSupportPoseRole(entity, readFoxholePreviewAssetsVersion()),
     },
     inspectorSpatialCandidateProjection(finalizerId, systemId) {
