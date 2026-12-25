@@ -34,6 +34,7 @@ export interface ConnectorSplinePathSample {
 export interface BuildSplineRibbonMeshOptions {
     /** Optional tessellation budget; material repetition and path endpoints stay independent. */
     maxSegments?: number;
+    compactStraightRuns?: boolean;
     textureMaterialScale?: readonly number[] | null;
     spanLayer: FoxholeStructureRenderLayerAsset;
     textureRepeatLength?: number;
@@ -606,6 +607,26 @@ export function buildSplineRibbonMeshData(
 
     if (crossSections.length < 2) {
         return null;
+    }
+
+    if (options.compactStraightRuns) {
+        // Only merge parallel sections with affine UVs. A bend or a texture seam
+        // must keep its samples even if the centre line looks straight.
+        let count = 1;
+        for (let i = 1; i < crossSections.length - 1; i++) {
+            const a = crossSections[count - 1]!;
+            const b = crossSections[i]!;
+            const c = crossSections[i + 1]!;
+            const t = (b.uAlong - a.uAlong) / (c.uAlong - a.uAlong);
+            if (t > 0 && t < 1
+                && Math.abs(b.leftX - a.leftX - t * (c.leftX - a.leftX)) < 1e-8
+                && Math.abs(b.leftY - a.leftY - t * (c.leftY - a.leftY)) < 1e-8
+                && Math.abs(b.rightX - a.rightX - t * (c.rightX - a.rightX)) < 1e-8
+                && Math.abs(b.rightY - a.rightY - t * (c.rightY - a.rightY)) < 1e-8) continue;
+            crossSections[count++] = b;
+        }
+        crossSections[count++] = crossSections.at(-1)!;
+        crossSections.length = count;
     }
 
     const vertexCount = crossSections.length * 2;

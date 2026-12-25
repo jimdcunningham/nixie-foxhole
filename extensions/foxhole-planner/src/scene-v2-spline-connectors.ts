@@ -184,6 +184,7 @@ function buildSplineRibbon(
         ? [asset?.renderLayers.span, asset?.renderLayers.underlay].filter(layer => layer && layer.width > 0 && layer.height > 0).length
         : 0;
     const geometry = buildSplineRibbonMeshData({ spanLayer: rawLayer, pathSample,
+        compactStraightRuns: data.foxholeKey.includes('pipe'),
         textureMapping: { repeatLength }, textureMaterialScale: primaryConfig?.materialScale, ...insets,
         // Rails and ballast share the plan budget. Each ribbon has two vertices
         // per section and six indices per segment.

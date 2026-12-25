@@ -1144,8 +1144,12 @@ test('derives a manifest-textured cubic ribbon for Foxhole spline connectors', (
     assert.equal(ribbon?.kind, 'mesh');
     assert.equal(ribbon?.kind === 'mesh' && ribbon.resourceId, 'foxhole.visual.facilitypipe-layer-span');
     assert.equal(ribbon?.kind === 'mesh' && ribbon.textureAddressMode, 'repeat');
-    assert.ok(ribbon?.kind === 'mesh' && ribbon.positions.length > 100);
-    assert.ok(ribbon?.kind === 'mesh' && ribbon.indices.length % 3 === 0);
+    // This invalid bend falls back to a straight diagonal between the trims.
+    assert.ok(ribbon?.kind === 'mesh');
+    assert.equal(ribbon.positions.length, 8);
+    assert.deepEqual(ribbon.indices, [0, 1, 2, 1, 3, 2]);
+    assert.equal(ribbon.uvs[0], 0);
+    assert.ok(Math.abs(ribbon.uvs[4]! - 1.88267) < 0.0001);
     const backTrim = plan.root.children[1];
     assert.equal(backTrim?.kind === 'sprite' && backTrim.resourceId, 'foxhole.visual.facilitypipe-layer-backtrim');
     assert.equal(backTrim?.kind === 'sprite' && backTrim.x, 0);
