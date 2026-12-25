@@ -1043,6 +1043,7 @@ public partial class FoxWatchManifestAssetExtractor
                 bIsBuiltOnFoundation = ExtractBoolValue(inheritedProperty("bIsBuiltOnFoundation")),
                 bBuildOnWater = ExtractBoolValue(inheritedProperty("bBuildOnWater")),
                 bIsBuiltOnLandscape = ExtractBoolValue(inheritedProperty("bIsBuiltOnLandscape")),
+                RequiredResourceFieldCodeName = NullIfWhiteSpace(NormalizeString(ExtractText(inheritedProperty("RequiredResourceFieldCodeName")))),
                 SupportsEmplacedStructures = supportsEmplacedStructures,
                 IsEmplacedWeapon = isEmplacedWeapon,
                 EmplacementLocation = emplacementLocation,
@@ -3639,6 +3640,8 @@ public partial class FoxWatchManifestAssetExtractor
             {
                 preferredStructure.ConversionEntries = [.. supplementalStructure.ConversionEntries];
             }
+
+            preferredStructure.RequiredResourceFieldCodeName ??= supplementalStructure.RequiredResourceFieldCodeName;
 
             if (preferredStructure.ConversionCodeNames.Count == 0 && supplementalStructure.ConversionCodeNames.Count > 0)
             {

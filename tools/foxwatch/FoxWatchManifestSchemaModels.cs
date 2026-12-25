@@ -245,6 +245,9 @@ public sealed class FoxWatchManifestStructure
 
     public bool? bIsBuiltOnLandscape { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RequiredResourceFieldCodeName { get; set; }
+
     public bool SupportsEmplacedStructures { get; set; }
 
     public bool IsEmplacedWeapon { get; set; }

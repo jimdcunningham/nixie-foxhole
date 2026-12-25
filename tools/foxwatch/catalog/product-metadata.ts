@@ -296,6 +296,7 @@ export interface FoxholeSceneV2AssetMetadata {
     /** Authored Foxhole build footprint polygons in metres from the asset origin. */
     footprintPolygons?: FoxholeFootprintPolygon[];
     isEmplacedWeapon?: boolean;
+    requiredResourceFieldCodeName?: string;
     supportsEmplacedStructures?: boolean;
     emplacementLocation?: { x?: number | null; y?: number | null; z?: number | null } | null;
     foundationBuildSurfaces?: FoxholeFoundationBuildSurface[];
@@ -606,6 +607,7 @@ export interface PublishedFoxholeAssetForSceneV2 {
     lineOfSightPolygons?: Array<{ shape: number[]; }>;
     footprintPolygons?: FoxholeFootprintPolygon[];
     isEmplacedWeapon?: boolean;
+    requiredResourceFieldCodeName?: string;
     supportsEmplacedStructures?: boolean;
     emplacementLocation?: { x?: number | null; y?: number | null; z?: number | null } | null;
     foundationBuildSurfaces?: unknown;
@@ -1122,6 +1124,7 @@ export function createFoxholeSceneV2AssetMetadata(
             ...(waterStencils.length ? { waterStencils } : {}),
             footprintPolygons: asset.footprintPolygons ?? [],
             ...(asset.isEmplacedWeapon ? { isEmplacedWeapon: true } : {}),
+            ...(asset.requiredResourceFieldCodeName && { requiredResourceFieldCodeName: asset.requiredResourceFieldCodeName }),
             ...(asset.supportsEmplacedStructures && asset.emplacementLocation
                 ? { supportsEmplacedStructures: true, emplacementLocation: asset.emplacementLocation } : {}),
             foundationBuildSurfaces: normalizeFoundationBuildSurfaces(asset.foundationBuildSurfaces),
