@@ -872,6 +872,9 @@ export class FoxholeMapViewportPlugin extends Plugin {
         this.renderer.updateGridStickyLabels({ matrix: combined.multiplyMatrices(projection, inverse).elements, width, height, ground });
     }
 
+    get harvestRevision() { return this.renderer?.harvestRevision ?? 0; }
+    getHarvestSites() { return this.renderer?.getHarvestSites() ?? []; }
+
     getSpatialPlanningOverlays(regionKey: string) {
         return this.renderer?.getSpatialPlanningOverlays(regionKey);
     }
@@ -903,7 +906,7 @@ export class FoxholeMapViewportPlugin extends Plugin {
     }
 
     private needsLiveIcons(settings: ReturnType<typeof readFoxholeMapSettings>): boolean {
-        return settings.icons || !!settings.garrisonCoverage || !!settings.supplyCoverage || (settings.enabled && settings.regionKeys.length > 0 && this.pluginContext.needsSpatialWorldData?.() === true);
+        return settings.icons || !!settings.garrisonCoverage || !!settings.supplyCoverage || !!settings.harvestCoverage || (settings.enabled && settings.regionKeys.length > 0 && this.pluginContext.needsSpatialWorldData?.() === true);
     }
 
     private needsLiveReports(settings: ReturnType<typeof readFoxholeMapSettings>): boolean {

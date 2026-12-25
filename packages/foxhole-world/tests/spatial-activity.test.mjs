@@ -28,11 +28,20 @@ test('base coverage uses screen-space strokes independently of frontline pixels'
   for(const bit of [overlay.bit,overlay.waterBit,overlay.solidWaterBit]){
    for(const source of [bit.gl.fragment.end,bit.gpu.fragment.end]){
     assert.match(source,/baseOpacity=max/);
-    assert.match(source,/0.85[*]line[)]{2};\s*}\s*finalColor=mix[(]finalColor,baseTint/);
+    assert.match(source,/baseOpacity=max[(]baseOpacity,opacity[)];\s*}\s*finalColor=mix[(]finalColor,baseTint/);
    }
    assert.match(bit.gl.fragment.end,/fwidth[(]distanceToRing[)]/);
    assert.doesNotMatch(bit.gpu.fragment.end,/for[(]int|planningScalar[(]i[*]4[+]3[)]/);
   }
   overlay.set({});assert.equal(overlay.enabled,false);
+ }finally{overlay.destroy();}
+});
+
+test('harvest bands preserve base colors and reserve both records before RDZ exclusions',()=>{
+ const overlay=createTerrainPlanningOverlays();
+ try{
+  overlay.set({baseRings:[[1,2,80,123],[3,4,27,456,15]]});
+  assert.equal(overlay.activityInfo[3],3);
+  assert.deepEqual([...new Float32Array(overlay.source.resource.buffer,0,12)],[1,2,80,123,3,4,-27,456,3,4,15,456]);
  }finally{overlay.destroy();}
 });

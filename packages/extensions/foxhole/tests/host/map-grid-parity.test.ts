@@ -87,3 +87,31 @@ test('portable region/subcell grid geometry and sticky label positions match act
     }
     console.info(`Compared ${cases} Native grid/follow/sticky-label cases.`);
 });
+
+test('Harvest follows live field markers with icons hidden in planar and spatial views', () => {
+    const settings = readFoxholeMapSettings({}, id => id === 'foxhole.ranges.harvest');
+    const root = new PIXI.Container();
+    const liveIcons = root.addChild(new PIXI.Container());
+    const view = { container: new PIXI.Container(), region: { staticIcons: [] },
+        coverage: undefined as { rings: number[][]; graphic: PIXI.Graphics } | undefined };
+    const items = [20, 21, 23, 61, 62, 32, 38, 40].map((iconType, i) => ({ iconType, x: i / 10, y: .5 }));
+    const renderer = Object.assign(Object.create(FoxholeMapRenderer.prototype), { root, liveIcons, context: { getZoom: () => 1 } });
+    try {
+        for (const spatialWorldData of [false, true]) {
+            renderer.syncBaseCoverage(view, { ...settings, icons: false, spatialWorldData }, { items: [...items, items[0]] });
+            assert.equal(view.coverage?.graphic.visible, !spatialWorldData);
+            assert.equal(view.coverage?.rings.length, 4);
+            for (const ring of view.coverage!.rings) assert.deepEqual([ring[2], ring[4]], [27, 15]);
+        }
+        renderer.syncBaseCoverage(view, { ...settings, harvestCoverage: false }, { items });
+        renderer.regionViews = [view];
+        assert.equal(renderer.getHarvestSites().length, 4);
+        view.container.visible = false;
+        renderer.syncBaseCoverage(view, settings, { items });
+        assert.deepEqual(renderer.getHarvestSites(), []);
+        assert.equal(view.coverage, undefined);
+    } finally {
+        root.destroy({ children: true });
+        view.container.destroy();
+    }
+});

@@ -303,6 +303,7 @@ export interface FoxholeMapSettings {
     icons: boolean;
     garrisonCoverage?: boolean;
     supplyCoverage?: boolean;
+    harvestCoverage?: boolean;
     colors: boolean;
     baseMap: boolean;
     baseMapFull: boolean;
@@ -1031,6 +1032,7 @@ export function readFoxholeMapSettings(
         frontAlt,
         hotspots: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.hotspots, false),
         garrisonCoverage: getUserSetting?.('foxhole.ranges.garrison') === true,
+        harvestCoverage: getUserSetting?.('foxhole.ranges.harvest') === true,
         supplyCoverage: getUserSetting?.('foxhole.ranges.supply') === true,
         icons: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.icons, true),
         colors: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.colors, false),

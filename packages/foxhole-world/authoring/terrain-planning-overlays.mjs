@@ -147,17 +147,22 @@ if(borderDistance>=0.0){
  // First records are coverage in metres. Use screen derivatives before
  // divergent control flow so a camera change never needs a new raster.
  const activityBody=`
-// All world bases use the current overlay tint. Blend once per pixel.
+// Blend equal coverage once. A negative radius introduces an inner boundary record.
 float baseOpacity=0.0;
 vec3 baseTint=vec3(0.0);
 for(int i=0;i<int(terrainActivityOverlayInfo.w);i++){
  vec2 center=vec2(planningScalar(i*4),planningScalar(i*4+1));
- float distanceToRing=length(planningPoint.xz-center)-planningScalar(i*4+2);
+ float outerRadius=planningScalar(i*4+2);
+ float radial=length(planningPoint.xz-center);
+ float distanceToRing=radial-abs(outerRadius);
+ if(outerRadius<0.0){i=i+1;distanceToRing=max(distanceToRing,planningScalar(i*4+2)-radial);}
  float pixel=max(fwidth(distanceToRing),0.0001);
  float rgb=planningScalar(i*4+3);
- baseTint=vec3(floor(rgb/65536.0),floor(rgb/256.0)-floor(rgb/65536.0)*256.0,rgb-floor(rgb/256.0)*256.0)/255.0;
+ vec3 ringTint=vec3(floor(rgb/65536.0),floor(rgb/256.0)-floor(rgb/65536.0)*256.0,rgb-floor(rgb/256.0)*256.0)/255.0;
  float line=1.0-smoothstep(0.5,1.5,abs(distanceToRing)/pixel);
- baseOpacity=max(baseOpacity,max(0.12*step(distanceToRing,0.0),0.85*line));
+ float opacity=max(0.12*step(distanceToRing,0.0),0.85*line);
+ if(opacity>=baseOpacity){baseTint=ringTint;}
+ baseOpacity=max(baseOpacity,opacity);
 }
 finalColor=mix(finalColor,baseTint,baseOpacity*step(0.0,borderDistance));
 
@@ -189,7 +194,8 @@ export function createTerrainPlanningOverlays(){
    let changed=info[0]!==Number(rdz)||info[1]!==Number(topo)||mapInfo[0]!==Number(borders)||mapInfo[1]!==Number(divisions)||mapInfo[2]!==Number(faction),upload=false;
    const nextRings=JSON.stringify(baseRings);
    if(nextRings!==ringKey){upload=true;ringKey=nextRings;}
-   const nextActivity=[Number(front),Number(hotspots),heatAlpha,baseRings.length];
+   const ringCount=baseRings.reduce((count,ring)=>count+(ring[4]>0?2:1),0);
+   const nextActivity=[Number(front),Number(hotspots),heatAlpha,ringCount];
    if(nextActivity.some((value,i)=>activityInfo[i]!==Math.fround(value))){activityInfo.set(nextActivity);changed=true;}
    if(frontImage&&frontImage!==frontPixels){frontPixels=frontImage;upload=true;}
    if(heatImage&&heatImage!==heatPixels){heatPixels=heatImage;upload=true;}
@@ -208,7 +214,9 @@ export function createTerrainPlanningOverlays(){
     if(!raster||key!==territoryKey){raster=rasterizePlanningTerritories(sites);territoryKey=key;upload=true;}
    }
    if(upload){
-    const records=[...baseRings,...circles];info[2]=records.length;
+    const records=baseRings.flatMap(([x,z,radius,color,min])=>min>0
+     ? [[x,z,-radius,color],[x,z,min,color]] : [[x,z,radius,color]]);
+    records.push(...circles);info[2]=records.length;
     const width=raster?MAP_OVERLAY_SIZE:256,rows=Math.max(1,Math.ceil(records.length*4/width)),data=new Float32Array(width*(rows+(raster?width*3:0)));
     records.forEach((circle,i)=>data.set(circle,i*4));const bytes=new Uint8Array(data.buffer);if(raster)bytes.set(raster,width*rows*4);if(frontPixels)bytes.set(frontPixels,width*(rows+width)*4);if(heatPixels)bytes.set(heatPixels,width*(rows+width*2)*4);
     source.resource=bytes;source.resize(width,data.length/width);source.update();mapInfo[3]=width;changed=true;
