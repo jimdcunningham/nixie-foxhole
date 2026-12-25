@@ -577,6 +577,43 @@ test('3x3 support follows every live neighbor pose for the foundation and its en
     }
 });
 
+test('mixed concrete supports work around every large structure at a rotated site', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const foundation = assets.get('fortempt3')!;
+    const angle = 127 * Math.PI / 180;
+    const at = (x: number, y: number, id: string, turn = 0) => entity(x + ',' + y, id,
+        -10197.094 + 160 * (x * Math.cos(angle) - y * Math.sin(angle)),
+        7781.001 + 160 * (x * Math.sin(angle) + y * Math.cos(angle)), angle + turn);
+    for (const key of [foundation.codeName, ...foundation.conversionStructureIds!]) {
+        const center = at(0, 0, key.toLowerCase());
+        const ring = [at(-1, -1, 'fortt3'), at(0, -1, 'engineroomt3'), at(1, -1, 'fortt3'),
+            at(-1, 0, 'fortflamet3', Math.PI / 2), at(1, 0, 'ammoroomt3'), at(-1, 1, 'medicalroomt3'),
+            at(0, 1, 'fortartillerysheltert3'), at(1, 1, 'fortcornert3')];
+        const invalid = () => collectFoxholeInvalidPlacements([center, ...ring], assets);
+        assert.deepEqual(invalid(), new Set(), key + ' rooms');
+        ring[0] = at(-1, -1, 'fortrampt3');
+        assert.deepEqual(invalid(), new Set(), key + ' ramp');
+        ring[0] = at(-1, -1, 'fortt3');
+        const connection = { slotId: 'LeftModSlot', variantId: 'powerconnection' };
+        const modification = { ownerId: 'nixie.foxhole-planner', componentId: 'modification', definitionAvailable: true,
+            version: 1, data: { selections: [connection] } };
+        ring[1]!.components.push(modification);
+        assert.deepEqual(invalid(), new Set(), key + ' power connection');
+        ring[0] = at(-1, -1, 'fortrampt3');
+        assert.deepEqual(invalid(), new Set(), key + ' ramp and power connection');
+        connection.variantId = 'door';
+        assert.ok(invalid().has(center.entityId), key + ' engine room doorway');
+        connection.variantId = 'powerconnection';
+        ring[1]!.components.pop();
+        ring[0]!.components.push(modification);
+        assert.ok(invalid().has(center.entityId), key + ' power on a non-engine slot');
+        for (const id of ['observationbunkert3', 'fortradart3', 'mgait3', 'rifleait3', 'atgunait3', 'fortrampt2']) {
+            ring[0] = at(-1, -1, id);
+            assert.ok(invalid().has(center.entityId), key + ' ' + id);
+        }
+    }
+});
+
 test('3x3 support checks concrete rooms, modifications, height and the orientation of corners', () => {
     const assets = new Map(Object.entries(foxholeSceneV2Assets));
     const center = entity('center', 'lrartillery');

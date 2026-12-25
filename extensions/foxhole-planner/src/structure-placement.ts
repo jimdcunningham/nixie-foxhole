@@ -634,7 +634,9 @@ export function collectFoxholeRoadCrossings(entities: readonly NixieComponentEnt
 // The decoded FortEmp, FortT3 and BPStructureDynamicData exports don't expose the
 // native neighbor predicate. Replace these exceptions if FoxWatch gains that rule.
 // https://foxhole.wiki.gg/wiki/Large_Structure_Foundation#Construction
-const concreteSupports = new Set(['fortt3', 'fortcornert3', 'engineroomt3', 'ammoroomt3',
+// Planner also accepts reported T3 ramp layouts and engine room power connections.
+// Neither exception is explicit in the wiki list or the exported neighbor data.
+const concreteSupports = new Set(['fortt3', 'fortcornert3', 'fortrampt3', 'engineroomt3', 'ammoroomt3',
     'fortartillerysheltert3', 'fortflamet3', 'medicalroomt3']);
 
 function allowsLargeStructure(entry: FoxholePlacementSceneEntry, center: boolean) {
@@ -643,9 +645,14 @@ function allowsLargeStructure(entry: FoxholePlacementSceneEntry, center: boolean
     const appearance = componentData(entry.entity, 'nixie.foxhole-planner', 'appearance');
     if (appearance?.destroyed || appearance?.breached || appearance?.packaged || (!center && appearance?.blueprint)) return false;
     const selections = componentData(entry.entity, 'nixie.foxhole-planner', 'modification')?.selections;
-    return !Array.isArray(selections) || selections.every(selection => !center && selection && typeof selection === 'object'
-        && !Array.isArray(selection) && typeof selection.slotId === 'string'
-        && asset.modifications?.[selection.slotId]?.componentType === 'BPFortInfraModSlot_C');
+    return !Array.isArray(selections) || selections.every(selection => {
+        if (center || !selection || typeof selection !== 'object' || Array.isArray(selection)
+            || typeof selection.slotId !== 'string') return false;
+        const slot = asset.modifications?.[selection.slotId];
+        return slot?.componentType === 'BPFortInfraModSlot_C'
+            || (slot?.componentType === 'BPFortEngineRoomModSlot_C' && selection.variantId === 'powerconnection'
+                && Boolean(slot.variants.powerconnection));
+    });
 }
 
 // Compare live socket geometry, not authored links. A planner layout can be
