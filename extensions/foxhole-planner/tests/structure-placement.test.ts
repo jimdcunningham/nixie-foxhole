@@ -442,6 +442,50 @@ test('buried links leave the facing wall intact without closing the ordinary soc
     }
 });
 
+test('base cores open only the joined wall and retain its static frame', () => {
+    for (const tier of [1, 2, 3]) {
+        const id = 'fortbaset' + tier;
+        for (const side of ['Front', 'Back', 'Left']) {
+            for (const key of ['trencht', 'trenchintt', 'trenchconnectort', 'fortt']) {
+                const base = entity('core', id);
+                const other = entity('other', key + tier, 240);
+                const hidden = () => renderFoxholeSceneV2Entity(base, { contractVersion: 1, entities: [base, other], settings: {} })
+                    .spatial?.hiddenModelNodes ?? [];
+                const wall = 'structure-layer-side' + side.toLowerCase();
+                assert.ok(!hidden().includes(wall));
+                attach(base, other, side + (tier === 1 ? 'FortSocket' : 'Socket'), key === 'fortt' ? 'BackFortSocket' : 'BackSocket');
+                const joined = hidden();
+                assert.ok(joined.includes(wall), [id, side, key].join(' '));
+                assert.ok(!joined.includes(wall + 'static'));
+                assert.ok(!joined.includes(side === 'Front' ? 'structure-layer-sideback' : 'structure-layer-sidefront'));
+            }
+        }
+    }
+});
+
+test('base core walls stay closed for build sites and underground connectors', () => {
+    for (const id of ['trencht3', 'trenchconnectort3', 'trenchbuildsite', 'trenchconnectorbuildsite']) {
+        const core = entity('base', 'fortbaset3');
+        const other = entity('other', id, 240);
+        const spline = id === 'trenchconnectort3';
+        if (spline) other.components[0] = { ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector',
+            definitionAvailable: true, version: 1, data: { foxholeKey: id, blueprint: false } };
+        attach(core, other, 'FrontSocket', 'BackSocket');
+        const open = (buried = '0') => renderFoxholeSceneV2Entity(core, { contractVersion: 1, entities: [core, other],
+            settings: { 'nixie.scene.roadCrossingAttachments': buried } }).spatial?.hiddenModelNodes?.includes('structure-layer-sidefront') ?? false;
+        assert.equal(open(), !id.includes('buildsite'), id);
+        if (spline) {
+            assert.equal(open('1'), false);
+            other.components[0]!.data.blueprint = true;
+        } else {
+            other.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'appearance', definitionAvailable: true,
+                version: 1, data: { blueprint: true } });
+        }
+        other.revision++;
+        assert.equal(open(), false, id);
+    }
+});
+
 test('a trench leaves the bunker wall intact until a door replaces it', () => {
     for (const tier of [1, 2, 3]) {
         for (const [family, side] of [['fortt', 'Front'], ['fortcornert', 'Angle'], ['fortcornert', 'Left'], ['fortcornert', 'Back']] as const) {

@@ -689,7 +689,9 @@ export function renderFoxholeSceneV2Entity(
                 const neighborId = neighbor?.components.find(component => component.ownerId === 'nixie.foxhole-planner'
                     && component.componentId === 'asset' && component.definitionAvailable)?.data.assetId;
                 const neighborAsset = typeof neighborId === 'string' ? assetMetadataById[neighborId] : undefined;
-                return neighborAsset && bunker(neighborAsset) ? [attachment.targetEntityId] : [];
+                return neighborAsset && bunker(neighborAsset)
+                    && (typeof attachment.targetSocketName !== 'string' || hasBunkerWallSocket(neighborAsset, attachment.targetSocketName))
+                    ? [attachment.targetEntityId] : [];
             }))]
             : [];
         const hover = { contractVersion: 1 as const, opacity: 0, fadeDurationMs: 110, relatedEntityIds,
@@ -1200,12 +1202,22 @@ function renderFoxholeSceneV2EntityPlan(
     };
 }
 
+// Saved links may outlive their sockets after a catalog correction or upgrade.
+// Check the far wall too, so a retired socket cannot open the adjacent room.
+function hasBunkerWallSocket(asset: FoxholeSceneV2AssetMetadata, name: unknown) {
+    const canonical = (value: unknown) => normalizeFoxholeBuildSocketName(value).toLowerCase()
+        .replace(/^(front|back|left|right)fortsocket$/, '$1socket');
+    const key = canonical(name);
+    return asset.buildSockets.some(socket => canonical(socket.name) === key);
+}
+
 function resolveStructureOccupiedTags(entity: NixieComponentEntitySnapshotV1, assetMetadata: FoxholeSceneV2AssetMetadata, entities: readonly NixieComponentEntitySnapshotV1[], buried?: boolean | string) {
     const attachments = entity.components.find(component => component.ownerId === 'nixie.foxhole-planner'
         && component.componentId === 'socket-attachments' && component.definitionAvailable)?.data.attachments;
     const occupiedKeys = new Set<string>();
     const trenches = new Set<string>();
-    if (Array.isArray(attachments)) {
+    const baseCore = Boolean(assetMetadata.model?.structuralProfile?.layers?.sidebackstatic?.length);
+    if (Array.isArray(attachments) && !readFoxholeSceneV2Appearance(entity).blueprint) {
         for (const [index, attachment] of attachments.entries()) {
             if (typeof buried === 'string' && buried[index] === '1') continue;
             if (attachment && typeof attachment === 'object' && !Array.isArray(attachment)
@@ -1214,12 +1226,16 @@ function resolveStructureOccupiedTags(entity: NixieComponentEntitySnapshotV1, as
                 const neighborAsset = neighbor?.components.find(component => component.ownerId === 'nixie.foxhole-planner'
                     && component.componentId === 'asset' && component.definitionAvailable)?.data.assetId;
                 const neighborConnector = neighbor?.components.find(component => component.ownerId === 'nixie.foxhole-planner'
-                    && component.componentId === 'spline-connector' && component.definitionAvailable)?.data.foxholeKey;
-                const neighborKey = typeof neighborAsset === 'string' ? neighborAsset : neighborConnector;
+                    && component.componentId === 'spline-connector' && component.definitionAvailable)?.data;
+                if (neighborConnector?.blueprint === true || (neighbor && readFoxholeSceneV2Appearance(neighbor).blueprint)) continue;
+                const neighborKey = typeof neighborAsset === 'string' ? neighborAsset : neighborConnector?.foxholeKey;
                 const target = typeof neighborKey === 'string' ? assetMetadataById[neighborKey.toLowerCase()] : undefined;
                 if (!canFoxholeSocketConnectionOpenWalls(assetMetadata.codeName, target?.codeName ?? neighborKey)) continue;
-                // Trenches clear the berm but keep the fort wall for its door modification.
-                const trenchJoin = assetMetadata.isBunker && assetMetadata.bunker?.profileType !== 'Trench'
+                if (assetMetadata.isBunker && target?.isBunker && typeof attachment.targetSocketName === 'string'
+                    && !hasBunkerWallSocket(target, attachment.targetSocketName)) continue;
+                // FoxWatch base cores split the removable side from its static frame.
+                // They open like a fort join. Ordinary bunker walls need their doorway mod.
+                const trenchJoin = !baseCore && assetMetadata.isBunker && assetMetadata.bunker?.profileType !== 'Trench'
                     && (target?.bunker?.profileType === 'Trench' || (typeof neighborKey === 'string' && isTrenchConnector(neighborKey)));
                 const keys = trenchJoin ? trenches : occupiedKeys;
                 keys.add(`${entity.entityId}:${attachment.localSocketName ?? attachment.socketName}`);
