@@ -1,3 +1,4 @@
+import { harvestRangeFor } from './harvest-range.ts';
 import { baseProviderRadius, resolveFoxholeMaintenanceRanges } from './maintenance-supply.ts';
 import type { NixieExtensionGraphicsCommandV1, NixieExtensionRenderNodeV1, NixieSpatialVolumeV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { FoxholeSceneV2AssetMetadata, FoxholeSceneV2StructureRange } from './scene-v2-asset-metadata.ts';
@@ -119,6 +120,8 @@ export function renderFoxholeStructureRangeOverlays(asset: FoxholeSceneV2AssetMe
     const always: NixieExtensionRenderNodeV1[] = [], selected: NixieExtensionRenderNodeV1[] = [];
     const projected = new Set(renderFoxholeStructureFiringVolumes(asset, settings, appearance).map(volume => Number(volume.id.match(/^firing-volume-(\d+)/)?.[1])));
     const ranges: FoxholeSceneV2StructureRange[] = resolveFoxholeMaintenanceRanges(asset.codeName, asset.ranges ?? [], maintenanceFilters);
+    const harvest = harvestRangeFor(asset.codeName);
+    if (harvest && !ranges.some(range => range.type === harvest.type)) ranges.push(harvest);
     const radius = baseProviderRadius(asset.codeName);
     if (radius) {
         for (const type of ['garrison', 'preventDecay']) {

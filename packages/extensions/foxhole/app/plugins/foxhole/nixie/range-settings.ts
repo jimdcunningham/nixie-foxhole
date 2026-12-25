@@ -13,7 +13,7 @@ export const FOXHOLE_RANGE_SETTING_GROUP = 'foxhole.ranges';
 export const FOXHOLE_RANGE_OVERLAY_DEFINITIONS = {
     supply: { label: 'Supply', description: 'Show maintenance supply coverage ranges.', icon: 'ph:package', type: 'preventDecay', color: 0x4ECDC4 },
     garrison: { label: 'Garrison', description: 'Show garrison coverage ranges.', icon: 'ph:shield-check', type: 'garrison', color: 0xD2B48C },
-    harvest: { label: 'Harvest', description: 'Show resource field ranges.', icon: 'ph:plant', type: 'resourceField', color: 0x5BC0FF },
+    harvest: { label: 'Harvest', description: 'Show estimated stationary harvester placement ranges.', icon: 'ph:plant', type: 'resourceField', color: 0x5BC0FF },
     crane: { label: 'Crane', description: 'Show crane operating ranges.', icon: 'ph:crane', type: 'crane', color: 0x70D6FF },
     rifle: { label: 'Rifle', description: 'Show rifle garrison ranges.', icon: 'ph:crosshair', type: 'killbox', color: 0xE16931 },
     machineGun: { label: 'MG', description: 'Show machine gun garrison ranges.', icon: 'ph:crosshair-simple', type: 'killboxMG', color: 0x3A86FF },

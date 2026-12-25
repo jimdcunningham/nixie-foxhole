@@ -518,7 +518,7 @@
       {
         "id": "foxhole.ranges.harvest",
         "name": "Foxhole Range Harvest",
-        "description": "Show resource field ranges.",
+        "description": "Show estimated stationary harvester placement ranges.",
         "icon": "ph:plant",
         "group": "general",
         "settingsPageSectionId": "foxhole-ranges",
