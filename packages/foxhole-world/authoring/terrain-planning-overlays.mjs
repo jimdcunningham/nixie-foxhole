@@ -83,16 +83,17 @@ float borderAA=max(length(vec2(dFdx(borderDistance),dFdy(borderDistance))),0.000
 ${coordinates}
 if(terrainOverlayInfo.x>0.5${water?'':'||terrainOverlayInfo.y>0.5'}){
 ${water?'':`float contourHeight=${filtered?'vContourHeight':'planningPoint.y'};
-// Only a genuinely flat face has no crossing. At high zoom a shallow
-// hillside can change by much less than a tenth of a millimetre per pixel.
 float planningWidth=length(vec2(dFdx(contourHeight),dFdy(contourHeight)));
+// Perspective interpolation can perturb constant elevations by a few float32
+// steps. Scale the noise floor with height so shallow slopes survive zooming.
+float contourNoise=max(1.0,abs(contourHeight))*0.00000048;
 `}
 if(terrainOverlayInfo.x>0.5&&borderDistance>=0.0&&borderDistance<=150.0+borderAA){
  bool exempt=false;
  for(int i=0;i<int(terrainOverlayInfo.z);i++){if(float(i)<terrainActivityOverlayInfo.w){continue;}float cx=planningScalar(i*4);float cz=planningScalar(i*4+1);float r=planningScalar(i*4+2);vec2 delta=planningPoint.xz-vec2(cx,cz);if(dot(delta,delta)<=r*r){exempt=true;break;}}
  if(!exempt){float edge=1.0-smoothstep(150.0-borderAA,150.0+borderAA,borderDistance);float hatch=step(0.65,fract((planningPoint.x+planningPoint.z)/12.0));finalColor=mix(finalColor,vec3(0.78,0.17,0.08),edge*(0.24+0.10*hatch));}
 }
-${water?'':`if(terrainOverlayInfo.y>0.5&&planningWidth>0.0){
+${water?'':`if(terrainOverlayInfo.y>0.5&&planningWidth>contourNoise){
  float contourStep=terrainOverlayInfo.w;
  float fineLine=planningContour(contourHeight,contourStep*0.1,planningWidth*0.60);
  float middleLine=planningContour(contourHeight,contourStep*0.5,planningWidth*0.65);
@@ -108,7 +109,7 @@ ${water?'':`if(terrainOverlayInfo.y>0.5&&planningWidth>0.0){
  vec3 darkInk=vec3(0.045);
  vec3 lightInk=vec3(0.94);
  vec3 contourInk=mix(lightInk,darkInk,smoothstep(0.13,0.29,brightness));
- float contourAlpha=max(thinLines,boldLines);
+ float contourAlpha=max(thinLines,boldLines)*smoothstep(contourNoise,contourNoise*2.0,planningWidth);
  finalColor=mix(finalColor,contourInk,contourAlpha);
 }`}
 }
