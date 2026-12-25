@@ -140,3 +140,28 @@ test('legacy release objects migrate to hashed paths and subsequent catalogs reu
     assert.equal(next.pin.catalog.sha256, prepared.pin.catalog.sha256);
     assert.equal((await publishAssetPublication({planPath: next.planPath, transport})).stats.uploaded, 0);
 });
+
+test('world batches retain deterministic pins and reject changes before a plan exists', async t => {
+    const root = await fs.mkdtemp(path.join(tmpdir(), 'foxwatch-batch-'));
+    t.after(() => fs.rm(root, {recursive: true, force: true}));
+    const assetsRoot = path.join(root, 'assets');
+    const objects = [];
+    for (let i = 0; i <= 19; i++) {
+        const content = i ? JSON.stringify({i}) : '{"regions":{}}';
+        const sha256 = createHash('sha256').update(content).digest('hex');
+        const file = i ? 'world/content/raw/' + sha256 + '/asset.json' : 'world/index.json';
+        await fs.mkdir(path.dirname(path.join(assetsRoot, file)), {recursive: true});
+        await fs.writeFile(path.join(assetsRoot, file), content);
+        objects.push({path: file, sha256, decodedSha256: sha256, bytes: content.length,
+            decodedBytes: content.length, contentType: 'application/json'});
+    }
+    const sources = {assets: [], models: [], metadata: {}, data: {}, browserImageSources: [],
+        modifications: [], visuals: [], maps: {resources: []}, world: {valid: true, objects}};
+    const prepare = name => prepareProductCatalog({assetsRoot, output: path.join(root, name), target, sources});
+    const first = await prepare('first');
+    assert.equal((await readPublicationPlan(first.planPath)).plan.objects.filter(row => row.key.includes('/world/content/')).length, 19);
+    assert.deepEqual((await prepare('second')).pin, first.pin);
+    await fs.writeFile(path.join(assetsRoot, objects[10].path), '{"i":11}');
+    await assert.rejects(prepare('bad'), /World resource changed/);
+    await assert.rejects(fs.stat(path.join(root, 'bad', 'plan.json')), {code: 'ENOENT'});
+});
