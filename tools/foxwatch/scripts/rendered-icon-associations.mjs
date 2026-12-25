@@ -1,5 +1,6 @@
 import {materializePublishedRoleAssociations} from './materialize-role-associations.mjs';
 import fs from 'node:fs/promises';
+import {mapWithConcurrency} from './publish-concurrency.mjs';
 import path from 'node:path';
 import sharp from 'sharp';
 
@@ -25,15 +26,18 @@ export function publishedRenderedIconValidator(assetsRoot) {
 
 /** Preview remains a presentation field and aliases the final composited icon. */
 export async function normalizeRenderedIconAssociations(manifest, available) {
-    async function visit(value) {
+    async function visit(value, parallel = false) {
         if (Array.isArray(value)) {
+            // Only parallelize independent top-level assets. Preserve their
+            // order and each asset's icon candidate priority, including variants.
+            if (parallel) return mapWithConcurrency(value, 4, row => visit(row));
             const result = [];
             for (const row of value) result.push(await visit(row));
             return result;
         }
         if (!value || typeof value !== 'object') return value;
         const next = {};
-        for (const [key, row] of Object.entries(value)) next[key] = await visit(row);
+        for (const [key, row] of Object.entries(value)) next[key] = await visit(row, value === source && key === 'assets');
         const icons = value.icons && !Array.isArray(value.icons) && typeof value.icons === 'object' ? value.icons : null;
         if (!icons && !Object.hasOwn(value, 'previewUrl') && !Object.hasOwn(value, 'renderedIconUrl') && !Object.hasOwn(value, 'previewIconUrl')) return next;
         const defaultIcon = icons?.default ?? value.iconUrl;
@@ -54,5 +58,6 @@ export async function normalizeRenderedIconAssociations(manifest, available) {
         next.previewUrl = rendered ?? defaultIcon;
         return next;
     }
-    return visit(await materializePublishedRoleAssociations(structuredClone(manifest), available));
+    const source = await materializePublishedRoleAssociations(structuredClone(manifest), available);
+    return visit(source);
 }

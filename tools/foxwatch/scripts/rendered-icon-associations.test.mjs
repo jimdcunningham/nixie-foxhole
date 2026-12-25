@@ -5,6 +5,22 @@ import {tmpdir} from 'node:os';
 import test from 'node:test';
 import sharp from 'sharp';
 import {normalizeRenderedIconAssociations, publishedRenderedIconValidator} from './rendered-icon-associations.mjs';
+test('parallel icon checks preserve source order and stop at the first valid candidate', async () => {
+    let active = 0, peak = 0;
+    const assets = Array.from({length: 15}, (_, id) => ({
+        id, icons: {rendered: 'first-' + id}, renderedIconUrl: 'second-' + id,
+    }));
+    const result = await normalizeRenderedIconAssociations({assets}, async url => {
+        assert.match(url, /^first-/);
+        peak = Math.max(peak, ++active);
+        await new Promise(resolve => setTimeout(resolve, url === 'first-0' ? 10 : 1));
+        active--;
+        return true;
+    });
+    assert.equal(peak, 4);
+    assert.deepEqual(result.assets.map(row => row.previewUrl), assets.map(row => row.icons.rendered));
+});
+
 test('Hospital, destroyed badges and no-model assets reuse real icons without separate previews', async t => {
     const root=await fs.mkdtemp(path.join(tmpdir(),'foxwatch-icons-'));
     t.after(()=>fs.rm(root,{recursive:true,force:true}));
