@@ -2257,9 +2257,14 @@ public sealed partial class FoxWatchAssetMeshExporter
         targetReference.ContributesToIslandIntegrityBonus ??=
             export.GetOrDefault<bool?>("bContributeToIslandIntegrityBonus");
 
+        if (targetReference.SocketTagsCleared || targetReference.SocketTags.Count > 0)
+        {
+            return;
+        }
         var socketTags = export.GetOrDefault<FStructFallback[]>("SocketTags", []);
         if (socketTags.Length == 0)
         {
+            targetReference.SocketTagsCleared = export.Properties.Any(property => property.Name.Text == "SocketTags");
             return;
         }
 
@@ -3258,6 +3263,7 @@ public sealed partial class FoxWatchAssetMeshExporter
             ComponentTags = [.. reference.ComponentTags],
             BoxExtent = reference.BoxExtent,
             ContributesToIslandIntegrityBonus = reference.ContributesToIslandIntegrityBonus,
+            SocketTagsCleared = reference.SocketTagsCleared,
             SocketTags = [.. reference.SocketTags.Select(tag => new FoxWatchBlueprintSocketTagReference
             {
                 Mask = tag.Mask,
@@ -3398,9 +3404,10 @@ public sealed partial class FoxWatchAssetMeshExporter
             targetReference.ComponentTags = [.. fallbackReference.ComponentTags];
         }
 
-        if (targetReference.SocketTags.Count == 0 &&
-            fallbackReference.SocketTags.Count > 0)
+        if (!targetReference.SocketTagsCleared && targetReference.SocketTags.Count == 0 &&
+            (fallbackReference.SocketTagsCleared || fallbackReference.SocketTags.Count > 0))
         {
+            targetReference.SocketTagsCleared = fallbackReference.SocketTagsCleared;
             targetReference.SocketTags =
             [
                 .. fallbackReference.SocketTags.Select(tag => new FoxWatchBlueprintSocketTagReference
@@ -4094,6 +4101,9 @@ public sealed class FoxWatchBlueprintComponentReference
     public string AbsoluteRotation { get; set; } = string.Empty;
     public string AbsoluteScale { get; set; } = string.Empty;
     public bool? ContributesToIslandIntegrityBonus { get; set; }
+    // An explicitly empty UE array disables the socket, even when its class supplies tags.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool SocketTagsCleared { get; set; }
     public List<FoxWatchBlueprintSocketTagReference> SocketTags { get; set; } = [];
     public List<string> ComponentTags { get; set; } = [];
     public double[]? BoxExtent { get; set; }

@@ -7573,7 +7573,7 @@ public partial class FoxWatchManifestAssetExtractor
             }
 
             var pipeType = InferPipeType(componentReference);
-            if (!LooksLikeManifestBuildSocket(componentType, componentName, hasSocketTags: componentReference.SocketTags.Count > 0, pipeType))
+            if (componentReference.SocketTagsCleared || !LooksLikeManifestBuildSocket(componentType, componentName, hasSocketTags: componentReference.SocketTags.Count > 0, pipeType))
             {
                 return null;
             }
@@ -7619,7 +7619,12 @@ public partial class FoxWatchManifestAssetExtractor
                 return null;
             }
 
-            var socketTags = ExtractSocketTags(GetNamedValue(component, "SocketTags"));
+            var rawTags = GetNamedValue(component, "SocketTags");
+            if (rawTags is System.Collections.ICollection { Count: 0 })
+            {
+                return null;
+            }
+            var socketTags = ExtractSocketTags(rawTags);
             var pipeType = NormalizeEnumValue(GetNamedValue(GetNamedValue(component, "PipeInfo"), "Type"));
 
             if (!LooksLikeManifestBuildSocket(componentType, componentName, socketTags.Count > 0, pipeType))
@@ -12012,7 +12017,7 @@ public partial class FoxWatchManifestAssetExtractor
             }
 
             var pipeType = InferPipeType(componentReference);
-            if (!LooksLikeManifestBuildSocket(componentType, componentName, hasSocketTags: componentReference.SocketTags.Count > 0, pipeType))
+            if (componentReference.SocketTagsCleared || !LooksLikeManifestBuildSocket(componentType, componentName, hasSocketTags: componentReference.SocketTags.Count > 0, pipeType))
             {
                 return null;
             }
@@ -12331,7 +12336,12 @@ public partial class FoxWatchManifestAssetExtractor
                 return null;
             }
 
-            var socketTags = ExtractSocketTags(GetNamedValue(component, "SocketTags"));
+            var rawTags = GetNamedValue(component, "SocketTags");
+            if (rawTags is System.Collections.ICollection { Count: 0 })
+            {
+                return null;
+            }
+            var socketTags = ExtractSocketTags(rawTags);
             var pipeType = NormalizeEnumValue(GetNamedValue(GetNamedValue(component, "PipeInfo"), "Type"));
 
             if (!LooksLikeManifestBuildSocket(componentType, componentName, socketTags.Count > 0, pipeType))
