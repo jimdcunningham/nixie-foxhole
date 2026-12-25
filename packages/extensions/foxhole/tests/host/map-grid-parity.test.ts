@@ -15,7 +15,10 @@ const { FoxholeMapRenderer } = await import('../../app/plugins/foxhole/nixie/map
 const { readFoxholeMapSettings } = await import('../../app/plugins/foxhole/nixie/map-settings.ts');
 hook.deregister();
 
-test('portable region/subcell grid geometry and sticky label positions match actual Native helpers across all regions', async () => {
+test('portable region/subcell grid geometry and sticky label positions match actual Native helpers across all regions', async context => {
+    // The host measures text for raster resolution. Grid geometry and label
+    // anchors are independent of the browser's font metrics.
+    context.mock.method(PIXI.CanvasTextMetrics, 'measureText', () => ({ width: 80, height: 16 }));
     const scale = 32;
     const settings = readFoxholeMapSettings({ 'foxhole.map.enabled': true, 'foxhole.map.grid': true });
     let visible = { minX: -10000, minY: -10000, maxX: 10000, maxY: 10000 };
