@@ -91,6 +91,30 @@ test('rejects invalid inventories, unsafe output, changed input and corrupted pr
     assert.equal(transport.puts.length, 0);
 });
 
+test('receipt fan-out does not increase write concurrency or accept stale metadata', async t => {
+    const f = await fixture(t), prepared = await f.prepare('parallel'), planPath = path.join(prepared.directory, 'plan.json');
+    const transport = fakeTransport();
+    const peaks = {};
+    for (const method of ['head', 'put']) {
+        let active = 0;
+        peaks[method] = 0;
+        const original = transport[method].bind(transport);
+        transport[method] = async (...args) => {
+            peaks[method] = Math.max(peaks[method], ++active);
+            await new Promise(resolve => setImmediate(resolve));
+            try {return await original(...args);} finally {active--;}
+        };
+    }
+    const run = () => publishAssetPublication({planPath, transport, readConcurrency: 40, concurrency: 1});
+    await run();
+    assert.ok(peaks.head > 1);
+    assert.equal(peaks.put, 1);
+    const asset = prepared.plan.objects.find(row => row.phase === 'assets');
+    transport.remote.set(asset.key, {...asset, cacheControl: 'no-store'});
+    await assert.rejects(run(), /different bytes or headers/);
+    assert.equal(transport.channels.length, 1);
+});
+
 test('uploads objects before indexes and release, reuses matching remote bytes, and retains old release pins', async t => {
     const f = await fixture(t), prepared = await f.prepare('publish'), planPath = path.join(prepared.directory, 'plan.json'), transport = fakeTransport();
     await assert.rejects(publishAssetPublication({planPath, transport, expectedPlanSha256: '0'.repeat(64)}), /plan changed/);

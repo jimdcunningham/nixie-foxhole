@@ -45,8 +45,9 @@ export async function inspectAssetPublication({planPath, transport, concurrency 
 }
 
 /** All payloads verify before network writes. Each phase finishes before the next starts. */
-export async function publishAssetPublication({planPath, expectedPlanSha256, transport, concurrency = 8, signal = new AbortController().signal, onProgress = () => {}}) {
+export async function publishAssetPublication({planPath, expectedPlanSha256, transport, concurrency = 8, readConcurrency = concurrency, signal = new AbortController().signal, onProgress = () => {}}) {
     if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 16) throw new Error('Concurrency must be between 1 and 16');
+    if (!Number.isInteger(readConcurrency) || readConcurrency < 1 || readConcurrency > 40) throw Error('Invalid receipt concurrency');
     const {directory, plan, receipts} = await readPublicationPlan(planPath);
     if (expectedPlanSha256 !== undefined && expectedPlanSha256 !== plan.planSha256) throw Error('Publication plan changed before upload');
     const releaseObject = plan.objects.find(row => row.phase === 'release');
@@ -57,23 +58,42 @@ export async function publishAssetPublication({planPath, expectedPlanSha256, tra
     const cancel = new AbortController(), activeSignal = AbortSignal.any([signal, cancel.signal]);
     const stats = {uploaded: 0, reused: 0, uploadedBytes: 0, completed: 0, total: plan.objects.length};
     for (const phase of ['assets', 'indexes', 'release']) {
-        const rows = plan.objects.filter(row => row.phase === phase); let cursor = 0, failure;
-        const results = await Promise.allSettled(Array.from({length: Math.min(concurrency, rows.length)}, async () => {
+        // Keep high fan-out confined to metadata requests. Never infer a
+        // match from LIST: content encoding, cache policy and hashes need HEAD.
+        const rows = plan.objects.filter(row => row.phase === phase);
+        let cursor = 0, failure;
+        const missing = [];
+        const checks = await Promise.allSettled(Array.from({length: Math.min(readConcurrency, rows.length)}, async () => {
             while (cursor < rows.length) {
                 activeSignal.throwIfAborted();
                 const row = rows[cursor++];
                 try {
-                    let remote = await retry(() => transport.head(row.key, activeSignal), activeSignal);
-                    if (remote && !matches(remote, row)) throw new Error('Immutable object already exists with different bytes or headers: ' + row.key);
-                    if (remote) stats.reused++;
+                    const remote = await retry(() => transport.head(row.key, activeSignal), activeSignal);
+                    if (!remote) missing.push(row);
                     else {
-                        let created = true;
-                        try {await retry(() => transport.put({...row, md5: receipts.get(row.key).md5, sourceFile: path.join(directory, row.file)}, activeSignal), activeSignal);}
-                        catch (error) {if (error.$metadata?.httpStatusCode !== 412) throw error; created = false;}
-                        remote = await retry(() => transport.head(row.key, activeSignal), activeSignal);
-                        if (!matches(remote, row)) throw new Error('Uploaded object receipt or headers do not match: ' + row.key);
-                        if (created) {stats.uploaded++; stats.uploadedBytes += row.bytes;} else stats.reused++;
+                        if (!matches(remote, row)) throw new Error('Immutable object already exists with different bytes or headers: ' + row.key);
+                        stats.reused++;
+                        stats.completed++;
+                        onProgress({phase, ...stats});
                     }
+                } catch (error) {failure ??= error; cancel.abort(error); throw error;}
+            }
+        }));
+        if (failure) throw failure;
+        const failed = checks.find(result => result.status === 'rejected');
+        if (failed) throw failed.reason;
+        cursor = 0;
+        const results = await Promise.allSettled(Array.from({length: Math.min(concurrency, missing.length)}, async () => {
+            while (cursor < missing.length) {
+                activeSignal.throwIfAborted();
+                const row = missing[cursor++];
+                try {
+                    let created = true;
+                    try {await retry(() => transport.put({...row, md5: receipts.get(row.key).md5, sourceFile: path.join(directory, row.file)}, activeSignal), activeSignal);}
+                    catch (error) {if (error.$metadata?.httpStatusCode !== 412) throw error; created = false;}
+                    const remote = await retry(() => transport.head(row.key, activeSignal), activeSignal);
+                    if (!matches(remote, row)) throw new Error('Uploaded object receipt or headers do not match: ' + row.key);
+                    if (created) {stats.uploaded++; stats.uploadedBytes += row.bytes;} else stats.reused++;
                     stats.completed++; onProgress({phase, ...stats});
                 } catch (error) {failure ??= error; cancel.abort(error); throw error;}
             }
@@ -119,11 +139,12 @@ async function writeAtomic(file, value) {
 }
 export async function readPublicationConfig(file, repoRoot) {
     const config = JSON.parse(await fs.readFile(file, 'utf8'));
-    if (Object.keys(config).some(key => !['schemaVersion', 'assetsRoot', 'outputRoot', 'target', 'concurrency', 'credentialEnvFile', 'credentialFile', 'ktxEncoder'].includes(key))
+    if (Object.keys(config).some(key => !['schemaVersion', 'assetsRoot', 'outputRoot', 'target', 'concurrency', 'credentialEnvFile', 'credentialFile', 'ktxEncoder', 'readConcurrency'].includes(key))
+        || (config.readConcurrency !== undefined && (!Number.isInteger(config.readConcurrency) || config.readConcurrency < 1 || config.readConcurrency > 40))
         || config.schemaVersion !== 1 || !config.assetsRoot || !config.outputRoot
         || (config.ktxEncoder !== undefined && (typeof config.ktxEncoder !== 'string' || !config.ktxEncoder.trim()))) throw new Error('Invalid asset publication config');
     validateTarget(config.target);
-    return {...config, assetsRoot: path.resolve(repoRoot, config.assetsRoot), outputRoot: path.resolve(repoRoot, config.outputRoot),
+    return {readConcurrency: 40, ...config, assetsRoot: path.resolve(repoRoot, config.assetsRoot), outputRoot: path.resolve(repoRoot, config.outputRoot),
         ktxEncoder: config.ktxEncoder && path.resolve(repoRoot, config.ktxEncoder)};
 }
 export async function runAssetPublicationCommand(command, args, repoRoot = process.cwd()) {
@@ -150,7 +171,7 @@ export async function runAssetPublicationCommand(command, args, repoRoot = proce
         const storage = createAssetPublicationS3(config.target, await loadAssetPublicationCredentials(config, repoRoot), {maxAttempts:3});
         let prepared;
         try {
-            const existingInventory = await inspectExistingAssetObjects({target:config.target,transport:storage,concurrency:config.concurrency ?? 8,onProgress});
+            const existingInventory = await inspectExistingAssetObjects({target:config.target,transport:storage,concurrency:config.readConcurrency,onProgress});
             prepared = await prepareProductCatalog({assetsRoot: config.assetsRoot, output, sources, target: config.target, onProgress, existingInventory,
                 ktxEncoder: config.ktxEncoder, readExistingObject:key=>storage.readEncoded(key)});
             await fs.writeFile(path.join(prepared.directory,'existing-objects.json'),JSON.stringify(existingInventory,null,2)+'\n',{flag:'wx'});
@@ -175,7 +196,7 @@ export async function runAssetPublicationCommand(command, args, repoRoot = proce
     const stop = () => controller.abort(new Error('Asset publication stopped; rerun the same plan to resume'));
     process.once('SIGINT', stop); process.once('SIGTERM', stop);
     try {
-        const receipt = await publishAssetPublication({planPath, expectedPlanSha256: plan.planSha256, transport, concurrency: config.concurrency ?? 8, signal: controller.signal, onProgress});
+        const receipt = await publishAssetPublication({planPath, expectedPlanSha256: plan.planSha256, readConcurrency: config.readConcurrency, transport, concurrency: config.concurrency ?? 8, signal: controller.signal, onProgress});
         onProgress({phase: 'published', ...receipt}); return receipt;
     } finally {transport.close(); process.off('SIGINT', stop); process.off('SIGTERM', stop);}
 }
