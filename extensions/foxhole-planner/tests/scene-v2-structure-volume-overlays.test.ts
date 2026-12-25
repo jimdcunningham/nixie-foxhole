@@ -1,3 +1,4 @@
+import assets from '../src/scene-v2-assets-node.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseNixieExtensionRenderPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
@@ -238,4 +239,21 @@ test('legacy copied footprints identify the helper while unknown checks remain u
     const { markers } = renderFoxholeSpatialStructureVolumeOverlays(asset,
         { 'foxhole.debug.structure.volume.footprint': true }, { destroyed: false, packaged: false });
     assert.deepEqual(markers.map(marker => marker.label), ['Use Area - Helper Volume', 'Footprint - Check Unspecified']);
+});
+
+test('stretching a spline moves only the far endpoint helpers and their duplicate footprints', () => {
+    for (const key of ['fieldbridge', 'fieldpier', 'facilitypipe', 'facilitypipeoverhead', 'facilitypipeunderground', 'trenchconnectorbuildsite']) {
+        const asset = assets[key]!;
+        const settings = Object.fromEntries(asset.structureVolumes!.map(v => ['foxhole.debug.structure.volume.' + v.category, true]));
+        const sample = (endX: number) => renderFoxholeSplineVolumeOverlays({
+            foxholeKey: key, startX: 0, startY: 0, startZ: 0, endX, endY: 0, endZ: 0, startRotation: 0, endRotation: 0,
+        } as FoxholeSceneV2SplineConnectorData, asset, settings, { destroyed: false, packaged: false }).spatial
+            .filter(node => node.id.startsWith('structure-volume-'))
+            .map(node => { assert.ok(node.kind === 'line'); return node.points[0]!; });
+        const near = sample(400), far = sample(600);
+        const shifts = far.map((x, i) => Math.round(x - near[i]!));
+        assert.deepEqual(shifts, key === 'fieldbridge' ? [0, 200, 0, 200, 0, 200, 0, 200]
+            : key === 'fieldpier' ? [0, 200, 200, 200, 0, 200]
+            : key === 'trenchconnectorbuildsite' ? [0, 200, 0, 0, 0] : [0, 200, 0, 200], key);
+    }
 });

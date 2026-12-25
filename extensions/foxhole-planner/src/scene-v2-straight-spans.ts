@@ -8,7 +8,7 @@ type ModelPath = Extract<NixieSpatialPlanV1['nodes'][number], { kind: 'model-pat
 
 // Mesh indices and socket origins from the existing FoxWatch GLBs. The useful
 // meshes are baked into the model at its sample length, in Blueprint space.
-const fieldSpans = {
+export const fieldSpans = {
     fieldbridge: { deck: 2, pillars: [3, 4], ramps: [0, 1], sockets: [0, 128] },
     fieldpier: { deck: 0, pillars: [1, 2], ramps: [3, 4], sockets: [96, 208] },
 } as const;
