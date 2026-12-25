@@ -562,3 +562,45 @@ test('3x3 support checks concrete rooms, modifications, height and the orientati
     ring[7] = entity('corner', 'fortcornert3', 160, 160, Math.PI);
     assert.equal(valid(), false);
 });
+
+test('stationary harvesters use the required field, live poses and three slots per site', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const pairs = Object.entries(foxholeSceneV2Assets).filter(([, asset]) => asset.requiredResourceFieldCodeName);
+    // The public release pin predates this metadata. Exercise the same projection on a native fixture too.
+    const fixture = createFoxholeSceneV2AssetMetadata({ assets: [
+        { id: 'test-harvester', sprite: { width: 32, height: 32 }, codeName: 'TestHarvester', requiredResourceFieldCodeName: 'SalvageField' },
+    ] }).assets['test-harvester']!;
+    assert.equal(fixture.requiredResourceFieldCodeName, 'SalvageField');
+    assets.set('test-harvester', fixture);
+    pairs.push(['test-harvester', fixture]);
+    for (const [key, asset] of pairs) {
+        const kind = asset.requiredResourceFieldCodeName!;
+        if (kind === 'OilField') continue;
+        const field = entity('field', kind.toLowerCase());
+        const mine = (id: string, x: number, y = 0) => entity(id, key, x * 32, y * 32);
+        const first = mine('a', 20);
+        assert.ok(foxholeTerrainSubject(first, assets));
+        assert.ok(foxholeTerrainSubject(field, assets));
+        const invalid = (...entities: Entity[]) => collectFoxholeInvalidPlacements(entities, assets);
+        assert.ok(invalid(first).has('a'));
+        assert.ok(invalid(entity('wrong', kind === 'CoalField' ? 'salvagefield' : 'coalfield'), first).has('a'));
+        for (const distance of [14.99, 15, 27, 27.01]) {
+            assert.equal(invalid(field, mine('a', distance)).has('a'), distance < 15 || distance > 27, key);
+        }
+        const three = [first, mine('b', -20), mine('c', 0, 20)];
+        const fourth = mine('d', 0, -20);
+        assert.deepEqual(invalid(field, ...three), new Set(), key);
+        assert.deepEqual(invalid(field, ...three, fourth), new Set(['d']), key);
+        const map = () => [{ kind, x: 0, y: 0 }];
+        assert.deepEqual(collectFoxholeInvalidPlacements([...three, fourth], assets, undefined, map), new Set(['d']));
+        const second = entity('second', kind.toLowerCase(), 0, -38 * 32);
+        assert.deepEqual(invalid(field, second, ...three, fourth), new Set());
+        first.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'appearance', definitionAvailable: true,
+            version: 1, data: { blueprint: true } });
+        assert.ok(invalid(field, ...three, fourth).has('d'));
+        first.components.pop();
+        first.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'appearance', definitionAvailable: true,
+            version: 1, data: { packaged: true } });
+        assert.ok(!invalid(field, ...three, fourth).has('d'));
+    }
+});

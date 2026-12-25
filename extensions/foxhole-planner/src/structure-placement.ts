@@ -8,6 +8,7 @@ import { resolveSpatialAttachments } from './scene-v2-spatial-sockets.ts';
 import { trenchFloorPolygon } from './trench-connector-pieces.ts';
 import { sceneV2TrenchLayers, trenchConnectedEnds } from './scene-v2-trench-pieces.ts';
 import { isTrenchConnector } from './trench-connector.ts';
+import { harvestRangeFor, validateHarvesters, type HarvestSite, type Harvester } from './harvest-range.ts';
 import { resolveFoxholeSceneV2SplineAttachments, resolveFoxholeSceneV2WorldMatrices, transformFoxholeSceneV2Point, type FoxholeSceneV2Matrix } from './scene-v2-attachments.ts';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import {
@@ -364,7 +365,8 @@ export function foxholeTerrainSubject(entity: NixieComponentEntitySnapshotV1,
     const appearance = componentData(entity, 'nixie.foxhole-planner', 'appearance');
     if (appearance?.destroyed || appearance?.packaged) return false;
     if (isSpline(entity)) return isTrenchConnector(asset.codeName);
-    return Boolean(localFootprint(asset).polygons.length || asset.landscapeHoles?.length
+    return Boolean(harvestRangeFor(asset.requiredResourceFieldCodeName) || harvestRangeFor(asset.codeName)
+        || localFootprint(asset).polygons.length || asset.landscapeHoles?.length
         || (asset.bunker && asset.model?.structuralProfile));
 }
 
@@ -688,7 +690,8 @@ function hasConcreteRing(center: FoxholePlacementSceneEntry,
 
 export function collectFoxholeInvalidPlacements(entities: readonly NixieComponentEntitySnapshotV1[],
     assets: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>,
-    blocksPlacement?: (polygon: readonly FoxholeSceneV2Point[], subjectKind?: string) => boolean): ReadonlySet<string> {
+    blocksPlacement?: (polygon: readonly FoxholeSceneV2Point[], subjectKind?: string) => boolean,
+    mapSites?: () => readonly HarvestSite[]): ReadonlySet<string> {
     const { entries, state, connectedSpans, nearby } = preparePlacementScene(entities, id => assets.get(id));
     // Only this full-scene pass can prove a diagonal neighbor is missing.
     // Individual renderer contexts may contain only directly connected pieces.
@@ -696,7 +699,20 @@ export function collectFoxholeInvalidPlacements(entities: readonly NixieComponen
     const centers = new Set(foundation ? [foundation.codeName, ...foundation.conversionStructureIds ?? []] : []);
     let projection: ReturnType<typeof createFoxholeSpatialProjection> | undefined;
     const invalid = new Set<string>();
+    const sites: HarvestSite[] = [];
+    const harvesters: Harvester[] = [];
     for (const [id, entry] of entries) {
+        const { asset, world, entity } = entry;
+        if (asset && world && (asset.requiredResourceFieldCodeName || harvestRangeFor(asset.codeName))
+            && !asset.isDestroyed && !asset.isBreached) {
+            const appearance = componentData(entity, 'nixie.foxhole-planner', 'appearance');
+            if (!appearance?.packaged && !appearance?.destroyed
+                && componentData(entity, 'nixie.foxhole-planner', 'asset')?.catalogId !== 'foxhole.icons') {
+                const position = { x: world.tx, y: world.ty };
+                if (asset.requiredResourceFieldCodeName) harvesters.push({ id, kind: asset.requiredResourceFieldCodeName, ...position });
+                else if (asset.codeName) sites.push({ kind: asset.codeName, ...position });
+            }
+        }
         const placement = state(entry, true);
         // Only a connector attached at both ends qualifies for the road exemption.
         const kind = entry.spline && !connectedSpans.has(id) ? undefined : entry.asset?.codeName;
@@ -705,6 +721,7 @@ export function collectFoxholeInvalidPlacements(entities: readonly NixieComponen
                 && !hasConcreteRing(entry, nearby, projection ??= createFoxholeSpatialProjection(entities)))
             || (blocksPlacement && foxholeTerrainSubject(entry.entity, assets) && worldFootprints(entry).some(p => blocksPlacement(p, kind)))) invalid.add(id);
     }
+    if (harvesters.length) validateHarvesters(harvesters, [...sites, ...(mapSites?.() ?? [])], FOXHOLE_BOARD_UNITS_PER_METRE, invalid);
     return invalid;
 }
 

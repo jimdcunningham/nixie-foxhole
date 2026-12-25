@@ -31,7 +31,7 @@ export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
         roadCrossings: (entities, intersects) => collectFoxholeRoadCrossings(entities, readFoxholePreviewAssetsVersion(), intersects),
         invalidEntities(entities, blocksPlacement) {
             const assets = readFoxholePreviewAssetsVersion();
-            return assets.size ? collectFoxholeInvalidPlacements(entities, assets, blocksPlacement) : undefined;
+            return assets.size ? collectFoxholeInvalidPlacements(entities, assets, blocksPlacement, blocksPlacement?.sites) : undefined;
         },
     },
     rendererNeighbors: {
