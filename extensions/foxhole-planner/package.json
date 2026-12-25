@@ -19,14 +19,14 @@
     "publish:extension": "nixie-extension publish artifacts/extension.nxext"
   },
   "dependencies": {
-    "@nixiejs/extension-sdk": "1.13.0"
+    "@nixiejs/extension-sdk": "1.13.1"
   },
   "devDependencies": {
+    "@nixiejs/extension-package": "1.13.1",
     "@types/node": "24.13.3",
     "meshoptimizer": "1.3.0",
     "sharp": "0.35.3",
     "typescript": "6.0.3",
-    "vite": "7.3.8",
-    "@nixiejs/extension-package": "1.13.0"
+    "vite": "7.3.8"
   }
 }
