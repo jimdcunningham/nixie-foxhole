@@ -21,7 +21,7 @@ const suffix = mediaType => {
 };
 
 /** Prepare shared immutable objects and a pinned catalog; never contacts R2. */
-export async function prepareProductCatalog({assetsRoot, output, target: rawTarget, sources, existingInventory, readExistingObject,
+export async function prepareProductCatalog({assetsRoot, output, target: rawTarget, sources, sourceDigest, existingInventory, readExistingObject,
     ktxEncoder = process.env.FOXWATCH_KTX_ENCODER || 'ktx', atlas = createBrowserAtlas, onProgress = () => {}}) {
     const target = validateTarget(rawTarget);
     const existing = existingAssetObjects(existingInventory, target);
@@ -268,7 +268,7 @@ export async function prepareProductCatalog({assetsRoot, output, target: rawTarg
     const completionReceipt = await snapshot('completion.json', completion, 'application/json', 'release');
     const release = {url: new URL(objectPath(completionReceipt, 'application/json'), target.publicBaseUrl).href, ...completionReceipt};
     const rows = [...objects.values()].sort((a,b) => a.key.localeCompare(b.key,'en'));
-    const body = {schemaVersion: 1, target, ...(existing.proof ? {reuseInventory:existing.proof} : {}), inventorySha256: document.sha256, release, objects: rows,
+    const body = {schemaVersion: 1, target, ...(sourceDigest ? {sourceDigest} : {}), ...(existing.proof ? {reuseInventory:existing.proof} : {}), inventorySha256: document.sha256, release, objects: rows,
         summary: {sourceFiles: sourceFiles - 2, objects: rows.length, bytes: rows.reduce((sum,row) => sum + row.bytes, 0), packs: 1}};
     await fs.writeFile(path.join(directory, 'plan.json'), JSON.stringify({...body, planSha256: hash(Buffer.from(JSON.stringify(body)))}, null, 2) + '\n', {flag: 'wx'});
     const pin = {schemaVersion: 1, baseUrl: target.publicBaseUrl, catalog: document, completion: release};

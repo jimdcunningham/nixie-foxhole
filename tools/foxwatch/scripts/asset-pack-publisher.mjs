@@ -164,7 +164,9 @@ export async function runAssetPublicationCommand(command, args, repoRoot = proce
         const encoder = await preflightEncoder(config);
         const sources = await readCatalogSources(config.assetsRoot);
         const {modelCount, buildInputs} = await preflightCatalog({config, sources, output});
-        onProgress({phase: 'inputs-verified', encoder, modelCount, inputs: Object.keys(buildInputs).length});
+        const {catalogSourceDigest} = await import('../catalog/catalog-snapshot.mjs');
+        const sourceDigest = await catalogSourceDigest({assetsRoot: config.assetsRoot, sources, encoder});
+        onProgress({phase: 'inputs-verified', sourceDigest, encoder, modelCount, inputs: Object.keys(buildInputs).length});
         const {createAssetPublicationS3} = await import('./asset-pack-s3.mjs');
         const {loadAssetPublicationCredentials} = await import('./asset-pack-credentials.mjs');
         const {inspectExistingAssetObjects} = await import('./existing-objects.mjs');
@@ -172,7 +174,7 @@ export async function runAssetPublicationCommand(command, args, repoRoot = proce
         let prepared;
         try {
             const existingInventory = await inspectExistingAssetObjects({target:config.target,transport:storage,concurrency:config.readConcurrency,onProgress});
-            prepared = await prepareProductCatalog({assetsRoot: config.assetsRoot, output, sources, target: config.target, onProgress, existingInventory,
+            prepared = await prepareProductCatalog({assetsRoot: config.assetsRoot, output, sources, sourceDigest, target: config.target, onProgress, existingInventory,
                 ktxEncoder: config.ktxEncoder, readExistingObject:key=>storage.readEncoded(key)});
             await fs.writeFile(path.join(prepared.directory,'existing-objects.json'),JSON.stringify(existingInventory,null,2)+'\n',{flag:'wx'});
         } finally {storage.close();}
