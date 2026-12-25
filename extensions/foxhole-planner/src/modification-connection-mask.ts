@@ -290,12 +290,20 @@ export function computeModificationSlotConnectionMask(
     const linkedNames = new Set(linkedSocketNames.map(normalizeBuildSocketLookupName));
     const occupiedNames = new Set([...resolveOccupiedLocalSocketNames(context.socketAttachments)]
         .filter(name => linkedNames.has(name)));
+    const neighbors = resolveNeighborSocketLists(context, occupiedNames);
+    // Corner sockets advertise both trench and fort masks. Only a fort on
+    // the opposite end closes the wall to doors, firing ports and fixtures.
+    const fortWall = context.buildSockets.some(socket => occupiedNames.has(normalizeBuildSocketLookupName(socket.name))
+        && socketHasFortConnectionCategory(socket));
+    if (fortWall && !neighbors.some(sockets => sockets.length)) return BIGINT_ZERO;
     let connectionMask = orSocketTagMasks(context.buildSockets, occupiedNames);
-    for (const neighborSockets of resolveNeighborSocketLists(context, occupiedNames)) {
+    for (const neighborSockets of neighbors) {
         connectionMask |= orSocketTagMasks(neighborSockets);
     }
     if (resolveFortConnectedSocketNames(context.buildSockets, occupiedNames, context.socketAttachments, context.sceneNodes).length > 0) {
         connectionMask |= FORT_SOCKET_CONNECTION_BITS;
+    } else if (fortWall) {
+        connectionMask &= ~(FORT_SOCKET_CONNECTION_BITS | FORT_SOCKET_CONNECTION_CATEGORY);
     }
     return connectionMask;
 }
