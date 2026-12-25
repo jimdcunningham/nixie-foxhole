@@ -24,8 +24,11 @@ test('the fortress basement stays below surrounding bunkers while the hatch stay
     for (const hideRoofs of [false, true]) {
         const fortress = layers('fortgarrisonstation', hideRoofs);
         for (const name of ['basementmesh', 'basementmetal', 'groundfloormetal']) {
-            assert.ok(fortress.get('structure-layer-' + name)! < floor, name);
+            const id = 'structure-layer-' + name;
+            assert.ok(fortress.get(id)! < floor, name);
+            assert.ok(fortress.get(id + '-contact-shadow')! < floor, name + ' shadow');
         }
+        assert.ok(fortress.get('structure-layer-groundstaircasemesh-contact-shadow')! > floor);
         const stairs = fortress.get('structure-layer-groundstaircasemesh')!;
         assert.ok(stairs > floor && stairs < roof);
         for (const name of ['roofmesh', 'roofleft', 'roofright']) {

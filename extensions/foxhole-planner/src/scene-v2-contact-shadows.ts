@@ -15,7 +15,10 @@ export function renderFoxholeContactShadows(nodes: NixieExtensionRenderNodeV1[],
         if (!shadow || node.visible === false) {
             return [node];
         }
-        const common = { id: `${node.id}-contact-shadow`, ...foxholeRenderLane(FOXHOLE_STRUCTURE_RENDER_LANES.contactShadow),
+        // Underground shadows must stay below the floors that cover their casters.
+        const shadowLane = foxholeRenderLane(node.laneId === FOXHOLE_STRUCTURE_RENDER_LANES.basement.laneId
+            ? FOXHOLE_STRUCTURE_RENDER_LANES.basement : FOXHOLE_STRUCTURE_RENDER_LANES.contactShadow);
+        const common = { id: `${node.id}-contact-shadow`, ...shadowLane,
             resourceId: shadow.resourceId, alpha: node.alpha, visible: node.visible,
             presentation: { contractVersion: 1 as const, excludeFromBounds: true } };
         if (node.kind === 'mesh') {
@@ -30,7 +33,7 @@ export function renderFoxholeContactShadows(nodes: NixieExtensionRenderNodeV1[],
         const sx = (node.width ?? shadow.surfaceWidth) / shadow.surfaceWidth, sy = (node.height ?? shadow.surfaceHeight) / shadow.surfaceHeight;
         const center = resolveFoxholeContactShadowCenter({ ...shadow, textureUrl: '' }, node.anchorX ?? 0, node.anchorY ?? 0);
         if (node.scaleX !== undefined || node.scaleY !== undefined) {
-            return [{ id: common.id, kind: 'group', ...foxholeRenderLane(FOXHOLE_STRUCTURE_RENDER_LANES.contactShadow),
+            return [{ id: common.id, kind: 'group', ...shadowLane,
                 alpha: node.alpha, visible: node.visible, presentation: common.presentation,
                 x: node.x, y: node.y, rotation: node.rotation, scaleX: node.scaleX, scaleY: node.scaleY,
                 children: [{ id: `${common.id}-image`, kind: 'sprite', resourceId: shadow.resourceId,
