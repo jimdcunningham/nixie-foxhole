@@ -687,3 +687,18 @@ test('stationary harvesters use the required field, live poses and three slots p
         assert.ok(!invalid(field, ...three, fourth).has('d'));
     }
 });
+
+test('a bunker inlet obstructs the adjacent ramp only when it faces into it', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    for (const tier of [2, 3]) {
+        const room = entity('room', 'fortflamet' + tier);
+        const ramp = entity('ramp', 'fortrampt' + tier, 0, 160);
+        const blocked = new Set(['room', 'ramp']);
+        assert.deepEqual(collectFoxholeInvalidPlacements([room, ramp], assets), blocked);
+        attach(ramp, room, 'FortCommon:LeftFortSocket', 'FortFlameCommon:RightFortSocket');
+        assert.deepEqual(collectFoxholeInvalidPlacements([room, ramp], assets), blocked);
+        assert.deepEqual(collectFoxholeInvalidPlacements([entity('room', 'fortflamet' + tier, 0, 0, Math.PI), ramp], assets), new Set());
+        assert.deepEqual(collectFoxholeInvalidPlacements([room, entity('ramp', 'fortrampt' + tier, 0, -80)], assets), blocked);
+        assert.deepEqual(collectFoxholeInvalidPlacements([entity('room', 'engineroomt' + tier), ramp], assets), new Set());
+    }
+});

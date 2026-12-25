@@ -266,7 +266,7 @@ function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
     const collision = footprints.filter(polygon => polygon.source === 'collision');
     // Native mask bits have no verified mapping to Planner structures. Keep masked
     // footprints out of generic obstruction warnings until their targets are known.
-    const obstruction = foxholeFootprintPolygons({ footprintPolygons: [...authored, ...collision].filter(polygon =>
+    const obstruction = foxholeFootprintPolygons({ footprintPolygons: (asset.isBunker ? authored : [...authored, ...collision]).filter(polygon =>
         polygon.bCheckForObstructions !== false && !polygon.ignoreMask) });
     const landscape = authored.filter(polygon => polygon.bCheckForLandscape === true);
     const needsSupport = requiresFoundationSupport(asset);
@@ -312,6 +312,12 @@ function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
             Array.from({ length: polygon.length / 2 }, (_, i) => ({ x: polygon[i * 2]!, y: polygon[i * 2 + 1]! })));
     }
     const origin = needsSupport && !supportPolygons.length ? [{ x: 0, y: 0 }] : [];
+    // Bunker inlet hulls supplement the room cutout. Using one as the entire
+    // footprint would let other structures overlap the room itself.
+    if (asset.isBunker && collision.length) {
+        polygons = polygons.concat(foxholeFootprintPolygons({ footprintPolygons: collision.filter(polygon =>
+            polygon.bCheckForObstructions !== false && !polygon.ignoreMask) }));
+    }
     const points = [...polygons.flat(), ...supportPolygons.flat(), ...foundationSurfaces.flat(), ...origin];
     const bounds = pointBounds(points);
     const result = { polygons, supportPolygons, bounds, foundationSurfaces };
