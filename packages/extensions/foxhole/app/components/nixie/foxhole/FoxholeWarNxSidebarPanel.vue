@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { useSidebarTab } from '#nixie/composables/useSidebarTab.ts';
+import { getNixieEditorDocumentSessionBridge } from '#nixie/utils/nixie-editor-document-session-bridge.ts';
+import NxEmptyState from '#nixie/components/NxEmptyState.vue';
+import { computed } from 'vue';
 import NxEditorToolbar from '#nixie/components/NxEditorToolbar.vue';
 import { useNixieSettingsStore } from '#nixie/stores/settings.ts';
 import { canAccessNixieDevFeatures, isNixieAdminUser } from '#nixie/utils/nixie-admin.ts';
@@ -11,11 +14,13 @@ import FoxholeWarNxSplitTab from '#foxhole/components/nixie/foxhole/FoxholeWarNx
 import FoxholeWarNxViewTabs from '#foxhole/components/nixie/foxhole/FoxholeWarNxViewTabs.vue';
 import FoxholeWarPlaybackFooter from '#foxhole/components/nixie/foxhole/FoxholeWarPlaybackFooter.vue';
 
-type FoxholeWarNxTabId = 'map' | 'live' | 'pulse' | 'split';
-
 const user = useSupabaseUser();
 const settingsStore = useNixieSettingsStore();
-const activeTab = ref<FoxholeWarNxTabId>('map');
+const activeTab = useSidebarTab('foxhole-war-shell', ['map', 'live', 'pulse', 'split']);
+const sceneActive = computed(() => {
+    const session = getNixieEditorDocumentSessionBridge();
+    return session?.isSceneActive.value || session?.isSceneV2Active.value;
+});
 
 const canAccessWarTimeline = computed(() => {
     void user.value;
@@ -35,10 +40,11 @@ const canAccessWarTimeline = computed(() => {
             </template>
         </NxEditorToolbar>
 
-        <FoxholeWarNxMapToolbar v-if="activeTab === 'map'" />
+        <FoxholeWarNxMapToolbar v-if="sceneActive && activeTab === 'map'" />
 
-        <div class="foxhole-war-nx-panel__body nx-panel-body" :class="{ 'foxhole-war-nx-panel__body--map': activeTab === 'map' }">
-            <FoxholeWarNxMapTab v-if="activeTab === 'map'" />
+        <div class="foxhole-war-nx-panel__body nx-panel-body" :class="{ 'foxhole-war-nx-panel__body--map': activeTab === 'map' && sceneActive }">
+            <NxEmptyState v-if="activeTab === 'map' && !sceneActive" message="Open a scene to use the map." />
+            <FoxholeWarNxMapTab v-else-if="activeTab === 'map'" />
             <FoxholeWarNxLiveTab v-else-if="activeTab === 'live'" />
             <FoxholeWarNxPulseTab v-else-if="activeTab === 'pulse'" />
             <FoxholeWarNxSplitTab v-else-if="activeTab === 'split'" />

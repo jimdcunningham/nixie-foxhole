@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { NxSegmentedTabItem } from '#nixie/components/NxSegmentedTabs.vue';
-import NxSegmentedTabs from '#nixie/components/NxSegmentedTabs.vue';
+import type { NxSlidingSwitcherItem } from '#nixie/components/NxSlidingSwitcher.vue';
+import NxSlidingSwitcher from '#nixie/components/NxSlidingSwitcher.vue';
 
-const warViewTabItems: readonly NxSegmentedTabItem[] = [
+const warViewTabItems: readonly NxSlidingSwitcherItem[] = [
     { id: 'map', label: 'Map' },
     { id: 'live', label: 'Live' },
     { id: 'pulse', label: 'Pulse' },
@@ -13,9 +13,12 @@ const model = defineModel<string>({ required: true });
 </script>
 
 <template>
-    <NxSegmentedTabs
+    <NxSlidingSwitcher
         v-model="model"
         :items="warViewTabItems"
-        aria-label="Foxhole War Views"
+        ariaLabel="Foxhole War Views"
+        fullWidth
+        directSelection
+        hideTooltip
     />
 </template>

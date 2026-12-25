@@ -4,7 +4,6 @@ import FoxholeWarNxSidebarTitle from '#foxhole/components/nixie/foxhole/FoxholeW
 import FoxholeWarNxSidebarMetadata from '#foxhole/components/nixie/foxhole/FoxholeWarNxSidebarMetadata.vue';
 import FoxholeWarNxSidebarOverflow from '#foxhole/components/nixie/foxhole/FoxholeWarNxSidebarOverflow.vue';
 import { startFoxholePlaybackEventService } from '#foxhole/composables/useFoxholePlaybackEventService.ts';
-import { getNixieEditorDocumentSessionBridge } from '#nixie/utils/nixie-editor-document-session-bridge.ts';
 import { defineContribution } from '#nixie/plugins/nixie/registry/index.ts';
 import { NIXIE_OVERLAYS_STRUCTURES_MENU_ID } from '#nixie/plugins/nixie/registry/menu-ids.ts';
 import { useNixieProjectStore } from '#nixie/stores/project.ts';
@@ -17,11 +16,6 @@ import { FOXHOLE_MAP_SETTING_KEYS, foxholeMapSettings, readFoxholeMapSettings } 
 import { FoxholeMapViewportPlugin, getFoxholeMapActiveBounds } from '#foxhole/plugins/foxhole/nixie/map/controller.ts';
 import { foxholeSceneMapRendererSetting } from '#foxhole/plugins/foxhole/nixie/scene-map-renderer-setting.ts';
 import { foxholeStatsUserSettings } from '#foxhole/plugins/foxhole/nixie/stats-settings.ts';
-
-function isFoxholeSceneSurfaceActive(): boolean {
-    const session = getNixieEditorDocumentSessionBridge();
-    return session?.isSceneActive.value === true || session?.isSceneV2Active.value === true;
-}
 
 export default defineContribution({
     settings: [
@@ -87,7 +81,6 @@ export default defineContribution({
             headerMetadata: FoxholeWarNxSidebarMetadata,
             headerOverflow: FoxholeWarNxSidebarOverflow,
             order: 45,
-            visible: () => isFoxholeSceneSurfaceActive(),
             sections: [
                 {
                     id: 'foxhole-war-shell',
