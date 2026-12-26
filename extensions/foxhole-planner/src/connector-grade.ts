@@ -1,4 +1,4 @@
-import { resolveConnectorBehavior } from './connector-behavior.ts';
+import { isFoxholeReferenceRoad, resolveConnectorBehavior } from './connector-behavior.ts';
 import { samplePolylineArcLengthPoint, type ConnectorSplinePathSample } from './spline-ribbon-mesh.ts';
 
 type Span = { foxholeKey: string; startZ?: number; endZ?: number };
@@ -24,7 +24,8 @@ function easedRise(fraction: number) {
 
 export function connectorGrade({ foxholeKey, startZ = 0, endZ = 0 }: Span, length: number, config?: Inset) {
     const flexible = foxholeKey === 'facilitypipe' || foxholeKey === 'facilitypipeoverhead'
-        || resolveConnectorBehavior(foxholeKey).railTrack;
+        || resolveConnectorBehavior(foxholeKey).railTrack || foxholeKey === 'barbedwirespline'
+        || foxholeKey === 'facilityroad' || isFoxholeReferenceRoad(foxholeKey);
     const { startInset, endInset } = foxholeKey === 'facilitypipeoverhead'
         ? pipeInsets(config) : { startInset: 0, endInset: 0 };
     const run = length - startInset - endInset;

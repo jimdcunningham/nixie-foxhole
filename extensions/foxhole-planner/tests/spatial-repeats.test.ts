@@ -88,6 +88,8 @@ test('all seven reference roads overlap the visible parts of native tiles', () =
         assert.equal(road.resourceId, asset.model!.resourceId);
         assert.equal(road.meshIndex, 0);
         assert.ok(road.points.length > 6);
+        assert.equal(road.points[5], 8);
+        assert.equal(road.points.at(-4), 32);
         assert.deepEqual(road.points.slice(0, 3), [0, 0, 8]);
         assert.deepEqual(road.points.slice(-3), [data.endX, 96, 32]);
         const pitch = Math.min(asset.connector!.meshConfigs[0]!.interval, asset.model!.width * 0.75);
@@ -124,6 +126,8 @@ test('Provisional Road repeats only the span mesh across short and long paths', 
             assert.equal(road.endInset, undefined);
             assert.deepEqual(road.points.slice(0, 3), [0, 0, 8]);
             assert.deepEqual(road.points.slice(-3), [endX, 0, 32]);
+            assert.equal(road.points[5], 8);
+            assert.equal(road.points.at(-4), 32);
         }
     }
 });
@@ -168,6 +172,8 @@ test('barbed wire repeats both rigid coil rows with lateral separation and endpo
     assert.ok(first.instances!.length > 1 && second.instances!.length > 1);
     assert.ok(first.instances![0]!.offset![1] * second.instances![0]!.offset![1] < 0);
     assert.equal(posts.instances!.length,2);
+    assert.equal(posts.points[5], 0);
+    assert.equal(posts.points.at(-4), 64);
     assert.equal(posts.instances![0]!.distance,0);
     assert.ok(posts.instances![1]!.distance > data.maxLength);
 });
