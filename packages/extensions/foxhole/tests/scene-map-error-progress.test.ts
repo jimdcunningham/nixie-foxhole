@@ -10,7 +10,7 @@ const source=readFileSync(new URL('../app/plugins/foxhole/nixie/scene-map-canvas
 test('a failed region remains visible and retryable while its neighbor is still loading',()=>{
  const jobs=new Map<string,any>(),toasts:any[]=[],dismissed:string[]=[];let sequence=0,world:any;
  const factory=runInNewContext(stripTypeScriptTypes(source.replaceAll('import.meta.dev','false').replace(/^import .*;\r?\n/gm,'').replace('export function','function')+'\ncreateFoxholeSceneMapCanvas;'),{
-  FoxholeRegionSceneController:class {constructor(options:any){world={options,retries:0,retryFailed(){this.retries++;return true;},sync(){},destroy(){options.onStatus({phase:'idle'});}};return world;}},
+  regionBakeAction: { value: null }, FoxholeTerrainMarquee: class { destroy() {} }, FoxholeRegionSceneController:class {constructor(options:any){world={options,retries:0,retryFailed(){this.retries++;return true;},sync(){},destroy(){options.onStatus({phase:'idle'});}};return world;}},
   FoxholeMapViewportPlugin:class {updatePresentation(){} getSpatialWarState(){return null;} destroy(){}},
   selectedSpatialRegions,regionIdForKey,computed,shallowRef, setTimeout: () => 1, clearTimeout: () => {},
   foxholeWorldAssetDelivery:()=>({baseUrl:'/world/',revision:1,loadIndex:async()=>({})}),

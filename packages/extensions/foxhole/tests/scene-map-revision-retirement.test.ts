@@ -9,11 +9,11 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
 test('rapid catalog switches wait for every old controller before loading, even across disable',async()=>{
  let selected:any={revision:1,baseUrl:'/',loadIndex:async()=>({})};const worlds:any[]=[],jobs=new Map<string,any>();let progressWrites=0;
  const factory=runInNewContext(stripTypeScriptTypes(source.replaceAll('import.meta.dev','false').replace(/^import .*;\r?\n/gm,'').replace('export function','function')+'\ncreateFoxholeSceneMapCanvas;'),{
-  FoxholeRegionSceneController:class {constructor(options:any){let resolve:any;const barrier=new Promise(r=>resolve=r);const entry={options,syncs:0,destroyed:0,resolve,sync(){this.syncs++;},destroy(){this.destroyed++;options.onStatus({phase:'idle'});},whenDisposed(){return barrier;}};worlds.push(entry);return entry;}},
+  regionBakeAction: { value: null }, FoxholeTerrainMarquee: class { destroy() {} }, FoxholeRegionSceneController:class {constructor(options:any){let resolve:any;const barrier=new Promise(r=>resolve=r);const entry={options,syncs:0,destroyed:0,resolve,sync(){this.syncs++;},destroy(){this.destroyed++;options.onStatus({phase:'idle'});},whenDisposed(){return barrier;}};worlds.push(entry);return entry;}},
   FoxholeMapViewportPlugin:class {getSpatialWarState(){return null;}destroy(){}}, foxholeWorldAssetDelivery:()=>selected,
   subscribeSceneViewpointRestore:()=>()=>{},consumeViewpointRegionCamera:()=>true,computed,shallowRef,
   plannerRoadTourActions:shallowRef(null),plannerRoadTourStatus:shallowRef({}), FOXHOLE_MAP_REGIONS:[{key:'WestgateHex'}],regionIdForKey:()=> 'westgate',getFoxholeRegionPosition:()=>({x:0,y:0}),
-  useNixieSettingsStore:()=>({getValueOr(){}}),readFoxholeMapSettings:()=>({enabled:true,regionKeys:['WestgateHex']}),
+  useNixieSettingsStore:()=>({getValueOr(){}}),readFoxholeMapSettings:()=>({enabled:true,worldMapVisible:true,regionKeys:['WestgateHex']}),
   selectedSpatialRegions:()=>[],beginShellProgressJob:(job:any)=>{progressWrites++;jobs.set('job',job);return 'job';},finishShellProgressJob:(id:string)=>{progressWrites++;jobs.delete(id);},updateShellProgressJob:(id:string,job:any)=>{progressWrites++;jobs.set(id,{...jobs.get(id),...job});},dismissNxToast(){},showNxToast(){},setTimeout,clearTimeout,
  });
  const adapter=factory({app:{},viewport:{},before:{},runtime:{projectStore:{settings:{}}},viewMode:()=> '3d',nodeCount:()=>0,zoom:()=>1,pointer:()=>null,interacting:()=>false,suppressGrid(){},cameraTo(){}});

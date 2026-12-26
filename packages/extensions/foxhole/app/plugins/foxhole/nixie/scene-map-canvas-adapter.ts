@@ -74,6 +74,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
     let worldProgressWaitToastSubject: string | null = null;
     let worldProgressCanRetry = false;
     let worldProgressLoadIdentity: string | null = null;
+    let lastProgressDetail: string | null = null;
     let worldProgressSubject = 'World Map';
     let world: FoxholeRegionSceneController;
     let worldRetirement: Promise<unknown> = Promise.resolve();
@@ -129,7 +130,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
     const scheduleWorldProgressWait = () => {
         if (!worldProgressJobId || worldProgressWaitTimer !== null || worldProgressWaitToastId) return;
         const owner = world, jobId = worldProgressJobId;
-        // This is an elapsed-time hint, not an assertion that network activity stopped.
+        // Only warn after a full minute without a new phase or progress count.
         worldProgressWaitTimer = setTimeout(() => {
             worldProgressWaitTimer = null;
             if (!worldProgressJobId || worldProgressJobId !== jobId || world !== owner) return;
@@ -188,6 +189,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
         if (!phase || phase === 'idle' || phase === 'Ready' || phase === 'error') {
             clearWorldProgressWait();
             worldProgressLoadIdentity = null;
+            lastProgressDetail = null;
             if (worldProgressJobId) finishShellProgressJob(worldProgressJobId);
             worldProgressJobId = null;
             return;
@@ -200,6 +202,11 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             ? progress.unit === 'layers' ? `Loading ${subject} Layers` : progress.unit === 'regions' ? `Loading ${subject} Regions` : progress.unit === 'terrain textures' ? `Loading ${subject} Terrain Textures` : progress.unit === 'surface geometry assets' ? `Preparing ${subject} Surface Geometry` : `Preparing ${subject} Cache`
             : `Loading ${subject}`;
         const currentFile = measurable ? `${phase} · ${progress.completed}/${progress.total} ${progress.unit}` : phase;
+        // Layer batches report their within-layer counts in the phase text.
+        if (currentFile !== lastProgressDetail) {
+            clearWorldProgressWait();
+            lastProgressDetail = currentFile;
+        }
         const processed = measurable ? progress.completed : 0;
         const total = measurable ? progress.total : 0;
         const percent = measurable ? Math.round(processed / total * 100) : null;
