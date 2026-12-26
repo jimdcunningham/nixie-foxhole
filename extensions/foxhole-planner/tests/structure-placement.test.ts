@@ -417,6 +417,72 @@ test('road crossings show full dig sites and outer corner braces after construct
     }
 });
 
+test('player roads and both railway gauges bury connected trench spans just like world roads', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const surfaces = [...assets].filter(([id, asset]) => asset.connector?.behavior?.railTrack
+        || id === 'railtracksplinetown' || id === 'facilityroad').map(([id]) => id);
+    assert.ok(surfaces.includes('railtracksplinebiarc') && surfaces.includes('smallrailtracksplinebiarc'));
+    const spline = (entity: Entity, foxholeKey: string) => {
+        const data = { foxholeKey, startX: 0, startY: 0, startRotation: 0, endX: 480, endY: 0, endRotation: 0,
+            minLength: 80, maxLength: 960, minRadius: 0, maxRadius: 0, maxBuffer: 0, curveT: 1, blueprint: false,
+            startSocketName: 'BackSocket', endSocketName: 'FrontSocket', startAttachmentNodeId: '', endAttachmentNodeId: '' };
+        entity.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector',
+            version: 1, definitionAvailable: true, data });
+        return data;
+    };
+    for (const id of ['trenchconnectort1', 'trenchconnectort2', 'trenchconnectort3', 'trenchconnectorbuildsite']) {
+        const trench = entity('span', id);
+        const span = spline(trench, id);
+        span.startAttachmentNodeId = 'left';
+        const left = entity('left', 'fortt1', -80);
+        const right = entity('right', 'fortt1', 560);
+        const paving = entity('paving', 'facilityroad', 240, -240, Math.PI / 2);
+        paving.components.shift(); // Spline-only products have no separate asset component.
+        const path = spline(paving, 'facilityroad');
+        const scene = [trench, left, right, paving];
+        const crosses = () => collectFoxholeRoadCrossings(scene, assets, () => false).has('span');
+        assert.equal(crosses(), false);
+        span.endAttachmentNodeId = 'right';
+        for (const key of surfaces) {
+            path.foxholeKey = key;
+            assert.ok(crosses(), id + ' under ' + key);
+            path.endX = 80;
+            assert.equal(crosses(), false, key + ' shortened');
+            path.endX = 480;
+        }
+        for (const key of ['cranerailtrackspline', 'facilitypipe', 'powerline']) {
+            path.foxholeKey = key;
+            assert.equal(crosses(), false, key);
+        }
+        path.foxholeKey = 'facilityroad';
+        const render = (crossing: boolean) => parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(trench,
+            { contractVersion: 1, entities: scene, settings: { 'nixie.scene.roadCrossing': crossing } }));
+        const plan = render(crosses());
+        const buried = plan.spatial!;
+        assert.equal(buried.groundCutouts?.length ?? 0, 0);
+        assert.notEqual(buried.modelMaterial?.color, FOXHOLE_SPATIAL_INVALID_COLOR);
+        assert.equal(render(false).spatial?.modelMaterial?.color, FOXHOLE_SPATIAL_INVALID_COLOR);
+        if (id !== 'trenchconnectorbuildsite') {
+            assert.ok(plan.root.kind === 'group');
+            assert.equal(plan.root.children.filter(n => n.id.startsWith('trench-cap:dirtcorner')).length, 4);
+            assert.ok(!plan.root.children.some(n => n.id === 'trench-floor'));
+            assert.ok(buried.nodes.every(n => n.kind === 'model-path'));
+        }
+        // The chord stays east of the trench. Only the west-bowing arc crosses it.
+        const curved = entity('curve', 'smallrailtracksplinebiarc', 680, -320, Math.PI / 2);
+        const arc = spline(curved, 'smallrailtracksplinebiarc');
+        arc.endX = 640;
+        scene[3] = curved;
+        assert.equal(crosses(), false);
+        arc.startRotation = 1.35;
+        arc.endRotation = -1.35;
+        assert.ok(crosses());
+        curved.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'appearance', version: 1,
+            definitionAvailable: true, data: { destroyed: true } });
+        assert.equal(crosses(), false);
+    }
+});
+
 test('buried links leave the facing wall intact without closing the ordinary socket opposite it', () => {
     for (const id of ['trencht1', 'trencht2', 'trencht3', 'fortt1', 'fortt2', 'fortt3']) {
         const host = entity('bank', id);

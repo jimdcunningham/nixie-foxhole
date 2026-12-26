@@ -1,0 +1,94 @@
+{
+  "facilityroad": {
+    "componentName": "SplineConnector",
+    "shape": "CapsuleWithBoxEnds",
+    "dimensionsCm": {
+      "CapsuleRadius": 250,
+      "CapsuleHalfHeight": 40,
+      "StartOffset": 250
+    }
+  },
+  "railtrackspline": {
+    "componentName": "SplineConnector",
+    "shape": "CapsuleWithBoxEnds",
+    "dimensionsCm": {
+      "CapsuleRadius": 200,
+      "CapsuleHalfHeight": 300,
+      "Width": 580,
+      "Length": 580,
+      "Height": 600,
+      "StartOffset": 200,
+      "EndOffset": 200
+    }
+  },
+  "railtracksplinebiarc": {
+    "componentName": "SplineConnector",
+    "shape": "CapsuleWithBoxEnds",
+    "dimensionsCm": {
+      "CapsuleRadius": 200,
+      "CapsuleHalfHeight": 300,
+      "Width": 580,
+      "Length": 580,
+      "Height": 600,
+      "StartOffset": 200,
+      "EndOffset": 200
+    }
+  },
+  "railtracksplinefoundation": {
+    "componentName": "SplineConnector",
+    "shape": "CapsuleWithBoxEnds",
+    "dimensionsCm": {
+      "CapsuleRadius": 200,
+      "CapsuleHalfHeight": 300,
+      "Width": 580,
+      "Length": 580,
+      "Height": 600,
+      "StartOffset": 200,
+      "EndOffset": 200
+    }
+  },
+  "railtracksplinetown": {
+    "componentName": "SplineConnector",
+    "shape": "CapsuleWithBoxEnds",
+    "dimensionsCm": {
+      "VerticalOffset": 200,
+      "CapsuleRadius": 200,
+      "CapsuleHalfHeight": 300,
+      "Width": 580,
+      "Length": 580,
+      "Height": 600,
+      "StartOffset": 200,
+      "EndOffset": 200
+    }
+  },
+  "smallrailtrackspline": {
+    "componentName": "SplineConnector",
+    "shape": "CapsuleWithBoxEnds",
+    "dimensionsCm": {
+      "CapsuleRadius": 100,
+      "CapsuleHalfHeight": 200,
+      "StartOffset": 100,
+      "EndOffset": 100
+    }
+  },
+  "smallrailtracksplinebiarc": {
+    "componentName": "SplineConnector",
+    "shape": "CapsuleWithBoxEnds",
+    "dimensionsCm": {
+      "CapsuleRadius": 100,
+      "CapsuleHalfHeight": 200,
+      "StartOffset": 100,
+      "EndOffset": 100
+    }
+  },
+  "smallrailtracksplinefoundation": {
+    "componentName": "SplineConnector",
+    "shape": "CapsuleWithBoxEnds",
+    "dimensionsCm": {
+      "CapsuleRadius": 100,
+      "CapsuleHalfHeight": 200,
+      "StartOffset": 100,
+      "EndOffset": 100
+    }
+  }
+}

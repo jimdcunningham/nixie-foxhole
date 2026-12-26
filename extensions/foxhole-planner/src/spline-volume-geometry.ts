@@ -137,11 +137,12 @@ export function hasGroundSpan(key: string) {
     return key === 'fieldbridge' || key === 'fieldpier' || key === 'facilitypipe';
 }
 
-export function groundSpanPolygons(data: Span, asset: FoxholeSceneV2AssetMetadata) {
+export function groundSpanPolygons(data: Span, asset: FoxholeSceneV2AssetMetadata, fallback?: FoxholeSceneV2SplineFootprint) {
     // Use the authored build strip, never UseArea, Dock or KillVolume copies.
     const ramps = data.foxholeKey === 'fieldbridge' || data.foxholeKey === 'fieldpier' ? fieldSpans[data.foxholeKey] : undefined;
+    const footprints = asset.connector?.footprints;
     const geometry = splineVolumeGeometry(data, asset, v => !!ramps && v.category === 'footprint',
-        asset.connector?.footprints ?? []);
+        footprints?.length ? footprints : fallback ? [fallback] : []);
     if (!geometry) return [];
     const polygons = geometry.outlines.map(outline => outline.points);
     if (!ramps) return polygons;
