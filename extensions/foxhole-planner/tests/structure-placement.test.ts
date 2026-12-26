@@ -593,6 +593,41 @@ test('3x3 support follows every live neighbor pose for the foundation and its en
     }
 });
 
+test('large structure rings accept concrete hearths, ladders and both firing port types', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const foundation = assets.get('fortempt3')!;
+    const step = 2 * assets.get('fortt3')!.buildSockets.find(s => s.name.endsWith('FrontFortSocket'))!.x;
+    const ring = [-1, 0, 1].flatMap(y => [-1, 0, 1].flatMap(x =>
+        x || y ? [entity(x + ',' + y, 'fortt3', x * step, y * step)] : []));
+    for (const key of [foundation.codeName, ...foundation.conversionStructureIds!]) {
+        const center = entity('center', key.toLowerCase());
+        const valid = () => !collectFoxholeInvalidPlacements([center, ...ring], assets).has('center');
+        for (const tier of [1, 2, 3]) {
+            ring[4] = entity('east', 'fortfirepitt' + tier, step, 0);
+            assert.equal(valid(), tier === 3, key + ' hearth T' + tier);
+        }
+        const seen = new Set<string>();
+        for (const [id, asset] of assets) {
+            if (asset.category !== 'bunker' || asset.tier !== 3 || asset.isDestroyed || asset.isBreached) continue;
+            const piece = entity('corner', id, step, step);
+            ring[7] = piece;
+            const supported = valid();
+            for (const [slotId, slot] of Object.entries(asset.modifications ?? {})) {
+                for (const variantId of Object.keys(slot.variants)) {
+                    const allowed = ['firingport', 'interiorfiringport', 'ladder'].includes(variantId);
+                    if (!allowed && !['door', 'stairs', 'sandbags'].includes(variantId)) continue;
+                    piece.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'modification', version: 1,
+                        definitionAvailable: true, data: { selections: [{ slotId, variantId }] } });
+                    assert.equal(valid(), supported && allowed, [key, id, slotId, variantId].join(' '));
+                    if (supported && allowed) seen.add(variantId);
+                    piece.components.pop();
+                }
+            }
+        }
+        assert.deepEqual(seen, new Set(['firingport', 'interiorfiringport', 'ladder']));
+    }
+});
+
 test('mixed concrete supports work around every large structure at a rotated site', () => {
     const assets = new Map(Object.entries(foxholeSceneV2Assets));
     const foundation = assets.get('fortempt3')!;

@@ -680,9 +680,10 @@ export function collectFoxholeRoadCrossings(entities: readonly NixieComponentEnt
 // The decoded FortEmp, FortT3 and BPStructureDynamicData exports don't expose the
 // native neighbor predicate. Replace these exceptions if FoxWatch gains that rule.
 // https://foxhole.wiki.gg/wiki/Large_Structure_Foundation#Construction
-// Planner also accepts reported T3 ramp layouts and engine room power connections.
-// Neither exception is explicit in the wiki list or the exported neighbor data.
-const concreteSupports = new Set(['fortt3', 'fortcornert3', 'fortrampt3', 'engineroomt3', 'ammoroomt3',
+// Planner accepts reported ramps, power connections, firing ports and ladders.
+// Hearth (same Fort profile and obstruction extents as Ramp) and interior ports
+// are Planner allowances pending confirmation of the native support rule.
+const concreteSupports = new Set(['fortt3', 'fortcornert3', 'fortrampt3', 'fortfirepitt3', 'engineroomt3', 'ammoroomt3',
     'fortartillerysheltert3', 'fortflamet3', 'medicalroomt3']);
 
 function allowsLargeStructure(entry: FoxholePlacementSceneEntry, center: boolean) {
@@ -695,9 +696,14 @@ function allowsLargeStructure(entry: FoxholePlacementSceneEntry, center: boolean
         if (center || !selection || typeof selection !== 'object' || Array.isArray(selection)
             || typeof selection.slotId !== 'string') return false;
         const slot = asset.modifications?.[selection.slotId];
-        return slot?.componentType === 'BPFortInfraModSlot_C'
-            || (slot?.componentType === 'BPFortEngineRoomModSlot_C' && selection.variantId === 'powerconnection'
-                && Boolean(slot.variants.powerconnection));
+        if (!slot) return false;
+        if (slot.componentType === 'BPFortInfraModSlot_C') return true;
+        const variant = selection.variantId;
+        if (variant === 'powerconnection') {
+            return slot.componentType === 'BPFortEngineRoomModSlot_C' && Boolean(slot.variants.powerconnection);
+        }
+        return (variant === 'firingport' || variant === 'interiorfiringport' || variant === 'ladder')
+            && Boolean(slot.variants[variant]);
     });
 }
 
