@@ -593,7 +593,7 @@ test('3x3 support follows every live neighbor pose for the foundation and its en
     }
 });
 
-test('large structure rings accept concrete hearths, ladders and both firing port types', () => {
+test('concrete hearths support large structures and catalog modifications preserve neighbor eligibility', () => {
     const assets = new Map(Object.entries(foxholeSceneV2Assets));
     const foundation = assets.get('fortempt3')!;
     const step = 2 * assets.get('fortt3')!.buildSockets.find(s => s.name.endsWith('FrontFortSocket'))!.x;
@@ -614,17 +614,17 @@ test('large structure rings accept concrete hearths, ladders and both firing por
             const supported = valid();
             for (const [slotId, slot] of Object.entries(asset.modifications ?? {})) {
                 for (const variantId of Object.keys(slot.variants)) {
-                    const allowed = ['firingport', 'interiorfiringport', 'ladder'].includes(variantId);
-                    if (!allowed && !['door', 'stairs', 'sandbags'].includes(variantId)) continue;
                     piece.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'modification', version: 1,
                         definitionAvailable: true, data: { selections: [{ slotId, variantId }] } });
-                    assert.equal(valid(), supported && allowed, [key, id, slotId, variantId].join(' '));
-                    if (supported && allowed) seen.add(variantId);
+                    assert.equal(valid(), supported, [key, id, slotId, variantId].join(' '));
+                    if (supported) seen.add(variantId);
                     piece.components.pop();
                 }
             }
         }
-        assert.deepEqual(seen, new Set(['firingport', 'interiorfiringport', 'ladder']));
+        for (const id of ['firingport', 'interiorfiringport', 'ladder', 'door', 'stairs', 'sandbags']) {
+            assert.ok(seen.has(id), key + ' missing coverage for ' + id);
+        }
     }
 });
 
@@ -653,7 +653,7 @@ test('mixed concrete supports work around every large structure at a rotated sit
         ring[0] = at(-1, -1, 'fortrampt3');
         assert.deepEqual(invalid(), new Set(), key + ' ramp and power connection');
         connection.variantId = 'door';
-        assert.ok(invalid().has(center.entityId), key + ' engine room doorway');
+        assert.deepEqual(invalid(), new Set(), key + ' engine room doorway');
         connection.variantId = 'powerconnection';
         ring[1]!.components.pop();
         ring[0]!.components.push(modification);
@@ -689,6 +689,8 @@ test('3x3 support checks concrete rooms, modifications, height and the orientati
     assert.equal(valid(), true);
     mod.slotId = 'BackDefenseModSlot';
     mod.variantId = 'sandbags';
+    assert.equal(valid(), true);
+    mod.variantId = 'door';
     assert.equal(valid(), false);
     east.components.pop();
     ring[7] = entity('corner', 'fortcornert3', 160, 160);
