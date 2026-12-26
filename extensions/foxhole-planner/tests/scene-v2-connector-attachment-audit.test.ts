@@ -1,3 +1,7 @@
+import { createFoxholeSceneV2SplineProductData } from '../src/scene-v2-connector-products.ts';
+import { renderFoxholeSpatialConnector } from '../src/scene-v2-spatial-connectors.ts';
+import { resolveFoxholeEntityAttachmentSockets } from '../src/scene-v2-attachment-sockets.ts';
+import { parseNixieSpatialPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { NixieComponentEntitySnapshotV1 as Entity } from '@nixiejs/extension-sdk/scene-v2';
@@ -44,4 +48,33 @@ test('legacy point connector targets resolve edited endpoints instead of the tem
     const context = { contractVersion: 1 as const, entities: [target, moving] };
     const planar = resolveFoxholeSceneV2SplineAttachments(moving, input, context, assets);
     assert.deepEqual([planar.startX, planar.startY], [290, -192]);
+});
+
+test('catalog spline paths and exposed sockets preserve both endpoint elevations in either direction', () => {
+    for (const [key, asset] of Object.entries(assets)) {
+        if (!asset.connector?.spline || asset.isDestroyed || asset.isBreached) continue;
+        const template = createFoxholeSceneV2SplineProductData(key, asset.connector);
+        for (const rise of [-12, 12]) {
+            const data = { ...template, startZ: 16, endZ: 16 + rise,
+                endX: (Number(template.minLength) + Number(template.maxLength)) / 2 };
+            const entity: Entity = { entityId: key, revision: 1, components: [{ ownerId: 'nixie.foxhole-planner',
+                componentId: 'spline-connector', version: 1, definitionAvailable: true, data }] };
+            const spline = data as unknown as FoxholeSceneV2SplineConnectorData;
+            const nodes = parseNixieSpatialPlanV1(renderFoxholeSpatialConnector(entity, spline, asset)!).nodes;
+            const sockets = resolveFoxholeEntityAttachmentSockets(entity, asset, spline);
+            for (const role of ['start', 'end'] as const) {
+                const x = role === 'start' ? 0 : data.endX;
+                const z = role === 'start' ? data.startZ : data.endZ;
+                const label = key + ' ' + role;
+                const matches = (p: readonly number[]) => Math.hypot(p[0]! - x, p[1]!, p[2]! - z) < 1e-5;
+                assert.ok(nodes.some(node => 'points' in node && (matches(node.points.slice(0, 3))
+                    || matches(node.points.slice(-3)))), label + ' path');
+                // Dragon's Teeth publishes markers with zero masks and no attachment endpoints.
+                const connectable = asset.buildSockets?.some(socket => socket.socketTags?.some(tag => tag.mask || tag.category));
+                if (connectable || sockets.length) {
+                    assert.ok(sockets.some(socket => matches([socket.x, socket.y, socket.z!])), label + ' socket');
+                }
+            }
+        }
+    }
 });
