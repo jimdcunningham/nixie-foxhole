@@ -3,7 +3,7 @@ const source=readFileSync(new URL('../app/plugins/foxhole/nixie/scene-map-canvas
 function clock(){let now=0,id=0;const timers=new Map();return {set(fn,ms){const key=++id;timers.set(key,{at:now+ms,fn});return key;},clear(key){timers.delete(key);},advance(ms){const end=now+ms;for(;;){const next=[...timers].sort((a,b)=>a[1].at-b[1].at)[0];if(!next||next[1].at>end)break;now=next[1].at;timers.delete(next[0]);next[1].fn();}now=end;},get count(){return timers.size;}};}
 function fixture(){const timer=clock(),jobs=new Map(),toasts=[],dismissed=[];let seq=0,world;
  const factory=runInNewContext(stripTypeScriptTypes(source.replaceAll('import.meta.dev','false').replace(/^import .*;\r?\n/gm,'').replace('export function','function')+'\ncreateFoxholeSceneMapCanvas;'),{
-  FoxholeRegionSceneController:class{constructor(options){world={options,retries:0,retryLoading(){this.retries++;return true;},retryFailed(){return true;},sync(){},destroy(){options.onStatus({phase:'idle'});}};return world;}},
+  regionBakeAction: { value: null }, FoxholeTerrainMarquee: class { destroy() {} }, FoxholeRegionSceneController:class{constructor(options){world={options,retries:0,retryLoading(){this.retries++;return true;},retryFailed(){return true;},sync(){},destroy(){options.onStatus({phase:'idle'});}};return world;}},
   FoxholeMapViewportPlugin:class{updatePresentation(){}getSpatialWarState(){return null;}destroy(){}},selectedSpatialRegions:()=>[],regionIdForKey:key=>key.replace(/Hex$/,'').toLowerCase(),computed,shallowRef,
   foxholeWorldAssetDelivery:()=>({baseUrl:'/world/',revision:1,loadIndex:async()=>({})}),subscribeSceneViewpointRestore:()=>()=>{},consumeViewpointRegionCamera:()=>true,
   plannerRoadTourActions:shallowRef(null),plannerRoadTourStatus:shallowRef({}),beginShellProgressJob:job=>{const id=`job-${++seq}`;jobs.set(id,job);return id;},
@@ -20,7 +20,7 @@ test('a long loading hint is observational until explicitly selected and remains
   assert.equal(f.toasts.length,0);assert.equal(f.world.retries,0);f.timer.advance(1);
   assert.equal(f.toasts.length,1,'long loading becomes visible');assert.equal(f.jobs.size,1,'progress remains visible');
   assert.equal(f.toasts[0].persistent,true);assert.equal(f.toasts[0].kind,'warning');assert.match(f.toasts[0].message,/taking longer/i);assert.match(f.toasts[0].message,/previous load.*stop/i);
-  assert.equal(f.world.retries,0,'no request is cancelled automatically');f.world.options.onStatus({phase:'Preparing region cache',region:'deadlands',retryableLoading:true,progress:{completed:6,total:10,unit:'asset records'}});assert.equal(f.toasts.length,1);
+  assert.equal(f.world.retries,0,'no request is cancelled automatically');f.world.options.onStatus({phase:'Preparing region cache',region:'deadlands',retryableLoading:true,progress:{completed:5,total:10,unit:'asset records'}});assert.equal(f.toasts.length,1);
   f.toasts[0].onClick();assert.equal(f.world.retries,1,'only user action requests retry');assert.equal(f.toasts[0].onClick(),false,'consumed actions are inert');
   f.timer.advance(60000);assert.equal(f.toasts.length,2,'still-draining work can be flagged again');assert.equal(f.world.retries,1,'repeated hint does not auto-retry');
   f.world.options.onStatus({phase:'Ready',region:'deadlands'});assert.equal(f.jobs.size,0);assert.deepEqual(f.dismissed,['toast-2']);assert.equal(f.timer.count,0);assert.equal(f.toasts[1].onClick(),false,'ready world ignores stale hint');
@@ -84,4 +84,30 @@ test('changing the selected load restarts the clock even when multi-region label
   assert.equal(f.toasts.length,1,'different multi-region selections must not share a timer');f.timer.advance(59000);
   assert.equal(f.toasts.length,2);assert.match(f.toasts[1].message,/World Map/);
  }finally{f.adapter.destroy();}
+});
+
+test('active layers can exceed a minute, identical updates stall and resumed work clears retry', () => {
+    const f = fixture();
+    try {
+        const report = (phase, completed) => f.world.options.onStatus({
+            phase, region: 'deadlands', retryableLoading: true,
+            progress: { completed, total: 22, unit: 'layers' },
+        });
+        report('Loading world 1/267', 3);
+        f.timer.advance(45000);
+        report('Loading world 165/267', 3);
+        f.timer.advance(45000);
+        report('Loading world 165/267', 4);
+        f.timer.advance(45000);
+        report('Loading world 165/267', 4);
+        assert.equal(f.toasts.length, 0);
+        f.timer.advance(15000);
+        assert.equal(f.toasts.length, 1);
+        report('Preparing surface geometry', 5);
+        assert.deepEqual(f.dismissed, ['toast-1']);
+        assert.equal(f.toasts[0].onClick(), false);
+        assert.equal(f.world.retries, 0);
+        f.world.options.onStatus({ phase: 'Ready' });
+        assert.equal(f.timer.count, 0);
+    } finally { f.adapter.destroy(); }
 });
