@@ -42,6 +42,20 @@ The qualified `BirchBushSnow` and `BirchBushSmall` instances use Materiality blu
 
 Run `npm run build:viewer --workspace @nixiejs/foxhole-world` in the Nixie host, which supplies the pinned Pixi 3D beta renderer. Set `FOXWATCH_WORLD_OUTPUT` to a published world directory and run `serve-viewer.mjs`. Open `/ab-built/viewer.html`. It uses the same compact loader as Nixie, with region selection, camera controls, projection and load/FPS diagnostics. `build:authoring` retains the detailed research/generation viewer separately. Neither renderer is required to publish compact prepared assets.
 
+### Paired model LOD benchmark
+
+Run from the repository root with a local compact world publication, its matching catalog and Chrome installed. Set `FOXWATCH_CHROMIUM` to select another Chromium executable.
+
+```sh
+npm run bench:lod --workspace @nixiejs/foxhole-world -- --region=deadlands --pairs=3
+```
+
+The command builds the viewer and serves local assets read-only on loopback. The default is Deadlands with WebGPU. Use `--backend=webgl` for the other backend, `--assets=/absolute/path/to/assets` to select a different publication containing `world/index.json` and the catalog, or `--link-mbps=100` to simulate a 100 Mbps download link with 15 ms latency.
+
+Each pair compares full-detail models and native distance LOD at the same 1280 × 720 overview. The separate foliage-only fallback is disabled in both modes. Pair order alternates. Each run uses a fresh browser context with the HTTP cache disabled. OS and GPU caches can still be warm. After a 1.8 s settling period the runner samples frame intervals for 4.5 s. It rejects renderer errors, failed or incomplete layers, missing native LOD geometry, catalog download size mismatches and differences in placement counts or catalog composition.
+
+Find first-pair screenshots and `results.json` under the printed `.tmp/lod/run-*` directory in this package. The summary takes the median of within-pair differences (native minus full). Positive FPS and negative p95 frame times indicate smoother rendering. First submission measures from the start of the region load to CPU submission of the prepared frame. Asset bytes sum response content lengths, including compressed payloads and excluding headers. Compare load cost alongside frame times.
+
 ## Verification And Remaining Work
 
 All 53 regions were published through FoxWatch from the existing verified prepared dataset. The reachable delivery union is 2,696,575,190 bytes (2.511 GiB), with 11,576 immutable resources. Deadlands is 650,305,285 bytes (620.18 MiB) before shared cache reuse. The transport fix renames Brotli payloads with legacy logical `.gz` names to `.bin`; bytes remain unchanged.

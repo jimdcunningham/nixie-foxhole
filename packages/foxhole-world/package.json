@@ -16,6 +16,7 @@
   },
   "scripts": {
     "viewer": "node serve-viewer.mjs",
+    "bench:lod": "npm run build:viewer && node tools/benchmark-lod.mjs",
     "build:viewer": "node build-client.mjs",
     "build:authoring": "node build-authoring.mjs",
     "export": "node export-world.mjs",
@@ -31,6 +32,7 @@
   },
   "devDependencies": {
     "esbuild": "0.27.7",
+    "playwright-core": "1.62.1",
     "sharp": "0.35.3",
     "three": "0.180.0"
   },
