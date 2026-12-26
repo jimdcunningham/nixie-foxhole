@@ -1,3 +1,4 @@
+import { connectorGrade } from './connector-grade.ts';
 import type { FoxholeSceneV2AssetMetadata, FoxholeSceneV2SplineFootprint } from './scene-v2-asset-metadata.ts';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
 import { sampleFoxholeSceneV2Connector } from './scene-v2-connector-path.ts';
@@ -92,11 +93,11 @@ export function splineVolumeGeometry(data: Span, asset: FoxholeSceneV2AssetMetad
     const path = sampleFoxholeSceneV2Connector(data, asset);
     if (path.totalLength <= 1e-6) return undefined;
     const { totalLength: length } = path;
-    const startZ = data.startZ ?? 0, endZ = data.endZ ?? 0;
+    const { height } = connectorGrade(data, length, asset.connector?.meshConfigs[0]);
     const frameAt = (distance: number): Frame => {
         const along = Math.min(length, Math.max(0, distance));
         const point = samplePolylineArcLengthPoint(path, along)!;
-        return { ...project({ ...point, z: startZ + (endZ - startZ) * along / length }, distance - along, 0, 0), tangent: point.tangent };
+        return { ...project({ ...point, z: height(along) }, distance - along, 0, 0), tangent: point.tangent };
     };
 
     // Older catalogs store ramp boxes in the same sample space as the meshes.
