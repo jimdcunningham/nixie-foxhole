@@ -1,3 +1,6 @@
+import type { FoxholeSceneV2SplineConnectorData } from '../src/scene-v2-spline-connectors.ts';
+import { railPathSocket, railPathSocketPolicy } from '../src/rail-path-sockets.ts';
+import { sampleFoxholeSceneV2Connector } from '../src/scene-v2-connector-path.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { NIXIE_EXTENSION_RENDER_PLAN_MAX_MESH_VERTICES, NIXIE_EXTENSION_RENDER_PLAN_MAX_MESH_INDICES,
@@ -117,4 +120,41 @@ test('the rail budget leaves an already small ribbon unchanged', () => {
     const constraints = { minLength: 0, maxLength: 100000, minRadius: 0, maxRadius: 0, maxBuffer: 0, curveT: 1 };
     assert.deepEqual(buildSplineRibbonMeshData({ ...options, maxSegments: 1023 }, start, end, constraints),
         buildSplineRibbonMeshData(options, start, end, constraints));
+});
+
+test('every rail gauge and path variant meets level track and keeps switch distances on the grade', () => {
+    const keys = Object.keys(assets).filter(railPathSocketPolicy);
+    assert.ok(keys.length >= 7);
+    for (const key of keys) {
+        const asset = assets[key]!;
+        for (const endZ of [52, -28]) {
+            const template = createFoxholeSceneV2SplineProductData(key, asset.connector!);
+            const data = { ...template as unknown as FoxholeSceneV2SplineConnectorData,
+                startX: 0, startY: 0, endX: 384, endY: 0, startZ: 12, endZ,
+                socketAttachments: { 'RailPath-1250-f': 'branch' } };
+            const path = sampleFoxholeSceneV2Connector(data, asset);
+            const nodes = parseNixieSpatialPlanV1(renderFoxholeSpatialRepeats(data, asset)!).nodes;
+            const span = nodes.find(node => node.id === 'rail-span');
+            assert.ok(span?.kind === 'model-path', key);
+            const { points } = span;
+            assert.deepEqual(points.slice(0, 3), [0, 0, 12]);
+            assert.equal(points[5], 12);
+            assert.deepEqual(points.slice(-3), [384, 0, endZ]);
+            assert.equal(points.at(-4), endZ);
+            const socket = railPathSocket(key, path, 'RailPath-1250-f', data)!;
+            const switches = nodes.find(node => node.id === 'rail-switches');
+            assert.ok(switches?.kind === 'model-path', key);
+            let remaining = switches.instances![0]!.distance;
+            for (let i = 3; i < points.length; i += 3) {
+                const dx = points[i]! - points[i - 3]!, dz = points[i + 2]! - points[i - 1]!;
+                const segment = Math.hypot(dx, dz);
+                if (remaining > segment) { remaining -= segment; continue; }
+                assert.ok(Math.abs(points[i - 3]! + dx * remaining / segment - socket.x) < 1e-5);
+                assert.ok(Math.abs(points[i - 1]! + dz * remaining / segment - socket.z!) < .1);
+                remaining = 0;
+                break;
+            }
+            assert.equal(remaining, 0);
+        }
+    }
 });

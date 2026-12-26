@@ -1,3 +1,4 @@
+import { spatialConnectorPath } from './connector-grade.ts';
 import type { NixieSpatialNodeV1, NixieSpatialPlanV1,
     NixieSpatialEndpointBindingsV1 } from '@nixiejs/extension-sdk/scene-v2';
 import { FOXHOLE_SPATIAL_INVALID_COLOR } from './scene-v2-tint.ts';
@@ -20,15 +21,28 @@ export function renderFoxholeSpatialRepeats(data: FoxholeSceneV2SplineConnectorD
     if (!asset?.model || (!road && !referenceRoad && !profile)) return undefined;
     const path = sampleFoxholeSceneV2Connector(data, asset);
     if (path.totalLength <= 1e-6) return undefined;
-    const points = path.points.flatMap((point, i) => [point.x, point.y,
-        (data.startZ ?? 0) + ((data.endZ ?? 0) - (data.startZ ?? 0)) * path.lengths[i]! / path.totalLength]);
-    // Instance distances are measured along the exact 3D polyline shipped to the host.
+    const { points, stations } = spatialConnectorPath(data, path);
+    // Planar stations drive the simulation. Convert them to distances along
+    // the actual 3D path so sleepers and switches stay at the same XY.
+    const distances = [0];
     let length = 0;
     for (let index = 3; index < points.length; index += 3) {
         length += Math.hypot(points[index]! - points[index - 3]!, points[index + 1]! - points[index - 2]!,
             points[index + 2]! - points[index - 1]!);
+        distances.push(length);
     }
-    const distance3D = (distance: number) => Math.max(0, Math.min(length, distance / path.totalLength * length));
+    const distance3D = (distance: number) => {
+        if (distance <= 0) return 0;
+        if (distance >= path.totalLength) return length;
+        let lo = 0, hi = stations.length - 1;
+        while (lo + 1 < hi) {
+            const mid = (lo + hi) >>> 1;
+            if (stations[mid]! < distance) lo = mid;
+            else hi = mid;
+        }
+        const t = (distance - stations[lo]!) / (stations[hi]! - stations[lo]!);
+        return distances[lo]! + t * (distances[hi]! - distances[lo]!);
+    };
     const common = { kind: 'model-path' as const, resourceId: asset.model.resourceId, unitsPerMetre: 32, points,
         ...(data.endpointBindings && Object.keys(data.endpointBindings).length ? { endpointBindings: data.endpointBindings } : {}) };
     if (referenceRoad) {
@@ -109,7 +123,7 @@ export function renderFoxholeSpatialRepeats(data: FoxholeSceneV2SplineConnectorD
                     offset: [placement.x, placement.y, part.origin[2]] };
             }));
         }
-    } else if (/^(?:small)?railtrackspline(?:biarc|foundation|town)?$/.test(data.foxholeKey)) {
+    } else if (behavior.railTrack) {
         if (isFoxholeRailCurveInvalid(data, asset, path)) {
             rigid('rail-sleepers', 'sleeper', interval(0));
             return { contractVersion: 1, nodes, modelMaterial: { color: FOXHOLE_SPATIAL_INVALID_COLOR, roughness: 0.6, metallic: 0 } };
@@ -121,7 +135,7 @@ export function renderFoxholeSpatialRepeats(data: FoxholeSceneV2SplineConnectorD
         const switchMesh = profile.parts.switch ?? (asset.renderLayers.backswitch && asset.model.resourceId === `foxhole.model.${data.foxholeKey}`
             ? { meshIndex: 0, origin: [0, 0, 0] as [number, number, number] } : undefined);
         if (stations.length && switchMesh) nodes.push({ ...common, id: 'rail-switches', meshIndex: switchMesh.meshIndex,
-            sourceOrigin: switchMesh.origin, instances: stations.map(station => ({ distance: station.fraction * length,
+            sourceOrigin: switchMesh.origin, instances: stations.map(station => ({ distance: distance3D(station.fraction * path.totalLength),
                 ...(station.reverse ? { rotation: Math.PI } : {}) })) });
     } else if (data.foxholeKey === 'barbedwirespline') {
         for (const index of [0,1]) {

@@ -1,3 +1,4 @@
+import { connectorGrade } from './connector-grade.ts';
 import type { NixieComponentEntitySnapshotV1 as Entity, NixieComponentJsonObjectV1, NixieTransformFinalizeRequestV1 as Request,
     NixieTransformFinalizeResultV1 as Result } from '@nixiejs/extension-sdk/scene-v2';
 import assets from '#foxhole-scene-v2-assets';
@@ -182,8 +183,9 @@ export function hasFoxholePlacedSplineFoundationSupport(subject: Entity,
     }
     const path = sampleFoxholeSceneV2Connector(spline, asset);
     if (!(path.totalLength > 0)) return false;
+    const { height } = connectorGrade(spline, path.totalLength);
     const samples = path.points.map(({ x, y }, index) => projection.toWorld(subject, [x, y,
-        spline.startZ + (spline.endZ - spline.startZ) * path.lengths[index]! / path.totalLength]));
+        height(path.lengths[index]!)]));
     const supported = samples.map(onDeck);
     if (supported.every(Boolean)) return true;
     if (decks.length < 2 || !supported.some(Boolean)) return false;

@@ -1,3 +1,4 @@
+import { connectorGrade } from './connector-grade.ts';
 import { samplePointAlongSplinePath } from '@nixiejs/extension-sdk/scene-v2';
 import type { NixieComponentEntitySnapshotV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { FoxholeSceneV2BuildSocketMetadata } from './scene-v2-asset-metadata.ts';
@@ -44,7 +45,8 @@ export function railPathSocket(key: string, path: ConnectorSplinePathSample, nam
     if (!policy || !location || path.totalLength <= 0) return undefined;
     const point = samplePointAlongSplinePath(path.points, path.lengths, location.fraction * path.totalLength);
     if (!point) return undefined;
-    return { name, x: point.x, y: point.y, z: startZ + (endZ - startZ) * location.fraction,
+    const { height } = connectorGrade({ foxholeKey: key, startZ, endZ }, path.totalLength);
+    return { name, x: point.x, y: point.y, z: height(location.fraction * path.totalLength),
         rotation: point.tangent + (location.reverse ? Math.PI : 0),
         socketTags: [{ mask: policy.mask, category: policy.category, tag: 'None' }] };
 }

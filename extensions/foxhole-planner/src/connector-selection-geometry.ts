@@ -1,3 +1,4 @@
+import { connectorGrade } from './connector-grade.ts';
 import type { NixieSelectionGeometryV1, NixieExtensionRenderNodeV1 } from '@nixiejs/extension-sdk/scene-v2';
 import { isTrenchConnector } from './trench-connector.ts';
 import { resolveConnectorBehavior, resolveConnectorVisualPathStyle } from './connector-behavior.ts';
@@ -20,6 +21,7 @@ export function foxholeRailSelectionOutline(data: FoxholeSceneV2SplineConnectorD
     const radius = Math.max(4, (asset?.renderLayers.underlay?.height ?? asset?.renderLayers.span?.height ?? 19) / 2);
     // A rail placed on a foundation must pick at the railhead, above the surface supporting it.
     const railhead = railRunningSurfaceHeight(data.foxholeKey.toLowerCase().startsWith('small') ? 'small' : 'standard');
+    const { height } = connectorGrade({ foxholeKey: data.foxholeKey, startZ, endZ }, path.totalLength);
     const left = [], right = [];
     const count = Math.min(128, path.points.length);
     for (let i = 0; i < count; i++) {
@@ -29,7 +31,7 @@ export function foxholeRailSelectionOutline(data: FoxholeSceneV2SplineConnectorD
         const after = path.points[Math.min(path.points.length - 1, index + 1)]!;
         const tangent = Math.atan2(after.y - before.y, after.x - before.x);
         const dx = -Math.sin(tangent) * radius, dy = Math.cos(tangent) * radius;
-        const z = railhead + startZ + (endZ - startZ) * path.lengths[index]! / path.totalLength;
+        const z = railhead + height(path.lengths[index]!);
         left.push({ x: point.x + dx, y: point.y + dy, z });
         right.push({ x: point.x - dx, y: point.y - dy, z });
     }

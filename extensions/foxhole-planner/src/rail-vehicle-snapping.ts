@@ -1,3 +1,4 @@
+import { connectorGrade } from './connector-grade.ts';
 import { nearestPointOnSegment, NIXIE_COMPONENT_MAX_DATA_BYTES, NIXIE_SIMULATION_PATH_MAX_FRAMES, NIXIE_SIMULATION_PATH_PROPERTY,
     NIXIE_SIMULATION_COLLIDER_PROPERTY,
     NIXIE_SIMULATION_ROUTING_PROPERTY, NIXIE_SIMULATION_ROUTING_SCHEMA_V1, NIXIE_TRANSFORM_FINALIZER_MAX_BYTES,
@@ -101,8 +102,9 @@ function sampleRailCenterline(spline: FoxholeSceneV2SplineConnectorData & { star
     if (!(path.totalLength > 0)) return [];
     const gauge = trackGauge(spline.foxholeKey.toLowerCase());
     const railHeight = gauge ? railRunningSurfaceHeight(gauge, asset?.model) : 0;
+    const { height } = connectorGrade(spline, path.totalLength);
     return path.points.map(({ x, y }, index) => ({ x, y,
-        z: railHeight + spline.startZ + (spline.endZ - spline.startZ) * path.lengths[index]! / path.totalLength }));
+        z: railHeight + height(path.lengths[index]!) }));
 }
 
 export const foxholeRailTrackFinalizers = Object.fromEntries(
