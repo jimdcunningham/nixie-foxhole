@@ -1,3 +1,4 @@
+import { splineJunctionAnchors } from '../src/scene-v2-attachment-sockets.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseNixieExtensionRenderPlanV1, SPLINE_PATH_INVALID_TINT } from '@nixiejs/extension-sdk/scene-v2';
@@ -1817,15 +1818,73 @@ test('pipe branches use both live host anchors for side snaps, bindings and subs
         const branch = draft.components.find(c => c.componentId === 'spline-connector')!.data;
         Object.assign(branch, { startAttachmentNodeId: 'parent', startAttachmentSocketName: name,
             endX: 0, endY: sign * 180, endRotation: -sign * Math.PI / 2 });
+        const byId = new Map(context.entities.map(entity => [entity.entityId, entity]));
+        const anchors = splineJunctionAnchors(draft, byId);
+        assert.deepEqual(anchors, ['high', 'low']);
+        const inputs = [draft, parent, ...anchors.map(id => byId.get(id)!)];
         for (const endZ of [72, 96]) {
             Object.assign(high.components[1]!.data, { endZ, endX: endZ - 72 });
             const marker = renderFoxholeSceneV2Entity(parent, context).spatial?.markers?.find(m => m.point[1] * sign > 0);
             assert.ok(marker);
-            const node = renderFoxholeSceneV2Entity(draft, context).spatial?.nodes[0];
+            const node = renderFoxholeSceneV2Entity(draft, { ...context, entities: inputs }).spatial?.nodes[0];
             assert.ok(node?.kind === 'model-path');
             assert.deepEqual(node.endpointBindings?.start?.point, marker.point);
             assert.equal(node.points[2]! + 48, endZ / 2);
         }
         Object.assign(high.components[1]!.data, { endZ: 72, endX: 0 });
+    }
+});
+
+test('both rail gauges snap either branch end to the live grade between elevated anchors', () => {
+    for (const key of ['railtracksplinebiarc', 'smallrailtracksplinebiarc']) {
+        for (const role of ['start', 'end'] as const) {
+            const track = (id: string, startX: number, endX: number) => {
+                const entity = pipe(id, startX);
+                Object.assign(entity.components[1]!.data, { foxholeKey: key, endX, endRotation: 0 });
+                return entity;
+            };
+            const high = track('high', -300, 0), low = track('low', 500, 800);
+            Object.assign(high.components[1]!.data, { endZ: 72 });
+            Object.assign(low.components[1]!.data, { startZ: 32 });
+            const host = withFoxholeSceneV2TransformProposal(track('host', 0, 500), {}, 121);
+            Object.assign(host.components.find(c => c.componentId === 'spline-connector')!.data, {
+                startAttachmentNodeId: 'high', startAttachmentSocketName: 'FrontSocket',
+                endAttachmentNodeId: 'low', endAttachmentSocketName: 'BackSocket' });
+            const branch = track('branch', 250, 750);
+            const transform = { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 };
+            Object.assign(branch.components[1]!.data, role === 'start' ? { startY: 5, endY: 180 }
+                : { startX: 750, startY: 180, startRotation: Math.PI, endX: 250, endY: 5, endRotation: Math.PI });
+            const context = { contractVersion: 1 as const, entities: [high, low, host, branch],
+                settings: { 'nixie.scene.snapFeedback': true } };
+            for (const phase of ['preview', 'commit'] as const) {
+                const result = finalizeFoxholeSceneV2Transform({ contractVersion: 1, entityId: branch.entityId,
+                    transform, context,
+                    geometryGesture: { phase, handleId: role, snappingEnabled: true,
+                        worldPoint: { x: 250, y: 5, z: 52 }, hoveredEntityIds: [host.entityId] } });
+                const endpoint = result.transaction?.operations.find(op => op.entityId === branch.entityId);
+                const reciprocal = result.transaction?.operations.find(op => op.entityId === host.entityId);
+                assert.ok(endpoint?.op === 'patch' && reciprocal?.op === 'add', key + ' ' + role);
+                assert.equal(endpoint.set?.[role + 'AttachmentSocketName'], 'RailPath-5000-f');
+                assert.equal(result.snap?.points[0]?.z, 52);
+                if (phase === 'preview') continue;
+                Object.assign(branch.components[1]!.data, endpoint.set);
+                branch.components = withFoxholeSceneV2TransformProposal(branch, { ...transform, ...result.transform }, result.transform.elevation).components;
+                host.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'socket-attachments', version: 1,
+                    definitionAvailable: true, data: reciprocal.data });
+            }
+            const byId = new Map(context.entities.map(entity => [entity.entityId, entity]));
+            const anchors = splineJunctionAnchors(branch, byId);
+            assert.deepEqual(anchors, ['high', 'low']);
+            const inputs = [branch, host, ...anchors.map(id => byId.get(id)!)];
+            for (const endZ of [72, 96]) {
+                Object.assign(high.components[1]!.data, { endZ });
+                const span = renderFoxholeSceneV2Entity(branch, { ...context, entities: inputs }).spatial?.nodes.find(node => node.id === 'rail-span');
+                assert.ok(span?.kind === 'model-path');
+                const z = (endZ + 32) / 2;
+                assert.deepEqual(span.endpointBindings?.[role], { entityId: host.entityId, point: [250, 0, z - 121] });
+                const elevation = Number(branch.components.find(c => c.componentId === 'spatial-transform')?.data.elevation ?? 0);
+                assert.equal((role === 'start' ? span.points[2] : span.points.at(-1))! + elevation, z);
+            }
+        }
     }
 });

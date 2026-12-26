@@ -12,6 +12,36 @@ export function isPipeSideSocket(key: string, name: string) {
     return key === 'facilitypipe' && /^(?:left|right)socket$/i.test(normalizeFoxholeBuildSocketName(name));
 }
 
+/** A branch references its host directly. It also needs the anchors shaping that host.
+ * Follow only intermediate sockets, never every reciprocal link in the network. */
+export function splineJunctionAnchors(subject: NixieComponentEntitySnapshotV1,
+    entities: ReadonlyMap<string, NixieComponentEntitySnapshotV1>): string[] {
+    const spline = (entity?: NixieComponentEntitySnapshotV1) => entity?.components.find(component =>
+        component.ownerId === 'nixie.foxhole-planner' && component.componentId === 'spline-connector'
+        && component.definitionAvailable)?.data;
+    const initial = spline(subject);
+    if (!initial) return [];
+    const pending = [initial];
+    const seen = new Set([subject.entityId]);
+    const anchors = new Set<string>();
+    for (const data of pending) {
+        for (const role of ['start', 'end']) {
+            const id = data[role + 'AttachmentNodeId'];
+            if (typeof id !== 'string' || seen.has(id)) continue;
+            const host = spline(entities.get(id));
+            const name = String(data[role + 'AttachmentSocketName'] ?? '');
+            if (!host || !(readRailPathSocket(name) || isPipeSideSocket(String(host.foxholeKey), name))) continue;
+            seen.add(id);
+            pending.push(host);
+            for (const anchor of [host.startAttachmentNodeId, host.endAttachmentNodeId]) {
+                if (typeof anchor === 'string' && anchor !== subject.entityId && entities.has(anchor)) anchors.add(anchor);
+            }
+            if (anchors.size >= 32) return [...anchors].slice(0, 32);
+        }
+    }
+    return [...anchors];
+}
+
 /** Attached connectors target the same deformed sockets as their visible endpoint/side markers. */
 export function resolveFoxholeEntityAttachmentSockets(entity: NixieComponentEntitySnapshotV1,
     asset: FoxholeSceneV2AssetMetadata | null | undefined,
