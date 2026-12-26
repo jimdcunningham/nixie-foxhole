@@ -270,3 +270,27 @@ test('short overhead pipe previews remain valid plans when the two fittings over
     const path = plan.spatial?.nodes[0];
     assert.equal(path?.kind === 'tube' && path.color, 0x641b27);
 });
+
+test('rising and falling pipes keep both flange frames level and reach the exact socket heights', () => {
+    for (const key of ['facilitypipe', 'facilitypipeoverhead']) {
+        const entity = product(key);
+        const data = entity.components.find(c => c.componentId === 'spline-connector')!.data as unknown as FoxholeSceneV2SplineConnectorData;
+        for (const rise of [-72, 72]) {
+            const plan = renderFoxholeSpatialConnector(entity, { ...data, startX: 0, startY: 0, endX: 192, endY: 0,
+                startRotation: 0, endRotation: Math.PI, startZ: 10, endZ: 10 + rise }, assets[key])!;
+            const node = parseNixieSpatialPlanV1(plan).nodes[0]!;
+            assert.ok(node.kind === 'model-path', key);
+            const { points } = node;
+            assert.deepEqual(points.slice(0, 3), [0, 0, 10]);
+            assert.deepEqual(points.slice(-3), [192, 0, 10 + rise]);
+            assert.equal(points[5], 10);
+            assert.equal(points.at(-4), 10 + rise);
+            for (let i = 3; i < points.length; i += 3) {
+                assert.ok(points[i]! > points[i - 3]!);
+                assert.ok((points[i + 2]! - points[i - 1]!) * rise >= 0);
+                if (points[i]! <= (node.startInset ?? 0)) assert.equal(points[i + 2], 10);
+                if (points[i]! >= 192 - (node.endInset ?? 0)) assert.equal(points[i + 2], 10 + rise);
+            }
+        }
+    }
+});

@@ -4,7 +4,7 @@ import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import { isTrenchConnector } from './trench-connector.ts';
 import { trenchEndRotationTarget, withTrenchStructureLinks } from './trench-end-rotation.ts';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
-import { resolveFoxholeEntityAttachmentSockets } from './scene-v2-attachment-sockets.ts';
+import { isPipeSideSocket, resolveFoxholeEntityAttachmentSockets } from './scene-v2-attachment-sockets.ts';
 import { createFoxholeSpatialProjection } from './scene-v2-spatial-transforms.ts';
 import { railPathSocketPolicy, readRailPathSocket } from './rail-path-sockets.ts';
 import type { readFixedRailEndpoint } from './fixed-region-rails.ts';
@@ -43,10 +43,11 @@ export function resolveSpatialAttachments(entity: Entity, spline: FoxholeSceneV2
         const assetId = String(data(subject, 'asset', 'nixie.foxhole-planner')?.assetId ?? subjectSpline?.foxholeKey ?? '');
         const requested = String(spline[`${prefix}AttachmentSocketName`] ?? '');
         const pathSocket = readRailPathSocket(requested);
-        if (pathSocket && resolving.has(subject.entityId)) continue;
-        const resolvedRail = pathSocket && subjectSpline ? resolveSpatialAttachments(subject,
+        const alongPath = pathSocket || isPipeSideSocket(assetId, requested);
+        if (alongPath && resolving.has(subject.entityId)) continue;
+        const resolvedHost = alongPath && subjectSpline ? resolveSpatialAttachments(subject,
             subjectSpline as unknown as FoxholeSceneV2SplineConnectorData, context, metadata, projection, lookupRail, resolving) : undefined;
-        const socket = resolveFoxholeEntityAttachmentSockets(subject, metadata[assetId], resolvedRail)
+        const socket = resolveFoxholeEntityAttachmentSockets(subject, metadata[assetId], resolvedHost)
             .find(socket => socketName(socket.name) === socketName(requested));
         if (!socket) continue;
         const point = projection.toLocal(entity, projection.toWorld(subject, [socket.x, socket.y, socket.z ?? 0]));

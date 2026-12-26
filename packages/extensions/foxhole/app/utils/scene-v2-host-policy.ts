@@ -1,5 +1,6 @@
 import { foxholeLegacyEditingCapabilities } from './legacy-scene-editing.ts';
 import { foxholeRailPresentation } from './spatial-foxhole-rail-bed.ts';
+import { splineJunctionAnchors } from '../../../../../extensions/foxhole-planner/src/scene-v2-attachment-sockets.ts';
 import { readFoxholeModelLightHints } from '../../../../../extensions/foxhole-planner/src/model-light-hints.ts';
 import { foxholePlanarBrightness } from '../../../../../extensions/foxhole-planner/src/scene-v2-brightness.ts';
 import { type FoxholePlacementPreview, bunkerSplineDependencyKey, createFoxholePlacementSnapshotCache, collectFoxholeRoadCrossings, foxholeCrossingSubject, foxholeRoadCrossingAttachments, collectFoxholeInvalidPlacements, FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID, FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
@@ -36,6 +37,7 @@ export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
         },
     },
     rendererNeighbors: {
+        required: splineJunctionAnchors,
         settingIds: [FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID, FOXHOLE_PLACEMENT_WARNING_SETTING_ID],
         prepare: entities => prepareFoxholeFoundationSupportNeighbors(entities, readFoxholePreviewAssetsVersion(), preparePlacementSnapshot),
         dependencyKey: (subject, neighbor) => bunkerSplineDependencyKey(subject, neighbor, readFoxholePreviewAssetsVersion()),

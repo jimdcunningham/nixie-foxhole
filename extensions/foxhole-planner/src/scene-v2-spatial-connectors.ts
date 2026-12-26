@@ -1,3 +1,4 @@
+import { pipeInsets, spatialConnectorPath } from './connector-grade.ts';
 import { isTrenchConnectorBuildSite } from './trench-connector.ts';
 import { renderSpatialTrench, renderSpatialTrenchDigSite } from './scene-v2-spatial-trench.ts';
 import { createFoxholeSpatialProjection } from './scene-v2-spatial-transforms.ts';
@@ -68,21 +69,16 @@ export function renderFoxholeSpatialConnector(entity: NixieComponentEntitySnapsh
     if (!asset?.model) return undefined;
     const path = sampleFoxholeSceneV2Connector(data, asset);
     if (path.totalLength < 1e-8) return undefined;
-    const count = Math.min(path.points.length, 512);
-    const points = Array.from({ length: count }, (_, index) => {
-        const i = Math.round(index * (path.points.length - 1) / (count - 1));
-        const point = path.points[i]!;
-        return [point.x, point.y, (data.startZ ?? 0) + ((data.endZ ?? 0) - (data.startZ ?? 0)) * path.lengths[i]! / path.totalLength];
-    }).flat();
+    const config = asset.connector?.meshConfigs[0];
+    const { points } = spatialConnectorPath(data, path, config);
     const selections = entity.components.find(component => component.ownerId === 'nixie.foxhole-planner' && component.componentId === 'modification'
         && component.definitionAvailable)?.data.selections;
     const insulated = Array.isArray(selections) && selections.some(row => row && typeof row === 'object' && !Array.isArray(row) && row.variantId === 'insulation');
     if (data.foxholeKey === 'facilitypipeoverhead') {
         const profile = insulated ? asset.model.insulatedPathProfile : asset.model.pathProfile;
         if (!profile?.parts.span || !profile.parts.start || !profile.parts.end || !profile.endOrigin) return undefined;
-        const config = asset.connector?.meshConfigs[0];
-        const startInset = config?.startOffset ?? 70.4, endInset = config?.endOffset ?? 70.4;
-        if (Math.hypot(path.totalLength, (data.endZ ?? 0) - (data.startZ ?? 0)) <= startInset + endInset) {
+        const { startInset, endInset } = pipeInsets(config);
+        if (path.totalLength <= startInset + endInset) {
             return renderSpatialInvalidSpan(data);
         }
         return { contractVersion: 1, nodes: [{ id: 'overhead-pipeline', kind: 'model-path', points,

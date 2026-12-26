@@ -1062,12 +1062,16 @@ function renderFoxholeSceneV2EntityPlan(
     const hiddenModelNodes = !structural && renderedLayers.has('building-texture') ? [] : Object.entries((assetMetadata as FoxholeModelLayerMetadata).modelLayerNodes ?? {})
         .flatMap(([layerId, names]) => renderedLayers.has(`structure-layer-${layerId}`) ? [] : names);
     hiddenModelNodes.push(...occupiedTrenchDirtNodes(assetMetadata.codeName, occupiedTags));
+    let firingPortMounts = 0;
     if (structural?.modifications) {
         const active = !appearance.destroyed && !appearance.packaged ? selectedFoxholeSceneV2Modifications(entity,assetMetadata)
             .filter(entry=>!entry.variant.isUpgrade && (settings?.['foxhole.structure.hideRoofs']!==true || !isFoxholeRoofModification(entry.variant))) : [];
         for (const part of structural.modifications) {
             const selected=active.some(entry=>entry.slotId===part.slotId&&entry.variantId===part.variantId);
             const blocked=part.replacesLayers.some(id=>!renderedLayers.has('structure-layer-'+id));
+            if (selected && !blocked && part.variantId === 'firingport') {
+                firingPortMounts = structural.modifications.filter(mod => mod.variantId === 'firingport').length;
+            }
             if(!selected||blocked)hiddenModelNodes.push(...part.nodeNames);
             if(selected)for(const id of part.replacesLayers)hiddenModelNodes.push(...structural.layers[id]??[]);
         }
@@ -1097,8 +1101,17 @@ function renderFoxholeSceneV2EntityPlan(
         placementSpatial = { contractVersion: 1, supplementModel: true, nodes: [], ...placementSpatial,
             hiddenModelNodes: [...new Set(hiddenModelNodes)] };
     }
-    if (settings['nixie.scene.modelNodeTransforms'] === true && railPose) {
-        placementSpatial = { contractVersion: 1, supplementModel: true, nodes: [], ...placementSpatial, modelNodeTransforms: railPose };
+    if (settings['nixie.scene.modelNodeTransforms'] === true && (railPose || firingPortMounts)) {
+        // BPFortT1–3Window's GunnerSeatMesh uses ABP_FortGunner in game. FoxWatch bakes
+        // SK_ModularMounts at rest, 0.458/0.450/0.442 m above the respective sills.
+        // Seat the shared mesh just into the sill. Hidden window groups stay hidden.
+        const modelNodeTransforms: NonNullable<ReturnType<typeof poseFoxholeRailBogies>> = railPose ??
+            Array.from({ length: firingPortMounts }, (_, i) => ({
+                nodeName: 'SK_ModularMounts.' + String(i + 1).padStart(3, '0'),
+                translation: [0, -0.46, 0] as [number, number, number],
+                rotation: [0, 0, 0] as [number, number, number],
+            }));
+        placementSpatial = { contractVersion: 1, supplementModel: true, nodes: [], ...placementSpatial, modelNodeTransforms };
     }
     const modelClips = structuralModelClips(assetMetadata, occupiedTags);
     if (modelClips.length) placementSpatial = { contractVersion: 1, supplementModel: true, nodes: placementSpatial?.nodes ?? [],
