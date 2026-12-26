@@ -269,3 +269,21 @@ test('roof hover resolves unqualified and generated bunker socket names across c
     assert.deepEqual(renderFoxholeSceneV2Entity(middle, context).hover!.relatedEntityIds, ['first', 'last']);
     assert.deepEqual(renderFoxholeSceneV2Entity(last, context).hover!.relatedEntityIds, ['middle']);
 });
+
+test('exterior firing ports seat only their modular mount meshes across bunker families', () => {
+    for (const [key, asset] of Object.entries(assets)) {
+        const ports = asset.model?.structuralProfile?.modifications?.filter(part => part.variantId === 'firingport');
+        if (!ports?.length) continue;
+        const subject = entity(key);
+        const render = () => parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(subject, {
+            contractVersion: 1, entities: [subject], settings: { 'nixie.scene.modelNodeTransforms': true },
+        })).spatial?.modelNodeTransforms;
+        assert.equal(render(), undefined, key);
+        subject.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'modification', version: 1,
+            definitionAvailable: true, data: { selections: [{ slotId: ports[0]!.slotId, variantId: 'firingport' }] } });
+        const pose = render();
+        assert.equal(pose?.length, ports.length, key);
+        assert.ok(pose!.every(node => /^SK_ModularMounts\.00[1-4]$/.test(node.nodeName)
+            && node.translation[1] === -0.46), key);
+    }
+});
