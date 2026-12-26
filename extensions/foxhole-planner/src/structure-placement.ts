@@ -7,7 +7,7 @@ import { structuralGroundCutouts } from './scene-v2-ground-cutouts.ts';
 import { resolveSpatialAttachments } from './scene-v2-spatial-sockets.ts';
 import { groundSpanPolygons, hasGroundSpan } from './spline-volume-geometry.ts';
 import { connectorSurfaceRule, RAIL_END_SURFACE_QUERY, railEndSample } from './connector-surfaces.ts';
-import { readFixedRailEndpoint } from './fixed-region-rails.ts';
+import type { readFixedRailEndpoint } from './fixed-region-rails.ts';
 import crossingSurfaces from './trench-crossing-surfaces.json' with { type: 'json' };
 import { trenchFloorPolygon } from './trench-connector-pieces.ts';
 import { sceneV2TrenchLayers, trenchConnectedEnds } from './scene-v2-trench-pieces.ts';
@@ -394,9 +394,12 @@ function footprintCells(bounds: FoxholePlacementBounds): string[] {
     return keys;
 }
 
+type RailLookup = typeof readFixedRailEndpoint;
+
 function preparePlacementScene(
     entities: readonly NixieComponentEntitySnapshotV1[],
     lookup: (assetId: string) => FoxholeSceneV2AssetMetadata | undefined,
+    lookupRail?: RailLookup,
 ) {
     const matrices = resolveFoxholeSceneV2WorldMatrices({ contractVersion: 1, entities: [...entities] });
     const entries = new Map<string, FoxholePlacementSceneEntry>();
@@ -422,7 +425,7 @@ function preparePlacementScene(
             }
         }
         const planar = resolveFoxholeSceneV2SplineAttachments(entity, input, context, catalog, matrices);
-        return { data: resolveSpatialAttachments(entity, planar, context, catalog, projection, readFixedRailEndpoint), frame: projection };
+        return { data: resolveSpatialAttachments(entity, planar, context, catalog, projection, lookupRail), frame: projection };
     }
     function terrainRailEnds(entry: FoxholePlacementSceneEntry, limits?: Record<string, number>) {
         const { data, frame } = resolvedSpan(entry.entity);
@@ -616,9 +619,9 @@ function preparePlacementScene(
 
 /** Project the foundation checks into entity-local overlay coordinates. */
 export function inspectFoxholeStructureFoundationSupport(entity: NixieComponentEntitySnapshotV1,
-    context: NixieEntityRendererContextV1, metadata: Record<string, FoxholeSceneV2AssetMetadata>) {
+    context: NixieEntityRendererContextV1, metadata: Record<string, FoxholeSceneV2AssetMetadata>, lookupRail?: RailLookup) {
     if (!requiresFoundationSupport(entityAsset(entity, id => metadata[id]))) return;
-    const { entries, state } = preparePlacementScene(context.entities, id => metadata[id]);
+    const { entries, state } = preparePlacementScene(context.entities, id => metadata[id], lookupRail);
     const entry = entries.get(entity.entityId);
     if (!entry?.world) return;
     const grid = new Map<string, FoxholeFoundationSupportSample>();
@@ -639,12 +642,12 @@ const prepareCatalogScene = (entities: PlacementSnapshot, assets: PlacementCatal
     preparePlacementScene(entities, id => assets.get(id));
 
 /** Only the host supplies immutable snapshot arrays. Mutable callers use fresh geometry by default. */
-export function createFoxholePlacementSnapshotCache(): typeof prepareCatalogScene {
+export function createFoxholePlacementSnapshotCache(lookupRail?: RailLookup): typeof prepareCatalogScene {
     const snapshots = new WeakMap<PlacementSnapshot, { assets: PlacementCatalog; scene: ReturnType<typeof prepareCatalogScene> }>();
     return (entities, assets) => {
         const cached = snapshots.get(entities);
         if (cached?.assets === assets) return cached.scene;
-        const scene = prepareCatalogScene(entities, assets);
+        const scene = preparePlacementScene(entities, id => assets.get(id), lookupRail);
         snapshots.set(entities, { assets, scene });
         return scene;
     };
@@ -829,9 +832,10 @@ export function resolveFoxholeStructurePlacement(
     entity: NixieComponentEntitySnapshotV1,
     context: NixieEntityRendererContextV1,
     metadata: Record<string, FoxholeSceneV2AssetMetadata>,
+    lookupRail?: RailLookup,
 ): FoxholeStructurePlacementState {
     const lookup = (id: string) => metadata[id];
-    const { entries, state } = preparePlacementScene(context.entities, lookup);
+    const { entries, state } = preparePlacementScene(context.entities, lookup, lookupRail);
     const entry = entries.get(entity.entityId);
     if (entry) return state(entry);
     const requiresFoundation = requiresFoundationSupport(entityAsset(entity, lookup));

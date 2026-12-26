@@ -1,3 +1,4 @@
+import { readFixedRailEndpoint } from './fixed-region-rails.ts';
 import type { NixieExtensionGraphicsCommandV1, NixieExtensionRenderNodeV1 } from '@nixiejs/extension-sdk';
 import type { NixieComponentEntitySnapshotV1, NixieEntityRendererContextV1, NixieSpatialMarkerV1, NixieSpatialNodeV1 } from '@nixiejs/extension-sdk/scene-v2';
 import { foxholeFoundationBuildSurfaces } from './foundation-build-surfaces.ts';
@@ -76,7 +77,7 @@ export function renderFoxholeFoundationSupportOverlay(entity: NixieComponentEnti
         if (start) captionPoint = [start.x, start.y, elevation];
         caption = rail.summary;
     } else if (!spline) {
-        const rigid = inspectFoxholeStructureFoundationSupport(entity, context, metadata);
+        const rigid = inspectFoxholeStructureFoundationSupport(entity, context, metadata, readFixedRailEndpoint);
         if (!rigid) return;
         samples = rigid.samples;
         rigidFootprint = true;

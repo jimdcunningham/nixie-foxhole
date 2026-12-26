@@ -1,3 +1,4 @@
+import { readFixedRailEndpoint } from './fixed-region-rails.ts';
 import { foxholeRailContactPorts, poseFoxholeRailBogies } from './rail-vehicle-snapping.ts';
 import { foxholeRailCouplerHook } from './rail-coupler-hooks.ts';
 import { parseNixieRenderPresentationV1 } from '@nixiejs/extension-sdk';
@@ -1072,7 +1073,7 @@ function renderFoxholeSceneV2EntityPlan(
     }
     const scenePlacementInvalid = settings['nixie.scene.invalidPlacement'];
     const placement = settings[FOXHOLE_PLACEMENT_WARNING_SETTING_ID] === true && typeof scenePlacementInvalid !== 'boolean'
-        ? resolveFoxholeStructurePlacement(entity, context, assetMetadataById)
+        ? resolveFoxholeStructurePlacement(entity, context, assetMetadataById, readFixedRailEndpoint)
         : undefined;
     const invalidPlacement = settings[FOXHOLE_PLACEMENT_WARNING_SETTING_ID] === true
         && (typeof scenePlacementInvalid === 'boolean' ? scenePlacementInvalid
