@@ -1,6 +1,6 @@
 {
   "name": "@nixiejs/foxhole-planner-sdk",
-  "version": "0.11.4",
+  "version": "0.12.0",
   "private": true,
   "type": "module",
   "imports": {
