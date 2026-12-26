@@ -980,7 +980,7 @@ public partial class FoxWatchManifestAssetExtractor
             var isItem = !string.IsNullOrWhiteSpace(itemCategoryId);
             var ranges = ExtractRanges(objects, blueprint, obj);
             NormalizeKnownVehicleComponentFrames(codeNameText, vehicleSeats, spotlights, ranges);
-            var connector = ExtractConnector(blueprint, inheritedProperty);
+            var connector = ExtractConnector(objects, blueprint, inheritedProperty);
             buildSockets = EnsureConnectorEndpointBuildSockets(buildSockets, connector);
             buildSockets = CollapseLogicalBuildSocketDuplicates(buildSockets, connector);
             buildSockets = ApplyEntrenchmentSocketVisibilityTags(buildSockets);
@@ -4451,7 +4451,77 @@ public partial class FoxWatchManifestAssetExtractor
             };
         }
 
+        private IEnumerable<(string Name, object Component)> SurfaceComponents(IEnumerable<dynamic> objects,
+            UBlueprintGeneratedClass blueprint, HashSet<string> ancestry, string prefix = "")
+        {
+            var templates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var scope in EnumerateBlueprintComponentScopes(objects, blueprint))
+            foreach (object component in scope.Objects)
+            {
+                if (!IsObjectOwnedByBlueprintScope(component, scope.BlueprintName, scope.DefaultObjectName)) continue;
+                var name = NormalizeTemplateComponentName(GetObjectName(component));
+                if (string.IsNullOrEmpty(name)) continue;
+                var type = GetObjectTypeName(component);
+                if (!type.Contains("TemplateComponent", StringComparison.OrdinalIgnoreCase))
+                {
+                    yield return (prefix + name, component);
+                    continue;
+                }
+                // Placement splines and sockets can live in composed template actors.
+                var path = GetReferencedPackagePath(component, "TemplateActor");
+                if (string.IsNullOrEmpty(path) || path is "0" or "0.uasset" || !templates.Add(name) || !ancestry.Add(path)) continue;
+                var exports = LoadPackageExports(path);
+                var child = FindBlueprintGeneratedClass(exports);
+                if (child != null)
+                    foreach (var item in SurfaceComponents(exports, child, ancestry, prefix + name + ":")) yield return item;
+                ancestry.Remove(path);
+            }
+        }
+
+        private Dictionary<string, object>? ExtractSurfaceChecks(IEnumerable<dynamic> objects,
+            UBlueprintGeneratedClass blueprint, Func<string, object?> inheritedProperty, string? placementName)
+        {
+            var checks = new Dictionary<string, object>();
+            foreach (var key in new[] { "bIsBuiltOnFoundation", "bIsBuiltOnLandscape", "bIsPartiallyBuiltOnFoundation",
+                "bUseSplineFootprintsForSurfaceChecks", "bAllowFloating", "bApplyNoBuildPhysicalMaterialsToSurfaceSamples",
+                "bIsTownOnly", "bBuildOnWater", "bSupportsOverRoadFlag", "bIgnoreBuiltRoads" })
+                if (ExtractBoolValue(inheritedProperty(key)) is { } flag) checks[key] = flag;
+            if (ExtractDouble(inheritedProperty("GroundedPipeLength")) is { } length) checks["GroundedPipeLength"] = length;
+            if (inheritedProperty("NoBuildPhysicalMaterials") is { } materials)
+                checks["NoBuildPhysicalMaterials"] = AsEnumerable(materials)
+                    .Select(item => NormalizeComponentReferenceName(GetObjectName(item)))
+                    .Where(name => name.Length > 0).Distinct().ToArray();
+
+            var sockets = new Dictionary<string, Dictionary<string, object>>();
+            // Child scopes precede parents. Preserve explicit zero/false overrides.
+            foreach (var (name, component) in SurfaceComponents(objects, blueprint, new(StringComparer.OrdinalIgnoreCase)))
+            {
+                if (name == placementName)
+                {
+                    foreach (var key in new[] { "SurfaceSampleResolution", "SurfaceSampleRadiusOverride", "SurfaceSampleExtension",
+                        "NumHeightEndSamples", "NumIgnoredFootprints" })
+                        if (ExtractDouble(GetNamedValue(component, key)) is { } number) checks.TryAdd(key, number);
+                    foreach (var key in new[] { "bIgnoreInnerBuildFootprintPlacementChecks", "bSurfaceSamplesIgnoreHoles",
+                        "bCheckBuildFootprintsAgainstIgnoredActors", "bBuildFootprintIgnoresConnectedActors", "bCanDeployBelowSurface" })
+                        if (ExtractBoolValue(GetNamedValue(component, key)) is { } flag) checks.TryAdd(key, flag);
+                    if (NullIfWhiteSpace(NormalizeEnumValue(GetNamedValue(component, "WaterPlacementRequirement"))) is { } water)
+                        checks.TryAdd("WaterPlacementRequirement", water);
+                }
+                if (!sockets.TryGetValue(name, out var socket)) socket = new();
+                foreach (var key in new[] { "MaxHeightAboveLandscape", "MaxDepthBelowLandscape", "MaxSurfaceSamplePadding" })
+                    if (ExtractDouble(GetNamedValue(component, key)) is { } number) socket.TryAdd(key, number);
+                if (ExtractBoolValue(GetNamedValue(component, "bDoLandscapeChecks")) is { } landscape)
+                    socket.TryAdd("bDoLandscapeChecks", landscape);
+                if (NullIfWhiteSpace(NormalizeEnumValue(GetNamedValue(component, "SlopeRotationMode"))) is { } rotation)
+                    socket.TryAdd("SlopeRotationMode", rotation);
+                if (socket.Count > 0) sockets[name] = socket;
+            }
+            if (sockets.Count > 0) checks["sockets"] = sockets;
+            return checks.Count == 0 ? null : checks;
+        }
+
         private FoxWatchManifestConnector? ExtractConnector(
+            IEnumerable<dynamic> objects,
             UBlueprintGeneratedClass blueprint,
             Func<string, object?> inheritedProperty)
         {
@@ -4523,6 +4593,7 @@ public partial class FoxWatchManifestAssetExtractor
                 MaxTargetAngleDeg = componentReference?.SplineMaxTargetAngleDegrees,
                 MaxSlopeAngleDeg = placement?.SplineMaxSlopeAngleDegrees,
                 SurfaceLimitsCm = surfaceLimits.Count > 0 ? surfaceLimits : null,
+                SurfaceChecks = ExtractSurfaceChecks(objects, blueprint, inheritedProperty, placement?.ComponentName),
                 PathStyle = InferConnectorPathStyle(
                     pathMode,
                     minLengthCm,

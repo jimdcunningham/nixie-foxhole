@@ -13,6 +13,7 @@ export class FoxholeRegionSceneController {
     tourRegions(): { id: string; position: { x: number; y: number; }; scene: import('@nixiejs/foxhole-world').BakedRegion; }[];
     mapAssetAt(x: number, y: number): string | null;
     sampleGround(x: number, y: number): number | null;
+    sampleTerrain(x: number, y: number): number | null;
     readonly groundRevision: string | undefined;
     readonly groundMaximum: number | undefined;
     terrainMarqueeSource(): RegionGroundSurfaceSource | null;

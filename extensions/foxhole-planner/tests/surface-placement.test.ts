@@ -3,6 +3,7 @@ import test from 'node:test';
 import { parseNixieExtensionRenderPlanV1, type NixieComponentEntitySnapshotV1 as Entity } from '@nixiejs/extension-sdk/scene-v2';
 import assets from '../src/scene-v2-assets-node.ts';
 import { foxholeFoundationBuildSurfaces } from '../src/foundation-build-surfaces.ts';
+import { connectorSurfaceRule, RAIL_END_SURFACE_QUERY, railTerrainBlocked } from '../src/connector-surfaces.ts';
 import { finalizeFoxholeSurfacePlacement, proposeFoxholeFoundationAlignment } from '../src/surface-placement.ts';
 import { createFoxholeSceneV2SplineProductData } from '../src/scene-v2-connector-products.ts';
 import { resolveFoxholeSpatialSplineAttachments } from '../src/scene-v2-spatial-attachments.ts';
@@ -367,6 +368,68 @@ test('foundation spline warnings require both crane rails and both bridge and ov
     assert.equal(tint(crane, []), FOXHOLE_SPATIAL_INVALID_COLOR);
     assert.equal(tint(crane, [upper]), FOXHOLE_SPATIAL_INVALID_COLOR);
     assert.equal(tint(crane, [upper, lower]), undefined, 'the two rails can sit on separate decks');
+    const seat = (span: Entity, decks: Entity[]) => finalizeFoxholeSurfacePlacement({ contractVersion: 1,
+        entityId: span.entityId, interaction: 'placement', groundElevation: 0,
+        transform: { x: Number(span.components[1]!.data.x), y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+        context: { contractVersion: 1, entities: [span, ...decks] } }).transform.elevation;
+    for (const span of [pipe, bridge, crane]) {
+        const decks = span === crane ? [upper, lower] : [left, right];
+        assert.equal(collectFoxholeInvalidPlacements([span, ...decks], new Map(Object.entries(assets))).has(span.entityId), false);
+        span.components[2]!.data.elevation = 0;
+        assert.equal(seat(span, decks), floorHeight);
+        assert.equal(seat(span, decks.slice(0, 1)), undefined);
+    }
+    for (const [cm, valid] of [[2, true], [2.1, false], [-40, true], [-40.1, false]] as const) {
+        crane.components[2]!.data.elevation = floorHeight + cm * metre / 100;
+        assert.equal(tint(crane, [upper, lower]) === FOXHOLE_SPATIAL_INVALID_COLOR, !valid, String(cm));
+    }
+    crane.components[2]!.data.elevation = floorHeight;
+    upper.components[1]!.data.y = 280;
+    assert.equal(tint(crane, [upper, lower]), FOXHOLE_SPATIAL_INVALID_COLOR, 'the centre fits but one footprint edge overhangs');
+});
+
+test('both gauges and path modes check each rail end on its own deck or known terrain', () => {
+    const catalog = new Map(Object.entries(assets));
+    const keys = Object.keys(assets).filter(key => assets[key]!.connector?.behavior?.railTrack && !assets[key]!.requiresFoundation);
+    assert.ok(keys.length >= 4);
+    for (const key of keys) {
+        const asset = assets[key]!;
+        const rule = connectorSurfaceRule(asset);
+        assert.ok(rule?.kind === 'mixed-rail', key);
+        const max = (key.startsWith('small') ? 60 : 70) * metre / 100;
+        const rail = entity('rail', key, -224);
+        const spline = { ...createFoxholeSceneV2SplineProductData(key, asset.connector!), startX: 0, startY: 0,
+            startZ: 0, endX: 448, endY: 0, endZ: 0 };
+        rail.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1,
+            definitionAvailable: true, data: spline });
+        const deck = entity('deck', 'foundation012x2t1', 224);
+        const context = { contractVersion: 1 as const, entities: [rail, deck], settings: { [FOXHOLE_PLACEMENT_WARNING_SETTING_ID]: true } };
+        const result = finalizeFoxholeSurfacePlacement({ contractVersion: 1, entityId: 'rail', interaction: 'placement',
+            transform: { x: -224, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, context });
+        const patch = result.transaction?.operations[0];
+        assert.ok(patch?.op === 'patch');
+        assert.deepEqual(patch.set, { endZ: floorHeight });
+        const warning = () => renderFoxholeSceneV2Entity(rail, context).spatial?.modelMaterial?.color === FOXHOLE_SPATIAL_INVALID_COLOR;
+        for (const [delta, blocked] of [[max, false], [max + 0.01, true], [-0.4 * metre, false], [-0.41 * metre, true]] as const) {
+            spline.endZ = floorHeight + delta;
+            assert.equal(warning(), blocked, key + ' deck ' + delta);
+        }
+        spline.endZ = floorHeight;
+        const invalid = (height: number | null) => {
+            const seen: number[] = [];
+            const ids = collectFoxholeInvalidPlacements(context.entities, catalog, (samples, kind) =>
+                kind === RAIL_END_SURFACE_QUERY && railTerrainBlocked(samples, x => { seen.push(x); return height; }));
+            assert.deepEqual(seen, [-224], 'only the uncovered end should query terrain');
+            return ids.has('rail');
+        };
+        assert.equal(invalid(null), false);
+        assert.equal(invalid(-max), false);
+        assert.equal(invalid(-max - 0.01), true);
+        assert.equal(invalid(0.41 * metre), true);
+    }
+    for (const key of ['facilitypipeunderground', 'facilitypipe', 'railtracksplinetown', 'facilityroad']) {
+        assert.equal(connectorSurfaceRule(assets[key]), undefined, key);
+    }
 });
 
 test('foundation track shows path samples that agree with rail seating on a single authored deck', () => {

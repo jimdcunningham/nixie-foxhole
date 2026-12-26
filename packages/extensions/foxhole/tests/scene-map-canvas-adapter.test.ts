@@ -6,6 +6,7 @@ import { selectedSpatialRegions, regionIdForKey } from '../app/plugins/foxhole/n
 import { shouldFitFoxholeSpatialRegion } from '../app/plugins/foxhole/nixie/map/camera-fit.ts';
 import { computed, shallowRef, reactive } from 'vue';
 import { stripTypeScriptTypes } from 'node:module';
+import { RAIL_END_SURFACE_QUERY, railEndSample, railTerrainBlocked } from '../../../../extensions/foxhole-planner/src/connector-surfaces.ts';
 
 const source = readFileSync(new URL('../app/plugins/foxhole/nixie/scene-map-canvas-adapter.ts', import.meta.url), 'utf8');
 
@@ -22,6 +23,7 @@ test('the War map adapter uses ECS counts, pointer, camera and lifetime instead 
     const borders = { label: 'foxhole-map-borders' };
     const mask = {}, terrain = { label: 'foxhole-map-regions' }, icons = { label: 'foxhole-map-live-icons' };
     const world = { sync(value: any) { spatialSyncs.push(value); }, active: false,
+        sampleTerrain: (x: number) => x === 1 ? 0 : null, groundRevision: undefined as string | undefined,
         records: new Map<string, { scene: object; }>(), sampleGround: () => null, setGroundCutouts() {}, destroy() {} };
     let settingsReads = 0, boundsReads = 0;
     const settings = reactive({ solidMap: false, regionKeys: ['WestgateHex'], worldLayers: { terrain: true }, worldMapVisible: true,
@@ -45,7 +47,7 @@ test('the War map adapter uses ECS counts, pointer, camera and lifetime instead 
         preserveViewpointRegionCamera: () => {},
         consumeViewpointRegionCamera: () => false,
         resolveFoxholeMapFitCamera: () => ({ position: { x: 5, y: 6 }, scale: 0.01 }),
-        shouldFitFoxholeSpatialRegion,
+        shouldFitFoxholeSpatialRegion, RAIL_END_SURFACE_QUERY, railTerrainBlocked,
         computed, shallowRef, useNixieSettingsStore: () => ({ getValueOr() {} }),
         readFoxholeMapSettings: () => { settingsReads++; return { ...settings }; },
         getFoxholeMapActiveBounds: (settings: { background: boolean; regionKeys: string[] }) => {
@@ -106,7 +108,13 @@ test('the War map adapter uses ECS counts, pointer, camera and lifetime instead 
         assert.equal(adapter.intersectsRoad(road), true, mode + ' detects a road crossing');
         assert.equal(adapter.blocksPlacement(road, 'trenchconnectort1'), false);
         assert.equal(adapter.blocksPlacement(road), true);
+        const sample = railEndSample([1, 2, 32], { MaxHeightAboveSurfaceAtEnds: 70 });
+        assert.equal(adapter.blocksPlacement([sample], RAIL_END_SURFACE_QUERY), true);
+        assert.equal(adapter.blocksPlacement([{ ...sample, x: 2 }], RAIL_END_SURFACE_QUERY), false);
         assert.equal(adapter.placementRevision(), 'example' + scene.placementRevision + ';');
+        world.groundRevision = 'new';
+        assert.match(adapter.placementRevision(), /ground:new/);
+        world.groundRevision = undefined;
         scene.placementRevision++;
     }
     for (mode of ['flat', '2d']) {

@@ -59,14 +59,19 @@ test('connector publication preserves the precise UV coefficient after nested co
 
 test('connector publication keeps slope degrees separate from centimetre clearances, including zero', () => {
     const surfaceLimitsCm = { MaxHeightAboveRoad: 40, MaxHeightAboveSurfaceAtEnds: 60 };
+    const surfaceChecks = { bIsPartiallyBuiltOnFoundation: false, NumHeightEndSamples: 1,
+        NoBuildPhysicalMaterials: [], sockets: { FrontSocket: { bDoLandscapeChecks: false, MaxSurfaceSamplePadding: 0 } } };
+    const footprints = [{ componentName: 'SplineConnector', shape: 'DualBoxes', dimensionsCm: { Width: 160, DualBoxOffset: 400 } }];
     for (const maxSlopeAngleDeg of [0, 10, undefined]) {
-        const connector = JSON.parse(JSON.stringify(context.compactConnector({ maxSlopeAngleDeg, surfaceLimitsCm })));
+        const connector = JSON.parse(JSON.stringify(context.compactConnector({ maxSlopeAngleDeg, surfaceLimitsCm, surfaceChecks, footprints })));
         const fixture = createSyntheticManifest([{ id: 'track', sprite: { width: 1, height: 1 }, connector }]);
         const parsed = foxholeManifestSchema.parse(fixture).assets[0].connector;
         const product = createFoxholeSceneV2AssetMetadata(fixture).assets.track.connector;
         for (const result of [parsed, product]) {
             assert.equal(result.maxSlopeAngleDeg, maxSlopeAngleDeg);
             assert.deepEqual(result.surfaceLimitsCm, surfaceLimitsCm);
+            assert.deepEqual(result.surfaceChecks, surfaceChecks);
+            assert.deepEqual(result.footprints, footprints);
         }
     }
 });

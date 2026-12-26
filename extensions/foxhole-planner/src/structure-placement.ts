@@ -6,6 +6,8 @@ import { normalizeFoxholeBuildSocketName } from './bunker-statistics-sockets.ts'
 import { structuralGroundCutouts } from './scene-v2-ground-cutouts.ts';
 import { resolveSpatialAttachments } from './scene-v2-spatial-sockets.ts';
 import { groundSpanPolygons, hasGroundSpan } from './spline-volume-geometry.ts';
+import { connectorSurfaceRule, RAIL_END_SURFACE_QUERY, railEndSample } from './connector-surfaces.ts';
+import { readFixedRailEndpoint } from './fixed-region-rails.ts';
 import crossingSurfaces from './trench-crossing-surfaces.json' with { type: 'json' };
 import { trenchFloorPolygon } from './trench-connector-pieces.ts';
 import { sceneV2TrenchLayers, trenchConnectedEnds } from './scene-v2-trench-pieces.ts';
@@ -68,20 +70,7 @@ export interface FoxholeFoundationSupportSample {
 type SupportSampleVisitor = (point: FoxholeSceneV2Point, supported: boolean, seam: boolean) => void;
 
 export function isFoxholeFoundationTrack(asset: FoxholeSceneV2AssetMetadata | undefined): boolean {
-    return /^(?:small)?railtracksplinefoundation$/i.test(asset?.codeName ?? '');
-}
-
-// Midpoint of each rail's lateral bounds in the FoxWatch crane-track mesh, converted from metres.
-export const FOXHOLE_CRANE_RAIL_OFFSET = 4.0587158203125 * 32;
-
-export function foxholeSplineFoundationRule(asset: FoxholeSceneV2AssetMetadata | undefined) {
-    switch (asset?.codeName?.toLowerCase()) {
-        case 'cranerailtrackspline': return 'both-rails';
-        case 'facilitycatwalkbridge': return 'both-ends';
-        // BPFacilityPipeOverhead requires foundation and skips inner footprint checks.
-        case 'facilitypipeoverhead': return 'both-ends';
-        default: return isFoxholeFoundationTrack(asset) ? 'rail-path' : undefined;
-    }
+    return connectorSurfaceRule(asset)?.kind === 'rail-path';
 }
 
 function componentData(entity: NixieComponentEntitySnapshotV1, ownerId: string, componentId: string) {
@@ -96,7 +85,9 @@ function entityAsset(
     const assetId = componentData(entity, 'nixie.foxhole-planner', 'asset')?.assetId;
     if (typeof assetId === 'string') return lookup(assetId);
     const key = componentData(entity, 'nixie.foxhole-planner', 'spline-connector')?.foxholeKey;
-    return typeof key === 'string' && (isTrenchConnector(key) || hasGroundSpan(key)) ? lookup(key) : undefined;
+    if (typeof key !== 'string') return;
+    const asset = lookup(key);
+    return isTrenchConnector(key) || hasGroundSpan(key) || connectorSurfaceRule(asset) ? asset : undefined;
 }
 
 function isSpline(entity: NixieComponentEntitySnapshotV1): boolean {
@@ -117,7 +108,7 @@ export function foxholeFoundationSupportPoseRole(entity: NixieComponentEntitySna
     if (!asset || asset.isDestroyed || asset.isBreached) return;
     const appearance = componentData(entity, 'nixie.foxhole-planner', 'appearance');
     if (appearance?.destroyed || appearance?.packaged) return;
-    if (isSpline(entity)) return foxholeSplineFoundationRule(asset) ? 'subject' : undefined;
+    if (isSpline(entity)) return connectorSurfaceRule(asset) ? 'subject' : undefined;
     if (foxholeFoundationBuildSurfaces(asset).length) return appearance?.blueprint ? undefined : 'neighbor';
     return requiresFoundationSupport(asset) ? 'subject' : undefined;
 }
@@ -375,7 +366,8 @@ export function foxholeTerrainSubject(entity: NixieComponentEntitySnapshotV1,
     if (!asset || asset.isVehicle || asset.isItem || asset.isDestroyed || asset.isBreached) return false;
     const appearance = componentData(entity, 'nixie.foxhole-planner', 'appearance');
     if (appearance?.destroyed || appearance?.packaged) return false;
-    if (isSpline(entity)) return isTrenchConnector(asset.codeName) || hasGroundSpan(asset.codeName.toLowerCase());
+    if (isSpline(entity)) return isTrenchConnector(asset.codeName) || hasGroundSpan(asset.codeName.toLowerCase())
+        || connectorSurfaceRule(asset)?.kind === 'mixed-rail';
     return Boolean(harvestRangeFor(asset.requiredResourceFieldCodeName) || harvestRangeFor(asset.codeName)
         || localFootprint(asset).polygons.length || asset.landscapeHoles?.length
         || (asset.bunker && asset.model?.structuralProfile));
@@ -415,12 +407,7 @@ function preparePlacementScene(
     let context: NixieEntityRendererContextV1 | undefined;
     let catalog: Record<string, FoxholeSceneV2AssetMetadata> | undefined;
     const connectedSpans = new Set<string>();
-    function connectorPolygons(entry: FoxholePlacementSceneEntry, paving?: FoxholeSceneV2SplineFootprint) {
-        const { entity, asset } = entry;
-        if (!asset || asset.isDestroyed || asset.isBreached) return undefined;
-        const appearance = componentData(entity, 'nixie.foxhole-planner', 'appearance');
-        if (appearance?.destroyed || appearance?.packaged) return undefined;
-        if (!paving && !isTrenchConnector(asset.codeName) && !hasGroundSpan(asset.codeName.toLowerCase())) return undefined;
+    function resolvedSpan(entity: NixieComponentEntitySnapshotV1) {
         const input = componentData(entity, 'nixie.foxhole-planner', 'spline-connector') as unknown as FoxholeSceneV2SplineConnectorData;
         context ??= { contractVersion: 1, entities: [...entities] };
         projection ??= createFoxholeSpatialProjection(entities);
@@ -435,11 +422,34 @@ function preparePlacementScene(
             }
         }
         const planar = resolveFoxholeSceneV2SplineAttachments(entity, input, context, catalog, matrices);
-        const data = resolveSpatialAttachments(entity, planar, context, catalog, projection);
+        return { data: resolveSpatialAttachments(entity, planar, context, catalog, projection, readFixedRailEndpoint), frame: projection };
+    }
+    function terrainRailEnds(entry: FoxholePlacementSceneEntry, limits?: Record<string, number>) {
+        const { data, frame } = resolvedSpan(entry.entity);
+        const ends: FoxholeSpatialPoint[] = [[data.startX, data.startY, data.startZ], [data.endX, data.endY, data.endZ]];
+        return ends.flatMap(local => {
+            const point = frame.toWorld(entry.entity, local);
+            const [x, y] = point;
+            // The renderer validates deck clearance. Do not measure down through a slab to the map.
+            for (const candidate of nearby({ ...entry, cellKeys: footprintCells({ minX: x, maxX: x, minY: y, maxY: y }) })) {
+                if (!candidate.local?.foundationSurfaces.length || !candidate.asset) continue;
+                if (candidate.foundationHeightAt === undefined)
+                    candidate.foundationHeightAt = foxholeFoundationSurfaceAt(candidate.entity, candidate.asset, frame) ?? null;
+                if (candidate.foundationHeightAt?.(point) !== undefined) return [];
+            }
+            return [railEndSample(point, limits)];
+        });
+    }
+    function connectorPolygons(entry: FoxholePlacementSceneEntry, paving?: FoxholeSceneV2SplineFootprint) {
+        const { entity, asset } = entry;
+        if (!asset || asset.isDestroyed || asset.isBreached) return undefined;
+        const appearance = componentData(entity, 'nixie.foxhole-planner', 'appearance');
+        if (appearance?.destroyed || appearance?.packaged) return undefined;
+        if (!paving && !isTrenchConnector(asset.codeName) && !hasGroundSpan(asset.codeName.toLowerCase())) return undefined;
+        const { data, frame } = resolvedSpan(entity);
         const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
         if (Math.hypot(end.x - start.x, end.y - start.y) < 1e-6) return undefined;
         if (paving || hasGroundSpan(data.foxholeKey)) {
-            const frame = projection;
             const polygons = groundSpanPolygons(data, asset, paving);
             return polygons.length ? polygons.map(polygon => polygon.map(p => {
                 const [x, y] = frame.toWorld(entity, [p.x, p.y, p.z]);
@@ -449,7 +459,6 @@ function preparePlacementScene(
         const { back, front } = trenchConnectedEnds(data);
         if (back && front) connectedSpans.add(entity.entityId);
         const polygon = trenchFloorPolygon(start, end, sceneV2TrenchLayers(asset), back, front);
-        const frame = projection;
         return [polygon.map(p => {
             const [x, y] = frame.toWorld(entity, [p.x, p.y, 0]);
             return { x, y };
@@ -496,7 +505,8 @@ function preparePlacementScene(
     }
 
     function state(entry: FoxholePlacementSceneEntry, firstOverlapOnly = false, onSample?: SupportSampleVisitor): FoxholeStructurePlacementState {
-        const requiresFoundation = requiresFoundationSupport(entry.asset);
+        // The renderer checks resolved spline supports, including separate decks at each leg.
+        const requiresFoundation = requiresFoundationSupport(entry.asset) && !(entry.spline && connectorSurfaceRule(entry.asset));
         if (!entry.asset || entry.asset.isVehicle || entry.asset.isItem || (entry.spline && !entry.polygons)) {
             return { overlapEntityIds: [], requiresFoundation, foundationSupported: !requiresFoundation };
         }
@@ -601,7 +611,7 @@ function preparePlacementScene(
             }
         }
     }
-    return { entries, nearby, state, matrices, connectedSpans, addPavingCrossings };
+    return { entries, nearby, state, matrices, connectedSpans, addPavingCrossings, terrainRailEnds };
 }
 
 /** Project the foundation checks into entity-local overlay coordinates. */
@@ -659,7 +669,7 @@ export function prepareFoxholeFoundationSupportNeighbors(entities: readonly Nixi
         const entry = entries.get(id);
         if (!entry?.world) return [];
         let bounds = entry.bounds;
-        const splineRule = entry.spline && foxholeSplineFoundationRule(entry.asset);
+        const splineRule = entry.spline ? connectorSurfaceRule(entry.asset) : undefined;
         if (splineRule) {
             const data = componentData(entry.entity, 'nixie.foxhole-planner', 'spline-connector') as unknown as FoxholeSceneV2SplineConnectorData;
             const points = sampleFoxholeSceneV2Connector(data, entry.asset).points;
@@ -667,7 +677,7 @@ export function prepareFoxholeFoundationSupportNeighbors(entities: readonly Nixi
             bounds = pointBounds(worldPolygon(entry, points));
         } else if (entry.spline || !requiresFoundationSupport(entry.asset)) return [];
         if (!bounds) return [];
-        const margin = FOXHOLE_FOUNDATION_SEAM_WIDTH + (splineRule === 'both-rails' ? FOXHOLE_CRANE_RAIL_OFFSET : 0);
+        const margin = FOXHOLE_FOUNDATION_SEAM_WIDTH + (splineRule?.kind === 'both-rails' ? splineRule.offset + splineRule.halfWidth : 0);
         const search = { minX: bounds.minX - margin, minY: bounds.minY - margin, maxX: bounds.maxX + margin, maxY: bounds.maxY + margin };
         return [...nearby({ ...entry, cellKeys: footprintCells(search) })]
             .filter(candidate => candidate !== entry && candidate.local?.foundationSurfaces.length && boundsOverlap(search, candidate.bounds))
@@ -776,7 +786,7 @@ export function collectFoxholeInvalidPlacements(entities: readonly NixieComponen
     assets: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>,
     blocksPlacement?: (polygon: readonly FoxholeSceneV2Point[], subjectKind?: string) => boolean,
     mapSites?: () => readonly HarvestSite[], prepare = prepareCatalogScene): ReadonlySet<string> {
-    const { entries, state, connectedSpans, nearby } = prepare(entities, assets);
+    const { entries, state, connectedSpans, nearby, terrainRailEnds } = prepare(entities, assets);
     // Only this full-scene pass can prove a diagonal neighbor is missing.
     // Individual renderer contexts may contain only directly connected pieces.
     const foundation = assets.get('fortempt3');
@@ -798,6 +808,11 @@ export function collectFoxholeInvalidPlacements(entities: readonly NixieComponen
             }
         }
         const placement = state(entry, true);
+        const rule = entry.spline && blocksPlacement ? connectorSurfaceRule(asset) : undefined;
+        if (rule?.kind === 'mixed-rail' && blocksPlacement && foxholeTerrainSubject(entity, assets)) {
+            const ends = terrainRailEnds(entry, rule.limits);
+            if (ends.length && blocksPlacement(ends, RAIL_END_SURFACE_QUERY)) invalid.add(id);
+        }
         // Only a connector attached at both ends qualifies for the road exemption.
         const kind = entry.spline && !connectedSpans.has(id) ? undefined : entry.asset?.codeName;
         if (placement.overlapEntityIds.length || !placement.foundationSupported

@@ -1,4 +1,5 @@
 import { readFoxholePreviewAssetsVersion } from '../../../utils/scene-v2-preview-assets.ts';
+import { RAIL_END_SURFACE_QUERY, railTerrainBlocked } from '../../../../../../../extensions/foxhole-planner/src/connector-surfaces.ts';
 import { subscribeSceneViewpointRestore } from '#nixie/plugins/nixie/scene-viewpoints.ts';
 import { beginShellProgressJob, finishShellProgressJob, updateShellProgressJob } from '#nixie/utils/nixie-shell-progress-queue.ts';
 import { dismissNxToast, showNxToast } from '#nixie/composables/useNxToast.ts';
@@ -431,6 +432,8 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             if (!mapSettings.value.enabled || !mapSettings.value.worldMapVisible) return '';
             let revision = plugin.harvestRevision ? 'fields:' + plugin.harvestRevision + ';' : '';
             if (!placementMapVisible()) return revision;
+            const ground = world.groundRevision;
+            if (ground !== undefined) revision += 'ground:' + ground + ';';
             for (const [id, record] of world.records) {
                 if (record.scene?.placementReady) revision += id + (record.scene.placementRevision || '') + ';';
             }
@@ -445,6 +448,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
         },
         blocksPlacement(polygon, subjectKind?: string) {
             if (!placementMapVisible()) return false;
+            if (subjectKind === RAIL_END_SURFACE_QUERY) return railTerrainBlocked(polygon, (x, y) => world.sampleTerrain(x, y));
             for (const record of world.records.values()) {
                 if (record.scene?.blocksPlacement?.(polygon, readFoxholePreviewAssetsVersion(), subjectKind)) return true;
             }

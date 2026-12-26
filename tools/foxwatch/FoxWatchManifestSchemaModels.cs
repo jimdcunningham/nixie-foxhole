@@ -465,6 +465,9 @@ public sealed class FoxWatchManifestConnector
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, double>? SurfaceLimitsCm { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, object>? SurfaceChecks { get; set; }
+
     public string? PathStyle { get; set; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

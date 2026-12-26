@@ -1,0 +1,118 @@
+{
+  "cranerailtrackspline": {
+    "surfaceChecks": {
+      "bIsBuiltOnFoundation": true,
+      "bIsBuiltOnLandscape": false,
+      "bUseSplineFootprintsForSurfaceChecks": true
+    },
+    "surfaceLimitsCm": {
+      "MaxFootprintDepthBelowSurface": 40,
+      "MaxFootprintHeightAboveSurface": 2
+    },
+    "footprints": [
+      {
+        "componentName": "SplineConnector",
+        "shape": "DualBoxes",
+        "dimensionsCm": {
+          "Width": 160,
+          "Length": 400,
+          "Height": 500,
+          "DualBoxOffset": 400
+        }
+      }
+    ]
+  },
+  "facilitycatwalkbridge": {
+    "surfaceChecks": {
+      "bIsBuiltOnFoundation": true,
+      "bIsBuiltOnLandscape": false,
+      "bAllowFloating": true
+    }
+  },
+  "facilitypipeoverhead": {
+    "surfaceChecks": {
+      "bIsBuiltOnFoundation": true,
+      "bIsBuiltOnLandscape": false,
+      "bAllowFloating": true,
+      "bIgnoreInnerBuildFootprintPlacementChecks": true
+    },
+    "surfaceLimitsCm": {
+      "MaxFootprintDepthBelowSurface": 125
+    }
+  },
+  "railtrackspline": {
+    "surfaceChecks": {
+      "bIsBuiltOnFoundation": true,
+      "bIsPartiallyBuiltOnFoundation": true,
+      "NumHeightEndSamples": 1
+    },
+    "surfaceLimitsCm": {
+      "MaxFootprintDepthBelowSurface": 40,
+      "MaxHeightAboveSurfaceAtEnds": 70,
+      "MaxHeightAboveRoad": 40,
+      "MaxHeightForPathConnection": 50
+    }
+  },
+  "railtracksplinebiarc": {
+    "surfaceChecks": {
+      "bIsBuiltOnFoundation": true,
+      "bIsPartiallyBuiltOnFoundation": true,
+      "NumHeightEndSamples": 1
+    },
+    "surfaceLimitsCm": {
+      "MaxFootprintDepthBelowSurface": 40,
+      "MaxHeightAboveSurfaceAtEnds": 70,
+      "MaxHeightAboveRoad": 40,
+      "MaxHeightForPathConnection": 50
+    }
+  },
+  "railtracksplinefoundation": {
+    "surfaceChecks": {
+      "bIsBuiltOnFoundation": true,
+      "bIsBuiltOnLandscape": false
+    },
+    "surfaceLimitsCm": {
+      "MaxFootprintDepthBelowSurface": 40
+    }
+  },
+  "smallrailtrackspline": {
+    "surfaceChecks": {
+      "bIsBuiltOnFoundation": true,
+      "bIsPartiallyBuiltOnFoundation": true,
+      "NumHeightEndSamples": 1
+    },
+    "surfaceLimitsCm": {
+      "MaxFootprintDepthBelowSurface": 40,
+      "MaxHeightAboveSurfaceAtEnds": 60,
+      "MaxHeightAboveRoad": 40,
+      "MaxHeightForPathConnection": 50
+    }
+  },
+  "smallrailtracksplinebiarc": {
+    "surfaceChecks": {
+      "bIsBuiltOnFoundation": true,
+      "bIsPartiallyBuiltOnFoundation": true,
+      "NumHeightEndSamples": 1
+    },
+    "surfaceLimitsCm": {
+      "MaxFootprintDepthBelowSurface": 40,
+      "MaxHeightAboveSurfaceAtEnds": 60,
+      "MaxHeightAboveRoad": 40,
+      "MaxHeightForPathConnection": 50
+    }
+  },
+  "smallrailtracksplinefoundation": {
+    "surfaceChecks": {
+      "bIsBuiltOnFoundation": true,
+      "bIsBuiltOnLandscape": false,
+      "bIsPartiallyBuiltOnFoundation": false,
+      "NumHeightEndSamples": 1
+    },
+    "surfaceLimitsCm": {
+      "MaxFootprintDepthBelowSurface": 40,
+      "MaxHeightAboveSurfaceAtEnds": 60,
+      "MaxHeightAboveRoad": 40,
+      "MaxHeightForPathConnection": 50
+    }
+  }
+}

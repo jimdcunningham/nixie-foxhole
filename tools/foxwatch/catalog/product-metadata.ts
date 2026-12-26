@@ -129,6 +129,40 @@ export function normalizeFoxholeSplineFootprints(value: unknown): FoxholeSceneV2
     });
 }
 
+// Native field names are retained through publication. Distances use Unreal centimetres.
+export interface FoxholeConnectorSurfaceChecks {
+    bIsBuiltOnFoundation?: boolean;
+    bIsBuiltOnLandscape?: boolean;
+    bIsPartiallyBuiltOnFoundation?: boolean;
+    bUseSplineFootprintsForSurfaceChecks?: boolean;
+    bAllowFloating?: boolean;
+    bIgnoreInnerBuildFootprintPlacementChecks?: boolean;
+    bSurfaceSamplesIgnoreHoles?: boolean;
+    bApplyNoBuildPhysicalMaterialsToSurfaceSamples?: boolean;
+    bCheckBuildFootprintsAgainstIgnoredActors?: boolean;
+    bBuildFootprintIgnoresConnectedActors?: boolean;
+    bCanDeployBelowSurface?: boolean;
+    bIsTownOnly?: boolean;
+    bBuildOnWater?: boolean;
+    bSupportsOverRoadFlag?: boolean;
+    bIgnoreBuiltRoads?: boolean;
+    GroundedPipeLength?: number;
+    SurfaceSampleResolution?: number;
+    SurfaceSampleRadiusOverride?: number;
+    SurfaceSampleExtension?: number;
+    NumHeightEndSamples?: number;
+    NumIgnoredFootprints?: number;
+    WaterPlacementRequirement?: string;
+    NoBuildPhysicalMaterials?: string[];
+    sockets?: Record<string, {
+        MaxHeightAboveLandscape?: number;
+        MaxDepthBelowLandscape?: number;
+        MaxSurfaceSamplePadding?: number;
+        bDoLandscapeChecks?: boolean;
+        SlopeRotationMode?: string;
+    }>;
+}
+
 export interface FoxholeSceneV2ConnectorMetadata {
     footprints?: FoxholeSceneV2SplineFootprint[];
     pathStyle: string;
@@ -148,6 +182,7 @@ export interface FoxholeSceneV2ConnectorMetadata {
     maxArcAngleDeg?: number;
     maxSlopeAngleDeg?: number;
     surfaceLimitsCm?: Record<string, number>;
+    surfaceChecks?: FoxholeConnectorSurfaceChecks;
 }
 
 /** Bound source polygons before forwarding them to extension renderers. */
@@ -433,6 +468,7 @@ interface PublishedFoxholeConnector {
     maxSlopeAngleDeg?: number;
     maxSlope?: number;
     surfaceLimitsCm?: Record<string, number>;
+    surfaceChecks?: FoxholeConnectorSurfaceChecks;
 }
 
 interface PublishedFoxholeTextureVariant {
@@ -1054,6 +1090,7 @@ export function createFoxholeSceneV2AssetMetadata(
                 maxArcAngleDeg: asset.connector.maxArcAngleDeg ?? asset.connector.maxArc,
                 maxSlopeAngleDeg: asset.connector.maxSlopeAngleDeg ?? asset.connector.maxSlope,
                 surfaceLimitsCm: asset.connector.surfaceLimitsCm,
+                surfaceChecks: asset.connector.surfaceChecks,
                 ...(asset.connector.behavior ? { behavior: { ...asset.connector.behavior } } : {}),
                 enforceSplineModeCornerRadius: (asset.connector.enforceSplineModeCornerRadius ?? asset.connector.enforceRadius) === true,
                 meshConfigs: (asset.connector.meshConfigs ?? []).map(config => ({
