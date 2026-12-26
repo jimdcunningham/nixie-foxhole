@@ -259,6 +259,7 @@ function connectorEndpoints(entity: NixieComponentEntitySnapshotV1): Array<{ rol
 
 function sockets(entity: NixieComponentEntitySnapshotV1, matrix: Matrix,
     projection?: ReturnType<typeof createFoxholeSpatialProjection>,
+    context?: NixieTransformFinalizeRequestV1['context'],
     includeSocket?: (socket: FoxholeSceneV2BuildSocketMetadata) => boolean): WorldSocket[] {
     const localSockets = connectorComponent(entity)
         ? connectorEndpoints(entity).map(endpoint => endpoint.socket)
@@ -266,7 +267,9 @@ function sockets(entity: NixieComponentEntitySnapshotV1, matrix: Matrix,
     const connector = connectorComponent(entity);
     const asset = assetMetadata(entity);
     if (connector?.componentId === 'spline-connector' && connector.data.foxholeKey === 'facilitypipe' && localSockets.length) {
-        const data = connector.data as unknown as FoxholeSceneV2SplineConnectorData;
+        const stored = connector.data as unknown as FoxholeSceneV2SplineConnectorData;
+        const data = context && (stored.startAttachmentNodeId || stored.endAttachmentNodeId)
+            ? resolveFoxholeSpatialSplineAttachments(entity, stored, context, assets, projection) : stored;
         const span = asset?.renderLayers.span ?? asset?.renderLayers.underlay;
         const sideSockets = resolveFacilityPipeSideSocketsFromPath(sampleFoxholeSceneV2Connector(data, asset ?? undefined),
             Math.max(2, (span?.height ?? 8) * 0.5));
@@ -701,7 +704,7 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
     const socketsFor = (entity: NixieComponentEntitySnapshotV1) => {
         let result = worldSockets.get(entity.entityId);
         if (!result) {
-            result = sockets(entity, matrices.get(entity.entityId) ?? localMatrix(entity), projection);
+            result = sockets(entity, matrices.get(entity.entityId) ?? localMatrix(entity), projection, request.context);
             worldSockets.set(entity.entityId, result);
         }
         return result;
@@ -1074,7 +1077,7 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
         const finalizedEntities = entities.map(entity => entity.entityId === moved.entityId ? posedMoved : entity);
         const finalProjection = createFoxholeSpatialProjection(finalizedEntities);
         for (const [entityId, carried] of carriedConnectorPatches(posedMoved, finalizedEntities, matrices,
-            sockets(posedMoved, matrix, finalProjection))) {
+            sockets(posedMoved, matrix, finalProjection, request.context))) {
             if (rigidGroup && movingIds.has(entityId)) continue;
             const entity = entities.find(candidate => candidate.entityId === entityId)!;
             const geometry = connectorComponent(entity)!;
@@ -1170,7 +1173,7 @@ function finalizeFoxholeSceneV2TransformCore(
         }
         const targetAttachments = attachmentsByEntity.get(entity.entityId) ?? [];
         const occupiedSocket = (name: string) => attachmentAt(targetAttachments, name) ?? endpointAttachmentAt(entity, name);
-        const targets = sockets(entity, matrices.get(entity.entityId) ?? localMatrix(entity), projection, socket => {
+        const targets = sockets(entity, matrices.get(entity.entityId) ?? localMatrix(entity), projection, request.context, socket => {
             const occupied = occupiedSocket(socket.name);
             return !occupied || movingIds.has(occupied.targetEntityId);
         });

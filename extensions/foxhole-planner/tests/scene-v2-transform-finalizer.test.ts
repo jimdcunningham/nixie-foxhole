@@ -1788,3 +1788,44 @@ test('fire suppression retires the shared wall on both pieces but still accepts 
         assert.equal(link.set?.startAttachmentNodeId, room.entityId);
     }
 });
+
+test('pipe branches use both live host anchors for side snaps, bindings and subsequent moves', () => {
+    const high = pipe('high', -300), low = pipe('low', 300);
+    Object.assign(high.components[1]!.data, { endX: 0, endZ: 72 });
+    Object.assign(low.components[1]!.data, { endX: 600 });
+    const parent = withFoxholeSceneV2TransformProposal(pipe('parent', 0), {}, 121);
+    const host = parent.components.find(c => c.componentId === 'spline-connector')!.data;
+    Object.assign(host, { startAttachmentNodeId: 'high', startAttachmentSocketName: 'FrontSocket',
+        endAttachmentNodeId: 'low', endAttachmentSocketName: 'BackSocket' });
+    for (const sign of [-1, 1]) {
+        const transform = { x: 150, y: sign * 10, rotation: 0, scaleX: 1, scaleY: 1 };
+        const draft = withFoxholeSceneV2TransformProposal(pipe('branch', 0), transform, 48);
+        const context = { contractVersion: 1 as const, entities: [high, low, parent, draft],
+            settings: { 'nixie.scene.snapFeedback': true, 'foxhole.debug.structure.pipeSockets': true } };
+        const name = sign < 0 ? 'LeftSocket' : 'RightSocket';
+        for (const phase of ['preview', 'commit'] as const) {
+            const result = finalizeFoxholeSceneV2Transform({
+                contractVersion: 1, entityId: draft.entityId, interaction: 'placement', transform, groundElevation: 48,
+                geometryGesture: { phase, handleId: 'start', snappingEnabled: true,
+                    worldPoint: { x: 150, y: sign * 10, z: 48 }, hoveredEntityIds: [parent.entityId] }, context });
+            const patch = result.transaction?.operations.find(op => op.entityId === draft.entityId);
+            assert.ok(patch?.op === 'patch');
+            assert.equal(patch.set?.startAttachmentSocketName, name);
+            assert.equal(result.transform.elevation, 36);
+            assert.equal(result.snap?.points[0]?.z, 36);
+        }
+        const branch = draft.components.find(c => c.componentId === 'spline-connector')!.data;
+        Object.assign(branch, { startAttachmentNodeId: 'parent', startAttachmentSocketName: name,
+            endX: 0, endY: sign * 180, endRotation: -sign * Math.PI / 2 });
+        for (const endZ of [72, 96]) {
+            Object.assign(high.components[1]!.data, { endZ, endX: endZ - 72 });
+            const marker = renderFoxholeSceneV2Entity(parent, context).spatial?.markers?.find(m => m.point[1] * sign > 0);
+            assert.ok(marker);
+            const node = renderFoxholeSceneV2Entity(draft, context).spatial?.nodes[0];
+            assert.ok(node?.kind === 'model-path');
+            assert.deepEqual(node.endpointBindings?.start?.point, marker.point);
+            assert.equal(node.points[2]! + 48, endZ / 2);
+        }
+        Object.assign(high.components[1]!.data, { endZ: 72, endX: 0 });
+    }
+});

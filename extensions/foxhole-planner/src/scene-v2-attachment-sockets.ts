@@ -7,6 +7,11 @@ import { resolveFoxholeConnectorDisplaySockets } from './scene-v2-connector-sock
 import { railPathSocket, readRailPathSocket } from './rail-path-sockets.ts';
 import { sampleFoxholeSceneV2Connector } from './scene-v2-connector-path.ts';
 
+/** These sockets are defined along the deformed host, not at a stored endpoint. */
+export function isPipeSideSocket(key: string, name: string) {
+    return key === 'facilitypipe' && /^(?:left|right)socket$/i.test(normalizeFoxholeBuildSocketName(name));
+}
+
 /** Attached connectors target the same deformed sockets as their visible endpoint/side markers. */
 export function resolveFoxholeEntityAttachmentSockets(entity: NixieComponentEntitySnapshotV1,
     asset: FoxholeSceneV2AssetMetadata | null | undefined,

@@ -3,7 +3,7 @@ import type {
     NixieEntityRendererContextV1,
 } from '@nixiejs/extension-sdk/scene-v2';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
-import { resolveFoxholeEntityAttachmentSockets } from './scene-v2-attachment-sockets.ts';
+import { isPipeSideSocket, resolveFoxholeEntityAttachmentSockets } from './scene-v2-attachment-sockets.ts';
 import { railPathSocketHasBranch, railPathSocketPolicy, readRailPathSocket } from './rail-path-sockets.ts';
 import type { FoxholeSceneV2ConnectorData } from './scene-v2-connectors.ts';
 import { isTrenchConnector } from './trench-connector.ts';
@@ -153,11 +153,12 @@ function resolveSocket(
     const metadata = assetMetadataById[assetId];
     const expectedName = normalizedSocketName(link.socketName);
     if (!entity) return null;
-    const rail = readRailPathSocket(link.socketName) && componentData(entity, FOXHOLE_OWNER_ID, 'spline-connector');
-    if (rail && visited.has(entity.entityId)) return null;
-    const resolvedRail = rail ? resolveFoxholeSceneV2SplineAttachments(entity,
-        rail as unknown as FoxholeSceneV2SplineConnectorData, context, assetMetadataById, worldMatrices, visited) : undefined;
-    const socket = resolveFoxholeEntityAttachmentSockets(entity, metadata, resolvedRail).find(candidate => normalizedSocketName(candidate.name) === expectedName);
+    const host = (readRailPathSocket(link.socketName) || isPipeSideSocket(assetId, link.socketName))
+        && componentData(entity, FOXHOLE_OWNER_ID, 'spline-connector');
+    if (host && visited.has(entity.entityId)) return null;
+    const resolvedHost = host ? resolveFoxholeSceneV2SplineAttachments(entity,
+        host as unknown as FoxholeSceneV2SplineConnectorData, context, assetMetadataById, worldMatrices, visited) : undefined;
+    const socket = resolveFoxholeEntityAttachmentSockets(entity, metadata, resolvedHost).find(candidate => normalizedSocketName(candidate.name) === expectedName);
     const world = worldMatrices.get(link.nodeId);
     if (!socket || !world) {
         return null;
