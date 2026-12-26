@@ -147,6 +147,7 @@ export interface FoxholeSceneV2ConnectorMetadata {
     maxTargetAngleDeg?: number;
     maxArcAngleDeg?: number;
     maxSlopeAngleDeg?: number;
+    surfaceLimitsCm?: Record<string, number>;
 }
 
 /** Bound source polygons before forwarding them to extension renderers. */
@@ -431,6 +432,7 @@ interface PublishedFoxholeConnector {
     maxArc?: number;
     maxSlopeAngleDeg?: number;
     maxSlope?: number;
+    surfaceLimitsCm?: Record<string, number>;
 }
 
 interface PublishedFoxholeTextureVariant {
@@ -1051,6 +1053,7 @@ export function createFoxholeSceneV2AssetMetadata(
                 maxTargetAngleDeg: asset.connector.maxTargetAngleDeg ?? asset.connector.maxTargetAngle,
                 maxArcAngleDeg: asset.connector.maxArcAngleDeg ?? asset.connector.maxArc,
                 maxSlopeAngleDeg: asset.connector.maxSlopeAngleDeg ?? asset.connector.maxSlope,
+                surfaceLimitsCm: asset.connector.surfaceLimitsCm,
                 ...(asset.connector.behavior ? { behavior: { ...asset.connector.behavior } } : {}),
                 enforceSplineModeCornerRadius: (asset.connector.enforceSplineModeCornerRadius ?? asset.connector.enforceRadius) === true,
                 meshConfigs: (asset.connector.meshConfigs ?? []).map(config => ({

@@ -4466,6 +4466,16 @@ public partial class FoxWatchManifestAssetExtractor
             var pathMode = NullIfWhiteSpace(NormalizeEnumValue(inheritedProperty("PathMode")));
             var componentReferences = InspectStructureComponentReferences(blueprint);
             var componentReference = ResolveConnectorComponentReference(componentReferences);
+            // A trench has separate visual and placement splines. Keep rendering
+            // bound to the visual component, including its mesh and path mode.
+            var placement = componentReferences.FirstOrDefault(reference =>
+                NormalizeComponentReferenceName(reference.ComponentName) == "PlacementSplineConnector") ?? componentReference;
+            var surfaceLimits = new Dictionary<string, double>(placement?.SplineSurfaceLimitsCm ?? []);
+            foreach (var field in new[] { "MaxHeightAboveRoad", "MaxHeightForPathConnection" })
+            {
+                if (ExtractDouble(inheritedProperty(field)) is { } limit && double.IsFinite(limit))
+                    surfaceLimits[field] = limit;
+            }
             var footprints = ExtractSplineFootprints(componentReferences);
             pathMode ??= NullIfWhiteSpace(NormalizeEnumValue(componentReference?.SplinePathMode));
             List<double>? defaultTarget = componentReference?.SplineDefaultTargetUnrealLocationCentimeters is { Count: > 0 } target
@@ -4511,7 +4521,8 @@ public partial class FoxWatchManifestAssetExtractor
                 EnforceSplineModeCornerRadius = componentReference?.SplineEnforceCornerRadius,
                 MaxArcAngleDeg = componentReference?.SplineMaxArcAngleDegrees,
                 MaxTargetAngleDeg = componentReference?.SplineMaxTargetAngleDegrees,
-                MaxSlopeAngleDeg = componentReference?.SplineMaxSlopeAngleDegrees,
+                MaxSlopeAngleDeg = placement?.SplineMaxSlopeAngleDegrees,
+                SurfaceLimitsCm = surfaceLimits.Count > 0 ? surfaceLimits : null,
                 PathStyle = InferConnectorPathStyle(
                     pathMode,
                     minLengthCm,

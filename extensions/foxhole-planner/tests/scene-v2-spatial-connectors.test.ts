@@ -11,6 +11,45 @@ import { resolveFoxholeSpatialSplineAttachments } from '../src/scene-v2-spatial-
 import type { NixieComponentEntitySnapshotV1 as Entity } from '@nixiejs/extension-sdk/scene-v2';
 import type { FoxholeSceneV2SplineConnectorData } from '../src/scene-v2-spline-connectors.ts';
 import { FOXHOLE_POWERLINE_INVALID_COLOR } from '../src/powerline-stroke.ts';
+import { FOXHOLE_SPATIAL_INVALID_COLOR } from '../src/scene-v2-tint.ts';
+import { connectorSlopeLimit } from '../src/connector-slope.ts';
+import { createFoxholeSceneV2SplineProductData } from '../src/scene-v2-connector-products.ts';
+import { isFoxholeReferenceRoad } from '../src/connector-behavior.ts';
+import { trenchConnectorTier } from '../src/trench-connector.ts';
+
+test('authored connector slope limits apply uphill and downhill independently of horizontal reach', () => {
+    for (const [id, asset] of Object.entries(assets)) {
+        if (!asset.connector?.spline || asset.isDestroyed || asset.isBreached) continue;
+        if (isFoxholeReferenceRoad(id)) {
+            assert.equal(connectorSlopeLimit(id, asset), undefined);
+            continue;
+        }
+        const limit = connectorSlopeLimit(id, asset);
+        if (trenchConnectorTier(id) !== null) assert.equal(limit, 15, id);
+        else assert.equal(limit, asset.connector.maxSlopeAngleDeg, id);
+        const data = createFoxholeSceneV2SplineProductData(id, asset.connector);
+        const span: Entity = { entityId: 'span', revision: 1, components: [
+            { ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1, definitionAvailable: true, data },
+            { ownerId: 'nixie.core', componentId: 'transform', version: 1, definitionAvailable: true,
+                data: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 } },
+        ] };
+        const run = Number(data.maxLength);
+        const invalid = (rise: number) => {
+            Object.assign(data, { startZ: 32, endX: run, endZ: 32 + rise });
+            const plan = renderFoxholeSceneV2Entity(span, { contractVersion: 1, entities: [span] });
+            return plan.spatial?.modelMaterial?.color === FOXHOLE_SPATIAL_INVALID_COLOR;
+        };
+        if (limit === undefined) {
+            assert.equal(invalid(run), false, id + ' has no authored slope');
+            continue;
+        }
+        const boundary = run * Math.tan(limit * Math.PI / 180);
+        for (const sign of [-1, 1]) {
+            assert.equal(invalid(sign * boundary), false, id + ' exactly at limit');
+            assert.equal(invalid(sign * (boundary + 1)), true, id + ' over limit');
+        }
+    }
+});
 
 function product(id: string, x = 0, y = 0): Entity {
     const template = listFoxholeSceneV2Products({ contractVersion: 1, query: id, offset: 0, limit: 100 }).items.find(item => item.product.id === `asset.${id}`)!.product;

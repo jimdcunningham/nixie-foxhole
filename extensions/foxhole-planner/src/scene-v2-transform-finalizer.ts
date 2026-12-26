@@ -16,6 +16,7 @@ import { sampleFoxholeSceneV2Connector, foxholeSceneV2ConnectorConstraints, foxh
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
 import { isFoxholeSplineConnectorInvalid } from './scene-v2-spline-connectors.ts';
 import { clampFoxholeConnectorEndpoint } from './connector-endpoint-clamp.ts';
+import { connectorSlopeLimit, exceedsConnectorSlope } from './connector-slope.ts';
 import { clampRailEndpointForward, railUsesBothHeadings, sampleRailConnectorPath, snapRailEndpointStraight } from './rail-connector-path.ts';
 import { resolveFacilityPipeSideSocketsFromPath } from './connector-side-sockets.ts';
 import { nearestRailPathSocket, railPathSocket, railPathSocketHasBranch, railPathSocketPolicy, readRailPathSocket } from './rail-path-sockets.ts';
@@ -901,10 +902,18 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
         const socketField = `${endpoint.role}AttachmentSocketName`;
         const fixedField = `${endpoint.role}FixedRailEnd`;
         const detached = { ...spline, [nodeField]: undefined, [socketField]: undefined, [fixedField]: undefined };
-        const resolvedGesture = (rail || pipeline) && gesture && !placingFirstEnd
+        const slopeLimit = gesture && !placingFirstEnd && connector.componentId === 'spline-connector'
+            ? connectorSlopeLimit(spline.foxholeKey, splineAsset) : undefined;
+        const spatial = (rail || pipeline || slopeLimit !== undefined) && gesture && !placingFirstEnd
             ? resolveFoxholeSpatialSplineAttachments(moved, detached, request.context, assets, projection) : undefined;
+        const resolvedGesture = rail || pipeline ? spatial : undefined;
+        const oppositeWorld = spatial && slopeLimit !== undefined
+            ? projection.toWorld(moved, endpoint.role === 'start'
+                ? [spatial.endX, spatial.endY, spatial.endZ] : [spatial.startX, spatial.startY, spatial.startZ])
+            : undefined;
         const railGesture = rail ? resolvedGesture : undefined;
         const validGeometry = (target: WorldSocket) => {
+            if (oppositeWorld && slopeLimit !== undefined && exceedsConnectorSlope(oppositeWorld, target.world, slopeLimit)) return false;
             if (!gesture || connector.componentId !== 'spline-connector' || placingFirstEnd || isTrenchConnector(spline.foxholeKey)) return true;
             const patch = connectorEndpointPatch(moved, endpoint.role, target, matrix, projection);
             const proposed = { ...(resolvedGesture ?? spline), ...patch };

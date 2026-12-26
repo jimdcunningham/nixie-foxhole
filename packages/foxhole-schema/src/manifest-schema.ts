@@ -986,6 +986,7 @@ const connectorSchema = z.object({
     maxArcAngleDeg: optionalNumberSchema,
     maxTargetAngleDeg: optionalNumberSchema,
     maxSlopeAngleDeg: optionalNumberSchema,
+    surfaceLimitsCm: z.record(z.string(), z.number()).nullish().transform(value => value ?? undefined),
     pathStyle: optionalStringSchema,
     meshConfigs: z.array(connectorMeshConfigSchema).default([]),
     componentConfigs: z.array(splineComponentConfigSchema).default([]),

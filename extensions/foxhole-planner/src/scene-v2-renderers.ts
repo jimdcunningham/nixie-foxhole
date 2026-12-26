@@ -28,6 +28,8 @@ import { isTrenchConnector, isTrenchConnectorViable } from './trench-connector.t
 import { trenchEndRotationTarget } from './trench-end-rotation.ts';
 import { readRailPathSocket } from './rail-path-sockets.ts';
 import { resolveFoxholeSpatialSplineAttachments } from './scene-v2-spatial-attachments.ts';
+import { createFoxholeSpatialProjection } from './scene-v2-spatial-transforms.ts';
+import { connectorSlopeLimit, exceedsConnectorSlope } from './connector-slope.ts';
 import { foxholeRailCouplerPlacementPorts } from './rail-coupler-placement.ts';
 import { foxholeBlackBoltEffects, foxholeRailLinkages, foxholeRailRollingEffect, foxholeRailValveGear, foxholeRailVehicleBogies, foxholeRailWheelRoll } from './rail-vehicle-rigs.ts';
 import { FOXHOLE_BOARD_UNITS_PER_METRE } from './scene-v2-footprints.ts';
@@ -868,7 +870,12 @@ function renderFoxholeSceneV2EntityPlan(
         const overstretched = useFoxholeConnectorOverstretchPreview(resolved, splineAsset);
         const trench = Boolean(splineAsset && isTrenchConnector(resolved.foxholeKey));
         const { start, end } = foxholeSceneV2ConnectorEndpoints(resolved);
-        const spatialResolved = resolveFoxholeSpatialSplineAttachments(entity, rendered, context, assetMetadataById);
+        const projection = createFoxholeSpatialProjection(context.entities);
+        const spatialResolved = resolveFoxholeSpatialSplineAttachments(entity, rendered, context, assetMetadataById, projection);
+        const limit = connectorSlopeLimit(rendered.foxholeKey, splineAsset);
+        const tooSteep = limit !== undefined && !appearance.destroyed && !appearance.packaged && exceedsConnectorSlope(
+            projection.toWorld(entity, [spatialResolved.startX, spatialResolved.startY, spatialResolved.startZ]),
+            projection.toWorld(entity, [spatialResolved.endX, spatialResolved.endY, spatialResolved.endZ]), limit);
         const unsupportedSpline = settings[FOXHOLE_PLACEMENT_WARNING_SETTING_ID] === true && !appearance.destroyed
             && !appearance.packaged && splineAsset
             && !hasFoxholePlacedSplineFoundationSupport(entity, spatialResolved, splineAsset, context.entities, assetMetadataById);
@@ -876,7 +883,7 @@ function renderFoxholeSceneV2EntityPlan(
         const placementBlocked = settings[FOXHOLE_PLACEMENT_WARNING_SETTING_ID] === true
             && settings['nixie.scene.invalidPlacement'] === true && !appearance.destroyed && !appearance.packaged;
         const buried = trench && !overstretched && !appearance.destroyed && settings?.['nixie.scene.roadCrossing'] === true;
-        const invalid = overstretched || unsupportedSpline || placementBlocked || (trench ? !isTrenchConnectorViable(start, end, buried)
+        const invalid = overstretched || tooSteep || unsupportedSpline || placementBlocked || (trench ? !isTrenchConnectorViable(start, end, buried)
             : resolved.foxholeKey !== 'powerline' && isFoxholeSplineConnectorInvalid(resolved, splineAsset));
         const volumes = overstretched ? undefined : renderFoxholeSplineVolumeOverlays(spatialResolved, splineAsset, settings ?? {}, appearance);
         const planarVolumes = volumes?.planar.length && (['startX', 'startY', 'startRotation', 'endX', 'endY', 'endRotation'] as const)
@@ -905,7 +912,7 @@ function renderFoxholeSceneV2EntityPlan(
         const wheel = foxholeConnectorGeometryWheel(resolved, splineAsset);
         const content = overstretched ? [renderFoxholeConnectorOverstretch(resolved)] : splineAsset && isTrenchConnector(rendered.foxholeKey) && !destroyedAsset
             ? renderPlanarTrench(entity, rendered, splineAsset,
-                assetMetadataById[rendered.foxholeKey === 'trenchconnectort3' ? 'trencht3' : 'trencht1']?.renderLayers.floor, settings)
+                assetMetadataById[rendered.foxholeKey === 'trenchconnectort3' ? 'trencht3' : 'trencht1']?.renderLayers.floor, settings, invalid)
             : renderFoxholeSceneV2SplineConnector(destroyedAsset ? { ...rendered, ...appearance } : rendered, splineAsset, destroyedAsset, invalid);
         const selectionGeometry = resolveFoxholeConnectorSelectionGeometry(resolved, splineAsset, content);
         const localOutline = !overstretched && settings?.['nixie.scene.selectionOutline'] === true

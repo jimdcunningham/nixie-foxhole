@@ -462,6 +462,9 @@ public sealed class FoxWatchManifestConnector
 
     public double? MaxSlopeAngleDeg { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, double>? SurfaceLimitsCm { get; set; }
+
     public string? PathStyle { get; set; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

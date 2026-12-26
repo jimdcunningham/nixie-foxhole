@@ -2,7 +2,7 @@ import type { NixieComponentEntitySnapshotV1, NixieExtensionRenderNodeV1 } from 
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
 import { foxholeSceneV2ConnectorEndpoints } from './scene-v2-connector-path.ts';
-import { buildTrenchBuildSiteMesh, isTrenchConnectorBuildSite, isTrenchConnectorViable, trenchConnectorCorners } from './trench-connector.ts';
+import { buildTrenchBuildSiteMesh, isTrenchConnectorBuildSite, trenchConnectorCorners } from './trench-connector.ts';
 import { centeredPolygonUvs, polygonCentroid, trenchFloorPolygon } from './trench-connector-pieces.ts';
 import { sceneV2TrenchLayers, sceneV2TrenchPieces, trenchConnectedEnds } from './scene-v2-trench-pieces.ts';
 import { FOXHOLE_HEIGHT_RENDER_LANES, FOXHOLE_STRUCTURE_RENDER_LANES, FOXHOLE_TRENCH_RENDER_LANES, foxholeRenderLane } from './render-lanes.ts';
@@ -15,9 +15,9 @@ export function renderPlanarTrench(
     asset: FoxholeSceneV2AssetMetadata,
     floor: FoxholeSceneV2AssetMetadata['renderLayers'][string] | undefined,
     settings: Readonly<Record<string, unknown>>,
+    invalid: boolean,
 ): NixieExtensionRenderNodeV1[] {
     const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
-    const invalid = !isTrenchConnectorViable(start, end, settings['nixie.scene.roadCrossing'] === true);
     const tint = invalid ? 0xff4444 : data.blueprint ? 0x335cff : foxholeBakedTint(data.tint);
     const brightness = foxholePlanarBrightness(data.brightness, data.blueprint);
 

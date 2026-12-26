@@ -2317,6 +2317,11 @@ public sealed partial class FoxWatchAssetMeshExporter
         targetReference.SplineMaxArcAngleDegrees = export.GetOrDefault<float?>("MaxArcAngle");
         targetReference.SplineMaxTargetAngleDegrees = export.GetOrDefault<float?>("MaxTargetAngle");
         targetReference.SplineMaxSlopeAngleDegrees = export.GetOrDefault<float?>("MaxSlopeAngle");
+        foreach (var field in new[] { "MaxFootprintDepthBelowSurface", "MaxFootprintHeightAboveSurface", "MaxHeightAboveSurfaceAtEnds" })
+        {
+            if (export.GetOrDefault<float?>(field) is { } limit && float.IsFinite(limit))
+                targetReference.SplineSurfaceLimitsCm[field] = limit;
+        }
         if (export.Properties.Any(property => property.Name.Text == "BuildFootprintShapeType"))
         {
             targetReference.SplineFootprintShape = export.GetOrDefault<string>("BuildFootprintShapeType")
@@ -3281,6 +3286,7 @@ public sealed partial class FoxWatchAssetMeshExporter
             SplineMaxArcAngleDegrees = reference.SplineMaxArcAngleDegrees,
             SplineMaxTargetAngleDegrees = reference.SplineMaxTargetAngleDegrees,
             SplineMaxSlopeAngleDegrees = reference.SplineMaxSlopeAngleDegrees,
+            SplineSurfaceLimitsCm = new(reference.SplineSurfaceLimitsCm),
             SplineFootprintShape = reference.SplineFootprintShape,
             SplineFootprintDimensionsCm = new(reference.SplineFootprintDimensionsCm),
             StaticMeshOverrides = [.. reference.StaticMeshOverrides.Select(overrideReference => new FoxWatchStaticMeshOverrideReference
@@ -3441,6 +3447,8 @@ public sealed partial class FoxWatchAssetMeshExporter
         targetReference.SplineMaxArcAngleDegrees ??= fallbackReference.SplineMaxArcAngleDegrees;
         targetReference.SplineMaxTargetAngleDegrees ??= fallbackReference.SplineMaxTargetAngleDegrees;
         targetReference.SplineMaxSlopeAngleDegrees ??= fallbackReference.SplineMaxSlopeAngleDegrees;
+        foreach (var (field, limit) in fallbackReference.SplineSurfaceLimitsCm)
+            targetReference.SplineSurfaceLimitsCm.TryAdd(field, limit);
         targetReference.SplineFootprintShape ??= fallbackReference.SplineFootprintShape;
         foreach (var (field, value) in fallbackReference.SplineFootprintDimensionsCm)
         {
@@ -4117,6 +4125,7 @@ public sealed class FoxWatchBlueprintComponentReference
     public double? SplineMaxArcAngleDegrees { get; set; }
     public double? SplineMaxTargetAngleDegrees { get; set; }
     public double? SplineMaxSlopeAngleDegrees { get; set; }
+    public Dictionary<string, double> SplineSurfaceLimitsCm { get; set; } = [];
     public string? SplineFootprintShape { get; set; }
     public Dictionary<string, double> SplineFootprintDimensionsCm { get; set; } = [];
     public List<FoxWatchStaticMeshOverrideReference> StaticMeshOverrides { get; set; } = [];

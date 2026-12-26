@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseNixieExtensionRenderPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
+import { parseNixieExtensionRenderPlanV1, SPLINE_PATH_INVALID_TINT } from '@nixiejs/extension-sdk/scene-v2';
+import { FOXHOLE_SPATIAL_INVALID_COLOR } from '../src/scene-v2-tint.ts';
 import type { NixieComponentEntitySnapshotV1 } from '@nixiejs/extension-sdk/scene-v2';
 import { collectFoxholeInvalidPlacements } from '../src/structure-placement.ts';
 import assets from '#foxhole-scene-v2-assets';
@@ -1616,6 +1617,48 @@ test('picking up a connected pipe anchor starts inside release tolerance before 
         assert.equal(move(65, false, phase).snap, undefined, 'returning to the release-only range does not reacquire');
         assert.equal(move(65, true, phase, false).snap, undefined, 'Shift bypasses the pickup lock');
         assert.ok(move(40, false, phase).snap, 'returning to capture can reacquire');
+    }
+});
+
+test('underground pipe snapping checks actual socket elevation in preview and commit', () => {
+    const underground = pipe('underground', 0);
+    const host = structure('host', 0);
+    const target = structure('target', 0);
+    const back = assets.facilitypipe!.buildSockets.find(s => s.name === 'BackSocket')!;
+    const front = assets.facilitypipe!.buildSockets.find(s => s.name === 'FrontSocket')!;
+    const run = 640;
+    for (const [entity, socket, x] of [[host, front, 0], [target, back, run]] as const) {
+        entity.components[1]!.data.assetId = 'facilitypipe';
+        Object.assign(entity.components[0]!.data, { x: x - socket.x, y: -socket.y });
+        entity.components.push({ ownerId: 'nixie.core', componentId: 'spatial-transform', version: 1,
+            definitionAvailable: true, data: { elevation: -(socket.z ?? 0) } });
+    }
+    Object.assign(underground.components[1]!.data, { foxholeKey: 'facilitypipeunderground', startX: 0, endX: run,
+        minLength: 160, maxLength: run, endRotation: 0, startAttachmentNodeId: host.entityId, startAttachmentSocketName: front.name });
+    const context = { contractVersion: 1 as const, entities: [underground, host, target] };
+    for (const rise of [128, 384, -384, 0]) {
+        host.components.at(-1)!.data.elevation = -(front.z ?? 0) - rise;
+        host.revision++;
+        const expected = Math.abs(rise) <= 128;
+        for (const phase of ['preview', 'commit'] as const) {
+            const result = finalizeFoxholeSceneV2Transform({ contractVersion: 1, entityId: underground.entityId,
+                interaction: 'placement', transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, context,
+                geometryGesture: { phase, handleId: 'end', snappingEnabled: true, worldPoint: { x: run, y: 0, z: 0 },
+                    hoveredEntityIds: [target.entityId] } });
+            const linked = result.transaction?.operations.some(op => op.op === 'patch'
+                && op.entityId === underground.entityId && op.set?.endAttachmentNodeId === target.entityId);
+            assert.equal(!!linked, expected, phase + ' rise ' + rise);
+        }
+        // An existing link must update in both views as its host moves.
+        const spline = underground.components[1]!;
+        const placed = { ...underground, components: [underground.components[0]!, { ...spline, data: {
+            ...spline.data, endAttachmentNodeId: target.entityId, endAttachmentSocketName: back.name,
+        } }] };
+        const plan = renderFoxholeSceneV2Entity(placed, { contractVersion: 1, entities: [placed, host, target] });
+        assert.ok(plan.root.kind === 'group');
+        assert.equal(plan.root.children.some(node => (node.kind === 'mesh' || node.kind === 'sprite')
+            && node.tint === SPLINE_PATH_INVALID_TINT), !expected, 'planar rise ' + rise);
+        assert.equal(plan.spatial?.modelMaterial?.color === FOXHOLE_SPATIAL_INVALID_COLOR, !expected, 'spatial rise ' + rise);
     }
 });
 

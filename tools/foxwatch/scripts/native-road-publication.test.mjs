@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import vm from 'node:vm';
 import test from 'node:test';
 import { foxholeManifestSchema } from '@nixiejs/foxhole-schema';
+import { createFoxholeSceneV2AssetMetadata } from '../catalog/product-metadata.ts';
 import { createSyntheticManifest } from './synthetic-manifest-fixture.mjs';
 
 const source=await readFile(new URL('./publish-manifest.mjs',import.meta.url),'utf8');
@@ -54,4 +55,18 @@ test('connector publication preserves the precise UV coefficient after nested co
     const published=JSON.parse(JSON.stringify(connector));
     assert.deepEqual(published.meshConfigs[0].materialScale,scale);
     assert.equal(published.meshConfigs[0].length,450,'ordinary dimensions retain compact rounding');
+});
+
+test('connector publication keeps slope degrees separate from centimetre clearances, including zero', () => {
+    const surfaceLimitsCm = { MaxHeightAboveRoad: 40, MaxHeightAboveSurfaceAtEnds: 60 };
+    for (const maxSlopeAngleDeg of [0, 10, undefined]) {
+        const connector = JSON.parse(JSON.stringify(context.compactConnector({ maxSlopeAngleDeg, surfaceLimitsCm })));
+        const fixture = createSyntheticManifest([{ id: 'track', sprite: { width: 1, height: 1 }, connector }]);
+        const parsed = foxholeManifestSchema.parse(fixture).assets[0].connector;
+        const product = createFoxholeSceneV2AssetMetadata(fixture).assets.track.connector;
+        for (const result of [parsed, product]) {
+            assert.equal(result.maxSlopeAngleDeg, maxSlopeAngleDeg);
+            assert.deepEqual(result.surfaceLimitsCm, surfaceLimitsCm);
+        }
+    }
 });
