@@ -2,7 +2,7 @@ import { foxholeLegacyEditingCapabilities } from './legacy-scene-editing.ts';
 import { foxholeRailPresentation } from './spatial-foxhole-rail-bed.ts';
 import { readFoxholeModelLightHints } from '../../../../../extensions/foxhole-planner/src/model-light-hints.ts';
 import { foxholePlanarBrightness } from '../../../../../extensions/foxhole-planner/src/scene-v2-brightness.ts';
-import { bunkerSplineDependencyKey, createFoxholePlacementSnapshotCache, collectFoxholeRoadCrossings, foxholeCrossingSubject, foxholeRoadCrossingAttachments, collectFoxholeInvalidPlacements, FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID, FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
+import { type FoxholePlacementPreview, bunkerSplineDependencyKey, createFoxholePlacementSnapshotCache, collectFoxholeRoadCrossings, foxholeCrossingSubject, foxholeRoadCrossingAttachments, collectFoxholeInvalidPlacements, FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID, FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
     foxholeFoundationSupportPoseRole, foxholeTerrainSubject, prepareFoxholeFoundationSupportNeighbors } from '../../../../../extensions/foxhole-planner/src/structure-placement.ts';
 import { readFoxholePreviewAssetsVersion } from './scene-v2-preview-assets.ts';
 import { registerNixieInternalSceneV2Adapter } from '#nixie-internal/desktop-extensions/internal-scene-v2-adapters.ts';
@@ -30,9 +30,9 @@ export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
         crossingSubject: foxholeCrossingSubject,
         roadCrossingAttachments: foxholeRoadCrossingAttachments,
         roadCrossings: (entities, intersects) => collectFoxholeRoadCrossings(entities, readFoxholePreviewAssetsVersion(), intersects, preparePlacementSnapshot),
-        invalidEntities(entities, blocksPlacement) {
+        invalidEntities(entities, blocksPlacement, preview?: FoxholePlacementPreview) {
             const assets = readFoxholePreviewAssetsVersion();
-            return assets.size ? collectFoxholeInvalidPlacements(entities, assets, blocksPlacement, blocksPlacement?.sites, preparePlacementSnapshot) : undefined;
+            return assets.size ? collectFoxholeInvalidPlacements(entities, assets, blocksPlacement, blocksPlacement?.sites, preparePlacementSnapshot, preview) : undefined;
         },
     },
     rendererNeighbors: {

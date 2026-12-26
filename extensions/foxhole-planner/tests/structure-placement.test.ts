@@ -147,6 +147,32 @@ test('the shared footprint pass colors both unconnected assets across grid cells
     right.components.find(component => component.componentId === 'transform')!.data.x = 680;
     assert.deepEqual(collectFoxholeInvalidPlacements(scene, assets), new Set());
 });
+test('single previews clear old overlaps, flag new ones and skip distant terrain queries', () => {
+    const key = 'facilitypowerdiesel';
+    const assets = new Map([[key, { ...foxholeSceneV2Assets[key]!, requiresFoundation: false }]]);
+    const prepare = createFoxholePlacementSnapshotCache();
+    const others = Array.from({ length: 1000 }, (_, i) => entity('fixed-' + i, key, i * 1024));
+    const entities = [...others, entity('moving', key, 0)];
+    let queries = 0;
+    const blocks = (polygon: readonly { x: number }[]) => {
+        queries++;
+        return polygon.some(p => p.x < -1024 || p.x > 998.5 * 1024);
+    };
+    const invalid = collectFoxholeInvalidPlacements(entities, assets, blocks, undefined, prepare);
+    assert.deepEqual(invalid, new Set(['fixed-0', 'moving', 'fixed-999']));
+    const baselineQueries = queries;
+    assert.ok(baselineQueries >= 998);
+    for (const x of [1024, -2048, 1024 * 4.5]) {
+        const sample = [...others, entity('moving', key, x)];
+        queries = 0;
+        const result = collectFoxholeInvalidPlacements(sample, assets, blocks, undefined, prepare,
+            { entityId: 'moving', entities, invalid });
+        assert.ok(queries < baselineQueries / 100, 'unrelated map checks should be reused');
+        assert.deepEqual(result, collectFoxholeInvalidPlacements(sample, assets, blocks), String(x));
+    }
+    assert.deepEqual(invalid, new Set(['fixed-0', 'moving', 'fixed-999']));
+});
+
 test('foundation requirements accept full support across adjacent foundations and reject overhang', () => {
     const assets = {
         building: metadata('facility', [-2, -1, 2, -1, 2, 1, -2, 1], true),
@@ -646,8 +672,13 @@ test('3x3 support follows every live neighbor pose for the foundation and its en
         const ring = [-1, 0, 1].flatMap(y => [-1, 0, 1].flatMap(x =>
             x || y ? [entity(x + ',' + y, 'fortt3', x * 160, y * 160)] : []));
         const invalid = () => collectFoxholeInvalidPlacements([center, ...ring], assets);
+        const entities = [center, ...ring];
+        const saved = invalid();
         assert.deepEqual(collectFoxholeInvalidPlacements([center], assets), new Set(['center']), key);
         for (const piece of ring) {
+            const moved = entities.map(item => item === piece ? entity(piece.entityId, 'fortt3', 1200) : item);
+            assert.deepEqual(collectFoxholeInvalidPlacements(moved, assets, undefined, undefined, undefined,
+                { entityId: piece.entityId, entities, invalid: saved }), new Set(['center']), key + ' preview ' + piece.entityId);
             const pose = piece.components.find(c => c.componentId === 'transform')!.data;
             const before = { ...pose };
             pose.x = Number(pose.x) * 1.25;
@@ -793,6 +824,13 @@ test('stationary harvesters use the required field, live poses and three slots p
         const fourth = mine('d', 0, -20);
         assert.deepEqual(invalid(field, ...three), new Set(), key);
         assert.deepEqual(invalid(field, ...three, fourth), new Set(['d']), key);
+        const entities = [field, ...three, fourth];
+        const saved = invalid(...entities);
+        for (const replacement of [mine('a', 100), entity('field', kind.toLowerCase(), 5000)]) {
+            const sample = entities.map(item => item.entityId === replacement.entityId ? replacement : item);
+            assert.deepEqual(collectFoxholeInvalidPlacements(sample, assets, undefined, undefined, undefined,
+                { entityId: replacement.entityId, entities, invalid: saved }), invalid(...sample), key);
+        }
         const map = () => [{ kind, x: 0, y: 0 }];
         assert.deepEqual(collectFoxholeInvalidPlacements([...three, fourth], assets, undefined, map), new Set(['d']));
         const second = entity('second', kind.toLowerCase(), 0, -38 * 32);
