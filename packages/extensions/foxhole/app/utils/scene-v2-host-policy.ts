@@ -4,7 +4,7 @@ import { readFoxholeModelLightHints } from '../../../../../extensions/foxhole-pl
 import { foxholePlanarBrightness } from '../../../../../extensions/foxhole-planner/src/scene-v2-brightness.ts';
 import { type FoxholePlacementPreview, bunkerSplineDependencyKey, createFoxholePlacementSnapshotCache, collectFoxholeRoadCrossings, foxholeCrossingSubject, foxholeRoadCrossingAttachments, collectFoxholeInvalidPlacements, FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID, FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
     foxholeFoundationSupportPoseRole, foxholeTerrainSubject, prepareFoxholeFoundationSupportNeighbors } from '../../../../../extensions/foxhole-planner/src/structure-placement.ts';
-import { readFoxholePreviewAssetsVersion } from './scene-v2-preview-assets.ts';
+import { readFoxholePreviewAssetsVersion, readPreviewRailEndpoint } from './scene-v2-preview-assets.ts';
 import { registerNixieInternalSceneV2Adapter } from '#nixie-internal/desktop-extensions/internal-scene-v2-adapters.ts';
 import type { NixieInternalSceneV2Adapter } from '#nixie-internal/desktop-extensions/internal-scene-v2-adapters.ts';
 import { regionIdForKey } from '../../../../foxhole-world/runtime/region-id.mjs';
@@ -12,7 +12,7 @@ import { regionIdForKey } from '../../../../foxhole-world/runtime/region-id.mjs'
 import { FOXHOLE_SCENE_FACTION_SETTING_ID, normalizeFoxholeSceneFaction } from './scene-faction.ts';
 
 const OWNER_ID = 'nixie.foxhole-planner';
-const preparePlacementSnapshot = createFoxholePlacementSnapshotCache();
+const preparePlacementSnapshot = createFoxholePlacementSnapshotCache(readPreviewRailEndpoint);
 const foundationCandidateProjection = { stationaryComponentIds: ['asset', 'appearance'], retainReferencedComponentId: 'spline-connector' };
 export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
     compactInspectorNumbers: tabId => tabId === 'supply',
