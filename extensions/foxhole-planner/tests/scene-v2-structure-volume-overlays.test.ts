@@ -122,7 +122,12 @@ test('authored spline footprints follow the path and elevation without filling i
     const top = overlay.spatial.find(node => node.id === 'spline-footprint-0-spine-top');
     assert.ok(top?.kind === 'line');
     assert.ok(top.points.length > 6, 'the curved path retains intermediate sampled points');
-    assert.ok(top.points[2]! > 20 + (880 + 75) * 0.32, 'authored elevation follows the rising span');
+    const heights = top.points.filter((_, index) => index % 3 === 2);
+    const offset = (880 + 75) * 0.32;
+    assert.equal(heights[0], 20 + offset, 'the inset starts on the level socket shoulder');
+    assert.equal(heights.at(-1), 90 + offset, 'the inset ends on the opposite shoulder');
+    assert.ok(heights.some(z => z > 20 + offset && z < 90 + offset), 'the interior follows the rising span');
+    assert.ok(heights.every((z, i) => !i || z >= heights[i - 1]!), 'the span rises without overshooting');
     const moved = renderFoxholeSplineVolumeOverlays({ ...data, endY: -200, endZ: 180 }, asset, settings, appearance);
     assert.notDeepEqual(moved.planar, overlay.planar);
     assert.notDeepEqual(moved.spatial, overlay.spatial);
