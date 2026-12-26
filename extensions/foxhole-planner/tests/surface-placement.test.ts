@@ -325,6 +325,12 @@ test('placed foundation tracks warn when the rail path lacks support at its save
         });
         const invalidColor = (entities: Entity[], enabled = true) => plan(entities, enabled).spatial?.modelMaterial?.color;
         assert.equal(invalidColor([rail]), FOXHOLE_SPATIAL_INVALID_COLOR);
+        const group = (invalid: boolean) => renderFoxholeSceneV2Entity(rail, {
+            contractVersion: 1, entities: [rail], settings: { [FOXHOLE_PLACEMENT_WARNING_SETTING_ID]: true,
+                'nixie.scene.deferPlacement': true, 'nixie.scene.invalidPlacement': invalid },
+        }).spatial?.modelMaterial?.color;
+        assert.equal(group(false), undefined, 'a group preview does not resample the missing deck');
+        assert.equal(group(true), FOXHOLE_SPATIAL_INVALID_COLOR, 'committed overlap warnings survive a redraw');
         assert.equal(invalidColor([rail], false), undefined);
         assert.equal(invalidColor([rail, deck]), FOXHOLE_SPATIAL_INVALID_COLOR, 'a deck above the saved rail cannot support it');
         rail.components[2]!.data.elevation = floorHeight;

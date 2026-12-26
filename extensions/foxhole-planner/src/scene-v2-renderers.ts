@@ -876,7 +876,8 @@ function renderFoxholeSceneV2EntityPlan(
         const tooSteep = limit !== undefined && !appearance.destroyed && !appearance.packaged && exceedsConnectorSlope(
             projection.toWorld(entity, [spatialResolved.startX, spatialResolved.startY, spatialResolved.startZ]),
             projection.toWorld(entity, [spatialResolved.endX, spatialResolved.endY, spatialResolved.endZ]), limit);
-        const unsupportedSpline = settings[FOXHOLE_PLACEMENT_WARNING_SETTING_ID] === true && !appearance.destroyed
+        const unsupportedSpline = settings[FOXHOLE_PLACEMENT_WARNING_SETTING_ID] === true
+            && settings['nixie.scene.deferPlacement'] !== true && !appearance.destroyed
             && !appearance.packaged && splineAsset
             && !hasFoxholePlacedSplineFoundationSupport(entity, spatialResolved, splineAsset, context.entities, assetMetadataById);
         // Check the resolved placement once so flat and spatial views agree.

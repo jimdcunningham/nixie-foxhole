@@ -611,7 +611,7 @@ function preparePlacementScene(
             }
         }
     }
-    return { entries, nearby, state, matrices, connectedSpans, addPavingCrossings, terrainRailEnds };
+    return { entries, nearby, state, matrices, connected, connectedSpans, addPavingCrossings, terrainRailEnds };
 }
 
 /** Project the foundation checks into entity-local overlay coordinates. */
@@ -782,20 +782,83 @@ function hasConcreteRing(center: FoxholePlacementSceneEntry,
     return false;
 }
 
+export interface FoxholePlacementPreview {
+    entityId: string;
+    entities: PlacementSnapshot;
+    invalid: ReadonlySet<string>;
+}
+
+type PlacementScene = ReturnType<typeof prepareCatalogScene>;
+
+function affectedPlacements(before: PlacementScene, after: PlacementScene, movingId: string, centers: ReadonlySet<string>) {
+    // Finalizing a single pose can also change socket partners and attached spans.
+    const changed = new Set([movingId]);
+    for (const [id, entry] of after.entries) {
+        const previous = before.entries.get(id);
+        // Transform ancestors and resolved endpoints can move an unchanged snapshot.
+        if (previous?.entity !== entry.entity || previous.world?.tx !== entry.world?.tx || previous.world?.ty !== entry.world?.ty
+            || previous.world?.a !== entry.world?.a || previous.world?.b !== entry.world?.b
+            || previous.world?.c !== entry.world?.c || previous.world?.d !== entry.world?.d
+            || (entry.spline && (previous.bounds?.minX !== entry.bounds?.minX || previous.bounds?.minY !== entry.bounds?.minY
+                || previous.bounds?.maxX !== entry.bounds?.maxX || previous.bounds?.maxY !== entry.bounds?.maxY))) changed.add(id);
+    }
+    for (const id of before.entries.keys()) if (!after.entries.has(id)) changed.add(id);
+    const affected = new Set(changed);
+    let checkRings = false;
+    let checkHarvesters = false;
+    let checkRailEnds = false;
+    for (const scene of [before, after]) {
+        const moved = new Set(changed);
+        for (const id of changed) {
+            for (const other of scene.connected.get(id) ?? []) {
+                affected.add(other);
+                if (scene.entries.get(other)?.spline) moved.add(other);
+            }
+        }
+        // Cover both ends of the move so leaving an overlap clears the stationary warning.
+        for (const id of moved) {
+            const entry = scene.entries.get(id);
+            if (!entry) continue;
+            checkRings ||= !!(entry.asset?.isBunker || entry.asset?.bunker);
+            checkRailEnds ||= !!entry.local?.foundationSurfaces.length;
+            checkHarvesters ||= !!harvestRangeFor(entry.asset?.codeName);
+            if (!entry.bounds) continue;
+            for (const neighbor of scene.nearby(entry)) affected.add(neighbor.entity.entityId);
+        }
+    }
+    // Ring diagonals, rail end samples and resource capacity can reach outside a footprint.
+    for (const id of affected) {
+        if (before.entries.get(id)?.asset?.requiredResourceFieldCodeName
+            || after.entries.get(id)?.asset?.requiredResourceFieldCodeName) checkHarvesters = true;
+    }
+    if (checkRings || checkHarvesters || checkRailEnds) {
+        for (const [id, { asset, spline }] of after.entries) {
+            if (asset && ((checkRings && centers.has(asset.codeName))
+                || (checkHarvesters && (asset.requiredResourceFieldCodeName || harvestRangeFor(asset.codeName)))
+                || (checkRailEnds && spline && connectorSurfaceRule(asset)?.kind === 'mixed-rail'))) affected.add(id);
+        }
+    }
+    return affected;
+}
+
 export function collectFoxholeInvalidPlacements(entities: readonly NixieComponentEntitySnapshotV1[],
     assets: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>,
     blocksPlacement?: (polygon: readonly FoxholeSceneV2Point[], subjectKind?: string) => boolean,
-    mapSites?: () => readonly HarvestSite[], prepare = prepareCatalogScene): ReadonlySet<string> {
-    const { entries, state, connectedSpans, nearby, terrainRailEnds } = prepare(entities, assets);
+    mapSites?: () => readonly HarvestSite[], prepare = prepareCatalogScene, preview?: FoxholePlacementPreview): ReadonlySet<string> {
+    const scene = prepare(entities, assets);
+    const { entries, state, connectedSpans, nearby, terrainRailEnds } = scene;
     // Only this full-scene pass can prove a diagonal neighbor is missing.
     // Individual renderer contexts may contain only directly connected pieces.
     const foundation = assets.get('fortempt3');
     const centers = new Set(foundation ? [foundation.codeName, ...foundation.conversionStructureIds ?? []] : []);
     let projection: ReturnType<typeof createFoxholeSpatialProjection> | undefined;
-    const invalid = new Set<string>();
+    const invalid = new Set(preview?.invalid);
+    const affected = preview && affectedPlacements(prepare(preview.entities, assets), scene, preview.entityId, centers);
+    for (const id of affected ?? []) invalid.delete(id);
     const sites: HarvestSite[] = [];
     const harvesters: Harvester[] = [];
     for (const [id, entry] of entries) {
+        if (affected && !affected.has(id)) continue;
         const { asset, world, entity } = entry;
         if (asset && world && (asset.requiredResourceFieldCodeName || harvestRangeFor(asset.codeName))
             && !asset.isDestroyed && !asset.isBreached) {
