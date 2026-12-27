@@ -8,6 +8,7 @@ import { projectNixieInspectorSubjectV1, validateNixieInspectorResultV1 } from '
 import { NixieYjsProjectSession } from '../../../../nixie/app/utils/nixie-yjs-session.ts';
 import { resolveNixieSceneV2Transforms } from '../../../../nixie/desktop-extensions/scene-v2-transforms.ts';
 import { NixieSceneV2ViewSession } from '../../../../nixie/app/utils/nixie-scene-v2-view-session.ts';
+import type { NixieSceneV2ObjectDragGesture } from '../../../../nixie/app/utils/nixie-scene-v2-editor-runtime.ts';
 
 import { registerNixieSceneV2StateAdapter } from '../../../../nixie/app/utils/nixie-scene-v2-state-adapter-registry.ts';
 import { NixieSceneV2TransformFinalizerAdapter } from '../../../../nixie/app/utils/nixie-scene-v2-transform-finalizer-adapter.ts';
@@ -242,9 +243,19 @@ test('isolated modification-only pipe ports snap, carry authored endpoints and c
     };
     const beforeStart = worldEndpoint('start');
     const beforeEnd = worldEndpoint('end');
-    await f.atomic(() => f.controller.updateEntityComponentsFinalized([
-        { entityId: 'factory', ownerId: 'nixie.core', componentId: 'transform', set: { x: 1040, y: 20 } },
-    ], { finalizeEntityIds: ['factory'] }));
+    // This short drag stays inside capture range. As on the canvas, supply the
+    // unsnapped travel so the refinery can leave its original socket position.
+    const destination = { x: 1040, y: 20 };
+    const geometryGesture: NixieSceneV2ObjectDragGesture = {
+        phase: 'commit', handleId: 'object-translation', snappingEnabled: true,
+        worldPoint: destination, hoveredEntityIds: [],
+        snapGesture: { renderScale: 1, breakaway: { travel: Math.hypot(40, 20), renderScale: 1 } },
+    };
+    await f.atomic(() => f.controller.moveEntities({
+        entityId: 'factory', positions: [{ entityId: 'factory', ...destination }], geometryGesture,
+    }));
+    const factory = resolveNixieSceneV2Transforms(f.controller.entities).get('factory')!.world;
+    assert.ok(Math.hypot(factory.tx - destination.x, factory.ty - destination.y) < 1e-8);
     const start = worldEndpoint('start');
     const end = worldEndpoint('end');
     assert.ok(Math.hypot(start.x - beforeStart.x - 40, start.y - beforeStart.y - 20) < 1e-8);
