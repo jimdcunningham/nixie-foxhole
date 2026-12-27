@@ -28,7 +28,7 @@ type NativeIconRenderer = {
     pointerInteractionsEnabled: boolean;
     loadMapIconTexture: (id: string) => Promise<PIXI.Texture>;
     resolveMapIconHoverTooltipData: () => object;
-    syncRegionIcons: (view: { region: object; liveIcons: PIXI.Container; liveIconsVersion?: number | null; }, icons: { version: number; items: []; }) => Promise<void>;
+    syncRegionIcons: (view: { region: object; liveIcons: PIXI.Container; liveIconsVersion: number | null; liveIconsBuildId: number; }, icons: { version: number; items: []; }) => Promise<void>;
 };
 
 test('all map icon hover names, categories and declared preview resources match the selected canonical manifest', async () => {
@@ -79,7 +79,8 @@ test('published planning markers and synthetic icon families retain Native posit
             presentationHoverData: new WeakMap(), pointerInteractionsEnabled: false, loadMapIconTexture: async () => texture, resolveMapIconHoverTooltipData: () => ({}) });
         const layer = new PIXI.Container();
         // Exercise the actual Native static-marker branch with a settled empty cached icon bucket.
-        const view = { region: { ...FOXHOLE_MAP_REGIONS.find(value => value.key === region.key), staticIcons: region.staticIcons }, liveIcons: layer, liveIconsVersion: undefined };
+        const view = { region: { ...FOXHOLE_MAP_REGIONS.find(value => value.key === region.key), staticIcons: region.staticIcons },
+            liveIcons: layer, liveIconsVersion: null, liveIconsBuildId: 0 };
         const host = new NixieExtensionRenderPlanHost({ loadTexture: async () => texture });
         try {
             await native.syncRegionIcons(view, { version: 1, items: [] });

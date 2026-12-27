@@ -4,6 +4,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import JSZip from 'jszip';
+import { buildLegacyPlanLayerRoots } from '../../app/plugins/foxhole/legacy/plan-layer-roots.ts';
 import { readProjectExtensionReleases } from '#nixie-internal/desktop-extensions/project-releases.ts';
 import { NixieProjectArchive } from '../../../../nixie/app/plugins/nixie/project-archive.ts';
 import { checkDiscoveryNodeTree, checkNativeDiscoveryZip } from '../../../../nixie/app/utils/discovery-archive.ts';
@@ -12,7 +13,8 @@ function loadCopy(dependencies: Record<string, unknown>, functionName = 'importA
     path = hostSourceUrl('../../../../nixie/app/plugins/nixie/project-archive-import.ts', import.meta.url)) {
     const source = ts.createSourceFile('source.ts', readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true);
     const node = source.statements.find(statement => ts.isFunctionDeclaration(statement) && statement.name?.text === functionName)!;
-    return new Function(...Object.keys(dependencies), `${ts.transpile(node.getText(source).replace(/^export /, ''), { target: ts.ScriptTarget.ES2022 })}; return ${functionName};`)(...Object.values(dependencies));
+    const body = node.getText(source).replace(/^export /, '').replaceAll('import.meta.dev', 'false');
+    return new Function(...Object.keys(dependencies), `${ts.transpile(body, { target: ts.ScriptTarget.ES2022 })}; return ${functionName};`)(...Object.values(dependencies));
 }
 
 test('signed-out native Discovery copies select a local destination and retain required extensions', async () => {
@@ -40,7 +42,8 @@ test('signed-out native Discovery copies select a local destination and retain r
         },
     }, 'importNixieProjectArchive');
     assert.equal(await copy(new File([], 'plan.zip'), { discovery: { provenance } }), 'local-copy');
-    assert.deepEqual(imported, { archive, name: 'Plan Copy', enabledExtensionIds: ['foxhole'], extensionReleases: undefined, provenance });
+    assert.deepEqual(imported, { archive, name: 'Plan Copy', localExtensionId: undefined,
+        enabledExtensionIds: ['foxhole'], extensionReleases: undefined, provenance });
 });
 
 test('local native copies persist content, extensions and source provenance before navigation', async () => {
@@ -88,6 +91,8 @@ test('signed-out legacy Blueprint copies persist locally with credits and pinned
             return { name: 'Plan Copy', target: { kind: 'offline' }, enabledExtensionIds: [] };
         },
         createNixieLocalProject: () => ({ id: 'local-blueprint' }),
+        removeNixieLocalProject: () => {},
+        buildLegacyPlanLayerRoots,
         materializeLegacyPlanImages: async () => ({ snapshots: [], assets: [] }),
         mapLegacyPlanIdentitySettings: () => ({}),
         mapLegacyPlanProjectSettings: () => ({}),
@@ -109,7 +114,12 @@ test('signed-out legacy Blueprint copies persist locally with credits and pinned
     assert.equal(written?.credits, 'Author');
     assert.deepEqual(written?.enabledExtensionIds, ['foxhole']);
     assert.deepEqual(written?.provenance, provenance);
-    assert.deepEqual(written?.roots, result.boardSnapshots);
+    const roots = written?.roots;
+    assert.ok(Array.isArray(roots));
+    assert.equal(roots.length, 1);
+    assert.equal(roots[0].type, 'layer');
+    assert.equal(roots[0].key, 'Base Layer');
+    assert.deepEqual(roots[0].children, result.boardSnapshots);
 });
 
 for (const phase of ['upload', 'persist', 'icon', 'navigation', 'cleanup']) {

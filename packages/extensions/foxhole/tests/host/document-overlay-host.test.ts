@@ -22,7 +22,8 @@ function fixture(load: (id: string) => Promise<PIXI.Texture> = async () => PIXI.
         } });
     return { host, retained };
 }
-test('Planner terrain and neutral page backdrops materialize noninteractive clipping and retire all resources on disable', async () => {
+test('Planner terrain and neutral page backdrops materialize noninteractive clipping and retire all resources on disable', async context => {
+    context.mock.method(PIXI.CanvasTextMetrics, 'measureText', () => ({ width: 80, height: 16 }));
     for (const render of [() => renderFoxholePlanningMap({ contractVersion: 1, settings: { 'foxhole.map.enabled': true, 'foxhole.map.regionKeys': 'DeadLandsHex',
         'foxhole.map.crop.enabled': true, 'foxhole.map.crop.width': 1000, 'foxhole.map.crop.height': 800 }, viewport: { renderScale: 400 }, theme: 'dark' }),
     () => renderDiagramDocumentPage({ contractVersion: 1, settings: { 'example.scene-v2-diagram.page.enabled': true }, viewport: { renderScale: 1 }, theme: 'light' })]) {

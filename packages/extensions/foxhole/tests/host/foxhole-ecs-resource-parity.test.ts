@@ -3,6 +3,7 @@ import test from 'node:test';
 import assets from '../../../../../extensions/foxhole-planner/src/scene-v2-assets-node.ts';
 import { aggregateFoxholeEcsResources } from '../../../../../extensions/foxhole-planner/src/resource-statistics.ts';
 import { getFoxholeStructureCatalog } from '../../app/plugins/foxhole/nixie/catalog.ts';
+import { sanitizeFoxholeModificationSelections } from '../../app/plugins/foxhole/nixie/structure-mod-availability.ts';
 import { resolveFoxholeStructureLiquidCapacity, resolveFoxholeLiquidCapacityKind, accumulateFoxholeLiquidCapacity, createEmptyFoxholeLiquidCapacityBreakdown } from '../../app/plugins/foxhole/nixie/liquid-capacity.ts';
 import { resolveFoxholePowerDeltaMw, accumulateFoxholeFacilityPower, createEmptyFoxholeFacilityPowerBreakdown } from '../../app/plugins/foxhole/nixie/facility-power.ts';
 import { resolveFoxholeMaintenanceSupplyDrain, resolveFoxholeMaintenanceSuppliesForInterval } from '../../app/plugins/foxhole/nixie/maintenance-supplies.ts';
@@ -25,19 +26,28 @@ test('SDK structure and modification costs match the bundled resolved catalog', 
 });
 
 test('ECS liquid, power, maintenance and construction totals match bundled scope rules', () => {
-    const entities: NixieComponentEntitySnapshotV1[] = catalog.assets.map(asset => ({ entityId: asset.foxholeKey, revision: 1,
-        components: [{ ownerId: 'nixie.foxhole-planner', componentId: 'asset', version: 1, definitionAvailable: true, data: { assetId: asset.foxholeKey } },
-            { ownerId: 'nixie.foxhole-planner', componentId: 'modification', version: 1, definitionAvailable: true,
-                data: { selections: asset.modificationSlots.flatMap(slot => slot.variants[0] ? [{ slotId: slot.id, variantId: slot.variants[0].id }] : []) } }] }));
+    const entities: NixieComponentEntitySnapshotV1[] = [];
     const costs = new Map<string, number>();
     const liquid = createEmptyFoxholeLiquidCapacityBreakdown();
     const power = createEmptyFoxholeFacilityPowerBreakdown();
     let maintenance = 0;
     let missing = 0;
+    let modificationCount = 0;
     for (const asset of catalog.assets) {
         const structure = catalog.structureByKey[asset.foxholeKey]!;
+        const choices = Object.fromEntries(asset.modificationSlots.flatMap(slot => slot.variants[0] ? [[slot.id, slot.variants[0].id]] : []));
+        const selected = sanitizeFoxholeModificationSelections(asset, choices, {
+            buildSockets: structure.buildSockets, socketAttachments: {}, sceneNodes: [], nodeId: asset.foxholeKey,
+        });
+        const selections = Object.entries(selected).map(([slotId, variantId]) => ({ slotId, variantId }));
+        modificationCount += selections.length;
+        entities.push({ entityId: asset.foxholeKey, revision: 1, components: [
+            { ownerId: 'nixie.foxhole-planner', componentId: 'asset', version: 1, definitionAvailable: true, data: { assetId: asset.foxholeKey } },
+            { ownerId: 'nixie.foxhole-planner', componentId: 'modification', version: 1, definitionAvailable: true, data: { selections } },
+        ] });
+        const modificationCosts = selections.map(({ slotId, variantId }) => asset.modificationSlotById[slotId]!.variantById[variantId]!.cost);
         let published = false;
-        for (const source of [structure.totalCost ?? structure.cost, ...asset.modificationSlots.flatMap(slot => slot.variants[0] ? [slot.variants[0].cost] : [])]) {
+        for (const source of [structure.totalCost ?? structure.cost, ...modificationCosts]) {
             for (const [id, resource] of Object.entries(source)) {
                 if (!Number.isFinite(resource.quantity) || resource.quantity <= 0) {
                     continue;
@@ -55,6 +65,7 @@ test('ECS liquid, power, maintenance and construction totals match bundled scope
         accumulateFoxholeFacilityPower(power, resolveFoxholePowerDeltaMw(structure.powerGridInfo?.powerDelta));
         maintenance += resolveFoxholeMaintenanceSupplyDrain(structure);
     }
+    assert.ok(modificationCount > 0);
     const before = structuredClone(entities);
     for (const interval of [900, 3600, 259200]) {
         const actual = aggregateFoxholeEcsResources(entities, assets, interval);

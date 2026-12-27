@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clampDraggedSplineEndpoint } from '../../../extension-sdk/src/spline-path.ts';
+import { clampDraggedSplineEndpoint } from '@nixiejs/extension-sdk/scene-v2';
 import { buildTrenchBuildSiteMesh, isTrenchConnectorViable, trenchConnectorCorners } from '../app/plugins/foxhole/nixie/trench-connector.ts';
 import { allowsConnectorRotationHandles, resolveEffectiveConnectorPathStyle, usesSplineConnectorSocketSnapping } from '../app/plugins/foxhole/nixie/spline-connector.ts';
 import { createFoxholeSplineConnectorSnapshot } from '../app/plugins/foxhole/nixie/spline-connector-snapshot.ts';

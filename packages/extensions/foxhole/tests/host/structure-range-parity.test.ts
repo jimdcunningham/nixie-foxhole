@@ -59,7 +59,8 @@ test('all published range metadata and visibility categories match Native select
     console.info(`Compared ${ranges} published ranges and ${cases} visibility cases.`);
 });
 
-test('materialized circles, annular/partial ranges, overlap and reach bands retain exact Native drawing instructions', async () => {
+test('materialized circles, annular/partial ranges, overlap and reach bands retain exact Native drawing instructions', async context => {
+    context.mock.method(PIXI.CanvasTextMetrics, 'measureText', () => ({ width: 80, height: 16 }));
     const fixtures = getFoxholeManifest('/foxhole/assets/').assets.flatMap(asset => asset.ranges);
     for (const range of [...fixtures, { type: 'garrison', max: 30 }, { type: 'garrison', min: 10, max: 30 },
         { type: 'killbox', min: 10, max: 30, arc: 45, x: 2, y: -3, rotation: 30 },
@@ -90,7 +91,8 @@ test('materialized circles, annular/partial ranges, overlap and reach bands reta
     }
 });
 
-test('host cuts preserve genuine holes for Planner and neutral activity rings while overlay bounds stay authored', async () => {
+test('host cuts preserve genuine holes for Planner and neutral activity rings while overlay bounds stay authored', async context => {
+    context.mock.method(PIXI.CanvasTextMetrics, 'measureText', () => ({ width: 80, height: 16 }));
     const asset = createFoxholeSceneV2AssetMetadata({ assets: [{ id: 'fixture', sprite: { width: 100, height: 100 }, ranges: [{ type: 'garrison', min: 10, max: 20 }] }] }).assets.fixture!;
     const overlays = renderFoxholeStructureRangeOverlays(asset, { 'foxhole.ranges.garrison': true }, { destroyed: false, packaged: false });
     const diagram = renderDiagramNode({ entityId: 'diagram', revision: 1, components: [{ ownerId: 'example.scene-v2-diagram', componentId: 'node', version: 1,

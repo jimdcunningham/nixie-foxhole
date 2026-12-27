@@ -43,8 +43,19 @@ test('connecting an endpoint keeps connector side defenses available and selecte
         const slot = asset.modificationSlotById.LeftDefenseModSlot!;
         assert.deepEqual(filterAvailableModificationVariants(slot, context).map(v => v.id).sort(), ['barbedwire', 'sandbags']);
         assert.equal(sanitizeFoxholeModificationSelections(asset, context.modificationVariantIds, context).LeftDefenseModSlot, 'sandbags');
-        // The inherited mask still applies to an ordinary trench with this slot.
-        assert.deepEqual(filterAvailableModificationVariants(slot, { ...context, asset: { ...asset, foxholeKey: 'trencht2' } }), []);
+    }
+});
+
+test('a connection hides defenses on the linked trench wall', () => {
+    for (const tier of [1, 2, 3]) {
+        const asset = catalog.assetByKey[`trencht${tier}`]!;
+        const slot = asset.modificationSlotById.BackDefenseModSlot!;
+        const context = buildFoxholeStructureModAvailabilityContext({ nodeId: 'trench', asset,
+            buildSockets: catalog.structureByKey[asset.foxholeKey]!.buildSockets,
+            socketAttachments: {}, modificationVariantIds: {}, sceneNodes: [] });
+        assert.deepEqual(filterAvailableModificationVariants(slot, context).map(v => v.id).sort(), ['barbedwire', 'sandbags']);
+        assert.deepEqual(filterAvailableModificationVariants(slot, { ...context,
+            socketAttachments: { BackSocket: { nodeId: 'neighbor', socketName: 'FrontSocket' } } }), []);
     }
 });
 

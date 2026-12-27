@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseNixieSceneV2DocumentV1 } from '@nixiejs/extension-sdk';
+import { NIXIE_SCENE_V2_MAX_BYTES, parseNixieSceneV2DocumentV1 } from '@nixiejs/extension-sdk';
 import {
     NixieSceneV2ComponentHost,
     NixieSceneV2ComponentHostError,
@@ -317,16 +317,18 @@ test('staging with rollback captures the graph once and retains complete-documen
     assert.equal(exports, 1);
     assert.deepEqual(captured.host.exportDocument(), captured.snapshot);
     // Each addition fits the document budget, but their combined graph does not.
+    const payload = 'x'.repeat(32_768);
+    const batchSize = Math.floor(NIXIE_SCENE_V2_MAX_BYTES / (2 * payload.length)) + 1;
     for (let batch = 0; batch < 2; batch++) {
-        host.createEditorEntities(Array.from({ length: 70 }, (_, index) => ({
+        host.createEditorEntities(Array.from({ length: batchSize }, (_, index) => ({
             entityId: `large-${batch}-${index}`,
-            components: [{ ownerId: 'example.unresolved', componentId: 'payload', version: 1, definitionAvailable: false, data: { value: 'x'.repeat(32_768) } }],
+            components: [{ ownerId: 'example.unresolved', componentId: 'payload', version: 1, definitionAvailable: false, data: { value: payload } }],
         })));
     }
-    assert.throws(() => host.forkWithSnapshot(), /4194304-byte limit/);
-    assert.equal(host.listEntities().length, 141, 'a rejected capture does not alter source storage');
+    assert.throws(() => host.forkWithSnapshot(), new RegExp(`${NIXIE_SCENE_V2_MAX_BYTES}-byte limit`));
+    assert.equal(host.listEntities().length, 1 + 2 * batchSize, 'a rejected capture does not alter source storage');
     host.undo();
-    assert.equal(host.listEntities().length, 71, 'a rejected capture does not clear live history');
+    assert.equal(host.listEntities().length, 1 + batchSize, 'a rejected capture does not clear live history');
     assert.equal(captured.host.listEntities().length, 1);
 });
 

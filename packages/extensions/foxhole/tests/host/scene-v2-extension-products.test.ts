@@ -53,9 +53,10 @@ for (const { name, listProducts } of [
     });
 }
 
-test('SDK filter decisions preserve the Native predicates across the full catalog and representative preference combinations', () => {
+test('SDK filters preserve catalog predicates with independent breached and destroyed toggles', () => {
     for (const overrides of [{}, { tier: '1' }, { tier: '2', showPreviousTiers: true }, { faction: 'c' }, { faction: 'w' },
-        { upgrades: true, destroyed: true }, { 'breached': true, 'category.world': false, 'category.bunkers': false },
+        { upgrades: true, destroyed: true }, { upgrades: true, destroyed: true, breached: true },
+        { 'breached': true, 'category.world': false, 'category.bunkers': false },
         { 'category.items': false, 'category.facilities': false }, { 'category.vehicles': false, 'destroyed': true }]) {
         const settings: Record<string, boolean | string> = Object.fromEntries(Object.entries({ 'faction': 'all', 'tier': '3',
             'showPreviousTiers': false, 'upgrades': false, 'destroyed': false, 'breached': false,
@@ -73,7 +74,9 @@ test('SDK filter decisions preserve the Native predicates across the full catalo
                 && matchesFoxholeVehicleFilter(entry, settings['foxhole.assets.filter.category.vehicles'], context)
                 && ['bunkers', 'facilities', 'world', 'items'].every(category => matchesFoxholeCategoryFilter(entry,
                     settings[`foxhole.assets.filter.category.${category}`], category, context));
-            assert.equal(matchesFoxholeSceneV2ProductFilters(metadata, settings), native, `${id} ${JSON.stringify(overrides)}`);
+            // The legacy Destroyed toggle also included breached structures.
+            const expected = native && (!metadata.isBreached || settings['foxhole.assets.filter.breached'] === true);
+            assert.equal(matchesFoxholeSceneV2ProductFilters(metadata, settings), expected, `${id} ${JSON.stringify(overrides)}`);
         }
     }
 });

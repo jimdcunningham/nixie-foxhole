@@ -10,7 +10,7 @@ import { getNixieSceneV2EditableHandles, buildNixieSceneV2EditableHandleUpdates 
 import { listNixieSceneV2StateAdapters } from '../../../nixie/app/utils/nixie-scene-v2-state-adapter-registry.ts';
 import { getNixieInternalSceneV2Adapter } from '../../../nixie/desktop-extensions/internal-scene-v2-adapters.ts';
 import { listFoxholeSceneV2Products } from '../../../../extensions/foxhole-planner/src/scene-v2-products.ts';
-import { finalizeFoxholeSceneV2Transform } from '../../../../extensions/foxhole-planner/src/scene-v2-transform-finalizer.ts';
+import { sceneV2 } from '../../../../extensions/foxhole-planner/src/runtime-systems.ts';
 import { renderFoxholeSceneV2Entity } from '../../../../extensions/foxhole-planner/src/scene-v2-renderers.ts';
 import { buildNixieSceneV2GeometryWheelUpdates } from '../../../nixie/desktop-extensions/scene-v2-geometry-wheel.ts';
 import assets from '../../../../extensions/foxhole-planner/src/scene-v2-assets-node.ts';
@@ -28,11 +28,7 @@ test('Planner placement and endpoint gestures run through the SDK without the Nu
     const structure = (id: string, asset: string, x: number) => ({ entityId: id, revision: 0,
         components: withNixieSceneV2CoreComponents(product(asset), { name: id, x, y: 0, capabilities: ['move', 'rotate'] }).components });
     const fake = createFakeNixieExtensionHost({ extensionId: owner });
-    const connection = await fake.connect({ sceneV2: { transformFinalizers: {
-        'transforms.spline-socket-snapping': finalizeFoxholeSceneV2Transform,
-        'transforms.connector-socket-snapping': finalizeFoxholeSceneV2Transform,
-        'transforms.socket-snapping': finalizeFoxholeSceneV2Transform,
-    } } });
+    const connection = await fake.connect({ sceneV2: { transformFinalizers: sceneV2.transformFinalizers } });
     let enabled = true, writes = 0;
     const adapter = new NixieSceneV2TransformFinalizerAdapter({
         getCatalog: () => [{ ownerId: owner, name: manifest.name, generationHash: 'one', contribution,
@@ -44,21 +40,24 @@ test('Planner placement and endpoint gestures run through the SDK without the Nu
     runtime.attachPersistence({ canUndo: false, canRedo: false, isAttached: () => true, undo: () => false, redo: () => false,
         applyEntityMutations: () => { writes++; return true; } });
     const catalog = [{ ownerId: owner, name: manifest.name, contribution }];
+    const poleX = 400, otherX = 650;
     const loaded = runtime.load({ type: 'scene-v2', contractVersion: 1, entities: [structure('plant', 'facilitypowerdiesel', 0),
-        structure('pole', 'powerpole', 400), structure('other', 'powerpole', 650)] }, catalog);
+        structure('pole', 'powerpole', poleX), structure('other', 'powerpole', otherX)] }, catalog);
     assert.equal(loaded.ok, true, loaded.error);
     runtime.attachTransformFinalizer(adapter);
     runtime.canvas.attach({} as never);
     assert.equal(runtime.beginProductPlacement(product('powerline'), owner, 'Power Line', () => 'line', () => true), true);
     const context = (id: string, x: number, y: number) => ({ entities: runtime.entities, worldTransforms: new Map(),
         hoveredEntityIds: id ? [id] : [], worldPoint: { x, y }, isSettingEnabled: () => enabled });
-    const start = context('plant', 100, 100);
+    const plantSocket = assets.facilitypowerdiesel!.buildSockets.find(s => s.name === 'PowerSocket')!;
+    const poleSocket = assets.powerpole!.buildSockets.find(s => s.name === 'PowerSocket')!;
+    const start = context('plant', plantSocket.x + 2, plantSocket.y - 2);
     const first = await runtime.previewProductPlacement(start.worldPoint, start);
     assert.equal(first?.components.find(c => c.componentId === 'spline-connector')?.data.startAttachmentNodeId, 'plant');
     assert.equal((await runtime.commitProductPlacement(start.worldPoint, false, start)).ok, true);
-    const plantSocket = assets.facilitypowerdiesel!.buildSockets.find(s => s.name === 'PowerSocket')!;
     assert.ok(Math.abs(runtime.productPlacement!.anchor!.x - plantSocket.x) < 1e-8);
-    const end = context('pole', 400, 100);
+    assert.ok(Math.abs(runtime.productPlacement!.anchor!.y - plantSocket.y) < 1e-8);
+    const end = context('pole', poleX + poleSocket.x, poleSocket.y);
     runtime.updateProductPlacement(end.worldPoint);
     const preview = await runtime.previewProductPlacement(end.worldPoint, end);
     assert.equal(preview?.components.find(c => c.componentId === 'spline-connector')?.data.endAttachmentNodeId, 'pole');
@@ -74,9 +73,11 @@ test('Planner placement and endpoint gestures run through the SDK without the Nu
     assert.match(JSON.stringify(plan.spatial), /pole/);
     for (const id of ['plant', 'pole']) assert.ok(runtime.entities.find(e => e.entityId === id)!.components.find(c => c.componentId === 'socket-attachments')?.data.attachments?.length);
     const originalTransform = line.components.find(c => c.componentId === 'transform')!.data;
-    const updates = buildNixieSceneV2EditableHandleUpdates(line, 'end', { x: 600, y: 50 }, false, definitions)!;
+    const worldPoint = { x: otherX + poleSocket.x, y: poleSocket.y, z: poleSocket.z };
+    const updates = buildNixieSceneV2EditableHandleUpdates(line, 'end',
+        { x: worldPoint.x - plantSocket.x, y: worldPoint.y - plantSocket.y }, false, definitions)!;
     const gesture: NixieGeometryGestureV1 = { phase: 'preview', handleId: 'end', snappingEnabled: true,
-        worldPoint: { x: 650, y: 100, z: 0 }, hoveredEntityIds: ['other'] };
+        worldPoint, hoveredEntityIds: ['other'] };
     const before = runtime.exportDocument();
     const dragged = await runtime.previewEntityComponentsFinalized(updates.map(u => ({ ...u, entityId: 'line' })), 'line', 'transform', gesture);
     assert.equal(dragged?.find(e => e.entityId === 'line')?.components.find(c => c.componentId === 'spline-connector')?.data.endAttachmentNodeId, 'other');
@@ -129,7 +130,7 @@ test('pipe curve wheels work during SDK-only placement and emit field-only saved
         assert.notDeepEqual(render().root, before.root);
         assert.equal((await runtime.commitProductPlacement({ x: 250, y: 150 })).ok, true);
         assert.equal(writes, 1);
-        const placed = runtime.entities[0]!;
+        const placed = runtime.entities.find(entity => entity.entityId === key)!;
         const withLinks = { ...placed, components: placed.components.map(c => c.componentId === 'spline-connector'
             ? { ...c, data: { ...c.data, startAttachmentNodeId: 'peer', startAttachmentSocketName: 'BackSocket' } } : c) };
         const updates = buildNixieSceneV2GeometryWheelUpdates(withLinks, owner, control, -1, definitions)!;
@@ -138,7 +139,8 @@ test('pipe curve wheels work during SDK-only placement and emit field-only saved
         assert.equal(writes, 2);
         const saved = runtime.exportDocument();
         assert.equal(runtime.load(saved, [{ ownerId: owner, name: manifest.name, contribution }]).ok, true);
-        assert.equal(runtime.entities[0]!.components.find(c => c.componentId === 'spline-connector')!.data.curveT, Number((initial + 0.1).toPrecision(15)));
+        const reloaded = runtime.entities.find(entity => entity.entityId === key)!;
+        assert.equal(reloaded.components.find(c => c.componentId === 'spline-connector')!.data.curveT, Number((initial + 0.1).toPrecision(15)));
     }
     for (const key of ['powerline']) {
         const result = listFoxholeSceneV2Products({ contractVersion: 1, query: key, offset: 0, limit: 100 }).items.find(i => i.product.id === 'asset.' + key);
