@@ -1,4 +1,4 @@
-import { foxholePointInPolygon } from '../src/scene-v2-footprints.ts';
+import { FOXHOLE_BOARD_UNITS_PER_METRE, foxholePointInPolygon } from '../src/scene-v2-footprints.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseNixieExtensionRenderPlanV1, SPLINE_PATH_INVALID_TINT } from '@nixiejs/extension-sdk/scene-v2';
@@ -189,6 +189,42 @@ test('foundation requirements accept full support across adjacent foundations an
     subject.revision += 1;
     assert.equal(resolveFoxholeStructurePlacement(subject,
         { contractVersion: 1, entities: [subject, left, right] }, assets).foundationSupported, false);
+});
+
+test('foundation wings touching at an unlinked corner do not warn on either side', () => {
+    const base = entity('base', 'foundation012x2t3');
+    const top = entity('top', 'foundation011x2t3', 0, -240);
+    const right = entity('right', 'foundation012x2t3', 320, 0);
+    attach(top, base, 'RightSocket1', 'LeftSocket0');
+    attach(right, base, 'BackSocket1', 'FrontSocket0');
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    assert.deepEqual(collectFoxholeInvalidPlacements([base, top, right], assets), new Set());
+});
+
+test('every generated foundation seam permits contact without an attachment but flags a centimetre of overlap', () => {
+    const decks = Object.entries(foxholeSceneV2Assets).filter(([, asset]) => foxholeFoundationBuildSurfaces(asset).length);
+    assert.ok(decks.length);
+    const rotate = ({ x, y }: { x: number, y: number }, angle: number) => ({
+        x: x * Math.cos(angle) - y * Math.sin(angle), y: x * Math.sin(angle) + y * Math.cos(angle),
+    });
+    for (const [id, a] of decks) for (const [otherId, b] of decks) {
+        assert.ok(a.buildSockets.length && b.buildSockets.length);
+        const yaw = Math.PI / 7;
+        const left = entity('left', id, 350, -425, yaw);
+        for (const source of a.buildSockets) for (const target of b.buildSockets) {
+            const normal = yaw + source.rotation;
+            const rotation = normal + Math.PI - target.rotation;
+            const from = rotate(source, yaw), to = rotate(target, rotation);
+            const label = `${id}.${source.name} / ${otherId}.${target.name}`;
+            for (const inset of [0, FOXHOLE_BOARD_UNITS_PER_METRE / 100]) {
+                const right = entity('right', otherId, 350 + from.x - to.x - inset * Math.cos(normal),
+                    -425 + from.y - to.y - inset * Math.sin(normal), rotation);
+                const result = resolveFoxholeStructurePlacement(left,
+                    { contractVersion: 1, entities: [left, right] }, foxholeSceneV2Assets);
+                assert.deepEqual(result.overlapEntityIds, inset ? ['right'] : [], label);
+            }
+        }
+    }
 });
 
 test('structures may occupy foundations while foundations cannot overlap each other', () => {
