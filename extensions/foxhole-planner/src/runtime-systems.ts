@@ -4,6 +4,7 @@ import { buildFoxholeStatisticsReport } from './statistics-report.ts';
 import { prepareFoxholeCatalogLocale } from './catalog-localization.ts';
 import { renderFoxholePlanningMap } from './scene-v2-map-renderer.ts';
 import { renderFoxholePlanningGrid } from './scene-v2-map-grid.ts';
+export { openFoxholeRegionPicker } from './region-picker.ts';
 import { fitSnapDebug, supportsSnapDebug } from './snap-debug.ts';
 import type { ConnectNixieExtensionOptions } from '@nixiejs/extension-sdk';
 import { parseNixieTransformFinalizeResultV1 } from '@nixiejs/extension-sdk/scene-v2';

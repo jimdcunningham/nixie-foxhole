@@ -1,19 +1,18 @@
-import './jost.css';
-import './region-picker.css';
+import maps from '#foxhole-scene-v2-maps';
+import { loadPickerImages, regionThumbnailStyle, type PickerResources } from './region-picker-images.ts';
 
-type Region = { key: string; name: string; textureKey: string; x: number; y: number; };
+type Region = { key: string; name: string; x: number; y: number; };
 const hexVertices = [[-64, 0], [-32, -55], [32, -55], [64, 0], [32, 55], [-32, 55]];
 
 function isRegion(value: unknown): value is Region {
     if (!value || typeof value !== 'object') return false;
     const region = value as Partial<Region>;
     return typeof region.key === 'string' && typeof region.name === 'string'
-        && typeof region.textureKey === 'string' && /^[a-z\d]+$/i.test(region.textureKey)
         && typeof region.x === 'number' && Number.isFinite(region.x)
         && typeof region.y === 'number' && Number.isFinite(region.y);
 }
 
-export function openFoxholeRegionPicker(input: unknown, context: { notifySelectionChanged(): void; }) {
+export function openFoxholeRegionPicker(input: unknown, context: { notifySelectionChanged(): void; }, resources?: PickerResources) {
     const data = input as { regions?: unknown[]; regionKeys?: unknown[]; } | null;
     const regions = (Array.isArray(data?.regions) ? data.regions.filter(isRegion) : [])
         .sort((a, b) => a.name.localeCompare(b.name));
@@ -117,17 +116,11 @@ export function openFoxholeRegionPicker(input: unknown, context: { notifySelecti
         tile.className = 'foxhole-region-picker__tile';
         tile.setAttribute('aria-label', region.name);
         tile.title = region.name;
-        const image = document.createElement('img');
-        image.alt = '';
-        // Packaged copies of FoxWatch's maps/HexMaps/Icons output. These
-        // thumbnails come from the processed map textures.
-        image.src = './region-picker/' + region.textureKey + '.webp';
-        image.addEventListener('error', () => image.remove(), { once: true });
+        Object.assign(tile.style, regionThumbnailStyle(maps.regionAtlas, region.key));
         const name = document.createElement('span');
         name.className = 'foxhole-region-picker__label';
         name.setAttribute('aria-hidden', 'true');
         name.textContent = region.name;
-        tile.append(image);
         hex.append(tile, name);
         tile.addEventListener('click', () => toggle(region.key));
         hexes.append(hex);
@@ -137,6 +130,8 @@ export function openFoxholeRegionPicker(input: unknown, context: { notifySelecti
     hexes.append(outlines);
     refresh();
     document.body.append(picker);
+    const images = new AbortController();
+    loadPickerImages(resources, maps, map.style, images.signal);
     return {
         choiceList: {
             items: regions.map(region => ({ key: region.key, label: region.name })),
@@ -156,6 +151,9 @@ export function openFoxholeRegionPicker(input: unknown, context: { notifySelecti
             refresh();
         },
         apply: () => ({ regionKeys: [...selected] }),
-        dispose: () => picker.remove(),
+        dispose() {
+            images.abort();
+            picker.remove();
+        },
     };
 }

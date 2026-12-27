@@ -1,6 +1,7 @@
 import * as sdk from '@nixiejs/extension-sdk';
 import { setPlannerCatalogText } from './runtime-catalog-source.ts';
-import { openFoxholeRegionPicker } from './region-picker.ts';
+import './jost.css';
+import './region-picker.css';
 
 type PreparedCatalog = Pick<sdk.ConnectNixieExtensionOptions, 'port' | 'identity'> & { catalogText?: string };
 const prepare = (sdk as typeof sdk & {
@@ -9,11 +10,13 @@ const prepare = (sdk as typeof sdk & {
 const prepared = await prepare?.('foxhole.catalog');
 setPlannerCatalogText(prepared?.catalogText);
 try {
-    const { sceneV2 } = await import('./runtime-systems.ts');
+    const { sceneV2, openFoxholeRegionPicker } = await import('./runtime-systems.ts');
+    let resources: sdk.NixieExtensionResources | undefined;
     const connection = await sdk.connectNixieExtension({
         port: prepared?.port, identity: prepared?.identity, sceneV2,
-        dialogs: { regions: openFoxholeRegionPicker },
+        dialogs: { regions: (input, context) => openFoxholeRegionPicker(input, context, resources) },
     });
+    resources = connection.resources;
     window.addEventListener('pagehide', () => connection.dispose(), { once: true });
 } catch (error) {
     prepared?.port?.close?.();

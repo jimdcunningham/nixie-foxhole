@@ -11,7 +11,7 @@
     display: grid;
     position: relative;
     border-radius: 8px;
-    background: #282d2a url('/region-picker/WorldMapBG.webp') center / cover;
+    background: #282d2a var(--world-map, none) center / cover;
     box-shadow: inset 0 0 clamp(60px, 18vw, 160px) rgb(0 0 0 / 88%);
     overflow: hidden;
 }
@@ -95,21 +95,14 @@
     clip-path: var(--hex-shape);
     padding: 0;
     border: 0;
-    background: transparent;
+    background: transparent no-repeat;
     pointer-events: auto;
     cursor: pointer;
 }
-.foxhole-region-picker__tile img,
 .foxhole-region-picker__tile::after {
     position: absolute;
     inset: 0;
     pointer-events: none;
-}
-.foxhole-region-picker__tile img {
-    width: 100%;
-    height: 100%;
-}
-.foxhole-region-picker__tile::after {
     content: '';
     transition: background-color 125ms ease;
 }

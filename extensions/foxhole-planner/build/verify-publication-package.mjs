@@ -5,9 +5,36 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {verifyNixieExtensionPackage} from '@nixiejs/extension-package';
+import {resolveNixieResourceV1} from '@nixiejs/extension-sdk';
+import {decodeFoxholeCatalogMetadata} from '../src/catalog-keys.mjs';
+
+export function verifyPickerResources(catalog, resources, templates) {
+    const {maps, compactKeys} = catalog.data;
+    const {data} = decodeFoxholeCatalogMetadata({products: [], data: {maps, compactKeys}});
+    const atlas = data.maps?.regionAtlas;
+    if (!atlas || !data.maps.regions?.length || !Number.isSafeInteger(atlas.width) || !Number.isSafeInteger(atlas.height)) {
+        throw Error('Planner requires a published region thumbnail atlas.');
+    }
+    for (const {key} of data.maps.regions) {
+        const frame = atlas.frames?.[key];
+        if (!frame || ![frame.x, frame.y, frame.width, frame.height].every(Number.isSafeInteger)
+            || frame.x < 0 || frame.y < 0 || frame.width < 1 || frame.height < 1
+            || frame.x + frame.width > atlas.width || frame.y + frame.height > atlas.height) {
+            throw Error('Invalid or missing region thumbnail for ' + key);
+        }
+    }
+    for (const id of [atlas.resourceId, data.maps.background?.light]) {
+        const resource = resolveNixieResourceV1(resources, templates, id);
+        if (resource?.kind !== 'texture' || resource.assetPack !== 'foxhole.catalog'
+            || !catalog.sharedResources.some(row => 'foxhole.' + row.id === id && row.path === resource.path && row.mediaType === 'image/webp')) {
+            throw Error('Missing catalog texture for the region picker: ' + id);
+        }
+    }
+}
+
 export async function verifyRemotePublicationPackage(packageFile) {
     const verified = await verifyNixieExtensionPackage(packageFile);
-    const {pin, bytes: source} = await loadPlannerCatalog();
+    const {pin, bytes: source, catalog} = await loadPlannerCatalog();
     const runtime = buildRuntimeCatalog(source);
     const catalogs = verified.manifest.contributes.productCatalogs ?? [];
     const declaration = catalogs.find(catalog => catalog.id === 'foxhole.catalog');
@@ -27,15 +54,8 @@ export async function verifyRemotePublicationPackage(packageFile) {
         && resource.path === 'dist/icons/power-output.png' && !resource.assetPack);
     const powerIconSha256 = powerIcon && createHash('sha256')
         .update(await fs.readFile(new URL('../public/icons/power-output.png', import.meta.url))).digest('hex');
-    // Pin the picker UI separately from the full-resolution remote game textures.
-    // This digest covers sorted "dist/region-picker/<name>:<sha256>" lines, joined with LF.
-    const picker = verified.metadata.files.filter(file => file.path.startsWith('dist/region-picker/'));
-    const receipt = picker.map(file => file.path + ':' + file.sha256).sort().join('\n');
-    if (createHash('sha256').update(receipt).digest('hex') !== 'f83c26bfeb284122acf202425a6d37b562738ad0f13c10fed63171908d2aeae6') {
-        throw Error('Planner region picker images differ from the reviewed thumbnails and background.');
-    }
+    verifyPickerResources(catalog, resources, templates);
     if (verified.metadata.files.some(file => /\.(?:glb|webp|png|jpe?g|dds|ktx2?)$/i.test(file.path)
-        && !picker.includes(file)
         && !(file.path === powerIcon?.path && file.sha256 === powerIconSha256))) {
         throw Error('Planner package must not contain game model or image bytes.');
     }
