@@ -1,3 +1,4 @@
+import { placementMetrics } from './placement.mjs';
 import { registerHooks } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -26,6 +27,17 @@ export async function createRenderCheck({ studio, planner, catalog }) {
         .finally(() => hook.deregister());
     const { registerFoxholeSceneV2HostPolicy } = await load(planner, 'packages/extensions/foxhole/app/utils/scene-v2-host-policy.ts');
     registerFoxholeSceneV2HostPolicy();
+    const { assets } = await load(planner, 'extensions/foxhole-planner/build/catalog-node.ts');
+    const metadata = new Map(Object.entries(assets));
+    const { createFoxholePlacementSnapshotCache, collectFoxholeInvalidPlacements } =
+        await load(planner, 'extensions/foxhole-planner/src/structure-placement.ts');
+    const { readPreviewRailEndpoint, readFoxholePreviewAssetsVersion } =
+        await load(planner, 'packages/extensions/foxhole/app/utils/scene-v2-preview-assets.ts');
+    // Node has no Nuxt catalog lifecycle. Seed the adapter before opening
+    // the scene so editable-load repairs see the same products as validation.
+    const preview = readFoxholePreviewAssetsVersion();
+    for (const [id, asset] of metadata) preview.set(id, asset);
+    const prepare = createFoxholePlacementSnapshotCache(readPreviewRailEndpoint);
     const { matchesNixieEntityRendererV1, parseNixieEntityRenderBatchRequestV1, parseNixieExtensionRenderPlanV1 } =
         await load(studio, 'packages/extension-sdk/dist/index.js');
     const { NixieSceneV2RendererContextPreparation, createNixieSceneV2RendererRequestItem } =
@@ -34,6 +46,7 @@ export async function createRenderCheck({ studio, planner, catalog }) {
     const { readNixieSceneV2RendererSettings } = await load(studio, 'packages/nixie/desktop-extensions/scene-v2-renderer-settings.ts');
     const registrations = [...renderers].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || a.id.localeCompare(b.id));
     return async function check(entities) {
+        const placement = placementMetrics(entities, metadata, prepare, collectFoxholeInvalidPlacements);
         const start = performance.now();
         const prep = new NixieSceneV2RendererContextPreparation(entities);
         const failures = new Map();
@@ -71,6 +84,6 @@ export async function createRenderCheck({ studio, planner, catalog }) {
                 failures.get(key).count++;
             }
         }
-        return { renderChecked, renderErrors, renderFailures: [...failures.values()], renderCheckMs: performance.now() - start };
+        return { ...placement, renderChecked, renderErrors, renderFailures: [...failures.values()], renderCheckMs: performance.now() - start };
     };
 }
