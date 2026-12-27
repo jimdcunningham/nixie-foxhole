@@ -1,4 +1,6 @@
 import {loadPlannerCatalog} from './prepare-catalog-input.mjs';
+import {createFoxholeCatalogEntities} from './catalog-entities.ts';
+import {isDeepStrictEqual} from 'node:util';
 import {buildRuntimeCatalog} from './runtime-catalog.mjs';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -35,7 +37,12 @@ export function verifyPickerResources(catalog, resources, templates) {
 export async function verifyRemotePublicationPackage(packageFile) {
     const verified = await verifyNixieExtensionPackage(packageFile);
     const {pin, bytes: source, catalog} = await loadPlannerCatalog();
+    const expectedEntities = createFoxholeCatalogEntities(catalog);
     const runtime = buildRuntimeCatalog(source);
+    if (verified.manifest.contributes.components?.catalogEntitySource !== 'foxhole.catalog'
+        || !expectedEntities.length || !isDeepStrictEqual(JSON.parse(runtime.bytes).data.catalogEntities, expectedEntities)) {
+        throw Error('Planner must package the catalog entity definitions from the pinned input. Check the extension SDK and package tooling.');
+    }
     const catalogs = verified.manifest.contributes.productCatalogs ?? [];
     const declaration = catalogs.find(catalog => catalog.id === 'foxhole.catalog');
     if (catalogs.length !== 1 || !declaration || declaration.baseUrl !== pin.baseUrl || declaration.document.path !== 'dist/catalog.v1.json'

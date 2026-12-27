@@ -1,6 +1,7 @@
 import {applyExplorerOrder} from './explorer-order.mjs';
 import {createHash} from 'node:crypto';
 import {decodeFoxholeCatalogMetadata} from '../src/catalog-keys.mjs';
+import {createFoxholeCatalogEntities} from './catalog-entities.ts';
 
 /** Keep host asset aliases intact and defer translations to separately loadable modules. */
 export function buildRuntimeCatalog(source) {
@@ -20,6 +21,8 @@ export function buildRuntimeCatalog(source) {
             localeModules.set(`assets/catalog-locales/${locale}.js`, Buffer.from('export default JSON.parse(' + JSON.stringify(JSON.stringify(messages)) + ');\n'));
         }
     }
-    const bytes = catalogLocalizations === undefined && !reordered ? source : Buffer.from(JSON.stringify({...catalog, data}));
-    return {bytes, localeModules, receipt: {sha256: createHash('sha256').update(bytes).digest('hex'), byteLength: bytes.length}};
+    const entities = createFoxholeCatalogEntities(catalog);
+    if (entities.length) data.catalogEntities = entities;
+    const bytes = catalogLocalizations === undefined && !reordered && !entities.length ? source : Buffer.from(JSON.stringify({...catalog, data}));
+    return {bytes, localeModules, entities, receipt: {sha256: createHash('sha256').update(bytes).digest('hex'), byteLength: bytes.length}};
 }

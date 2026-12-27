@@ -75,7 +75,13 @@ function catalogPlugin(development: boolean): Plugin {
                 }
             }
             runtime = buildRuntimeCatalog(bytes);
-            const generated = createCatalogRuntimeManifest(authored, catalog, {...pin, catalog: runtime.receipt});
+            const parseComponents = sdk.parseNixieComponentContributionV1;
+            const generated = createCatalogRuntimeManifest(authored, catalog, {...pin, catalog: runtime.receipt}, parseComponents);
+            const components = generated.contributes.components;
+            if (components && 'catalogEntitySource' in components) {
+                if (!runtime.entities.length || runtime.entities.length !== catalog.products.length) throw Error('Incomplete Planner catalog definitions');
+                parseComponents({ ...components, catalogEntities: runtime.entities });
+            }
             const preview = process.env.NIXIE_FOXHOLE_PREVIEW_RESOURCES?.trim();
             localFiles = preview && (development || this.meta.watchMode)
                 ? await bindLocalResources(resolve(extensionRoot, preview), generated, catalog, path => this.addWatchFile(path))

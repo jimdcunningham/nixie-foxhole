@@ -1,10 +1,26 @@
-import { expandNixieCatalogPathV1, parseNixieProductCatalogDeclarationV1 } from '@nixiejs/extension-sdk/scene-v2';
+import { expandNixieCatalogPathV1, parseNixieComponentContributionV1, parseNixieProductCatalogDeclarationV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { NixieProductCatalogV1, NixieExtensionManifestV1 } from '@nixiejs/extension-sdk';
 
-/** Metadata is generated already. The build only binds stable IDs to its declared paths. */
+let warnedAboutLegacySdk = false;
+
+/** Bind generated catalog metadata to the runtime manifest for the selected host. */
 export function createCatalogRuntimeManifest(authored: NixieExtensionManifestV1, catalog: NixieProductCatalogV1,
-    pin: {baseUrl: string; catalog: {sha256: string; byteLength: number}}): NixieExtensionManifestV1 {
+    pin: {baseUrl: string; catalog: {sha256: string; byteLength: number}},
+    parseComponents = parseNixieComponentContributionV1): NixieExtensionManifestV1 {
     const manifest = structuredClone(authored);
+    const components = manifest.contributes.components;
+    if (components) {
+        try {
+            manifest.contributes.components = parseComponents({ ...components, catalogEntitySource: 'foxhole.catalog' });
+        } catch (error) {
+            // Standalone builds still target the published SDK until it supports catalog entities.
+            if (!(error instanceof Error) || !error.message.includes('component contribution contains unknown field "catalogEntitySource"')) throw error;
+            if (!warnedAboutLegacySdk) {
+                console.warn('Planner: this SDK does not support catalog-backed entities. Using legacy placement templates.');
+                warnedAboutLegacySdk = true;
+            }
+        }
+    }
     const declaration = parseNixieProductCatalogDeclarationV1({contractVersion: 1, id: 'foxhole.catalog', baseUrl: pin.baseUrl,
         document: {path: 'dist/catalog.v1.json', sha256: pin.catalog.sha256, byteLength: pin.catalog.byteLength}});
     manifest.capabilities = [...new Set([...manifest.capabilities, 'resources.remote' as const])];
