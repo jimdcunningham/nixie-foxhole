@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { listFoxholeSceneV2Products, matchesFoxholeSceneV2ProductFilters } from '../src/scene-v2-products.ts';
 import foxholeSceneV2Assets from '../src/scene-v2-assets-node.ts';
-import { parseNixieProductResultV1, parseNixieExtensionRenderPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
+import manifest from '../nixie.extension.json' with { type: 'json' };
+import { resolveFoxholeEffectiveStructureSocketSources } from '../src/effective-structure-sockets.ts';
+import { matchesNixieTransformFinalizerMatchV1, parseNixieProductResultV1, parseNixieExtensionRenderPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
 import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
 import { createFoxholeSceneV2AssetMetadata } from '../src/scene-v2-asset-metadata.ts';
 import { sampleFoxholeSceneV2Connector } from '../src/scene-v2-connector-path.ts';
@@ -225,6 +227,27 @@ test('placement metadata retains authored spacing and slope from compact and exp
     assert.equal(assets.smallrailtracksplinefoundation!.connector?.maxSlopeAngleDeg, 0);
     assert.equal(assets.railtrackspline!.connector?.maxSlopeAngleDeg, undefined);
     assert.equal(assets.railtrackspline!.minDistanceToSameStructureMetres, undefined);
+});
+
+test('all products with current or installable build sockets match the Studio snap query', () => {
+    const settings = { 'foxhole.assets.filter.upgrades': true, 'foxhole.assets.filter.showPreviousTiers': true,
+        'foxhole.assets.filter.destroyed': true, 'foxhole.assets.filter.breached': true };
+    const { items } = listFoxholeSceneV2Products({ contractVersion: 1, query: '', settings, offset: 0, limit: Number.MAX_SAFE_INTEGER });
+    const query = manifest.contributes.transformFinalizers.find(f => f.id === 'spline-socket-snapping')!.candidateQuery;
+    const seen = new Set<string>();
+    for (const { product } of items) {
+        const id = String(product.components.find(component => component.componentId === 'asset')?.data.assetId);
+        seen.add(id);
+        const asset = foxholeSceneV2Assets[id]!;
+        const variants = Object.values(asset.modifications).flatMap(slot => Object.values(slot.variants));
+        // Rail couplers use their own track finalizers, independent of build sockets.
+        const ports = resolveFoxholeEffectiveStructureSocketSources({ ...asset, overlayRailCouplers: [] }, variants);
+        const entity = { entityId: product.id, revision: 1,
+            components: product.components.map(component => ({ ...component, definitionAvailable: true })) };
+        assert.equal(matchesNixieTransformFinalizerMatchV1(entity, query!.match), ports.length > 0, product.id);
+    }
+    assert.deepEqual(seen, new Set(Object.keys(foxholeSceneV2Assets)));
+    assert.ok(items.some(item => item.product.id.startsWith('upgrade.facilityminewater.')));
 });
 
 test('upgrade filtering exposes owner-local modification products without duplicating recipe bodies', () => {

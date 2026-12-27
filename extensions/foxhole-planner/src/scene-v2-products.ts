@@ -254,6 +254,9 @@ export function listFoxholeSceneV2Products(query: CatalogQuery): CatalogResult {
             const colorHex = defaultFoxholeColor(assetId, metadata);
             const connector = metadata.connector;
             const spline = connector && (connector.spline || isTrenchConnector(assetId));
+            // Studio filters snap candidates by component, even for upgrades installed after placement.
+            const hasSockets = metadata.buildSockets.length > 0 || Object.values(metadata.modifications)
+                .some(slot => Object.values(slot.variants).some(variant => variant.overlaySockets?.length));
             const product: NixieProductResultV1['items'][number]['product'] = metadata.isItem
                 ? {
                     contractVersion: 1,
@@ -300,7 +303,7 @@ export function listFoxholeSceneV2Products(query: CatalogQuery): CatalogResult {
                             version: 1,
                             data: { ...normalizeFoxholeMaintenanceFilters(undefined) },
                         } satisfies NixieComponentProductTemplateV1]
-                        : []), ...(metadata.buildSockets.length
+                        : []), ...(hasSockets
                         ? [{
                             ownerId: 'nixie.foxhole-planner',
                             componentId: 'socket-attachments',
