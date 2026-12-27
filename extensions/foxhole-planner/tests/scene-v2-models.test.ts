@@ -24,7 +24,10 @@ const selectionFile = new URL('../.model-build-selection', import.meta.url);
 const developmentSelection = process.env.NIXIE_FOXHOLE_MODEL_IDS ?? (existsSync(selectionFile) ? readFileSync(selectionFile, 'utf8').trim() : undefined);
 const declaredBuild = new Set(selectFoxholeSceneV2ModelBuild(structuredClone(assets), bindFoxholeSceneV2Models(structuredClone(assets), fullModelBundle), developmentSelection).map(model => `foxhole.model.${model.id}`));
 
-for (const assetId of spatialAssetIds) {
+// Explorer products use the release catalog. Local GLBs can be from a different
+// FoxWatch export and are checked against their own manifest below.
+for (const { id: assetId, resources } of productCatalog.products) {
+    if (!isFoxholeSceneV2ModelAllowed(assetId) || !resources?.model?.length) continue;
     test(`${assetId} explorer placement retains catalog identity and ${assets[assetId]!.isItem ? 'portable icon presentation' : 'its declared model binding'}`, () => {
         const item = listFoxholeSceneV2Products({ contractVersion: 1, query: assetId, offset: 0, limit: 100 })
             .items.find(candidate => candidate.product.id === `asset.${assetId}`)!;
@@ -44,10 +47,12 @@ for (const assetId of spatialAssetIds) {
         assert.equal(model.data.resourceId, `foxhole.model.${assetId}`);
         assert.deepEqual(item.product.components.find(component => component.componentId === 'asset')!.data,
             { catalogId: 'foxhole.structures', assetId });
-        assert.equal(model.data.width, modelBundle.assets[assetId].width);
-        assert.equal(model.data.height, modelBundle.assets[assetId].height);
-        assert.equal(model.data.depth, modelBundle.assets[assetId].depth);
-        assert.equal(model.data.offsetZ, modelBundle.assets[assetId].offsetZ);
+        const pinned = assets[assetId]!.model;
+        assert.ok(pinned);
+        assert.equal(model.data.resourceId, pinned.resourceId);
+        for (const key of ['width', 'height', 'depth', 'offsetX', 'offsetY', 'offsetZ'] as const) {
+            assert.equal(model.data[key], pinned[key], key);
+        }
     });
 }
 
