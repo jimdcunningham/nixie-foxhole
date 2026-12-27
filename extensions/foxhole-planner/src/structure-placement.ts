@@ -235,6 +235,7 @@ const localFootprintCache = new WeakMap<FoxholeSceneV2AssetMetadata, {
     supportPolygons: FoxholeSceneV2Point[][];
     bounds?: FoxholePlacementBounds;
     foundationSurfaces: FoxholeSceneV2Point[][];
+    usesDeckFootprint: boolean;
 }>();
 
 // FoxWatch exports these native box components even when the legacy
@@ -316,7 +317,7 @@ function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
     const origin = needsSupport && !supportPolygons.length ? [{ x: 0, y: 0 }] : [];
     const points = [...polygons.flat(), ...supportPolygons.flat(), ...foundationSurfaces.flat(), ...origin];
     const bounds = pointBounds(points);
-    const result = { polygons, supportPolygons, bounds, foundationSurfaces };
+    const result = { polygons, supportPolygons, bounds, foundationSurfaces, usesDeckFootprint: polygons === foundationSurfaces };
     localFootprintCache.set(asset, result);
     return result;
 }
@@ -341,10 +342,12 @@ function worldPolygon(entry: FoxholePlacementSceneEntry, polygon: readonly Foxho
     return polygon.map(point => transformFoxholeSceneV2Point(entry.world!, point.x, point.y));
 }
 
-// FoxWatch rounds footprints to millimetres. A rotated corner can intrude
-// by a fraction of that precision even when all neighboring sockets line up.
-function touchesBunkerEdge(a: readonly FoxholeSceneV2Point[], b: readonly FoxholeSceneV2Point[]): boolean {
-    const tolerance = FOXHOLE_BOARD_UNITS_PER_METRE / 1000;
+// FoxWatch rounds bunker outlines to millimetres. Cooked deck faces extend up
+// to 1.25 mm past each socket plane, so two aligned decks can intersect by 2.5 mm.
+const bunkerSeam = FOXHOLE_BOARD_UNITS_PER_METRE / 1000;
+const deckSeam = 3 * FOXHOLE_BOARD_UNITS_PER_METRE / 1000;
+
+function touchesEdge(a: readonly FoxholeSceneV2Point[], b: readonly FoxholeSceneV2Point[], tolerance: number): boolean {
     return a.some((start, i) => {
         const end = a[(i + 1) % a.length]!;
         const nx = start.y - end.y, ny = end.x - start.x;
@@ -529,10 +532,11 @@ function preparePlacementScene(
             if ((entry.asset.supportsEmplacedStructures && candidate.asset.isEmplacedWeapon)
                 || (entry.asset.isEmplacedWeapon && candidate.asset.supportsEmplacedStructures)) continue;
             if (!boundsOverlap(entry.bounds, candidate.bounds) || isFoundation !== (candidate.asset.category === 'foundation') || attached?.has(candidate.entity.entityId)) continue;
-            const bunkerPair = entry.asset.isBunker && candidate.asset.isBunker;
+            const tolerance = entry.asset.isBunker && candidate.asset.isBunker ? bunkerSeam
+                : isFoundation && entry.local?.usesDeckFootprint && candidate.local?.usesDeckFootprint ? deckSeam : 0;
             if (worldFootprints(entry).some(subject => worldFootprints(candidate).some(polygon =>
-                foxholePolygonsOverlap(subject, polygon) && !(bunkerPair
-                    && (touchesBunkerEdge(subject, polygon) || touchesBunkerEdge(polygon, subject)))))) {
+                foxholePolygonsOverlap(subject, polygon) && !(tolerance
+                    && (touchesEdge(subject, polygon, tolerance) || touchesEdge(polygon, subject, tolerance)))))) {
                 overlapEntityIds.push(candidate.entity.entityId);
                 if (firstOverlapOnly) return { overlapEntityIds, requiresFoundation, foundationSupported: !requiresFoundation };
             }
