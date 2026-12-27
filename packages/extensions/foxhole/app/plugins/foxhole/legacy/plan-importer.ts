@@ -1,3 +1,4 @@
+import { selectLegacyRailVariants } from './plan-rail-variants.ts';
 import type { BoardNodeSnapshot } from '#nixie/plugins/nixie/board/types/node.ts';
 import {
     buildFoxholeItemCatalog,
@@ -485,6 +486,7 @@ export class LegacyPlanImporter {
         report.skippedEntityTypes = skippedEntityTypes;
         report.importedShapeCounts = importedShapeCounts;
 
+        selectLegacyRailVariants(boardSnapshots, nodes, this.structureCatalog);
         const identity = mapLegacyPlanIdentitySettings(upgradeResult.save);
         const projectSettings = mapLegacyPlanProjectSettings(upgradeResult.save.projectSettings);
         const stubDocument: LegacyPlanStubDocument = {

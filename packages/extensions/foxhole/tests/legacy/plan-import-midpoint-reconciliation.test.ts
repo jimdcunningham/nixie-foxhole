@@ -25,6 +25,56 @@ const structureCatalog = buildFoxholeStructureCatalog(manifest);
 const itemCatalog = buildFoxholeItemCatalog(manifest);
 
 for (const key of ['rail_large_gauge', 'rail_small_gauge']) {
+    test(`selects ${key} from full deck coverage after positioning, regardless of input order`, async () => {
+        const prefix = key === 'rail_large_gauge' ? 'railtrackspline' : 'smallrailtrackspline';
+        const rail = (id: number, x: number, y: number, length: number) => ({
+            id, key, x, y, rotation: 0, z: 99, layer: 1,
+            bezier: [{ x: 0, y: 0, rotation: 180 }, { x: length, y: 0, rotation: 0 }],
+        });
+        const slab = (id: number, x: number, y: number) => ({ id, key: 'foundation_2x2', x, y, rotation: 90, layer: 2 });
+        const result = await new LegacyPlanImporter({ structureCatalog, itemCatalog }).importSave({
+            version: '1.0.5',
+            entities: [
+                rail(1, -100, 0, 200), // fully supported
+                { ...rail(2, 0, 1000, 300), name: 'Transition' },
+                rail(3, 0, 2000, 640), // both ends supported, open middle
+                rail(4, 0, 3000, 320), // narrow seam
+                rail(5, -100, 4000, 200),
+                slab(6, 0, 0), slab(7, 0, 1000), slab(8, 0, 2000), slab(9, 640, 2000),
+                slab(10, 0, 3000), slab(11, 336, 3000), { ...slab(12, 0, 4000), blueprint: true },
+            ],
+        });
+        const scene = convertNixieSceneV1ToV2(result.boardSnapshots, { nodeConverters: [convertFoxholeSceneV1NodeToV2] });
+        const paths = scene.content.entities.flatMap(e => e.components.filter(c => c.componentId === 'spline-connector').map(c => c.data));
+        const expected = ['foundation', 'biarc', 'biarc', 'foundation', 'biarc'].map(suffix => prefix + suffix);
+        assert.deepEqual(paths.map(p => p.foxholeKey), expected);
+        assert.deepEqual(result.stubDocument.nodes.slice(0, 5).map(n => n.resolvedKey), expected);
+        assert.equal(result.boardSnapshots[1]?.key, 'Transition');
+        const height = paths[0]!.startZ;
+        assert.ok(typeof height === 'number' && height > 0 && height !== 99);
+        assert.deepEqual(paths.map(p => [p.startZ, p.endZ]), [
+            [height, height], [height, undefined], [height, height], [height, height], [undefined, undefined],
+        ]);
+    });
+
+    test(`uses the height of a sloping ${key} junction even above a deck`, async () => {
+        const result = await new LegacyPlanImporter({ structureCatalog, itemCatalog }).importSave({
+            version: '1.0.5',
+            entities: [
+                { id: 1, key, x: 0, y: 0, rotation: 0, bezier: [{ x: 0, y: 0, rotation: 180 }, { x: 600, y: 0, rotation: 0 }],
+                    connections: { 2: { 2: 0 } } },
+                { id: 2, key, x: 240, y: 0, rotation: 0, bezier: [{ x: 0, y: 0, rotation: 180 }, { x: 180, y: 60, rotation: 0 }],
+                    connections: { 0: { 1: 2 } } },
+                { id: 3, key: 'foundation_2x2', x: 0, y: 0, rotation: 0 },
+                { id: 4, key: 'foundation_2x2', x: 320, y: 0, rotation: 0 },
+            ],
+        });
+        const branch = result.boardSnapshots[1]!.state;
+        assert.match(String(branch.foxholeKey), /biarc$/);
+        assert.ok(typeof branch.startZ === 'number' && typeof branch.endZ === 'number'
+            && branch.startZ > 0 && branch.startZ < branch.endZ);
+    });
+
     test(`restores a recorded ${key} branch as a reciprocal rail-path junction`, async () => {
         const result = await new LegacyPlanImporter({ structureCatalog, itemCatalog }).importSave({
             version: '1.0.5',

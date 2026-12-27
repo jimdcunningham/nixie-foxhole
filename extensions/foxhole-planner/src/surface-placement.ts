@@ -8,7 +8,7 @@ import { FOXHOLE_BOARD_UNITS_PER_METRE, foxholePointInPolygon } from './scene-v2
 import { connectorSurfaceRule, railEndSample, outsideRailClearance } from './connector-surfaces.ts';
 import { FOXHOLE_FOUNDATION_HEIGHT_TOLERANCE, foxholeFoundationBuildSurfaces,
     foxholeFoundationSurfaceAt as foundationSurfaceAt, isFoxholeFoundationUsable as usableFoundation } from './foundation-build-surfaces.ts';
-import { FOXHOLE_FOUNDATION_SEAM_WIDTH, foxholeFoundationSeams,
+import { visitFoxholeRailDecks, foxholeFoundationSeams,
     projectFoxholeLevelFoundationDecks } from './foundation-support-seams.ts';
 import { foxholeAquaticWaterline } from './aquatic-placement.ts';
 import { withFoxholeSceneV2TransformProposal } from './scene-v2-core-transforms.ts';
@@ -89,26 +89,8 @@ function foundationTrackSupport(subject: Entity, worldPoints: readonly FoxholeSp
     }
     if (mixed || decks.length < 2 || best.count === worldPoints.length) return best;
 
-    // An unbound foundation track can share the flat deck plane across a narrow gap.
-    // Either end may reach the strip, but part of the track must reach a real slab.
-    const margin = FOXHOLE_FOUNDATION_SEAM_WIDTH;
-    const points = worldPoints.map(([x, y]) => ({ x, y }));
-    const minX = Math.min(...points.map(point => point.x)) - margin;
-    const maxX = Math.max(...points.map(point => point.x)) + margin;
-    const minY = Math.min(...points.map(point => point.y)) - margin;
-    const maxY = Math.max(...points.map(point => point.y)) + margin;
-    const levels = decks.flatMap(({ entity, asset }) => projectFoxholeLevelFoundationDecks(entity, asset, projection))
-        .filter(({ polygon, elevation }) => (minimum === undefined || elevation > minimum)
-            && polygon.some(point => point.x >= minX) && polygon.some(point => point.x <= maxX)
-            && polygon.some(point => point.y >= minY) && polygon.some(point => point.y <= maxY));
-    for (const height of new Set(levels.map(deck => deck.elevation))) {
-        const level = levels.filter(deck => Math.abs(deck.elevation - height) <= FOXHOLE_FOUNDATION_HEIGHT_TOLERANCE);
-        const direct = points.map(point => level.some(deck => foxholePointInPolygon(point, deck.polygon)));
-        if (!direct.some(Boolean)) continue;
-        const seams = direct.every(Boolean) ? [] : foxholeFoundationSeams(level);
-        consider(height, points.map((point, index) => direct[index] ? 'deck'
-            : seams.some(seam => foxholePointInPolygon(point, seam.polygon)) ? 'seam' : 'unsupported'));
-    }
+    const levels = decks.flatMap(({ entity, asset }) => projectFoxholeLevelFoundationDecks(entity, asset, projection));
+    visitFoxholeRailDecks(worldPoints.map(([x, y]) => ({ x, y })), levels, consider, minimum);
     return best;
 }
 
