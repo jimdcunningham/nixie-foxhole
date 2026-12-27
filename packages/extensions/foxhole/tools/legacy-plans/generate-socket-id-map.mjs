@@ -429,14 +429,18 @@ export function scoreSocketPair(legacy, nixie, legacyOrigin) {
     };
 }
 
-/** Map legacy authored `cap` to a Nixie connector socket name when present. */
+/**
+ * Game Kitchen keeps the front cap at the origin and moves the back cap to
+ * the last Bézier point (foxhole/types.js). Planner starts at BackSocket and
+ * ends at FrontSocket. Side sockets stay in their original frame.
+ */
 export function cardinalFromLegacyCap(cap) {
     const normalized = String(cap ?? '').trim().toLowerCase();
     if (normalized === 'front') {
-        return 'FrontSocket';
+        return 'BackSocket';
     }
     if (normalized === 'back') {
-        return 'BackSocket';
+        return 'FrontSocket';
     }
     if (normalized === 'left') {
         return 'LeftSocket';

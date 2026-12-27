@@ -366,10 +366,6 @@
 	"powerbox": {
 		"0": "PowerSocket"
 	},
-	"barbedwirespline": {
-		"0": "FrontSocket",
-		"1": "BackSocket"
-	},
 	"barbedwirewallspline": {
 		"0": "BackSocket",
 		"1": "FrontSocket"

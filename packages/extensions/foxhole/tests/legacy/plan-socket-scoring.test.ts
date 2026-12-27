@@ -100,6 +100,15 @@ test('applyOrientationToLegacySockets then score recovers foundation 1x2 Front/B
     assert.equal(result.mapping[4], 'BackSocket');
 });
 
+test('cap-only connectors map by endpoint role, independent of socket order', () => {
+    const caps = ['back', 'left', 'front', 'right'].map((cap, id) => ({ id, cap, x: 0, y: 0, rotation: 0 }));
+    const sockets = ['FrontSocket', 'BackSocket', 'LeftSocket', 'RightSocket']
+        .map(name => ({ name, preferredName: name, x: 0, y: 0, rotation: 0 }));
+    const result = matchSocketsByScore(caps, sockets);
+    assert.equal(result.method, 'cap-frame');
+    assert.deepEqual(result.mapping, { 0: 'FrontSocket', 1: 'LeftSocket', 2: 'BackSocket', 3: 'RightSocket' });
+});
+
 test('generated socket map keeps foundation and fort regressions', () => {
     assert.equal(resolveLegacyPlanSocketName('foundation01t1', 0), 'BackSocket');
     assert.equal(resolveLegacyPlanSocketName('foundation01t1', 2), 'FrontSocket');
