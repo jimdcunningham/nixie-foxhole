@@ -131,6 +131,8 @@ export class LegacyPlanSplineMapper {
             end,
         });
 
+        // The preserved import snapshot distinguishes corrected cap mappings from unversioned imports.
+        snapshot.version = 2;
         if (options.socketAttachments && Object.keys(options.socketAttachments).length) {
             snapshot.state.socketAttachments = { ...options.socketAttachments };
             const startName = snapshot.state.startSocketName;
