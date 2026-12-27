@@ -1,3 +1,4 @@
+import { railLengthTolerance } from './rail-path-sockets.ts';
 import { buildArcLengthTable, isSplinePathViable } from '@nixiejs/extension-sdk/scene-v2';
 import type { SplinePathConstraints, SplinePathEndpoint } from '@nixiejs/extension-sdk/scene-v2';
 import { isTrenchConnector } from './trench-connector.ts';
@@ -45,7 +46,10 @@ export function isFoxholeConnectorLengthInvalid(data: FoxholeSceneV2SplineConnec
     if (isFoxholeReferenceRoad(data.foxholeKey.toLowerCase())) return false;
     const chord = Math.hypot(data.endX - data.startX, data.endY - data.startY);
     const { minLength, maxLength } = connectorLengthLimits(data, asset);
-    return chord < minLength - LENGTH_EPSILON || chord > maxLength + LENGTH_EPSILON;
+    const tolerance = resolveConnectorBehavior(data.foxholeKey, asset?.connector).railTrack
+        ? railLengthTolerance(asset?.connector?.maxLengthCm, data)
+        : LENGTH_EPSILON;
+    return chord < minLength - tolerance || chord > maxLength + tolerance;
 }
 
 /** Keep extreme geometry editable without generating unbounded textures or repeats. */
