@@ -1424,7 +1424,7 @@ function reconcileStructureAttachments(request: NixieTransformFinalizeRequestV1)
         const unset: string[] = [];
         for (const endpoint of connectorEndpoints(entity)) {
             const link = endpointAttachmentAt(entity, endpoint.socket.name);
-            if (link?.targetEntityId !== request.entityId
+            if (!link || (link.targetEntityId !== request.entityId && entity.entityId !== request.entityId)
                 || valid(entity.entityId, link.localSocketName, link.targetEntityId, link.targetSocketName)) {
                 continue;
             }
@@ -1446,11 +1446,17 @@ export function finalizeFoxholeSceneV2Transform(
 ): FoxholeSnapResult {
     const detach = detachStationaryRigidSpans(request);
     const moved = detach.entities.find(entity => entity.entityId === request.entityId);
-    const cleanup = moved && !connectorComponent(moved) && assetMetadata(moved)
+    // A palette exchange preserves authored geometry. Reconcile socket names
+    // against the staged product without acquiring or moving to nearby ports.
+    const railExchange = request.interaction === 'exchange' && moved
+        && assetMetadata(moved)?.connector?.behavior?.railTrack === true;
+    const cleanup = moved && (railExchange || (!connectorComponent(moved) && assetMetadata(moved)))
         ? reconcileStructureAttachments({ ...request, context: { ...request.context, entities: detach.entities } })
         : { entities: detach.entities, operations: [] };
-    const result = finalizeFoxholeSceneV2TransformCore({ ...request, context: { ...request.context, entities: cleanup.entities } },
-        detach.departingSpans);
+    const result: FoxholeSnapResult = railExchange
+        ? { contractVersion: 1, transform: { x: request.transform.x, y: request.transform.y } }
+        : finalizeFoxholeSceneV2TransformCore({ ...request, context: { ...request.context, entities: cleanup.entities } },
+            detach.departingSpans);
     if (!detach.operations.length && !cleanup.operations.length) {
         return result;
     }

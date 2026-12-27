@@ -332,7 +332,11 @@ export function listFoxholeSceneV2Products(query: CatalogQuery): CatalogResult {
                     { componentId: 'socket-attachments' },
                     ...(spline ? [{ componentId: 'spline-connector', propertyIds: [
                         'startX', 'startY', 'startRotation', 'startHandleLength', 'endX', 'endY', 'endRotation', 'endHandleLength',
-                        'startSocketName', 'endSocketName', 'startAttachmentNodeId', 'startAttachmentSocketName', 'endAttachmentNodeId', 'endAttachmentSocketName',
+                        // Track sockets come from the replacement catalog product.
+                        ...(metadata.connector?.behavior?.railTrack
+                            ? ['startZ', 'endZ', 'startFixedRailEnd', 'endFixedRailEnd']
+                            : ['startSocketName', 'endSocketName']),
+                        'startAttachmentNodeId', 'startAttachmentSocketName', 'endAttachmentNodeId', 'endAttachmentSocketName',
                     ] }] : []),
                 ] } : {}) };
             product.interactionProfile = { move: true, rotate: true };

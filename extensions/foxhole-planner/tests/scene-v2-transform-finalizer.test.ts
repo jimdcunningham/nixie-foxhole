@@ -1,3 +1,5 @@
+import { listFoxholeSceneV2Products } from '../src/scene-v2-products.ts';
+import { parseNixieComponentProductV1 } from '@nixiejs/extension-sdk';
 import { splineJunctionAnchors } from '../src/scene-v2-attachment-sockets.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -1889,6 +1891,36 @@ test('both rail gauges snap either branch end to the live grade between elevated
                 const elevation = Number(branch.components.find(c => c.componentId === 'spatial-transform')?.data.elevation ?? 0);
                 assert.equal((role === 'start' ? span.points[2] : span.points.at(-1))! + elevation, z);
             }
+        }
+    }
+});
+
+test('exchanging a rail keeps its authored ends and links without snapping to a nearby free end', () => {
+    const tracks = Object.entries(assets).filter(([, asset]) => asset.connector?.behavior?.railTrack);
+    assert.ok(tracks.length);
+    for (const [foxholeKey, asset] of tracks) {
+        const { items } = listFoxholeSceneV2Products({ contractVersion: 1, query: '', offset: 0, limit: 1,
+            scope: { kind: 'product', id: 'asset.' + foxholeKey } });
+        const product = parseNixieComponentProductV1(items[0]!.product);
+        const preserve = product.exchange!.preserve!.find(c => c.componentId === 'spline-connector')!.propertyIds!;
+        for (const field of ['startZ', 'endZ', 'startFixedRailEnd', 'endFixedRailEnd']) assert.ok(preserve.includes(field));
+        const track = (id: string, x: number) => {
+            const entity = pipe(id, x);
+            Object.assign(entity.components[1]!.data, createFoxholeSceneV2SplineProductData(foxholeKey, asset.connector!),
+                { startX: x, startY: 0, startRotation: 0, endX: x + 320, endY: 0, endRotation: 0 });
+            return entity;
+        };
+        const left = track('left', -320), middle = track('middle', 0), near = track('near', 321);
+        Object.assign(middle.components[1]!.data, { startAttachmentNodeId: 'left', startAttachmentSocketName: 'FrontSocket' });
+        Object.assign(left.components[1]!.data, { endAttachmentNodeId: 'middle', endAttachmentSocketName: 'BackSocket' });
+        const entities = [left, middle, near];
+        const before = structuredClone(entities);
+        for (const snappingEnabled of [true, false]) {
+            const result = finalizeFoxholeSceneV2Transform({ contractVersion: 1, entityId: 'middle', interaction: 'exchange',
+                transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, snappingEnabled, context: { contractVersion: 1, entities } });
+            assert.deepEqual(result.transform, { x: 0, y: 0 }, foxholeKey);
+            assert.equal(result.transaction, undefined, foxholeKey);
+            assert.deepEqual(entities, before);
         }
     }
 });
