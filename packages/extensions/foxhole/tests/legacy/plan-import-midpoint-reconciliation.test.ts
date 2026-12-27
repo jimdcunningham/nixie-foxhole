@@ -15,6 +15,8 @@ import { resolveLegacyPlanSocketName } from '../../app/plugins/foxhole/legacy/pl
 import { convertNixieSceneV1ToV2 } from '#nixie-internal/desktop-extensions/scene-v2-conversion.ts';
 import { convertFoxholeSceneV1NodeToV2 } from '../../app/plugins/foxhole/nixie/scene-v2-conversion.ts';
 import { railPathSocket } from '../../../../../extensions/foxhole-planner/src/rail-path-sockets.ts';
+import assets from '../../../../../extensions/foxhole-planner/src/scene-v2-assets-node.ts';
+import { resolveFoxholeSceneV2SplineAttachments } from '../../../../../extensions/foxhole-planner/src/scene-v2-attachments.ts';
 import { sampleFoxholeSceneV2Connector } from '../../../../../extensions/foxhole-planner/src/scene-v2-connector-path.ts';
 import type { FoxholeSceneV2SplineConnectorData } from '../../../../../extensions/foxhole-planner/src/scene-v2-spline-connectors.ts';
 
@@ -54,7 +56,56 @@ for (const key of ['rail_large_gauge', 'rail_small_gauge']) {
         const actual = worldPoint(state(1), socket), branchStart = worldPoint(state(2), state(2).start);
         assert.ok(Math.hypot(actual.x - branchStart.x, actual.y - branchStart.y) < 0.1);
     });
+
+    test(`restores a ${key} branch joining at its end without reversing its tangent`, async () => {
+        for (const direction of [1, -1]) {
+            // Both branches end at world (0, 360) on a north-south main line.
+            const result = await new LegacyPlanImporter({ structureCatalog, itemCatalog }).importSave({
+                version: '1.0.5',
+                entities: [
+                    { id: 1, key, x: 0, y: 0, rotation: 90, bezier: [{ x: 0, y: 0, rotation: 180 }, { x: 600, y: 0, rotation: 180 }],
+                        connections: { 2: { 2: 1 } } },
+                    { id: 2, key, x: 120, y: 360 - direction * 240, rotation: direction * 90,
+                        bezier: [{ x: 0, y: 0, rotation: 180 }, { x: 240, y: direction * 120, rotation: 180 }],
+                        connections: { 1: { 1: 2 } } },
+                ],
+            });
+            const scene = convertNixieSceneV1ToV2(result.boardSnapshots, { nodeConverters: [convertFoxholeSceneV1NodeToV2] });
+            const entities = scene.content.entities.map(entity => ({ ...entity, revision: 1,
+                components: entity.components.map(component => ({ ...component, definitionAvailable: true })) }));
+            const [host, spur] = entities;
+            const data = spur!.components.find(component => component.componentId === 'spline-connector')!.data as unknown as FoxholeSceneV2SplineConnectorData;
+            assert.equal(data.endAttachmentNodeId, host!.entityId);
+            assert.equal(data.endAttachmentSocketName, direction === 1 ? 'RailPath-6000-b' : 'RailPath-6000-f');
+            // Perturb the endpoint so ignoring the attachment cannot pass.
+            const resolved = resolveFoxholeSceneV2SplineAttachments(spur!, { ...data, endX: 0, endRotation: Math.PI },
+                { contractVersion: 1, entities }, assets);
+            assert.ok(Math.hypot(resolved.endX - 240, resolved.endY - direction * 120) < .1);
+            assert.ok(Math.cos(resolved.endRotation - data.endRotation) > .9999);
+        }
+    });
 }
+
+test('recorded branches retain their fraction when a legacy cubic becomes a wider rail arc', async () => {
+    // A semicircle of radius 400 passes through (400, -400). Its legacy cubic
+    // passed through (240, -400), well outside the direct projection tolerance.
+    const result = await new LegacyPlanImporter({ structureCatalog, itemCatalog }).importSave({
+        version: '1.0.5',
+        entities: [
+            { id: 1, key: 'rail_small_gauge', x: 0, y: 0, rotation: 0,
+                bezier: [{ x: 0, y: 0, rotation: 180 }, { x: 0, y: -800, rotation: 0 }],
+                connections: { 2: { 2: 0 }, 3: { 3: 0 } } },
+            ...[240, 80].map((x, i) => ({ id: i + 2, key: 'rail_small_gauge', x, y: -400, rotation: 90,
+                bezier: [{ x: 0, y: 0, rotation: 180 }, { x: 200, y: 0, rotation: 180 }],
+                connections: { 0: { 1: i + 2 } } })),
+        ],
+    });
+    const [main, linked, distant] = result.boardSnapshots.map(row => row.state as FoxholeSplineConnectorState);
+    const station = linked!.startAttachment?.socketName;
+    assert.equal(station, 'RailPath-5000-b');
+    assert.equal(main!.socketAttachments?.[station!]?.nodeId, 'legacy-2');
+    assert.equal(distant!.startAttachment, undefined);
+});
 
 function worldPoint(state: FoxholeSplineConnectorState, local: { x: number; y: number; }) {
     const cos = Math.cos(state.rotation);

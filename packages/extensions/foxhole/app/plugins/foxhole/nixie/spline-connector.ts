@@ -21,6 +21,7 @@ import {
     resolveConnectorBehaviorFromStructure,
     resolveConnectorEndpointSocketNames,
     resolveConnectorVisualPathStyle,
+    usesSocketFacingEndRotation,
 } from './connector-behavior.ts';
 import type { ResolvedConnectorBehavior } from './connector-behavior.ts';
 
@@ -28,6 +29,7 @@ export {
     resolveConnectorBehavior,
     resolveConnectorBehaviorFromStructure,
     requiresStraightConnectorSocketAlignment,
+    usesSocketFacingEndRotation,
     type ResolvedConnectorBehavior,
 };
 
@@ -212,11 +214,6 @@ export function getFoxholeSplineConnectorConstraints(
         maxTargetAngleDeg: state.maxTargetAngleDeg,
         maxArcAngleDeg: state.maxArcAngleDeg,
     };
-}
-
-export function usesSocketFacingEndRotation(foxholeKey: string): boolean {
-    const normalizedKey = String(foxholeKey ?? '').trim().toLowerCase();
-    return normalizedKey.includes('pipe') && !normalizedKey.includes('underground');
 }
 
 export function isUndergroundPipe(foxholeKey: string, connector?: Pick<FoxholeManifestConnector, 'behavior'> | null): boolean {

@@ -507,6 +507,19 @@ test('resolveHybridPipeBezierEndRotation aligns curved pipe tangents with trim d
     assert.ok(Math.abs(resolveHybridPipeBezierEndRotation(endRotation, 'facilitypipeunderground') - endRotation) < 0.001);
 });
 
+test('underground and ground pipe curves approach the end along the trim tangent', () => {
+    for (const [foxholeKey, rotation] of [['facilitypipeunderground', Math.PI / 2], ['facilitypipe', -Math.PI / 2]] as const) {
+        for (const curveT of [0, 0.5, 1]) {
+            const { points } = sampleConnectorPath(
+                { x: 0, y: 0, rotation: 0 }, { x: 220, y: 220, rotation },
+                { maxBuffer: 96, defaultHandleLength: 96, curveT }, 'spline', { foxholeKey },
+            );
+            assert.ok(points.every(point => point.y <= 220 + 1e-6), foxholeKey);
+            assert.ok(points.at(-2)!.y < 220, foxholeKey);
+        }
+    }
+});
+
 test('resolveTrimDisplayRotation keeps underground trim rotation unchanged', () => {
     const rotation = resolveTrimDisplayRotation(0.4, 'end', 'facilitypipeunderground');
     assert.ok(Math.abs(rotation - 0.4) < 0.001);

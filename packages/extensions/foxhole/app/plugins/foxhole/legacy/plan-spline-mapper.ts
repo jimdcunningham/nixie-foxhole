@@ -4,7 +4,6 @@ import {
     isFoxholeSplineConnectorStructure,
     normalizeSplineRotationRadians,
     usesSocketFacingEndRotation,
-
 } from '../nixie/spline-connector.ts';
 import type { FoxholeSplineConnectorState } from '../nixie/spline-connector.ts';
 import type { FoxholeManifestStructure } from '../nixie/manifest.ts';
@@ -26,7 +25,7 @@ function mapLegacyBezierIntoSpanRotationRad(degrees: number): number {
 
 /**
  * Map a legacy bezier endpoint rotation into Nixie storage.
- * Ground pipes keep socket-facing end rotations (into-span + π); everything else
+ * Above-ground pipes keep socket-facing end rotations (into-span + π); everything else
  * stores the into-span tangent directly.
  */
 function mapLegacyBezierEndpointRotationRad(
@@ -79,10 +78,11 @@ export class LegacyPlanSplineMapper {
             y: 0,
             rotation: 0,
         };
-        let end = {
+        // Leave missing angles unset so the snapshot applies the connector's
+        // end convention, including socket-facing overhead pipes.
+        let end: { x: number; y: number; rotation?: number } = {
             x: centimetersToLength(connector?.minLengthCm ?? 300),
             y: 0,
-            rotation: 0,
         };
 
         if (endpoints) {
@@ -106,14 +106,13 @@ export class LegacyPlanSplineMapper {
                         'end',
                         options.foxholeKey,
                     )
-                    : 0,
+                    : undefined,
             };
         } else if (typeof options.entity.width === 'number' && Number.isFinite(options.entity.width)) {
             // Non-bezier handle width (e.g. power line stretch length in board pixels).
             end = {
                 x: Math.max(1, Number(options.entity.width)),
                 y: 0,
-                rotation: 0,
             };
         }
 

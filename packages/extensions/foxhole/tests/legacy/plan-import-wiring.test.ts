@@ -15,6 +15,7 @@ import {
 } from '../../app/plugins/foxhole/nixie/catalog.ts';
 import { getFoxholeManifest } from '../../app/plugins/foxhole/nixie/manifest.ts';
 import { FOXHOLE_SPLINE_CONNECTOR_NODE_TYPE } from '../../app/plugins/foxhole/nixie/spline-connector.ts';
+import type { FoxholeSplineConnectorState } from '../../app/plugins/foxhole/nixie/spline-connector.ts';
 import type { LegacyPlanSave } from '../../app/plugins/foxhole/legacy/plan-types.ts';
 
 const BASE_ASSETS_URL = '/foxhole/assets/';
@@ -145,6 +146,31 @@ test('orientation map leaves forts/splines at 0 and offsets rotated facilities',
     assert.equal(resolveLegacyPlanOrientationOffsetDeg('facilitypipe'), 0);
     assert.equal(resolveLegacyPlanOrientationOffsetDeg('mgpillbox'), 90);
     assert.equal(resolveLegacyPlanOrientationOffsetDeg('facilitymodificationcenter'), 90);
+});
+
+test('legacy spline chains join the last point to the next origin without moving either end', async () => {
+    const importer = new LegacyPlanImporter({ structureCatalog, itemCatalog });
+    // Game Kitchen moves cap 1 (back) to the last Bézier point. Cap 0 stays at the origin.
+    for (const [first, second] of [
+        ['trenchconnectort1', 'trenchconnectort2'], ['trenchconnectort2', 'trenchconnectort3'],
+        ['barbedwirespline', 'sandbaghalfspline'], ['sandbaghalfspline_sandbagfullspline', 'barbedwirespline'],
+    ] as const) {
+        const bezier = [{ x: 0, y: 0, rotation: 180 }, { x: 160, y: 0, rotation: 180 }];
+        const result = await importer.importSave({ version: '1.0.5', entities: [
+            { id: 1, key: first, x: 20, y: 30, rotation: 0, bezier, connections: { 1: { 2: 0 } } },
+            { id: 2, key: second, x: 180, y: 30, rotation: 0, bezier, connections: { 0: { 1: 1 } } },
+        ] });
+        const state = (id: number) => result.boardSnapshots.find(row => row.id === `legacy-${id}`)!.state as FoxholeSplineConnectorState;
+        const a = state(1), b = state(2);
+        assert.equal(a.startAttachment, undefined, first);
+        assert.equal(b.endAttachment, undefined, second);
+        assert.deepEqual(a.endAttachment, { nodeId: 'legacy-2', socketName: b.startSocketName }, first);
+        assert.deepEqual(b.startAttachment, { nodeId: 'legacy-1', socketName: a.endSocketName }, second);
+        assert.equal(resolveLegacyPlanSocketId(first, a.endSocketName!), '1');
+        assert.equal(resolveLegacyPlanSocketId(second, b.startSocketName!), '0');
+        assert.equal(a.x + a.end.x, b.x + b.start.x);
+        assert.equal(a.y + a.end.y, b.y + b.start.y);
+    }
 });
 
 test('resolveLegacyPlanSocketName maps pipe and powerline sockets', () => {
@@ -783,6 +809,23 @@ test('importer keeps ground-pipe front socket rotation socket-facing', async () 
     assert.equal(pipe.state.end?.y, 384);
     assert.ok(Math.abs(Number(pipe.state.start?.rotation)) < 1e-9);
     assert.ok(Math.abs(Number(pipe.state.end?.rotation) - Math.PI) < 1e-9);
+});
+
+test('width-only overhead pipes preserve socket facing when joined to an underground pipe', async () => {
+    const result = await new LegacyPlanImporter({ structureCatalog, itemCatalog }).importSave({
+        version: '1.0.5',
+        entities: [
+            { id: 1, key: 'pipeline_overhead', x: 0, y: 0, rotation: 0, width: 160, connections: { 1: { 2: 0 } } },
+            { id: 2, key: 'pipeline_underground', x: 160, y: 0, rotation: 0, connections: { 0: { 1: 1 } },
+                bezier: [{ x: 0, y: 0, rotation: 180 }, { x: 320, y: 0, rotation: 180 }] },
+        ],
+    });
+    const [overhead, underground] = result.boardSnapshots.map(n => n.state as FoxholeSplineConnectorState);
+    assert.equal(overhead!.endAttachment?.nodeId, 'legacy-2');
+    assert.equal(underground!.startAttachment?.nodeId, 'legacy-1');
+    assert.equal(Math.cos(overhead!.end.rotation), -1);
+    assert.equal(Math.cos(underground!.start.rotation), 1);
+    assert.equal(Math.cos(underground!.end.rotation), 1);
 });
 
 test('importer reconnects adjacent foundations on Front/Back sockets', async () => {

@@ -92,8 +92,8 @@ export const LEGACY_PLAN_SOCKET_ID_MAP: Readonly<Record<string, Readonly<Record<
 		"3": "RightFortSocket",
 	},
 	"barbedwirespline": {
-		"0": "FrontSocket",
-		"1": "BackSocket",
+		"0": "BackSocket",
+		"1": "FrontSocket",
 	},
 	"barbedwirewallspline": {
 		"0": "BackSocket",
@@ -103,8 +103,8 @@ export const LEGACY_PLAN_SOCKET_ID_MAP: Readonly<Record<string, Readonly<Record<
 		"0": "PowerSocket",
 	},
 	"catwalk_bridge": {
-		"0": "FrontSocket",
-		"1": "BackSocket",
+		"0": "BackSocket",
+		"1": "FrontSocket",
 	},
 	"catwalk_platform": {
 		"0": "BackSocket",
@@ -160,8 +160,8 @@ export const LEGACY_PLAN_SOCKET_ID_MAP: Readonly<Record<string, Readonly<Record<
 		"3": "BackFortSocket",
 	},
 	"facilitycatwalkbridge": {
-		"0": "FrontSocket",
-		"1": "BackSocket",
+		"0": "BackSocket",
+		"1": "FrontSocket",
 	},
 	"facilitycatwalkplatform": {
 		"0": "BackSocket",
@@ -223,12 +223,12 @@ export const LEGACY_PLAN_SOCKET_ID_MAP: Readonly<Record<string, Readonly<Record<
 		"3": "LeftSocket",
 	},
 	"facilitypipeoverhead": {
-		"0": "FrontSocket",
-		"1": "BackSocket",
+		"0": "BackSocket",
+		"1": "FrontSocket",
 	},
 	"facilitypipeunderground": {
-		"0": "FrontSocket",
-		"1": "BackSocket",
+		"0": "BackSocket",
+		"1": "FrontSocket",
 	},
 	"facilitypipevalve": {
 		"0": "BackSocket",
@@ -257,8 +257,8 @@ export const LEGACY_PLAN_SOCKET_ID_MAP: Readonly<Record<string, Readonly<Record<
 		"2": "PipeOutput0",
 	},
 	"facilityroad": {
-		"0": "FrontSocket",
-		"1": "BackSocket",
+		"0": "BackSocket",
+		"1": "FrontSocket",
 	},
 	"facilitysilooil": {
 		"0": "FrontSocket",
@@ -281,12 +281,12 @@ export const LEGACY_PLAN_SOCKET_ID_MAP: Readonly<Record<string, Readonly<Record<
 		"0": "PowerSocket",
 	},
 	"fieldbridge": {
-		"0": "FrontSocket",
-		"1": "BackSocket",
+		"0": "BackSocket",
+		"1": "FrontSocket",
 	},
 	"fieldpier": {
-		"0": "FrontSocket",
-		"1": "BackSocket",
+		"0": "BackSocket",
+		"1": "FrontSocket",
 	},
 	"fortartillerysheltert2": {
 		"0": "FrontFortSocket",
@@ -1041,12 +1041,12 @@ export const LEGACY_PLAN_SOCKET_ID_MAP: Readonly<Record<string, Readonly<Record<
 		"0": "PowerSocket",
 	},
 	"provisional_road": {
-		"0": "FrontSocket",
-		"1": "BackSocket",
+		"0": "BackSocket",
+		"1": "FrontSocket",
 	},
 	"rail_large_crane": {
-		"0": "FrontSocket",
-		"1": "BackSocket",
+		"0": "BackSocket",
+		"1": "FrontSocket",
 	},
 	"rail_large_gauge": {
 		"0": "BackSocket",
@@ -1094,8 +1094,8 @@ export const LEGACY_PLAN_SOCKET_ID_MAP: Readonly<Record<string, Readonly<Record<
 		"1": "FrontSocket",
 	},
 	"sandbaghalfspline_sandbagfullspline": {
-		"0": "FrontSocket",
-		"1": "BackSocket",
+		"0": "BackSocket",
+		"1": "FrontSocket",
 	},
 	"smallrailtracksplinebiarc": {
 		"0": "BackSocket",
@@ -1196,20 +1196,20 @@ export const LEGACY_PLAN_SOCKET_ID_MAP: Readonly<Record<string, Readonly<Record<
 		"3": "RightSocket",
 	},
 	"trenchconnectorbuildsite": {
-		"0": "FrontSocket",
-		"1": "BackSocket",
+		"0": "BackSocket",
+		"1": "FrontSocket",
 	},
 	"trenchconnectort1": {
-		"0": "FrontSocket",
-		"1": "BackSocket",
+		"0": "BackSocket",
+		"1": "FrontSocket",
 	},
 	"trenchconnectort2": {
-		"0": "FrontSocket",
-		"1": "BackSocket",
+		"0": "BackSocket",
+		"1": "FrontSocket",
 	},
 	"trenchconnectort3": {
-		"0": "FrontSocket",
-		"1": "BackSocket",
+		"0": "BackSocket",
+		"1": "FrontSocket",
 	},
 	"trenchempbuildsite": {
 		"0": "LeftSocket",
@@ -1294,24 +1294,24 @@ export const LEGACY_PLAN_SOCKET_ID_MAP: Readonly<Record<string, Readonly<Record<
 		"3": "RightSocket",
 	},
 	"wallsplinet1": {
-		"0": "FrontSocket",
-		"1": "BackSocket",
+		"0": "BackSocket",
+		"1": "FrontSocket",
 	},
 	"wallsplinet1_wallsplinet2": {
-		"0": "FrontSocket",
-		"1": "BackSocket",
+		"0": "BackSocket",
+		"1": "FrontSocket",
 	},
 	"wallsplinet1_wallsplinet3": {
-		"0": "FrontSocket",
-		"1": "BackSocket",
+		"0": "BackSocket",
+		"1": "FrontSocket",
 	},
 	"wallsplinet2": {
-		"0": "FrontSocket",
-		"1": "BackSocket",
+		"0": "BackSocket",
+		"1": "FrontSocket",
 	},
 	"wallsplinet3": {
-		"0": "FrontSocket",
-		"1": "BackSocket",
+		"0": "BackSocket",
+		"1": "FrontSocket",
 	},
 	"water_pump": {
 		"0": "PowerSocket",
@@ -1449,10 +1449,13 @@ export const LEGACY_PLAN_SOCKET_MATCH_META: Readonly<Record<string, LegacyPlanSo
 	},
 	"barbedwirespline": {
 		confidence: "high",
-		method: "manual-override",
+		method: "cap-frame",
 		matchedSockets: 2,
 		unmatchedLegacy: 0,
 		unmatchedNixie: 0,
+		meanResidualCm: 0,
+		meanRotResidualDeg: 0,
+		meanMargin: 1000,
 		kind: "structure",
 	},
 	"barbedwirewallspline": {

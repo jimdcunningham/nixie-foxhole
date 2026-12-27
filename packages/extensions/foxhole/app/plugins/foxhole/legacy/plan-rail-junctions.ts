@@ -1,5 +1,6 @@
 import type { BoardNodeSnapshot } from '#nixie/plugins/nixie/board/types/node.ts';
 import { nearestRailPathSocket, railPathSocketPolicy } from '../../../../../../../extensions/foxhole-planner/src/rail-path-sockets.ts';
+import { sampleFoxholeSceneV2Connector } from '../../../../../../../extensions/foxhole-planner/src/scene-v2-connector-path.ts';
 import { sampleConnectorSplinePath } from '../../../../../../../extensions/foxhole-planner/src/spline-ribbon-mesh.ts';
 import type { FoxholeSplineConnectorState } from '../nixie/spline-connector.ts';
 import { isLegacyRailAlongBezierSocket } from './plan-legacy-ignored-sockets.ts';
@@ -39,15 +40,32 @@ export function restoreLegacyRailJunctions(entities: readonly Rail[], snapshots:
                     });
                     const world = rotate(endpoint.x, endpoint.y, spur.rotation);
                     const point = rotate(world.x + spur.x - main.x, world.y + spur.y - main.y, -main.rotation);
-                    const angle = endpoint.rotation + spur.rotation - main.rotation;
-                    const path = sampleConnectorSplinePath(main.start, main.end, {
-                        minLength: main.minLength, maxLength: main.maxLength, minRadius: main.minRadius,
-                        maxRadius: main.maxRadius > main.minRadius ? main.maxRadius : undefined,
-                        defaultHandleLength: Math.hypot(main.end.x - main.start.x, main.end.y - main.start.y) * 0.4,
-                        curveT: 1, maxArcAngleDeg: main.maxArcAngleDeg, maxTargetAngleDeg: main.maxTargetAngleDeg,
+                    // A station faces into the branch. Its end tangent points out
+                    // of the branch, so V2 reverses that socket when attaching.
+                    const angle = endpoint.rotation + spur.rotation - main.rotation + (role === 'end' ? Math.PI : 0);
+                    // The station name encodes a fraction of the rendered rail
+                    // arc, which can differ from the legacy cubic's arc length.
+                    const path = sampleFoxholeSceneV2Connector({
+                        ...main, blueprint: main.blueprint ?? false,
+                        startX: main.start.x, startY: main.start.y, startRotation: main.start.rotation,
+                        endX: main.end.x, endY: main.end.y, endRotation: main.end.rotation,
+                        endAttachmentNodeId: main.endAttachment?.nodeId,
                     });
-                    const station = nearestRailPathSocket(main.foxholeKey, path, point,
-                        { x: Math.cos(angle), y: Math.sin(angle) }, Object.keys(main.socketAttachments ?? {}), 16, 32);
+                    const direction = { x: Math.cos(angle), y: Math.sin(angle) };
+                    const occupied = Object.keys(main.socketAttachments ?? {});
+                    let station = nearestRailPathSocket(main.foxholeKey, path, point, direction, occupied, 16, 32);
+                    if (!station) {
+                        // Game Kitchen's rail Bézier used handles 40% of the chord
+                        // (foxhole/types.js). A recorded branch may be on that
+                        // curve but well outside the new arc's snap distance.
+                        const legacy = sampleConnectorSplinePath(main.start, main.end, {
+                            minLength: main.minLength, maxLength: main.maxLength, minRadius: main.minRadius,
+                            maxRadius: main.maxRadius > main.minRadius ? main.maxRadius : undefined,
+                            defaultHandleLength: Math.hypot(main.end.x - main.start.x, main.end.y - main.start.y) * 0.4,
+                            curveT: 1, maxArcAngleDeg: main.maxArcAngleDeg, maxTargetAngleDeg: main.maxTargetAngleDeg,
+                        });
+                        station = nearestRailPathSocket(main.foxholeKey, legacy, point, direction, occupied, 16, 32, path);
+                    }
                     if (station) {
                         const link = { nodeId: hostId, socketName: station.name };
                         (main.socketAttachments ??= {})[station.name] = { nodeId: branchId, socketName: name };

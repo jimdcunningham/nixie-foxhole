@@ -10,8 +10,8 @@
 	"byMethod": {
 		"fort-cardinal+foxhole-alias": 15,
 		"position-frame": 84,
-		"manual-override": 91,
-		"cap-frame": 19,
+		"manual-override": 90,
+		"cap-frame": 20,
 		"position-frame+flow-name": 12,
 		"cap-frame+foxhole-alias": 6,
 		"position-frame+foxhole-alias": 26,
@@ -591,11 +591,12 @@
 			"legacyKey": "barbedwirespline",
 			"foxholeKey": "barbedwirespline",
 			"mapping": {
-				"0": "FrontSocket",
-				"1": "BackSocket"
+				"0": "BackSocket",
+				"1": "FrontSocket"
 			},
 			"confidence": "high",
-			"method": "manual-override"
+			"method": "cap-frame",
+			"meanResidualCm": 0
 		},
 		{
 			"legacyKey": "barbedwirewallspline",
@@ -621,8 +622,8 @@
 			"legacyKey": "catwalk_bridge",
 			"foxholeKey": "facilitycatwalkbridge",
 			"mapping": {
-				"0": "FrontSocket",
-				"1": "BackSocket"
+				"0": "BackSocket",
+				"1": "FrontSocket"
 			},
 			"confidence": "high",
 			"method": "cap-frame",

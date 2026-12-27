@@ -1,7 +1,7 @@
 import type { NixieExtensionRenderNodeV1, NixieSpatialMarkerV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
-import { resolveConnectorBehavior, requiresStraightConnectorSocketAlignment } from './connector-behavior.ts';
+import { resolveConnectorBehavior, requiresStraightConnectorSocketAlignment, usesSocketFacingEndRotation } from './connector-behavior.ts';
 import { resolveFacilityPipeSideSocketsFromPath } from './connector-side-sockets.ts';
 import { foxholeSceneV2ConnectorEndpoints, sampleFoxholeSceneV2Connector, useFoxholeConnectorOverstretchPreview } from './scene-v2-connector-path.ts';
 import { railArcEndRotation, railUsesBothHeadings } from './rail-connector-path.ts';
@@ -36,7 +36,7 @@ export function resolveFoxholeConnectorDisplaySockets(data: FoxholeSceneV2Spline
         return name ? { ...(named.get(name) ?? fallback(role === 'start' ? data.endSocketName : data.startSocketName)), name } : null;
     };
     const behavior = resolveConnectorBehavior(data.foxholeKey, asset.connector);
-    const socketFacing = data.foxholeKey.toLowerCase().includes('pipe') && !behavior.undergroundPipe;
+    const socketFacing = usesSocketFacingEndRotation(data.foxholeKey, behavior);
     const chord = Math.atan2(data.endY - data.startY, data.endX - data.startX);
     let endRotation = data.endRotation;
     if (behavior.railTrack && !railUsesBothHeadings(data)) {
