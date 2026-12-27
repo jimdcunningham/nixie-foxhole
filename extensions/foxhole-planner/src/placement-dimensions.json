@@ -1,0 +1,849 @@
+{
+  "steamBuildId": "27386789",
+  "pakFingerprint": "d16fc38c544a75ee2902e1e975e24f3f1d57056eae0377be61e97e3f6fcad653",
+  "catalog": "af165bdeef31b4ff1747474965fcc7d0c4df9b57e0dc6ae60eed244649bcd894",
+  "boxes": {
+    "fieldhospital": [
+      {
+        "minCm": 25,
+        "maxCm": 465,
+        "disabled": true
+      },
+      {
+        "minCm": 2,
+        "maxCm": 462
+      }
+    ],
+    "maintenancetunnel": [
+      {
+        "minCm": 42,
+        "maxCm": 184,
+        "disabled": true
+      },
+      {
+        "minCm": 2,
+        "maxCm": 186
+      }
+    ],
+    "signpost": [
+      {
+        "minCm": 2,
+        "maxCm": 142
+      }
+    ],
+    "storagebox": [
+      {
+        "minCm": 4,
+        "maxCm": 85
+      }
+    ],
+    "forwardbase1": [
+      {
+        "minCm": 50,
+        "maxCm": 410,
+        "disabled": true
+      },
+      {
+        "minCm": 10,
+        "maxCm": 410
+      }
+    ],
+    "facilityfactoryaircraft": [
+      {
+        "minCm": 1.9790000000000134,
+        "maxCm": 501.97900000000004
+      },
+      {
+        "minCm": 2.0289999999999964,
+        "maxCm": 502.029
+      },
+      {
+        "minCm": 1.9839999999999804,
+        "maxCm": 601.9839999999999
+      }
+    ],
+    "facilityfactoryammo": [
+      {
+        "minCm": 2,
+        "maxCm": 692
+      },
+      {
+        "minCm": 2,
+        "maxCm": 162
+      },
+      {
+        "minCm": 2,
+        "maxCm": 322
+      },
+      {
+        "minCm": 2,
+        "maxCm": 692
+      }
+    ],
+    "facilityfactorysmallarms": [
+      {
+        "minCm": 2,
+        "maxCm": 392
+      },
+      {
+        "minCm": 2,
+        "maxCm": 392
+      },
+      {
+        "minCm": 2,
+        "maxCm": 602
+      },
+      {
+        "minCm": 2,
+        "maxCm": 412
+      },
+      {
+        "minCm": 395,
+        "maxCm": 891
+      },
+      {
+        "minCm": 395,
+        "maxCm": 891
+      },
+      {
+        "minCm": 2,
+        "maxCm": 832
+      },
+      {
+        "minCm": 2,
+        "maxCm": 832
+      }
+    ],
+    "facilityminewater": [
+      {
+        "minCm": 2,
+        "maxCm": 270
+      }
+    ],
+    "facilitypowerdiesel": [
+      {
+        "minCm": 2,
+        "maxCm": 662
+      }
+    ],
+    "facilitypoweroil": [
+      {
+        "minCm": 2,
+        "maxCm": 562
+      },
+      {
+        "minCm": 2,
+        "maxCm": 902
+      }
+    ],
+    "facilityrefinery1": [
+      {
+        "minCm": 2,
+        "maxCm": 752
+      },
+      {
+        "minCm": 2,
+        "maxCm": 752
+      }
+    ],
+    "facilityrefinery2": [
+      {
+        "minCm": 2,
+        "maxCm": 792
+      },
+      {
+        "minCm": 2,
+        "maxCm": 792
+      },
+      {
+        "minCm": 2,
+        "maxCm": 1212
+      },
+      {
+        "minCm": 2,
+        "maxCm": 792
+      }
+    ],
+    "facilityrefinerycoal": [
+      {
+        "minCm": 2,
+        "maxCm": 427
+      },
+      {
+        "minCm": 2,
+        "maxCm": 852
+      }
+    ],
+    "facilityrefineryoil": [
+      {
+        "minCm": 2,
+        "maxCm": 154
+      },
+      {
+        "minCm": 2,
+        "maxCm": 762
+      }
+    ],
+    "facilitysilooil": [
+      {
+        "minCm": 16,
+        "maxCm": 662,
+        "disabled": true
+      },
+      {
+        "minCm": 2,
+        "maxCm": 662
+      }
+    ],
+    "facilitytransfercrate": [
+      {
+        "minCm": 1,
+        "maxCm": 751
+      }
+    ],
+    "facilitytransferliquid": [
+      {
+        "minCm": 2,
+        "maxCm": 372
+      }
+    ],
+    "facilitytransfermaterial": [
+      {
+        "minCm": 2,
+        "maxCm": 22
+      }
+    ],
+    "facilitytransferresource": [
+      {
+        "minCm": 2,
+        "maxCm": 172
+      }
+    ],
+    "facilityvehiclefactory3": [
+      {
+        "minCm": -550,
+        "maxCm": 0
+      },
+      {
+        "minCm": -550,
+        "maxCm": 0
+      },
+      {
+        "minCm": 0,
+        "maxCm": 690
+      },
+      {
+        "minCm": 28.5,
+        "maxCm": 718.5
+      },
+      {
+        "minCm": 27.5,
+        "maxCm": 717.5
+      },
+      {
+        "minCm": -1150,
+        "maxCm": 0
+      }
+    ],
+    "gatet1": [
+      {
+        "minCm": 52,
+        "maxCm": 482
+      },
+      {
+        "minCm": -290,
+        "maxCm": 50
+      },
+      {
+        "minCm": -290,
+        "maxCm": 50,
+        "ignoreMask": 8
+      },
+      {
+        "minCm": -290,
+        "maxCm": 50
+      }
+    ],
+    "gatet2": [
+      {
+        "minCm": 52,
+        "maxCm": 482
+      },
+      {
+        "minCm": -290,
+        "maxCm": 50
+      },
+      {
+        "minCm": -290,
+        "maxCm": 50,
+        "ignoreMask": 8
+      },
+      {
+        "minCm": -290,
+        "maxCm": 50
+      }
+    ],
+    "gatet3": [
+      {
+        "minCm": 52,
+        "maxCm": 482
+      },
+      {
+        "minCm": -290,
+        "maxCm": 50
+      },
+      {
+        "minCm": -290,
+        "maxCm": 50,
+        "ignoreMask": 8
+      },
+      {
+        "minCm": -290,
+        "maxCm": 50
+      }
+    ]
+  },
+  "obstructionOverrideHalfExtentsCm": {
+    "atgunait1": [
+      250,
+      250,
+      350
+    ],
+    "atgunait2": [
+      250,
+      250,
+      350
+    ],
+    "atgunait3": [
+      300,
+      300,
+      350
+    ],
+    "artilleryait1": [
+      300,
+      300,
+      400
+    ],
+    "artilleryait2": [
+      300,
+      300,
+      400
+    ],
+    "artilleryait3": [
+      300,
+      300,
+      400
+    ],
+    "fortartillerysheltert2": [
+      250,
+      250,
+      100
+    ],
+    "fortartillerysheltert3": [
+      250,
+      250,
+      100
+    ],
+    "fortcornert1": [
+      250,
+      250,
+      100
+    ],
+    "fortcornert2": [
+      250,
+      250,
+      100
+    ],
+    "fortcornert3": [
+      250,
+      250,
+      100
+    ],
+    "fortfirepitt1": [
+      250,
+      250,
+      100
+    ],
+    "fortfirepitt2": [
+      250,
+      250,
+      100
+    ],
+    "fortfirepitt3": [
+      250,
+      250,
+      100
+    ],
+    "fortisgait1": [
+      250,
+      250,
+      350
+    ],
+    "fortisgait2": [
+      250,
+      250,
+      350
+    ],
+    "fortisgait3": [
+      300,
+      300,
+      350
+    ],
+    "fortradart1": [
+      300,
+      300,
+      300
+    ],
+    "fortradart2": [
+      300,
+      300,
+      300
+    ],
+    "fortradart3": [
+      300,
+      300,
+      300
+    ],
+    "fortrampt1": [
+      250,
+      250,
+      100
+    ],
+    "fortrampt2": [
+      250,
+      250,
+      100
+    ],
+    "fortrampt3": [
+      250,
+      250,
+      100
+    ],
+    "fortt1": [
+      250,
+      250,
+      100
+    ],
+    "fortt2": [
+      250,
+      250,
+      100
+    ],
+    "fortt3": [
+      250,
+      250,
+      100
+    ],
+    "mgait1": [
+      300,
+      300,
+      300
+    ],
+    "mgait2": [
+      300,
+      300,
+      300
+    ],
+    "mgait3": [
+      300,
+      300,
+      300
+    ],
+    "observationbunkert1": [
+      300,
+      300,
+      300
+    ],
+    "observationbunkert2": [
+      300,
+      300,
+      300
+    ],
+    "observationbunkert3": [
+      300,
+      300,
+      300
+    ],
+    "rifleait1": [
+      300,
+      300,
+      300
+    ],
+    "rifleait2": [
+      300,
+      300,
+      300
+    ],
+    "rifleait3": [
+      300,
+      300,
+      300
+    ]
+  },
+  "splines": {
+    "fieldbridge": [
+      {
+        "componentName": "Sandbag",
+        "shape": "Box",
+        "dimensionsCm": {
+          "CapsuleRadius": 200,
+          "CapsuleHalfHeight": 30,
+          "Width": 431,
+          "Length": 400,
+          "Height": 60,
+          "VerticalOffset": 30
+        }
+      },
+      {
+        "componentName": "SplineComponent2",
+        "shape": "Box",
+        "dimensionsCm": {
+          "CapsuleRadius": 200,
+          "CapsuleHalfHeight": 30
+        }
+      }
+    ],
+    "fieldpier": [
+      {
+        "componentName": "Spline",
+        "shape": "Box",
+        "dimensionsCm": {
+          "CapsuleRadius": 200,
+          "CapsuleHalfHeight": 30,
+          "Width": 500,
+          "Length": 400,
+          "Height": 60,
+          "VerticalOffset": 30
+        }
+      }
+    ],
+    "infantryminespline": [
+      {
+        "componentName": "Spline",
+        "shape": "Box",
+        "dimensionsCm": {
+          "Width": 380,
+          "Length": 100,
+          "Height": 200,
+          "StartOffset": -50,
+          "EndOffset": -50,
+          "DualBoxOffset": 92.5,
+          "BoxEndLengthOverride": 100
+        }
+      }
+    ],
+    "minespline": [
+      {
+        "componentName": "Spline",
+        "shape": "Box",
+        "dimensionsCm": {
+          "Width": 380,
+          "Length": 100,
+          "Height": 200,
+          "StartOffset": -50,
+          "EndOffset": -50,
+          "DualBoxOffset": 92.5,
+          "BoxEndLengthOverride": 100
+        }
+      }
+    ],
+    "surfacewaterminespline": [
+      {
+        "componentName": "Spline",
+        "shape": "Box",
+        "dimensionsCm": {
+          "CapsuleRadius": 200,
+          "CapsuleHalfHeight": 300,
+          "Width": 500,
+          "Length": 250,
+          "Height": 50,
+          "StartOffset": 0,
+          "EndOffset": 0,
+          "BoxEndLengthOverride": 0,
+          "DualBoxOffset": 92.5
+        }
+      }
+    ],
+    "tankminespline": [
+      {
+        "componentName": "Spline",
+        "shape": "Box",
+        "dimensionsCm": {
+          "Width": 380,
+          "Length": 100,
+          "Height": 200,
+          "StartOffset": -50,
+          "EndOffset": -50,
+          "DualBoxOffset": 92.5,
+          "BoxEndLengthOverride": 100
+        }
+      }
+    ],
+    "waterminespline": [
+      {
+        "componentName": "Spline",
+        "shape": "Box",
+        "dimensionsCm": {
+          "CapsuleRadius": 450,
+          "CapsuleHalfHeight": 95,
+          "Width": 300,
+          "Length": 300,
+          "Height": 250,
+          "VerticalOffset": -125,
+          "StartOffset": -150,
+          "EndOffset": -150,
+          "BoxEndLengthOverride": 0,
+          "DualBoxOffset": 92.5
+        }
+      }
+    ],
+    "facilitycatwalkbridge": [
+      {
+        "componentName": "SplineConnector",
+        "shape": "CapsuleWithBoxEnds",
+        "dimensionsCm": {
+          "CapsuleRadius": 120,
+          "CapsuleHalfHeight": 170,
+          "Width": 120,
+          "Length": 120,
+          "Height": 150,
+          "VerticalOffset": 800,
+          "BoxEndVerticalOffset": 425,
+          "BoxEndLengthOverride": 50,
+          "BoxEndHeightOverride": 900
+        }
+      }
+    ],
+    "facilitypipe": [
+      {
+        "componentName": "SplineConnector",
+        "shape": "Box",
+        "dimensionsCm": {
+          "CapsuleRadius": 33,
+          "CapsuleHalfHeight": 66,
+          "Width": 66,
+          "Length": 33,
+          "Height": 154,
+          "VerticalOffset": 77
+        }
+      }
+    ],
+    "facilitypipeoverhead": [
+      {
+        "componentName": "SplineConnector",
+        "shape": "CapsuleWithBoxEnds",
+        "dimensionsCm": {
+          "CapsuleRadius": 45,
+          "CapsuleHalfHeight": 75,
+          "VerticalOffset": 880,
+          "StartOffset": 225,
+          "EndOffset": 225,
+          "BoxEndVerticalOffset": 480,
+          "BoxEndLengthOverride": 220,
+          "BoxEndHeightOverride": 960
+        }
+      }
+    ],
+    "facilityroad": [
+      {
+        "componentName": "SplineConnector",
+        "shape": "CapsuleWithBoxEnds",
+        "dimensionsCm": {
+          "CapsuleRadius": 250,
+          "CapsuleHalfHeight": 40,
+          "StartOffset": 250
+        }
+      }
+    ],
+    "cranerailtrackspline": [
+      {
+        "componentName": "SplineConnector",
+        "shape": "DualBoxes",
+        "dimensionsCm": {
+          "Width": 160,
+          "Length": 400,
+          "Height": 500,
+          "DualBoxOffset": 400
+        }
+      }
+    ],
+    "railtrackspline": [
+      {
+        "componentName": "SplineConnector",
+        "shape": "CapsuleWithBoxEnds",
+        "dimensionsCm": {
+          "CapsuleRadius": 200,
+          "CapsuleHalfHeight": 300,
+          "Width": 580,
+          "Length": 580,
+          "Height": 600,
+          "StartOffset": 200,
+          "EndOffset": 200
+        }
+      }
+    ],
+    "railtracksplinebiarc": [
+      {
+        "componentName": "SplineConnector",
+        "shape": "CapsuleWithBoxEnds",
+        "dimensionsCm": {
+          "CapsuleRadius": 200,
+          "CapsuleHalfHeight": 300,
+          "Width": 580,
+          "Length": 580,
+          "Height": 600,
+          "StartOffset": 200,
+          "EndOffset": 200
+        }
+      }
+    ],
+    "railtracksplinefoundation": [
+      {
+        "componentName": "SplineConnector",
+        "shape": "CapsuleWithBoxEnds",
+        "dimensionsCm": {
+          "CapsuleRadius": 200,
+          "CapsuleHalfHeight": 300,
+          "Width": 580,
+          "Length": 580,
+          "Height": 600,
+          "StartOffset": 200,
+          "EndOffset": 200
+        }
+      }
+    ],
+    "railtracksplinetown": [
+      {
+        "componentName": "SplineConnector",
+        "shape": "CapsuleWithBoxEnds",
+        "dimensionsCm": {
+          "VerticalOffset": 200,
+          "CapsuleRadius": 200,
+          "CapsuleHalfHeight": 300,
+          "Width": 580,
+          "Length": 580,
+          "Height": 600,
+          "StartOffset": 200,
+          "EndOffset": 200
+        }
+      }
+    ],
+    "smallrailtrackspline": [
+      {
+        "componentName": "SplineConnector",
+        "shape": "CapsuleWithBoxEnds",
+        "dimensionsCm": {
+          "CapsuleRadius": 100,
+          "CapsuleHalfHeight": 200,
+          "StartOffset": 100,
+          "EndOffset": 100
+        }
+      }
+    ],
+    "smallrailtracksplinebiarc": [
+      {
+        "componentName": "SplineConnector",
+        "shape": "CapsuleWithBoxEnds",
+        "dimensionsCm": {
+          "CapsuleRadius": 100,
+          "CapsuleHalfHeight": 200,
+          "StartOffset": 100,
+          "EndOffset": 100
+        }
+      }
+    ],
+    "smallrailtracksplinefoundation": [
+      {
+        "componentName": "SplineConnector",
+        "shape": "CapsuleWithBoxEnds",
+        "dimensionsCm": {
+          "CapsuleRadius": 100,
+          "CapsuleHalfHeight": 200,
+          "StartOffset": 100,
+          "EndOffset": 100
+        }
+      }
+    ],
+    "trenchconnectordestroyedt1": [
+      {
+        "componentName": "TrenchConnectorCommon:PlacementSplineConnector",
+        "shape": "None",
+        "dimensionsCm": {
+          "Width": 150
+        }
+      }
+    ],
+    "trenchconnectordestroyedt2": [
+      {
+        "componentName": "TrenchConnectorCommon:PlacementSplineConnector",
+        "shape": "None",
+        "dimensionsCm": {
+          "Width": 150
+        }
+      }
+    ],
+    "trenchconnectordestroyedt3": [
+      {
+        "componentName": "TrenchConnectorCommon:PlacementSplineConnector",
+        "shape": "None",
+        "dimensionsCm": {
+          "Width": 150
+        }
+      }
+    ],
+    "trenchconnectort1": [
+      {
+        "componentName": "TrenchConnectorCommon:PlacementSplineConnector",
+        "shape": "None",
+        "dimensionsCm": {
+          "Width": 150
+        }
+      }
+    ],
+    "trenchconnectort2": [
+      {
+        "componentName": "TrenchConnectorCommon:PlacementSplineConnector",
+        "shape": "None",
+        "dimensionsCm": {
+          "Width": 150
+        }
+      }
+    ],
+    "trenchconnectort3": [
+      {
+        "componentName": "TrenchConnectorCommon:PlacementSplineConnector",
+        "shape": "None",
+        "dimensionsCm": {
+          "Width": 150
+        }
+      }
+    ],
+    "tankstopsplinet3": [
+      {
+        "componentName": "SplineConnector",
+        "shape": "CapsuleWithBoxEnds",
+        "dimensionsCm": {
+          "CapsuleRadius": 137.5,
+          "CapsuleHalfHeight": 250,
+          "BoxEndLengthOverride": 200
+        }
+      }
+    ],
+    "waterwallsplinet1": [
+      {
+        "componentName": "Wall",
+        "shape": "Box",
+        "dimensionsCm": {
+          "CapsuleRadius": 90,
+          "CapsuleHalfHeight": 100,
+          "Width": 225,
+          "Length": 225,
+          "Height": 1700,
+          "VerticalOffset": -1587.5,
+          "StartOffset": -100,
+          "EndOffset": -100
+        }
+      }
+    ]
+  }
+}

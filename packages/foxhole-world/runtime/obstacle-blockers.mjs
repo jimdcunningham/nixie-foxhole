@@ -110,6 +110,8 @@ export function obstacleBlockers(data,frame,visible=()=>true,assets=new Map(),gr
  }
  return polygon=>{
   if(polygon.length<3)return false;
+  // Legacy estimate only for polygons with no verified FoxWatch vertical bounds.
+  const {min,max}=polygon.placementHeightMetres??{min:0,max:2};
   const id=++query;
   const {l,r,t,b}=bounds(polygon);
   if(!Number.isFinite(l+r+t+b))return false;
@@ -119,9 +121,9 @@ export function obstacleBlockers(data,frame,visible=()=>true,assets=new Map(),gr
    if(item.l>=r||item.r<=l||item.t>=b||item.b<=t||item.actor&&!visible(item.actor))return false;
    if(Number.isFinite(item.low)){
     if(intersects)return overlap(item.shape,polygon)&&intersects(item,polygon,
-     Math.max(l,item.l),Math.max(t,item.t),Math.min(r,item.r),Math.min(b,item.b));
+     Math.max(l,item.l),Math.max(t,item.t),Math.min(r,item.r),Math.min(b,item.b),min,max);
     const height=ground((Math.max(l,item.l)+Math.min(r,item.r))/2,(Math.max(t,item.t)+Math.min(b,item.b))/2);
-    if(height!=null&&(item.high<height||item.low>height+2*frame.scale))return false;
+    if(height!=null&&(item.high<height+min*frame.scale||item.low>height+max*frame.scale))return false;
    }
    return overlap(item.shape,polygon);
   };

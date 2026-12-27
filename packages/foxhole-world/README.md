@@ -107,9 +107,24 @@ Dedicated obstruction footprints take precedence. For buildings with only
 interaction volumes, Planner uses the native blocking bodies on the tagged
 structural meshes. For untagged structures it uses visible blocking static
 meshes attached to the structure root. Review that fallback if FoxWatch
-exposes a more specific placement channel. The two-metre height allowance
-remains a Planner estimate. Validate disputed placements in game before
-changing it.
+exposes a more specific placement channel.
+
+Placement height depends on the subject. Dedicated boxes use their corrected
+local Z and half-height. Ground spans use the connector profile and grade.
+Planner projects each interval into board space including ancestor transforms,
+then tests that vertical envelope relative to each terrain triangle. On tilted
+or graded spans the envelope conservatively covers the whole outline.
+Use areas and kill volumes do not establish a placement height.
+
+Regenerate the pinned supplement with
+`node tools/foxwatch/catalog/placement-dimensions.mjs [path-to-decoded-asset-bundle.active.v1.json]`.
+The generator verifies dedicated component extents against the pinned catalog,
+recovers missing flags from blueprint templates and reads inherited spline data
+from FoxWatch inspections. Remove it once the catalog carries those fields.
+Steam build 27386789 has obstruction override extents for forts, but the
+serialized defaults do not specify the query centre. The foundation hierarchy
+also lacks a dedicated box. For polygons without an anchored profile the old
+ground-to-two-metre estimate remains until native bounds can be verified.
 
 ## Native Layout And Live War Selection
 

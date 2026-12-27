@@ -326,6 +326,8 @@ export interface FoxholeSceneV2AssetMetadata {
     selectionPolygons?: Array<{ shape: number[]; }>;
     lineOfSightPolygons?: Array<{ shape: number[]; }>;
     structureVolumes?: FoxholeSceneV2StructureVolume[];
+    /** Native half-extents only. The game supplies the obstruction query origin. */
+    obstructionOverrideHalfExtentsCm?: [number, number, number];
     waterStencils?: number[][];
     landscapeCullTriangles?: number[][];
     landscapeHoles?: Array<{ shape: 'ellipse' | 'octagon' | 'box'; x: number; y: number; z: number; width: number; length: number; height: number; rotation: number }>;
@@ -601,6 +603,7 @@ export interface PublishedFoxholeAssetForSceneV2 {
     stockpiles?: import('../../../extensions/foxhole-planner/src/stockpile-groups.ts').NativeStockpileGroup[];
     spotlights?: unknown[];
     structureVolumes?: unknown[];
+    obstructionOverrideHalfExtentsCm?: [number, number, number];
     waterStencils?: unknown[];
     landscapeCullTriangles?: unknown[];
     bIsBuiltOnFoundation?: boolean;
@@ -1163,6 +1166,9 @@ export function createFoxholeSceneV2AssetMetadata(
             ...(landscapeCullTriangles.length ? { landscapeCullTriangles } : {}),
             ...(waterStencils.length ? { waterStencils } : {}),
             footprintPolygons: asset.footprintPolygons ?? [],
+            ...(asset.obstructionOverrideHalfExtentsCm?.length === 3 &&
+                asset.obstructionOverrideHalfExtentsCm.every(n => Number.isFinite(n) && n > 0)
+                ? { obstructionOverrideHalfExtentsCm: asset.obstructionOverrideHalfExtentsCm } : {}),
             ...(asset.isEmplacedWeapon ? { isEmplacedWeapon: true } : {}),
             ...(asset.requiredResourceFieldCodeName && { requiredResourceFieldCodeName: asset.requiredResourceFieldCodeName }),
             ...(asset.supportsEmplacedStructures && asset.emplacementLocation

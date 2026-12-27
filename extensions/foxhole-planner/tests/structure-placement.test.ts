@@ -878,20 +878,81 @@ test('rotated bridge and pier obstruction follows the moved ramp without includi
 
 test('ground pipe uses the narrow spline profile, excluding interaction boxes and attached structures', () => {
     const assets = new Map(Object.entries(foxholeSceneV2Assets));
-    const pipe = assets.get('facilitypipe')!;
-    assets.set('facilitypipe', { ...pipe, connector: { ...pipe.connector!, footprints: [
-        { componentName: 'SplineConnector', shape: 'Box', dimensionsCm: { Width: 66, Height: 154, Length: 33, VerticalOffset: 77 } },
-    ] } });
+    // Exercise the actual pin, including the generated FoxWatch supplement.
     const span = entity('span', 'facilitypipe');
     const data = { foxholeKey: 'facilitypipe', startX: 0, startY: 0, startRotation: 0, endX: 400, endY: 0, endRotation: Math.PI,
         minLength: 96, maxLength: 640, minRadius: 16, maxRadius: 96, maxBuffer: 96, curveT: 0, blueprint: false };
     span.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1, definitionAvailable: true, data });
     const blocked = (x: number, y: number) => collectFoxholeInvalidPlacements([span], assets,
         polygon => foxholePointInPolygon({ x, y }, polygon)).has('span');
+    collectFoxholeInvalidPlacements([span], assets, polygon => {
+        assert.equal(polygon.placementHeightMetres?.min, 0);
+        assert.ok(Math.abs(polygon.placementHeightMetres!.max - 1.54) < 1e-6);
+        return false;
+    });
     assert.ok(blocked(398, 9));
     assert.ok(!blocked(398, 12) && !blocked(430, 0));
     const target = entity('block', 'fortt1', 400, 0);
     assert.deepEqual(collectFoxholeInvalidPlacements([span, target], assets), new Set(['span', 'block']));
     attach(span, target, 'FrontSocket', 'BackSocket');
     assert.equal(collectFoxholeInvalidPlacements([span, target], assets).size, 0);
+});
+
+test('native height intervals are per footprint, respect masks and follow the instance elevation', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    function bands(id: string, z: number) {
+        const source = entity('subject', id);
+        source.components.push(elevation(z));
+        const result: number[][] = [];
+        // Isolate map obstruction from foundation support.
+        assets.set(id, { ...assets.get(id)!, requiresFoundation: false, bIsBuiltOnFoundation: false });
+        collectFoxholeInvalidPlacements([source], assets, polygon => {
+            const height = polygon.placementHeightMetres;
+            if (height) result.push([Math.round(height.min * 100), Math.round(height.max * 100)]);
+            return false;
+        });
+        return result;
+    }
+    assert.deepEqual(bands('facilityminewater', 0), [[2, 270]]);
+    assert.deepEqual(bands('facilityminewater', 32), [[102, 370]]);
+    assert.deepEqual(bands('fieldhospital', 0), [[2, 462]]);
+    for (const id of ['gatet1', 'gatet2', 'gatet3']) assert.equal(bands(id, 0).length, 3);
+    assert.deepEqual(bands('foundation01t3', 0), []);
+});
+
+test('all dedicated FoxWatch boxes match the published geometry and helper copies stay excluded', async () => {
+    const { default: dimensions } = await import('../src/placement-dimensions.json', { with: { type: 'json' } });
+    const { placementBox, pinnedSpan } = await import('../src/placement-height.ts');
+    const { foxholeFootprintHelpers } = await import('../src/scene-v2-footprints.ts');
+    let checked = 0, helpers = 0;
+    for (const [id, asset] of Object.entries(foxholeSceneV2Assets)) {
+        const boxes = asset.structureVolumes?.filter(v => v.category === 'footprint') ?? [];
+        for (const [index, polygon] of (asset.footprintPolygons ?? []).entries()) {
+            const range = placementBox(asset, index);
+            if (foxholeFootprintHelpers(polygon, asset).length) {
+                assert.equal(range, undefined, id);
+                helpers++;
+            }
+            if (!range) continue;
+            const volume = boxes[index]!;
+            assert.ok(Math.abs(range.maxCm - range.minCm - 2 * volume.height!) < 1e-6, id);
+            assert.ok(Math.abs(range.minCm + range.maxCm - 2 * volume.z!) < 1e-6, id);
+            checked++;
+        }
+        if (asset.connector?.footprints?.length) assert.equal(pinnedSpan(asset), undefined, id);
+    }
+    assert.ok(helpers > 0);
+    assert.equal(checked, Object.values(dimensions.boxes).flat().length);
+    for (const [id, spans] of Object.entries(dimensions.splines)) {
+        const asset = foxholeSceneV2Assets[id]!;
+        assert.deepEqual(pinnedSpan(asset), spans);
+        assert.equal(pinnedSpan({ ...asset, connector: { ...asset.connector!, footprints: spans } }), undefined);
+    }
+    for (const [id, extents] of Object.entries(dimensions.obstructionOverrideHalfExtentsCm)) {
+        assert.ok(extents.length === 3 && extents.every(n => n > 0), id);
+        const data = createFoxholeSceneV2AssetMetadata({ assets: [
+            { id, sprite: { width: 32, height: 32 }, codeName: id, obstructionOverrideHalfExtentsCm: extents as [number, number, number] },
+        ] });
+        assert.deepEqual(data.assets[id]?.obstructionOverrideHalfExtentsCm, extents);
+    }
 });

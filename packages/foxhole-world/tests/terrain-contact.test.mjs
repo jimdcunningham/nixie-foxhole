@@ -55,3 +55,19 @@ test('King’s Cage G8–G10 reject buried portions while retaining exposed rock
  for(const [x,y] of [[-328,-70],[-342,115],[-281,180]])assert.equal(check(square(x,y)),false,[x,y].join());
  for(const [x,y] of [[-342,-70],[-297,55],[-271,180],[-342,292]])assert.equal(check(square(x,y)),true,[x,y].join());
 });
+
+test('both ends of a placement interval constrain a native hull and cached contacts',()=>{
+ const points=new Float32Array([-5,0,5, 5,0,5, -5,0,-5, 5,0,-5]);
+ const surface=waterSurfaceSampler(points,[0,1,2,1,3,2]);
+ const raised=structuredClone(wall);
+ raised.placements[0].matrix[13]=4.25; // Native wall extends from -2 to 1.5 m.
+ for(const sampler of [surface,undefined]){
+  const check=obstacleBlockers({prototypes:[raised]},frame,undefined,undefined,()=>0,sampler);
+  const query=(min,max)=>check(Object.assign(square(-1,-.1,.2),{placementHeightMetres:{min,max}}));
+  assert.equal(check(square(-1,-.1,.2)),false);
+  assert.equal(query(.02,2.7),true);
+  assert.equal(query(6,8),false);
+  assert.equal(query(0,1.54),false);
+  assert.equal(query(.02,2.7),true);
+ }
+});
