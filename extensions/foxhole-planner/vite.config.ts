@@ -2,7 +2,7 @@ import {copyFile, readFile, writeFile, mkdir, unlink} from 'node:fs/promises';
 import {resolve, dirname} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {defineConfig, normalizePath, type Plugin} from 'vite';
-import {parseNixieExtensionManifestV1} from '@nixiejs/extension-sdk';
+import {parseNixieComponentContributionV1, parseNixieExtensionManifestV1} from '@nixiejs/extension-sdk';
 import {parseNixieProductProviderV1, parseNixieResourceV1} from '@nixiejs/extension-sdk/scene-v2';
 import {loadPlannerCatalog, catalogPinPath} from './build/prepare-catalog-input.mjs';
 import {buildRuntimeCatalog} from './build/runtime-catalog.mjs';
@@ -61,7 +61,13 @@ function catalogPlugin(development: boolean): Plugin {
                 }
             }
             runtime = buildRuntimeCatalog(bytes);
-            const generated = createCatalogRuntimeManifest(authored, catalog, {...pin, catalog: runtime.receipt}, host?.parseNixieComponentContributionV1);
+            const parseComponents = host?.parseNixieComponentContributionV1 ?? parseNixieComponentContributionV1;
+            const generated = createCatalogRuntimeManifest(authored, catalog, {...pin, catalog: runtime.receipt}, parseComponents);
+            const components = generated.contributes.components;
+            if (components && 'catalogEntitySource' in components) {
+                if (!runtime.entities.length || runtime.entities.length !== catalog.products.length) throw Error('Incomplete Planner catalog definitions');
+                parseComponents({ ...components, catalogEntities: runtime.entities });
+            }
             const preview = process.env.NIXIE_FOXHOLE_PREVIEW_RESOURCES?.trim();
             localFiles = preview && (development || this.meta.watchMode)
                 ? await bindLocalResources(resolve(extensionRoot, preview), generated, catalog, path => this.addWatchFile(path))

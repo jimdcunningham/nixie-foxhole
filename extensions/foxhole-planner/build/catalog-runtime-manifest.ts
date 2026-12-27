@@ -1,6 +1,5 @@
 import { expandNixieCatalogPathV1, parseNixieComponentContributionV1, parseNixieProductCatalogDeclarationV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { NixieProductCatalogV1, NixieExtensionManifestV1 } from '@nixiejs/extension-sdk';
-import { createFoxholeCatalogEntities } from './catalog-entities.ts';
 
 let warnedAboutLegacySdk = false;
 
@@ -10,13 +9,12 @@ export function createCatalogRuntimeManifest(authored: NixieExtensionManifestV1,
     parseComponents = parseNixieComponentContributionV1): NixieExtensionManifestV1 {
     const manifest = structuredClone(authored);
     const components = manifest.contributes.components;
-    const catalogEntities = createFoxholeCatalogEntities(catalog);
-    if (components && catalogEntities.length) {
+    if (components) {
         try {
-            manifest.contributes.components = parseComponents({ ...components, catalogEntities });
+            manifest.contributes.components = parseComponents({ ...components, catalogEntitySource: 'foxhole.catalog' });
         } catch (error) {
             // Standalone builds still target the published SDK until it supports catalog entities.
-            if (!(error instanceof Error) || !error.message.includes('component contribution contains unknown field "catalogEntities"')) throw error;
+            if (!(error instanceof Error) || !error.message.includes('component contribution contains unknown field "catalogEntitySource"')) throw error;
             if (!warnedAboutLegacySdk) {
                 console.warn('Planner: this SDK does not support catalog-backed entities. Using legacy placement templates.');
                 warnedAboutLegacySdk = true;

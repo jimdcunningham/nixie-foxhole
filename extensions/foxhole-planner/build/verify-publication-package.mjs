@@ -11,10 +11,11 @@ export async function verifyRemotePublicationPackage(packageFile) {
     const verified = await verifyNixieExtensionPackage(packageFile);
     const {pin, bytes: source, catalog} = await loadPlannerCatalog();
     const expectedEntities = createFoxholeCatalogEntities(catalog);
-    if (!expectedEntities.length || !isDeepStrictEqual(verified.manifest.contributes.components?.catalogEntities, expectedEntities)) {
+    const runtime = buildRuntimeCatalog(source);
+    if (verified.manifest.contributes.components?.catalogEntitySource !== 'foxhole.catalog'
+        || !expectedEntities.length || !isDeepStrictEqual(JSON.parse(runtime.bytes).data.catalogEntities, expectedEntities)) {
         throw Error('Planner must package the catalog entity definitions from the pinned input. Check the extension SDK and package tooling.');
     }
-    const runtime = buildRuntimeCatalog(source);
     const catalogs = verified.manifest.contributes.productCatalogs ?? [];
     const declaration = catalogs.find(catalog => catalog.id === 'foxhole.catalog');
     if (catalogs.length !== 1 || !declaration || declaration.baseUrl !== pin.baseUrl || declaration.document.path !== 'dist/catalog.v1.json'

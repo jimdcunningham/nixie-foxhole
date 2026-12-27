@@ -7,6 +7,7 @@ import { createFoxholeCatalogEntities } from '../build/catalog-entities.ts';
 import { assets, catalog } from '../build/catalog-node.ts';
 import { createCatalogRuntimeManifest } from '../build/catalog-runtime-manifest.ts';
 import { loadPlannerCatalog } from '../build/prepare-catalog-input.mjs';
+import { buildRuntimeCatalog } from '../build/runtime-catalog.mjs';
 import { resolveFoxholeEntityStructureSockets } from '../src/effective-structure-sockets.ts';
 import { listFoxholeSceneV2Products } from '../src/scene-v2-products.ts';
 import { finalizeFoxholeSceneV2Transform } from '../src/scene-v2-transform-finalizer.ts';
@@ -14,34 +15,63 @@ import { finalizeFoxholeSceneV2Transform } from '../src/scene-v2-transform-final
 const authored = parseNixieExtensionManifestV1(JSON.parse(await readFile(new URL('../nixie.extension.json', import.meta.url), 'utf8')));
 const definitions = createFoxholeCatalogEntities(catalog);
 
+test('Planner customization is ordinary instance state, including appearance choices', () => {
+    const components = definitions.flatMap(definition => definition.components);
+    assert.ok(components.some(c => c.componentId === 'appearance'));
+    for (const component of components) {
+        assert.equal(component.persistence, component.componentId === 'model' ? 'catalog' : 'instance', component.componentId);
+        if ('properties' in component) {
+            for (const policy of Object.values(component.properties)) assert.notEqual(policy, 'override');
+        }
+    }
+});
+
 test('the runtime manifest resolves the same definitions from packed and decoded FoxWatch metadata', async () => {
-    const { catalog: packed, pin } = await loadPlannerCatalog();
+    const { catalog: packed, pin, bytes } = await loadPlannerCatalog();
+    const runtime = buildRuntimeCatalog(bytes);
+    const packaged = JSON.parse(runtime.bytes.toString()).data.catalogEntities;
+    assert.deepEqual(packaged, definitions);
     assert.deepEqual(createFoxholeCatalogEntities(packed), definitions);
-    const generated = parseNixieExtensionManifestV1(createCatalogRuntimeManifest(authored, packed, pin));
+    const generated = parseNixieExtensionManifestV1(createCatalogRuntimeManifest(authored, packed, { ...pin, catalog: runtime.receipt }));
     const components = generated.contributes.components!;
     try {
-        parseNixieComponentContributionV1({ ...authored.contributes.components, catalogEntities: [] });
+        parseNixieComponentContributionV1({ ...authored.contributes.components, catalogEntitySource: 'foxhole.catalog' });
     } catch (error) {
-        assert.match(String(error), /unknown field "catalogEntities"/);
-        assert.ok(!('catalogEntities' in components));
+        assert.match(String(error), /unknown field "catalogEntitySource"/);
+        assert.ok(!('catalogEntitySource' in components));
         return;
     }
-    assert.ok('catalogEntities' in components);
-    assert.deepEqual(components.catalogEntities, definitions);
+    assert.ok('catalogEntitySource' in components);
+    assert.equal(components.catalogEntitySource, 'foxhole.catalog');
+    assert.ok(!('catalogEntities' in components));
+    const hydrated = parseNixieComponentContributionV1({ ...components, catalogEntities: packaged });
+    assert.ok('catalogEntities' in hydrated);
+    assert.deepEqual(hydrated.catalogEntities, definitions);
     assert.ok(!('catalogEntities' in authored.contributes.components!));
 });
 
 test('catalog references cover both base products and each selectable upgrade with the same model and defaults', () => {
     const { items } = listFoxholeSceneV2Products({ contractVersion: 1, query: '', offset: 0, limit: Number.MAX_SAFE_INTEGER,
-        settings: { 'foxhole.assets.filter.upgrades': true, 'foxhole.assets.filter.showPreviousTiers': true } });
-    assert.equal(definitions.length, 2);
+        settings: { 'foxhole.assets.filter.upgrades': true, 'foxhole.assets.filter.showPreviousTiers': true,
+            'foxhole.assets.filter.breached': true, 'foxhole.assets.filter.destroyed': true } });
+    assert.deepEqual(new Set(definitions.map(d => d.assetId)), new Set(catalog.products.map(p => p.id)));
+    const covered = new Set<string>();
     for (const definition of definitions) {
         const asset = assets[definition.assetId]!;
         const variants = Object.values(asset.modifications).flatMap(slot => Object.values(slot.variants)).filter(v => v.isUpgrade);
         const products = items.filter(({ product }) => product.components.some(c => c.ownerId === authored.id
             && c.componentId === definition.referenceComponentId && c.data.catalogId === definition.catalogId && c.data.assetId === definition.assetId));
-        assert.equal(products.length, 1 + variants.length);
+        assert.equal(products.length, 1 + variants.length, definition.assetId);
         for (const { product } of products) {
+            covered.add(product.id);
+            if (asset.isItem) {
+                assert.ok('icon' in definition);
+                const icon = product.components.find(c => c.ownerId === 'nixie.core' && c.componentId === 'icon')!;
+                assert.equal(definition.icon?.productId, icon.data.catalogAssetId);
+                assert.equal('sdk.' + authored.id + '__' + definition.icon?.providerId, icon.data.catalogSourceId);
+                assert.equal(definition.icon?.label, icon.data.label);
+                continue;
+            }
             const entity = { entityId: product.id, revision: 1,
                 components: product.components.map(c => ({ ...c, definitionAvailable: true })) };
             for (const c of entity.components.filter(c => c.componentId !== definition.referenceComponentId)) {
@@ -50,11 +80,12 @@ test('catalog references cover both base products and each selectable upgrade wi
                 if (c.componentId !== 'modification') assert.deepEqual(template.data, c.data);
             }
             const sockets = resolveFoxholeEntityStructureSockets(entity, asset);
-            assert.ok(definition.components.some(c => c.componentId === 'socket-attachments'));
+            if (sockets.length) assert.ok(definition.components.some(c => c.componentId === 'socket-attachments'), product.id);
             if (product.id === 'asset.facilityminewater') assert.equal(sockets.length, 0);
             if (product.id.startsWith('upgrade.facilityminewater.')) assert.ok(sockets.some(s => s.name === 'PipeOutput0'));
         }
     }
+    assert.equal(covered.size, items.length);
 });
 
 test('the inherited attachment list lets a piped pump accept a reciprocal pipeline connection', () => {
@@ -101,7 +132,8 @@ test('a changed catalog updates mesh and pipe rules without taking ownership of 
     const pipe = changed.find(d => d.assetId === 'facilitypipe')!.components.find(c => c.componentId === 'spline-connector')!;
     assert.equal(pipe.persistence, 'instance');
     assert.equal(pipe.data.maxLength, 800);
-    assert.ok('properties' in pipe);
+    assert.ok('properties' in pipe && typeof pipe.properties === 'object' && pipe.properties !== null);
+    assert.ok('maxLength' in pipe.properties);
     assert.equal(pipe.properties.maxLength, 'catalog');
     for (const field of ['startX', 'endX', 'endRotation', 'curveT', 'startAttachmentNodeId', 'startSocketName']) {
         assert.ok(!(field in pipe.properties), field);
