@@ -32,9 +32,8 @@ function catalogPlugin(development: boolean): Plugin {
             const {pin, inputFile, catalog, bytes} = await loadPlannerCatalog();
             this.addWatchFile(inputFile);
             const authoredSource = JSON.parse(await readFile(new URL('./nixie.extension.json', import.meta.url), 'utf8'));
-            const parseHostManifest: typeof parseNixieExtensionManifestV1 = hostSdk
-                ? (await import(pathToFileURL(resolve(hostSdk, 'packages/extension-sdk/dist/index.js')).href)).parseNixieExtensionManifestV1
-                : parseNixieExtensionManifestV1;
+            const host = hostSdk ? await import(pathToFileURL(resolve(hostSdk, 'packages/extension-sdk/dist/index.js')).href) : undefined;
+            const parseHostManifest: typeof parseNixieExtensionManifestV1 = host?.parseNixieExtensionManifestV1 ?? parseNixieExtensionManifestV1;
             let authored = parseHostManifest(authoredSource);
             try {
                 authored = parseHostManifest({...authoredSource, contributes: {...authoredSource.contributes,
@@ -62,7 +61,7 @@ function catalogPlugin(development: boolean): Plugin {
                 }
             }
             runtime = buildRuntimeCatalog(bytes);
-            const generated = createCatalogRuntimeManifest(authored, catalog, {...pin, catalog: runtime.receipt});
+            const generated = createCatalogRuntimeManifest(authored, catalog, {...pin, catalog: runtime.receipt}, host?.parseNixieComponentContributionV1);
             const preview = process.env.NIXIE_FOXHOLE_PREVIEW_RESOURCES?.trim();
             localFiles = preview && (development || this.meta.watchMode)
                 ? await bindLocalResources(resolve(extensionRoot, preview), generated, catalog, path => this.addWatchFile(path))

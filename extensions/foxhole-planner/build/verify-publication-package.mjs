@@ -1,4 +1,6 @@
 import {loadPlannerCatalog} from './prepare-catalog-input.mjs';
+import {createFoxholeCatalogEntities} from './catalog-entities.ts';
+import {isDeepStrictEqual} from 'node:util';
 import {buildRuntimeCatalog} from './runtime-catalog.mjs';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -7,7 +9,11 @@ import {fileURLToPath} from 'node:url';
 import {verifyNixieExtensionPackage} from '@nixiejs/extension-package';
 export async function verifyRemotePublicationPackage(packageFile) {
     const verified = await verifyNixieExtensionPackage(packageFile);
-    const {pin, bytes: source} = await loadPlannerCatalog();
+    const {pin, bytes: source, catalog} = await loadPlannerCatalog();
+    const expectedEntities = createFoxholeCatalogEntities(catalog);
+    if (!expectedEntities.length || !isDeepStrictEqual(verified.manifest.contributes.components?.catalogEntities, expectedEntities)) {
+        throw Error('Planner must package the catalog entity definitions from the pinned input. Check the extension SDK and package tooling.');
+    }
     const runtime = buildRuntimeCatalog(source);
     const catalogs = verified.manifest.contributes.productCatalogs ?? [];
     const declaration = catalogs.find(catalog => catalog.id === 'foxhole.catalog');
