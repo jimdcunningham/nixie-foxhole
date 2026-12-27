@@ -11,7 +11,7 @@ export function waterSurfaceSampler(positions, indices) {
   const maxHeight = Math.max(positions[a + 1], positions[b + 1], positions[c + 1]);
   const pad = (maxHeight - minHeight) * 4e-7 + 1e-6;
   const upperHeight = Number.isFinite(pad) ? maxHeight + pad : Infinity;
-  const triangle={a,b,c,ax,az,ux,uz,vx,vz,determinant,upperHeight};
+  const triangle={a,b,c,ax,az,ux,uz,vx,vz,determinant,upperHeight,id:i};
   const minX=Math.floor(Math.min(ax,positions[b],positions[c])/cellSize),maxX=Math.floor(Math.max(ax,positions[b],positions[c])/cellSize);
   const minZ=Math.floor(Math.min(az,positions[b+2],positions[c+2])/cellSize),maxZ=Math.floor(Math.max(az,positions[b+2],positions[c+2])/cellSize);
   for(let z=minZ;z<=maxZ;z++){
@@ -44,5 +44,17 @@ export function waterSurfaceSampler(positions, indices) {
  };
  sample.heightRange = (minX, minZ, maxX, maxZ) => heightRangeInBins(minX, minZ, maxX, maxZ, cellSize,
   (x, z) => bins.get(z)?.get(x));
+ // Deferred map terrain uses this indexed mesh until the landscape loads.
+ sample.someTriangle = (l,t,r,b,visit) => {
+  for(let z=Math.floor(t/cellSize);z<=Math.floor(b/cellSize);z++)
+   for(let x=Math.floor(l/cellSize);x<=Math.floor(r/cellSize);x++)
+    for(const tri of bins.get(z)?.get(x)?.triangles??[]){
+     const {a,b:second,c,id}=tri;
+     if(Math.max(positions[a],positions[second],positions[c])<=l || Math.min(positions[a],positions[second],positions[c])>=r ||
+        Math.max(positions[a+2],positions[second+2],positions[c+2])<=t || Math.min(positions[a+2],positions[second+2],positions[c+2])>=b)continue;
+     if(visit(positions,a,second,c,id))return true;
+    }
+  return false;
+ };
  return sample;
 }

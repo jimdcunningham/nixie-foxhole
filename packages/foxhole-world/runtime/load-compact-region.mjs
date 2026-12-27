@@ -190,7 +190,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
    if(!placementData)return false;
    if((blockers??=treeBlockers(placementData,frame))(polygon))return true;
    if(assets!==placementAssets){placementAssets=assets;obstacles=null;}
-   obstacles??=obstacleBlockers(placementData,frame,actorVisible,assets,scene.sampleGround);
+   obstacles??=obstacleBlockers(placementData,frame,actorVisible,assets,scene.sampleGround,sample);
    return obstacles(polygon)||!!roadHit?.(polygon,subjectKind);
   },
   root,passes,whenDisposed:()=>disposal,combinedPasses:{terrain:passes[0],shoulders:passes[1]},sharedPasses:{surfaceDecals:passes[2],colorFinish:passes[3]},metrics:provider.metrics,get environment(){return environment;},get sites(){return [...modelGroups.values()].flatMap(group=>group.world?.sites||[]);},scene:{get counts(){const counts={failed:[],lodFailures:[],byCategory:{},catalog:{visible:0,byAsset:{}}};for(const [key,group]of modelGroups){if(key==='bridges')continue;for(const [name,value]of Object.entries(group.world?.counts||{})){if(name==='minY')counts.minY=Math.min(counts.minY??Infinity,value);else if(name==='maxY')counts.maxY=Math.max(counts.maxY??-Infinity,value);else if(typeof value==='number')counts[name]=(counts[name]||0)+value;else if(Array.isArray(value))counts[name]=[...(counts[name]||[]),...value];else if(name==='byCategory')Object.assign(counts.byCategory,value);else if(name==='catalog'){counts.catalog.visible+=value.visible||0;for(const [asset,n]of Object.entries(value.byAsset||{}))counts.catalog.byAsset[asset]=(counts.catalog.byAsset[asset]||0)+n;}}}return counts;}},
@@ -461,6 +461,7 @@ async function loadRoads(seamsReady,ctx){
      const prepareSampler = () => previewSampler ??= waterSurfaceSampler(parsed.view(0),parsed.view(2));
      sample = (x, z, minimum) => prepareSampler()(x, z, minimum);
      sample.heightRange = (x0, z0, x1, z1) => prepareSampler().heightRange(x0, z0, x1, z1);
+     sample.someTriangle = (...args) => prepareSampler().someTriangle(...args);
      sourceMaxHeight=parsed.json.accessors[0].max[1];
      terrainLoaded=true;
     }
@@ -476,6 +477,8 @@ async function loadRoads(seamsReady,ctx){
    const [meta,source]=await Promise.all([json(region+'/terrain.json'),binary(region+'/terrain.bin')]);
    const positions=new Float32Array(source);
    sample=heightSampler(meta,positions);sourceMaxHeight=meta.max[1];terrainLoaded=true;
+   obstacles=null;
+   placementRevision++;
    return nativeGroundTerrain={meta,positions};
   })();
   const geometryReady=()=>terrainGeometryReady??=provider.measure('terrain-geometry',async()=>{

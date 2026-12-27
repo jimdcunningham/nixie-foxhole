@@ -136,6 +136,43 @@ export function terrainSurfaceSampler(meta, source) {
  };
  const readLocalHeightBin = (x, z) => localHeightBins.get(x + z * 65536);
  const readHeightBin = (x, z) => heightBins.get(x + z * 65536);
+ // Visit the same two triangles per quad as the point sampler. Reuse the
+ // component index, including its special path for tilted landscapes.
+ sample.someTriangle = (l,t,r,b,visit) => {
+  const seen = new Set();
+  for(let z=Math.floor(t/cellSize);z<=Math.floor(b/cellSize);z++)
+   for(let x=Math.floor(l/cellSize);x<=Math.floor(r/cellSize);x++)
+    for(const c of bins.get(x+z*65536)??[]){
+     if(seen.has(c))continue;
+     seen.add(c);
+     const quad=a=>{
+      const d=a+c.size*3;
+      return visit(source,a,a+3,d,a) || visit(source,a+3,d+3,d,a+1);
+     };
+     if(c.cells){
+      const visited=new Set();
+      for(let j=Math.floor(t/4);j<=Math.floor(b/4);j++)
+       for(let i=Math.floor(l/4);i<=Math.floor(r/4);i++)
+        for(const a of c.cells.get(i+j*65536)??[]){
+         if(visited.has(a))continue;
+         visited.add(a);
+         if(quad(a))return true;
+        }
+      continue;
+     }
+     let minI=c.last,minJ=c.last,maxI=0,maxJ=0;
+     for(const dx of [l-c.ox,r-c.ox])for(const dz of [t-c.oz,b-c.oz]){
+      const i=(dx*c.vz-dz*c.vx)/c.determinant,j=(dz*c.ux-dx*c.uz)/c.determinant;
+      minI=Math.min(minI,i);maxI=Math.max(maxI,i);
+      minJ=Math.min(minJ,j);maxJ=Math.max(maxJ,j);
+     }
+     const iEnd=Math.min(c.last,Math.ceil(maxI)),jEnd=Math.min(c.last,Math.ceil(maxJ));
+     for(let j=Math.max(0,Math.floor(minJ));j<jEnd;j++)
+      for(let i=Math.max(0,Math.floor(minI));i<iEnd;i++)
+       if(quad(c.start+(j*c.size+i)*3))return true;
+    }
+  return false;
+ };
  sample.heightRange = (minX, minZ, maxX, maxZ) => {
   const local = heightRangeInBins(minX, minZ, maxX, maxZ, heightRangeCellSize, readLocalHeightBin);
   return local === undefined ? heightRangeInBins(minX, minZ, maxX, maxZ, cellSize, readHeightBin) : local;

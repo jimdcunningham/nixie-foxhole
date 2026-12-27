@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { worldModelLayer } from './world-model-layers.mjs';
+import { writeObstacleFaces } from './obstacle-faces.mjs';
 
 const [root, importer, pak] = process.argv.slice(2);
 const read = file => JSON.parse(readFileSync(join(root, file)));
@@ -58,6 +59,7 @@ try {
     }
     const entries = Object.entries(result);
     if (!entries.length) throw Error('No collision geometry found');
+    writeObstacleFaces(result);
     writeFileSync(new URL('../runtime/obstacle-collision.json', import.meta.url),
         '{\n' + entries.map(([key, value]) => '  '+JSON.stringify(key)+': '+JSON.stringify(value)).join(',\n') + '\n}\n');
     console.log(entries.length, 'profiles for', paths.size, 'candidate meshes');
