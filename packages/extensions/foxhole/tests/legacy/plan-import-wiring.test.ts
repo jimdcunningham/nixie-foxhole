@@ -811,6 +811,23 @@ test('importer keeps ground-pipe front socket rotation socket-facing', async () 
     assert.ok(Math.abs(Number(pipe.state.end?.rotation) - Math.PI) < 1e-9);
 });
 
+test('width-only overhead pipes preserve socket facing when joined to an underground pipe', async () => {
+    const result = await new LegacyPlanImporter({ structureCatalog, itemCatalog }).importSave({
+        version: '1.0.5',
+        entities: [
+            { id: 1, key: 'pipeline_overhead', x: 0, y: 0, rotation: 0, width: 160, connections: { 1: { 2: 0 } } },
+            { id: 2, key: 'pipeline_underground', x: 160, y: 0, rotation: 0, connections: { 0: { 1: 1 } },
+                bezier: [{ x: 0, y: 0, rotation: 180 }, { x: 320, y: 0, rotation: 180 }] },
+        ],
+    });
+    const [overhead, underground] = result.boardSnapshots.map(n => n.state as FoxholeSplineConnectorState);
+    assert.equal(overhead!.endAttachment?.nodeId, 'legacy-2');
+    assert.equal(underground!.startAttachment?.nodeId, 'legacy-1');
+    assert.equal(Math.cos(overhead!.end.rotation), -1);
+    assert.equal(Math.cos(underground!.start.rotation), 1);
+    assert.equal(Math.cos(underground!.end.rotation), 1);
+});
+
 test('importer reconnects adjacent foundations on Front/Back sockets', async () => {
     const save: LegacyPlanSave = {
         version: '1.0.5',

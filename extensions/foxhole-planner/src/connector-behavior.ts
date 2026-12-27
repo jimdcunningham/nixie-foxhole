@@ -43,6 +43,14 @@ export function normalizeConnectorFoxholeKey(value?: string): string {
     return String(value ?? '').trim().toLowerCase();
 }
 
+// At the end of a span, the target socket faces back into the connector.
+// Above-ground pipes store that facing directly. Other splines store the
+// outgoing tangent, opposite the socket, even when the endpoint is attached.
+export function usesSocketFacingEndRotation(foxholeKey: string, behavior?: ResolvedConnectorBehavior): boolean {
+    const key = normalizeConnectorFoxholeKey(foxholeKey);
+    return key.includes('pipe') && !(behavior?.undergroundPipe ?? key.includes('underground'));
+}
+
 export function usesBiarcRailPath(foxholeKey: string): boolean {
     const key = normalizeConnectorFoxholeKey(foxholeKey);
     // Town inherits the standard Foundation track's connector component.

@@ -4,10 +4,9 @@ import type {
 } from '@nixiejs/extension-sdk/scene-v2';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import { isPipeSideSocket, resolveFoxholeEntityAttachmentSockets } from './scene-v2-attachment-sockets.ts';
-import { railPathSocketHasBranch, railPathSocketPolicy, readRailPathSocket } from './rail-path-sockets.ts';
+import { railPathSocketHasBranch, readRailPathSocket } from './rail-path-sockets.ts';
 import type { FoxholeSceneV2ConnectorData } from './scene-v2-connectors.ts';
-import { isTrenchConnector } from './trench-connector.ts';
-import { requiresStraightConnectorSocketAlignment, resolveConnectorBehavior } from './connector-behavior.ts';
+import { resolveConnectorBehavior, usesSocketFacingEndRotation } from './connector-behavior.ts';
 import { trenchEndRotationTarget, withTrenchStructureLinks } from './trench-end-rotation.ts';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
 import { readFoxholeSceneV2CoreTransform } from './scene-v2-core-transforms.ts';
@@ -238,11 +237,10 @@ export function resolveFoxholeSceneV2SplineAttachments(
     const start = resolve('start');
     const end = resolve('end');
     const startRotation = trenchEndRotationTarget(entity, 'start', context.entities)?.connector ? data.startRotation : start?.rotation;
-    // Underground pipes store the end tangent, which points into the target socket.
-    const underground = resolveConnectorBehavior(data.foxholeKey, assetMetadataById[data.foxholeKey]?.connector).undergroundPipe;
+    const behavior = resolveConnectorBehavior(data.foxholeKey, assetMetadataById[data.foxholeKey]?.connector);
     const endRotation = trenchEndRotationTarget(entity, 'end', context.entities)?.connector ? data.endRotation
-        : end && (underground || railPathSocketPolicy(data.foxholeKey) || readRailPathSocket(data.endAttachmentSocketName ?? '') || isTrenchConnector(data.foxholeKey)
-            || (requiresStraightConnectorSocketAlignment(data.foxholeKey) && !data.foxholeKey.includes('pipe'))) ? Math.atan2(-Math.sin(end.rotation), -Math.cos(end.rotation)) : end?.rotation;
+        : end && !usesSocketFacingEndRotation(data.foxholeKey, behavior)
+            ? Math.atan2(-Math.sin(end.rotation), -Math.cos(end.rotation)) : end?.rotation;
     const occupancy = entity.components.find(component => component.ownerId === 'nixie.foxhole-planner'
         && component.componentId === 'socket-attachments' && component.definitionAvailable)?.data.attachments;
     const activeOccupancy = Array.isArray(occupancy) ? occupancy.flatMap(entry => {
