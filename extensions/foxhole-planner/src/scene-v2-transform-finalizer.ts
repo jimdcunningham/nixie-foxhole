@@ -18,10 +18,9 @@ import { isFoxholeSplineConnectorInvalid } from './scene-v2-spline-connectors.ts
 import { clampFoxholeConnectorEndpoint } from './connector-endpoint-clamp.ts';
 import { connectorSlopeLimit, exceedsConnectorSlope } from './connector-slope.ts';
 import { clampRailEndpointForward, railUsesBothHeadings, sampleRailConnectorPath, snapRailEndpointStraight } from './rail-connector-path.ts';
-import { resolveFacilityPipeSideSocketsFromPath } from './connector-side-sockets.ts';
 import { nearestRailPathSocket, railPathSocket, railPathSocketHasBranch, railPathSocketPolicy, readRailPathSocket } from './rail-path-sockets.ts';
 import { fixedRailNetwork, nearbyFixedRailRegions, readFixedRailEndpoint } from './fixed-region-rails.ts';
-import { isRigidFoxholeSpline, requiresStraightConnectorSocketAlignment, resolveConnectorBehavior } from './connector-behavior.ts';
+import { isRigidFoxholeSpline, requiresStraightConnectorSocketAlignment, resolveConnectorBehavior, usesSocketFacingEndRotation } from './connector-behavior.ts';
 import { isTrenchConnector } from './trench-connector.ts';
 import { trenchEndRotationTarget } from './trench-end-rotation.ts';
 import { isFoxholePowerSocketConnectionAvailable } from './power-socket-capacity.ts';
@@ -189,17 +188,6 @@ function point(matrix: Matrix, x: number, y: number): { x: number; y: number; } 
     return { x: matrix.a * x + matrix.c * y + matrix.tx, y: matrix.b * x + matrix.d * y + matrix.ty };
 }
 
-function inverseVector(matrix: Matrix, x: number, y: number): { x: number; y: number; } | null {
-    const determinant = matrix.a * matrix.d - matrix.b * matrix.c;
-    if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-9) {
-        return null;
-    }
-    return {
-        x: (matrix.d * x - matrix.c * y) / determinant,
-        y: (-matrix.b * x + matrix.a * y) / determinant,
-    };
-}
-
 function assetMetadata(entity: NixieComponentEntitySnapshotV1): FoxholeSceneV2AssetMetadata | null {
     const assetId = component(entity, FOXHOLE_OWNER_ID, 'asset')?.data.assetId
         ?? connectorComponent(entity)?.data.foxholeKey;
@@ -217,43 +205,19 @@ function rigidSplineComponent(entity: NixieComponentEntitySnapshotV1) {
         ? connector : undefined;
 }
 
-function connectorEndpoints(entity: NixieComponentEntitySnapshotV1): Array<{ role: 'start' | 'end'; socket: FoxholeSceneV2BuildSocketMetadata; }> {
+/** Topology lookups need endpoint names only. All positions and headings come from the attachment resolver. */
+function connectorEndpoints(entity: NixieComponentEntitySnapshotV1): Array<{ role: 'start' | 'end'; socket: { name: string; }; }> {
     const connector = connectorComponent(entity);
     if (!connector) {
         return [];
     }
     const data = connector.data;
     const metadata = assetMetadata(entity);
-    const templates = resolveFoxholeEntityStructureSockets(entity, metadata);
-    const points = Array.isArray(data.points) ? data.points.map(value => finite(value, 0)) : [];
-    const spline = connector.componentId === 'spline-connector';
-    const key = String(data.foxholeKey ?? '').toLowerCase();
+    if (!metadata || (connector.componentId === 'connector' && (!Array.isArray(data.points) || data.points.length < 4))) return [];
     return (['start', 'end'] as const).flatMap(role => {
         const name = data[`${role}SocketName`]
             || (role === 'start' ? metadata?.connector?.backSocketName : metadata?.connector?.frontSocketName);
-        if (typeof name !== 'string' || !name) {
-            return [];
-        }
-        const template = templates.find(socket => normalizedName(socket.name) === normalizedName(name))
-            ?? templates.find(socket => normalizedName(socket.name) !== normalizedName(data[`${role === 'start' ? 'end' : 'start'}SocketName`] as string ?? ''));
-        if (!template || (!spline && points.length < 4)) {
-            return [];
-        }
-        const start = role === 'start';
-        const index = start ? 0 : points.length - 2;
-        const x = spline ? finite(data[`${role}X`], 0) : points[index]!;
-        const y = spline ? finite(data[`${role}Y`], 0) : points[index + 1]!;
-        const z = spline ? finite(data[`${role}Z`], template.z ?? 0) : template.z;
-        const straight = spline && requiresStraightConnectorSocketAlignment(key);
-        const rotation = straight
-            ? Math.atan2(finite(data.endY, 0) - finite(data.startY, 0), finite(data.endX, 0) - finite(data.startX, 0))
-                + (start ? Math.PI : 0)
-            : spline
-            ? finite(data[`${role}Rotation`], 0) + (start || (key.includes('pipe') && !key.includes('underground')) ? Math.PI : 0)
-            : start
-                ? Math.atan2(points[1]! - points[3]!, points[0]! - points[2]!)
-                : Math.atan2(y - points[index - 1]!, x - points[index - 2]!);
-        return [{ role, socket: { ...template, name, x, y, z, rotation } }];
+        return typeof name === 'string' && name ? [{ role, socket: { name } }] : [];
     });
 }
 
@@ -261,33 +225,12 @@ function sockets(entity: NixieComponentEntitySnapshotV1, matrix: Matrix,
     projection?: ReturnType<typeof createFoxholeSpatialProjection>,
     context?: NixieTransformFinalizeRequestV1['context'],
     includeSocket?: (socket: FoxholeSceneV2BuildSocketMetadata) => boolean): WorldSocket[] {
-    const localSockets = connectorComponent(entity)
-        ? connectorEndpoints(entity).map(endpoint => endpoint.socket)
-        : resolveFoxholeEntityStructureSockets(entity, assetMetadata(entity));
     const connector = connectorComponent(entity);
     const asset = assetMetadata(entity);
-    if (connector?.componentId === 'spline-connector' && connector.data.foxholeKey === 'facilitypipe' && localSockets.length) {
-        const stored = connector.data as unknown as FoxholeSceneV2SplineConnectorData;
-        const data = context && (stored.startAttachmentNodeId || stored.endAttachmentNodeId)
-            ? resolveFoxholeSpatialSplineAttachments(entity, stored, context, assets, projection) : stored;
-        const span = asset?.renderLayers.span ?? asset?.renderLayers.underlay;
-        const sideSockets = resolveFacilityPipeSideSocketsFromPath(sampleFoxholeSceneV2Connector(data, asset ?? undefined),
-            Math.max(2, (span?.height ?? 8) * 0.5));
-        const sideElevation = data.startZ === undefined && data.endZ === undefined
-            ? localSockets[0]!.z : ((data.startZ ?? 0) + (data.endZ ?? 0)) / 2;
-        localSockets.push(...sideSockets.map(socket => ({ ...localSockets[0]!, ...socket, z: sideElevation })));
-    }
-    if (connector?.componentId === 'spline-connector' && railPathSocketPolicy(String(connector.data.foxholeKey))) {
-        const data = connector.data as unknown as FoxholeSceneV2SplineConnectorData;
-        const names = readAttachments(entity).map(link => link.localSocketName).filter(readRailPathSocket);
-        if (names.length) {
-            const path = sampleFoxholeSceneV2Connector(data, asset ?? undefined);
-            for (const name of names) {
-                const socket = railPathSocket(data.foxholeKey, path, name, data);
-                if (socket) localSockets.push(socket);
-            }
-        }
-    }
+    const stored = connector?.componentId === 'spline-connector' ? connector.data as unknown as FoxholeSceneV2SplineConnectorData : undefined;
+    const resolved = context && stored && (stored.startAttachmentNodeId || stored.endAttachmentNodeId || stored.startFixedRailEnd || stored.endFixedRailEnd)
+        ? resolveFoxholeSpatialSplineAttachments(entity, stored, context, assets, projection) : stored;
+    const localSockets = resolveFoxholeEntityAttachmentSockets(entity, asset, resolved);
     return (includeSocket ? localSockets.filter(includeSocket) : localSockets)
         .map(socket => worldSocket(entity, socket, matrix, projection));
 }
@@ -531,37 +474,29 @@ function sameAttachments(left: readonly Attachment[], right: readonly Attachment
     return JSON.stringify(left) === JSON.stringify(right);
 }
 
-function inversePoint(matrix: Matrix, world: { x: number; y: number; }) {
-    return inverseVector(matrix, world.x - matrix.tx, world.y - matrix.ty);
-}
-
-function connectorEndpointPatch(entity: NixieComponentEntitySnapshotV1, role: 'start' | 'end', world: WorldSocket, matrix: Matrix, projection?: ReturnType<typeof createFoxholeSpatialProjection>): NixieComponentJsonObjectV1 | null {
+function connectorEndpointPatch(entity: NixieComponentEntitySnapshotV1, role: 'start' | 'end', world: WorldSocket,
+    projection: ReturnType<typeof createFoxholeSpatialProjection>): NixieComponentJsonObjectV1 | null {
     const connector = connectorComponent(entity)!;
-    const local = projection?.toLocal(entity, world.world);
-    const position = local ? { x: local[0], y: local[1] } : inversePoint(matrix, world);
-    const localFacing = projection?.toLocal(entity, world.world.map((value, axis) => value - world.direction[axis]!) as [number, number, number]);
-    const direction = local && localFacing ? { x: localFacing[0] - local[0], y: localFacing[1] - local[1] }
-        : inverseVector(matrix, Math.cos(world.rotation + Math.PI), Math.sin(world.rotation + Math.PI));
-    if (!position || !direction) {
-        return null;
-    }
+    const local = projection.toLocal(entity, world.world);
+    const tip = projection.toLocal(entity, world.world.map((value, axis) => value + world.direction[axis]!) as SpatialPoint);
+    if (![...local, ...tip].every(Number.isFinite)) return null;
     if (connector.componentId === 'connector') {
         const points = [...connector.data.points as number[]];
         const index = role === 'start' ? 0 : points.length - 2;
-        points[index] = position.x;
-        points[index + 1] = position.y;
+        points[index] = local[0] || 0;
+        points[index + 1] = local[1] || 0;
         return { points };
     }
     const key = String(connector.data.foxholeKey ?? '').toLowerCase();
-    const reversed = role === 'start' || (key.includes('pipe') && !key.includes('underground'));
-    const angle = Math.atan2(direction.y, direction.x) - (reversed ? Math.PI : 0);
-    return { [`${role}X`]: position.x, [`${role}Y`]: position.y, [`${role}Rotation`]: Math.atan2(Math.sin(angle), Math.cos(angle)),
-        ...(local && rigidSplineComponent(entity) ? { [`${role}Z`]: local[2] } : {}) };
+    const facing = role === 'end' && !usesSocketFacingEndRotation(key, resolveConnectorBehavior(key, assetMetadata(entity)?.connector)) ? -1 : 1;
+    return { [`${role}X`]: local[0], [`${role}Y`]: local[1],
+        [`${role}Rotation`]: Math.atan2(facing * (tip[1] - local[1]), facing * (tip[0] - local[0])),
+        ...(local[2] || `${role}Z` in connector.data || rigidSplineComponent(entity) ? { [`${role}Z`]: local[2] } : {}) };
 }
 
 function carriedConnectorPatches(moved: NixieComponentEntitySnapshotV1,
-    entities: readonly NixieComponentEntitySnapshotV1[], matrices: ReadonlyMap<string, Matrix>,
-    movedSockets: readonly WorldSocket[]): Map<string, NixieComponentJsonObjectV1> {
+    entities: readonly NixieComponentEntitySnapshotV1[],
+    movedSockets: readonly WorldSocket[], projection: ReturnType<typeof createFoxholeSpatialProjection>): Map<string, NixieComponentJsonObjectV1> {
     const patches = new Map<string, NixieComponentJsonObjectV1>();
     for (const attachment of readAttachments(moved)) {
         const entity = entities.find(candidate => candidate.entityId === attachment.targetEntityId);
@@ -577,7 +512,7 @@ function carriedConnectorPatches(moved: NixieComponentEntitySnapshotV1,
             || normalizedName(reverse.targetSocketName) !== normalizedName(attachment.localSocketName)) {
             continue;
         }
-        const patch = connectorEndpointPatch(entity, endpoint.role, target, matrices.get(entity.entityId) ?? localMatrix(entity));
+        const patch = connectorEndpointPatch(entity, endpoint.role, target, projection);
         if (!patch) {
             continue;
         }
@@ -634,7 +569,7 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
         const attachment = trenchEndRotationTarget(moved, tangentRole, entities);
         const point = projection.toLocal(moved, [gesture.worldPoint.x, gesture.worldPoint.y, gesture.worldPoint.z ?? 0]);
         const key = String(connector.data.foxholeKey ?? '').toLowerCase();
-        const reversedEnd = tangentRole === 'end' && !(key.includes('pipe') && !key.includes('underground'));
+        const reversedEnd = tangentRole === 'end' && !usesSocketFacingEndRotation(key);
         const peer = attachment?.target;
         const socket = peer && resolveFoxholeEntityAttachmentSockets(peer, assetMetadata(peer))
             .find(candidate => normalizeFoxholeBuildSocketName(candidate.name).toLowerCase() === attachment.targetSocket);
@@ -669,8 +604,10 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
     }
     const matrices = worldMatrices(entities, moved.entityId, request.transform);
     const matrix = matrices.get(moved.entityId) ?? localMatrix(moved, request.transform);
-    const endpoints = connectorEndpoints(moved);
+    const movingSockets = sockets(moved, matrix, projection);
+    const endpoints = connectorEndpoints(moved).filter(endpoint => movingSockets.some(socket => socket.socket.name === endpoint.socket.name));
     const dragged = endpoints.find(endpoint => endpoint.role === role);
+    if (gesture && !dragged) return { contractVersion: 1, transform: finalizedTransform };
     const byId = new Map(entities.map(entity => [entity.entityId, entity]));
     const nextAttachments = new Map(entities.map(entity => [entity.entityId, readAttachments(entity).filter(item =>
         !(item.targetEntityId === moved.entityId && !movingIds.has(entity.entityId)
@@ -680,7 +617,6 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
     const set: Record<string, import('@nixiejs/extension-sdk/scene-v2').NixieComponentJsonValueV1> = {};
     const unset: string[] = [];
     const claimed = new Set<string>();
-    const movingSockets = sockets(moved, matrix, projection);
     const straight = connector.componentId === 'spline-connector'
         && requiresStraightConnectorSocketAlignment(String(connector.data.foxholeKey ?? ''));
     const spline = connector.data as unknown as FoxholeSceneV2SplineConnectorData;
@@ -909,7 +845,15 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
         const nodeField = `${endpoint.role}AttachmentNodeId`;
         const socketField = `${endpoint.role}AttachmentSocketName`;
         const fixedField = `${endpoint.role}FixedRailEnd`;
-        const detached = { ...spline, [nodeField]: undefined, [socketField]: undefined, [fixedField]: undefined };
+        // The handle edit already staged the new XY. Preserve the heading and
+        // height from the attached pose before removing its source, even when
+        // an older scene saved different values under the live connection.
+        const attached = gesture && connector.componentId === 'spline-connector'
+            && (connector.data[nodeField] || connector.data[fixedField])
+            ? resolveFoxholeSpatialSplineAttachments(moved, spline, request.context, assets, projection) : undefined;
+        const rotationField = `${endpoint.role}Rotation` as const, zField = `${endpoint.role}Z` as const;
+        const detached = { ...spline, [nodeField]: undefined, [socketField]: undefined, [fixedField]: undefined,
+            ...(attached ? { [rotationField]: attached[rotationField], [zField]: attached[zField] } : {}) };
         const slopeLimit = gesture && !placingFirstEnd && connector.componentId === 'spline-connector'
             ? connectorSlopeLimit(spline.foxholeKey, splineAsset) : undefined;
         const spatial = (rail || pipeline || slopeLimit !== undefined) && gesture && !placingFirstEnd
@@ -923,7 +867,7 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
         const validGeometry = (target: WorldSocket) => {
             if (oppositeWorld && slopeLimit !== undefined && exceedsConnectorSlope(oppositeWorld, target.world, slopeLimit)) return false;
             if (!gesture || connector.componentId !== 'spline-connector' || placingFirstEnd || isTrenchConnector(spline.foxholeKey)) return true;
-            const patch = connectorEndpointPatch(moved, endpoint.role, target, matrix, projection);
+            const patch = connectorEndpointPatch(moved, endpoint.role, target, projection);
             const proposed = { ...(resolvedGesture ?? spline), ...patch };
             return !!patch && !(resolvedGesture
                 ? isFoxholeConnectorLengthInvalid(proposed, splineAsset) || (rail && isFoxholeRailEndBehindStart(proposed))
@@ -960,7 +904,11 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
         }
         if (!best) {
             if (gesture && connector.componentId === 'spline-connector' && !(request.interaction === 'placement' && role === 'start')) {
-                const endpoints = foxholeSceneV2ConnectorEndpoints(resolvedGesture ?? spline);
+                if (attached) {
+                    set[rotationField] = attached[rotationField];
+                    if (attached[zField] || zField in spline) set[zField] = attached[zField];
+                }
+                const endpoints = foxholeSceneV2ConnectorEndpoints(resolvedGesture ?? detached);
                 const pointer = projection.toLocal(moved, [gesture.worldPoint.x, gesture.worldPoint.y, gesture.worldPoint.z ?? moving.world[2]]);
                 const constraints = foxholeSceneV2ConnectorConstraints(spline, pipeline ? splineAsset : assetMetadata(moved) ?? undefined);
                 let position = { x: pointer[0], y: pointer[1] };
@@ -1016,7 +964,7 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
                     endpointProjection = createFoxholeSpatialProjection(entities.map(entity => entity === moved ? posed : entity));
                 }
             }
-            const patch = connectorEndpointPatch(moved, endpoint.role, best.target, matrix, endpointProjection);
+            const patch = connectorEndpointPatch(moved, endpoint.role, best.target, endpointProjection);
             if (!patch) {
                 continue;
             }
@@ -1032,7 +980,7 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
                     const previewLength = power ? Math.min(spline.maxLength, FOXHOLE_POWERLINE_PREVIEW_LENGTH) : spline.minLength;
                     set.endX = Number(patch.startX) + previewLength * Math.cos(angle);
                     set.endY = Number(patch.startY) + previewLength * Math.sin(angle);
-                    set.endRotation = angle + (String(spline.foxholeKey).includes('pipe') && !String(spline.foxholeKey).includes('underground') ? Math.PI : 0);
+                    set.endRotation = angle + (usesSocketFacingEndRotation(spline.foxholeKey) ? Math.PI : 0);
                 }
             }
         }
@@ -1082,8 +1030,8 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
         const posedMoved = withFoxholeSceneV2TransformProposal(finalizedMoved, finalProposal, finalizedTransform.elevation);
         const finalizedEntities = entities.map(entity => entity.entityId === moved.entityId ? posedMoved : entity);
         const finalProjection = createFoxholeSpatialProjection(finalizedEntities);
-        for (const [entityId, carried] of carriedConnectorPatches(posedMoved, finalizedEntities, matrices,
-            sockets(posedMoved, matrix, finalProjection, request.context))) {
+        for (const [entityId, carried] of carriedConnectorPatches(posedMoved, finalizedEntities,
+            sockets(posedMoved, matrix, finalProjection, request.context), finalProjection)) {
             if (rigidGroup && movingIds.has(entityId)) continue;
             const entity = entities.find(candidate => candidate.entityId === entityId)!;
             const geometry = connectorComponent(entity)!;
@@ -1323,7 +1271,8 @@ function finalizeFoxholeSceneV2TransformCore(
         const finalizedById = new Map(finalizedEntities.map(entity => [entity.entityId, entity]));
         for (const { entityId } of connectorMovers) {
             const member = finalizedById.get(entityId)!;
-            for (const [id, patch] of carriedConnectorPatches(member, finalizedEntities, finalizedMatrices, sockets(member, finalizedMatrices.get(member.entityId)!, finalizedProjection))) {
+            for (const [id, patch] of carriedConnectorPatches(member, finalizedEntities,
+                sockets(member, finalizedMatrices.get(member.entityId)!, finalizedProjection), finalizedProjection)) {
                 // Selected connectors already share the rigid movement.
                 if (!movingIds.has(id)) connectorPatches.set(id, { ...connectorPatches.get(id), ...patch });
             }
@@ -1444,6 +1393,30 @@ function reconcileStructureAttachments(request: NixieTransformFinalizeRequestV1)
 export function finalizeFoxholeSceneV2Transform(
     request: NixieTransformFinalizeRequestV1 & { previousSnapId?: string; },
 ): FoxholeSnapResult {
+    if (request.followedEntityId) {
+        const transform = { x: request.transform.x, y: request.transform.y };
+        const subject = request.context.entities.find(entity => entity.entityId === request.entityId);
+        const component = subject && connectorComponent(subject);
+        if (!subject || component?.componentId !== 'spline-connector' || request.followPhase !== 'commit') {
+            return { contractVersion: 1, transform };
+        }
+        // The host is about to clean up this reference. Materialize only the
+        // affected endpoint(s), leaving unrelated geometry and topology alone.
+        const stored = component.data as unknown as FoxholeSceneV2SplineConnectorData;
+        const resolved = resolveFoxholeSpatialSplineAttachments(subject, stored, request.context, assets);
+        const set: NixieComponentJsonObjectV1 = {};
+        for (const role of ['start', 'end'] as const) {
+            if (stored[`${role}AttachmentNodeId`] !== request.followedEntityId) continue;
+            for (const field of ['X', 'Y', 'Z', 'Rotation'] as const) {
+                const key = `${role}${field}` as const;
+                if (resolved[key] !== (stored[key] ?? 0)) set[key] = resolved[key];
+            }
+        }
+        return { contractVersion: 1, transform, ...(Object.keys(set).length ? { transaction: {
+            contractVersion: 1, transactionId: 'connector-follow-' + globalThis.crypto.randomUUID(),
+            operations: [{ op: 'patch', entityId: request.entityId, componentId: component.componentId, set }],
+        } } : {}) };
+    }
     const detach = detachStationaryRigidSpans(request);
     const moved = detach.entities.find(entity => entity.entityId === request.entityId);
     // A palette exchange preserves authored geometry. Reconcile socket names

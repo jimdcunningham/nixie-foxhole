@@ -1,0 +1,24 @@
+{
+  "steamBuildId": "27386789",
+  "manifest": "foxhole-planner/objects/1280f7e162f57960515c478cff9c1208891c28457e2256b87a950dfc0e683b27.json",
+  "sockets": {
+    "facilitypipe": [
+      {
+        "name": "LeftSocket",
+        "distance": 0.5,
+        "x": 0,
+        "y": -4.8,
+        "z": 0,
+        "rotation": -1.5707963267948966
+      },
+      {
+        "name": "RightSocket",
+        "distance": 0.5,
+        "x": 0,
+        "y": 4.8,
+        "z": 0,
+        "rotation": 1.5707963267948966
+      }
+    ]
+  }
+}

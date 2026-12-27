@@ -3,10 +3,8 @@ import test from 'node:test';
 import { LegacyPlanImporter } from '../../app/plugins/foxhole/legacy/plan-importer.ts';
 import { buildFoxholeItemCatalog, buildFoxholeStructureCatalog } from '../../app/plugins/foxhole/nixie/catalog.ts';
 import { getFoxholeManifest } from '../../app/plugins/foxhole/nixie/manifest.ts';
-import { resolveFacilityPipeSideSocketPlacements, resolveConnectorPathStyle, resolveConnectorSpanCrossHalfWidth } from '../../app/plugins/foxhole/nixie/pipe-connector-path.ts';
-import { resolveFoxholeSplinePathConstraints } from '../../app/plugins/foxhole/nixie/spline-connector-guides.ts';
-import { resolveEffectiveConnectorPathStyle, resolveConnectorSocketSnapStemRotation, FOXHOLE_BOARD_SPRITE_SCALE } from '../../app/plugins/foxhole/nixie/spline-connector.ts';
-import { resolveFoxholeSplineConnectorRenderLayers } from '../../app/plugins/foxhole/nixie/spline-connector-upgrade-layers.ts';
+import { resolveConnectorSocketSnapStemRotation } from '../../app/plugins/foxhole/nixie/spline-connector.ts';
+import { resolveFoxholeConnectorDisplaySockets } from '../../../../../extensions/foxhole-planner/src/scene-v2-connector-socket-overlays.ts';
 import type { FoxholeSplineConnectorState } from '../../app/plugins/foxhole/nixie/spline-connector.ts';
 import type { LegacyPlanSave } from '../../app/plugins/foxhole/legacy/plan-types.ts';
 import { resolveFoxholeBuildSocketPosition } from '../../app/plugins/foxhole/nixie/structure-socket-resolution.ts';
@@ -163,16 +161,24 @@ function worldPoint(state: FoxholeSplineConnectorState, local: { x: number; y: n
     return { x: state.x + local.x * cos - local.y * sin, y: state.y + local.x * sin + local.y * cos };
 }
 
+function displayedSide(pipe: FoxholeSplineConnectorState) {
+    const data = { ...pipe, blueprint: false,
+        startX: pipe.start.x, startY: pipe.start.y, startRotation: pipe.start.rotation, startHandleLength: pipe.start.handleLength,
+        endX: pipe.end.x, endY: pipe.end.y, endRotation: pipe.end.rotation, endHandleLength: pipe.end.handleLength };
+    const side = resolveFoxholeConnectorDisplaySockets(data, assets[pipe.foxholeKey]!).find(entry => entry.socket.name === 'RightSocket');
+    assert.ok(side);
+    return side;
+}
+
 test('legacy pipe side IDs retain their physical side in Nixie', () => {
     const sockets = resolveFacilityPipeSideSocketsFromPath({
         points: [{ x: 0, y: 0 }, { x: 100, y: 0 }],
         lengths: [0, 100],
         totalLength: 100,
-    }, 8);
-    // Foxhole Planner uses the curve's normal at t=.5. For a rightward span,
-    // its socket rotations 180° and 0° place IDs 1 and 2 at y=+8 and y=-8.
+    }, assets.facilitypipe!.connector!.sideSockets!);
+    // The legacy IDs refer to the positive and negative normal, respectively.
     for (const key of ['pipeline', 'pipeline_insulation']) {
-        for (const [id, legacyY] of [[1, 8], [2, -8]] as const) {
+        for (const [id, legacyY] of [[1, 4.8], [2, -4.8]] as const) {
             const name = resolveLegacyPlanSocketName(key, id);
             const socket = sockets.find(candidate => candidate.name === name);
             assert.ok(socket);
@@ -198,21 +204,77 @@ test('repositions an underground pipe endpoint connected to a ground pipe midpoi
     const underground = result.boardSnapshots.find(snapshot => snapshot.id === 'legacy-12')?.state as FoxholeSplineConnectorState;
     assert.ok(pipe && underground);
 
-    const structure = structureCatalog.structureByKey[pipe.foxholeKey]!;
-    const asset = structureCatalog.assetByKey[pipe.foxholeKey]!;
-    const pathStyle = resolveEffectiveConnectorPathStyle(resolveConnectorPathStyle(structure.connector), pipe.foxholeKey);
-    const layers = resolveFoxholeSplineConnectorRenderLayers({ asset, modificationVariantIds: pipe.modificationVariantIds });
-    const span = layers.find(layer => layer.id.toLowerCase() === 'span') ?? layers.find(layer => layer.id.toLowerCase() === 'underlay');
-    const side = resolveFacilityPipeSideSocketPlacements(pipe.start, pipe.end,
-        resolveFoxholeSplinePathConstraints(pipe, pathStyle, structure.connector?.maxBufferCm ?? structure.connector?.minLengthCm ?? 0),
-        pathStyle, pipe.foxholeKey, { lateralOffset: resolveConnectorSpanCrossHalfWidth(span, FOXHOLE_BOARD_SPRITE_SCALE) })
-        .find(socket => socket.name === 'RightSocket');
-    assert.ok(side);
+    const side = displayedSide(pipe);
     const target = worldPoint(pipe, side);
     assert.deepEqual(underground.socketAttachments?.FrontSocket, { nodeId: 'legacy-11', socketName: 'RightSocket' });
     const actual = worldPoint(underground, underground.end);
     assert.ok(Math.hypot(target.x - actual.x, target.y - actual.y) < 0.75,
         `underground pipe endpoint is ${Math.hypot(target.x - actual.x, target.y - actual.y).toFixed(3)} px from pipe side socket`);
+});
+
+test('an isolated valve follows the authored side offset without moving the pipe', async () => {
+    const result = await new LegacyPlanImporter({ structureCatalog, itemCatalog }).importSave({
+        version: '1.0.5',
+        entities: [
+            { id: 1, key: 'pipeline_valve', x: 160, y: 9.5, rotation: 90, connections: { 0: { 2: 1 } } },
+            { id: 2, key: 'pipeline', x: 0, y: 0, rotation: 0, connections: { 1: { 1: 0 } },
+                bezier: [{ x: 0, y: 0, rotation: 180 }, { x: 320, y: 0, rotation: 180 }] },
+        ],
+    });
+    const [valve, pipe] = result.boardSnapshots.map(row => row.state as FoxholeSplineConnectorState);
+    assert.deepEqual([pipe!.x, pipe!.y, pipe!.end.x, pipe!.end.y], [0, 0, 320, 0]);
+    assert.ok(Math.hypot(valve!.x - 160, valve!.y - 4.8) < 1e-6);
+    assert.deepEqual(valve!.socketAttachments?.BackSocket, { nodeId: 'legacy-2', socketName: 'RightSocket' });
+    assert.equal(result.report.unresolvedSocketFindings.length, 0);
+});
+
+test('a rigid overhead span supplies the heading of the ground pipe and its side branch', async () => {
+    const result = await new LegacyPlanImporter({ structureCatalog, itemCatalog }).importSave({
+        version: '1.0.5',
+        entities: [
+            { id: 1, key: 'stationary_harvester_coal', x: 0, y: -100, rotation: 0, connections: { 0: { 2: 0 } } },
+            { id: 2, key: 'pipeline_overhead', x: 0, y: 0, rotation: 0, width: 320,
+                connections: { 0: { 1: 0 }, 1: { 3: 0 } } },
+            { id: 3, key: 'pipeline', x: 320, y: 0, rotation: 0, connections: { 0: { 2: 1 }, 1: { 4: 0 } },
+                bezier: [{ x: 0, y: 0, rotation: 180 }, { x: 240, y: 100, rotation: 180 }] },
+            { id: 4, key: 'pipeline', x: 440, y: 70, rotation: 90, connections: { 0: { 3: 1 } },
+                bezier: [{ x: 0, y: 0, rotation: 180 }, { x: 160, y: 0, rotation: 180 }] },
+        ],
+    });
+    const state = (id: number) => result.boardSnapshots.find(row => row.id === 'legacy-' + id)!.state as FoxholeSplineConnectorState;
+    const overhead = state(2), main = state(3), branch = state(4);
+    const heading = Math.atan2(overhead.end.y - overhead.start.y, overhead.end.x - overhead.start.x);
+    assert.ok(Math.abs(heading) > 0.01);
+    assert.ok(Math.abs(main.start.rotation - heading) < 1e-6);
+    const target = worldPoint(main, displayedSide(main)), actual = worldPoint(branch, branch.start);
+    assert.ok(Math.hypot(target.x - actual.x, target.y - actual.y) < 1e-6);
+    assert.equal(result.report.unresolvedSocketFindings.length, 0);
+});
+
+test('a valve follows a branch after both the main pipe and its outlet settle', async () => {
+    const entities: NonNullable<LegacyPlanSave['entities']> = [
+        { id: 1, key: 'stationary_harvester_coal', x: 0, y: 0, rotation: 0, connections: { 0: { 2: 0 } } },
+        { id: 2, key: 'pipeline', x: 100, y: 100, rotation: 0,
+            bezier: [{ x: 0, y: 0, rotation: 180 }, { x: 320, y: 0, rotation: 0 }],
+            connections: { 0: { 1: 0 }, 1: { 3: 0 } } },
+        { id: 3, key: 'pipeline', x: 100, y: 150, rotation: 45,
+            bezier: [{ x: 0, y: 0, rotation: 180 }, { x: 240, y: 120, rotation: 0 }],
+            connections: { 0: { 2: 1 }, 1: { 4: 0 }, 3: { 5: 0 } } },
+        { id: 4, key: 'pipeline_valve', x: 150, y: 250, rotation: 0, connections: { 0: { 3: 1 } } },
+        { id: 5, key: 'stationary_harvester_coal', x: 400, y: 500, rotation: 0, connections: { 0: { 3: 3 } } },
+    ];
+    const importer = new LegacyPlanImporter({ structureCatalog, itemCatalog });
+    for (const rows of [entities, [...entities].reverse()]) {
+        const result = await importer.importSave({ version: '1.0.5', entities: rows });
+        const state = (id: number) => result.boardSnapshots.find(row => row.id === 'legacy-' + id)!.state as FoxholeSplineConnectorState;
+        const main = state(2), branch = state(3), valve = state(4);
+        const target = worldPoint(main, displayedSide(main)), actual = worldPoint(branch, branch.start);
+        assert.ok(Math.hypot(target.x - actual.x, target.y - actual.y) < 1e-6);
+        const position = worldPoint(branch, displayedSide(branch));
+        assert.ok(Math.hypot(position.x - valve.x, position.y - valve.y) < 1e-6);
+        assert.deepEqual(valve.socketAttachments?.BackSocket, { nodeId: 'legacy-3', socketName: 'RightSocket' });
+        assert.equal(result.report.unresolvedSocketFindings.length, 0);
+    }
 });
 
 test('aligns imported power-line endpoints to fixed power sockets', async () => {
@@ -338,16 +400,7 @@ test('keeps a facility fixed while cascading a corrected pipe midpoint through a
     assert.deepEqual({ x: factory.x, y: factory.y }, { x: state(45, baseline.boardSnapshots).x, y: state(45, baseline.boardSnapshots).y });
     assert.ok(Math.hypot(valve.x - state(49, baseline.boardSnapshots).x, valve.y - state(49, baseline.boardSnapshots).y) > 1,
         'valve should follow the corrected midpoint instead of staying at its legacy position');
-    const structure = structureCatalog.structureByKey[pipe.foxholeKey]!;
-    const asset = structureCatalog.assetByKey[pipe.foxholeKey]!;
-    const pathStyle = resolveEffectiveConnectorPathStyle(resolveConnectorPathStyle(structure.connector), pipe.foxholeKey);
-    const layers = resolveFoxholeSplineConnectorRenderLayers({ asset, modificationVariantIds: pipe.modificationVariantIds });
-    const span = layers.find(layer => layer.id.toLowerCase() === 'span') ?? layers.find(layer => layer.id.toLowerCase() === 'underlay');
-    const side = resolveFacilityPipeSideSocketPlacements(pipe.start, pipe.end,
-        resolveFoxholeSplinePathConstraints(pipe, pathStyle, structure.connector?.maxBufferCm ?? structure.connector?.minLengthCm ?? 0),
-        pathStyle, pipe.foxholeKey, { lateralOffset: resolveConnectorSpanCrossHalfWidth(span, FOXHOLE_BOARD_SPRITE_SCALE) })
-        .find(socket => socket.name === 'RightSocket');
-    assert.ok(side);
+    const side = displayedSide(pipe);
     const sideWorld = worldPoint(pipe, side);
     assert.ok(Math.hypot(sideWorld.x - valve.x, sideWorld.y - valve.y) < 0.75);
     assert.ok(valve.socketAttachments?.BackSocket);

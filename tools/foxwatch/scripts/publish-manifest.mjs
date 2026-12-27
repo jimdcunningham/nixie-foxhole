@@ -1289,6 +1289,7 @@ function compactSplineComponentConfig(value) {
 
     return compactObject({
         n: value.componentName,
+        s: value.isBuildSocket,
         d: compactJsonValue(value.distance),
         loc: compactJsonValue(value.relativeLocation),
         rot: compactJsonValue(value.relativeRotation),

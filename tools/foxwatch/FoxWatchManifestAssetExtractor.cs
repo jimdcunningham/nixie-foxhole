@@ -982,6 +982,17 @@ public partial class FoxWatchManifestAssetExtractor
             var ranges = ExtractRanges(objects, blueprint, obj);
             NormalizeKnownVehicleComponentFrames(codeNameText, vehicleSeats, spotlights, ranges);
             var connector = ExtractConnector(objects, blueprint, inheritedProperty);
+            // Configured spline sockets move relative to the path. Their parked template
+            // transforms can be out of bounds and are filtered from the static sockets.
+            if (connector is { ComponentConfigs.Count: > 0 })
+            {
+                foreach (var config in connector.ComponentConfigs)
+                {
+                    config.IsBuildSocket = buildSockets.Any(socket => string.Equals(
+                        NormalizeBuildSocketName(socket.Name), NormalizeBuildSocketName(config.ComponentName),
+                        StringComparison.OrdinalIgnoreCase));
+                }
+            }
             buildSockets = EnsureConnectorEndpointBuildSockets(buildSockets, connector);
             buildSockets = CollapseLogicalBuildSocketDuplicates(buildSockets, connector);
             buildSockets = ApplyEntrenchmentSocketVisibilityTags(buildSockets);

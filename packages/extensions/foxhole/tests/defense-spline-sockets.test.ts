@@ -37,7 +37,7 @@ for (const id of ['barbedwirespline', 'barbedwirewallspline', 'sandbaghalfspline
         assert.equal(unlabelledEndpoints.end?.name, 'FrontSocket');
         const sockets = resolveFoxholeSplineConnectorSockets({ structure, state: snapshot.state,
             constraints: getFoxholeSplineConnectorConstraints(snapshot.state, structure.connector?.pathStyle),
-            pathStyle: structure.connector?.pathStyle, lateralOffset: 0 });
+            pathStyle: structure.connector?.pathStyle });
         assert.deepEqual(sockets.map(socket => socket.name), ['BackSocket', 'FrontSocket']);
         assert.deepEqual(sockets.map(socket => socket.localX), [snapshot.state.start.x, snapshot.state.end.x]);
         assert.equal(areFoxholeSnapSocketsCompatible({ socketName: sockets[0]!.name, socketTags: sockets[0]!.socketTags },

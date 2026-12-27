@@ -195,6 +195,7 @@ function hydrateSplineComponentConfigInput(value: unknown): unknown {
     return {
         ...source,
         componentName: source.componentName ?? source.n,
+        isBuildSocket: source.isBuildSocket ?? source.s,
         distance: source.distance ?? source.d,
         relativeLocation: source.relativeLocation ?? source.loc,
         relativeRotation: source.relativeRotation ?? source.rot,
@@ -946,6 +947,7 @@ const connectorMeshConfigSchema = z.object({
 
 const splineComponentConfigSchema = z.object({
     componentName: optionalStringSchema,
+    isBuildSocket: optionalBooleanSchema,
     distance: optionalNumberSchema,
     relativeLocation: z.array(z.number()).nullish().transform(value => value ?? undefined),
     relativeRotation: z.array(z.number()).nullish().transform(value => value ?? undefined),

@@ -1,18 +1,22 @@
 import { samplePointAlongSplinePath } from '@nixiejs/extension-sdk/scene-v2';
+import type { FoxholeSceneV2ConnectorSideSocket } from './connector-component-configs.ts';
 
-/** Native pipe side sockets follow the arc midpoint and cross-section edges. */
+/** Component transforms are local to the spline frame at an arc-length fraction. */
 export function resolveFacilityPipeSideSocketsFromPath(path: {
     points: readonly { x: number; y: number; }[];
     lengths: readonly number[];
     totalLength: number;
-}, lateralOffset = 0): Array<{ name: 'LeftSocket' | 'RightSocket'; x: number; y: number; rotation: number; }> {
-    const midpoint = samplePointAlongSplinePath(path.points, path.lengths, path.totalLength * 0.5);
-    if (!midpoint) {
-        return [];
-    }
-    const offset = Math.max(0, Number(lateralOffset));
-    return (['LeftSocket', 'RightSocket'] as const).map((name, index) => {
-        const rotation = midpoint.tangent + (index === 0 ? -Math.PI : Math.PI) * 0.5;
-        return { name, x: midpoint.x + Math.cos(rotation) * offset, y: midpoint.y + Math.sin(rotation) * offset, rotation };
+}, sockets: readonly FoxholeSceneV2ConnectorSideSocket[], startZ = 0, endZ = 0) {
+    return sockets.flatMap(socket => {
+        const point = samplePointAlongSplinePath(path.points, path.lengths, path.totalLength * socket.distance);
+        if (!point) return [];
+        const cos = Math.cos(point.tangent), sin = Math.sin(point.tangent);
+        return [{
+            name: socket.name,
+            x: point.x + cos * socket.x - sin * socket.y,
+            y: point.y + sin * socket.x + cos * socket.y,
+            z: startZ + (endZ - startZ) * socket.distance + socket.z,
+            rotation: point.tangent + socket.rotation,
+        }];
     });
 }

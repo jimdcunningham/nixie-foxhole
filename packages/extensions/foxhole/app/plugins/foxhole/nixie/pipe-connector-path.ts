@@ -1,19 +1,16 @@
 import { resolveFacilityPipeSideSocketsFromPath } from './connector-side-sockets.ts';
 import { isWaterWallSpline } from '../../../../../../../extensions/foxhole-planner/src/water-wall-spline.ts';
-import { isBarbedWireFence, sampleBarbedWireFencePath } from '../../../../../../../extensions/foxhole-planner/src/barbed-wire-fence.ts';
-import {
-    buildArcLengthTable,
-} from '#nixie/plugins/nixie/board/utils/spline-path.ts';
+import { isBarbedWireFence } from '../../../../../../../extensions/foxhole-planner/src/barbed-wire-fence.ts';
+import { sampleFoxholeSceneV2Connector, useFoxholeConnectorOverstretchPreview } from '../../../../../../../extensions/foxhole-planner/src/scene-v2-connector-path.ts';
+import { resolveFoxholeConnectorSideSockets } from '../../../../../../../extensions/foxhole-planner/src/connector-component-configs.ts';
 import type { SplinePathConstraints, SplinePathEndpoint } from '#nixie/plugins/nixie/board/utils/spline-path.ts';
 import { usesIntervalMarkerSpan,
     centimetersToFoxholeBoardPixels,
     isUndergroundPipe,
     normalizeSplineRotationRadians,
-    resolveHybridPipeBezierEndRotation,
     resolveStraightConnectorFrontTrimRotation,
     resolveTrimDisplayRotation,
     usesFieldConnectorSpan,
-    usesMineSplineConnector,
     usesSocketFacingEndRotation,
     usesTrimSpanSplineConnector } from './spline-connector.ts';
 import type { ConnectorSplinePathSample, ConnectorTrimSocketRole } from './spline-ribbon-mesh.ts';
@@ -22,21 +19,14 @@ import {
     resolveSpanTextureRepeatLength,
     resolveSpanTrimSocketInset,
     resolveTrimHalfLength,
-    sampleConnectorSplinePath,
     resolveTrimSocketAnchor,
 
 } from './spline-ribbon-mesh.ts';
 import type { SpanTextureMapping } from './span-texture-mapping.ts';
 import {
-    blendConnectorPathSamples,
-    sampleExtensionPipePath,
-    usesPipeExtensionPath,
-} from './pipe-extension-path.ts';
-import { normalizePipeCurveT } from './pipe-spline-constraints.ts';
-import {
     usesConnectorEndpointOnlyHitTesting,
 } from './connector-behavior.ts';
-import type { FoxholeManifestConnector, FoxholeManifestConnectorMeshConfig } from './manifest.ts';
+import type { FoxholeManifestConnector, FoxholeManifestConnectorMeshConfig, FoxholeManifestStructure } from './manifest.ts';
 import type { FoxholeStructureRenderLayerAsset } from './catalog.ts';
 
 export {
@@ -63,13 +53,6 @@ export type FoxholeConnectorPathStyle
 
 export type FoxholeConnectorTrimPlacement = 'handle' | 'socket-edge';
 
-export interface FacilityPipeSideSocketPlacement {
-    name: 'LeftSocket' | 'RightSocket';
-    x: number;
-    y: number;
-    rotation: number;
-}
-
 export function resolveConnectorSpanCrossHalfWidth(
     spanLayer: FoxholeStructureRenderLayerAsset | undefined,
     spriteScale: number,
@@ -83,17 +66,14 @@ export function resolveFacilityPipeSideSocketPlacements(
     end: SplinePathEndpoint,
     constraints: SplinePathConstraints,
     pathStyle: string | undefined,
-    foxholeKey: string | undefined,
-    options?: {
-        lateralOffset?: number;
-    },
-): FacilityPipeSideSocketPlacement[] {
-    if (String(foxholeKey ?? '').trim().toLowerCase() !== 'facilitypipe') {
-        return [];
-    }
-
-    const sampled = sampleConnectorPath(start, end, constraints, pathStyle, { foxholeKey });
-    return resolveFacilityPipeSideSocketsFromPath(sampled, options?.lateralOffset);
+    structure: Pick<FoxholeManifestStructure, 'id' | 'connector' | 'buildSockets'>,
+) {
+    if (!structure.connector?.componentConfigs?.length) return [];
+    const sideSockets = resolveFoxholeConnectorSideSockets(structure.connector.componentConfigs, structure.buildSockets, structure.id);
+    if (!sideSockets.length) return [];
+    const { data, asset } = connectorGeometry(start, end, constraints, pathStyle, { foxholeKey: structure.id, connector: structure.connector });
+    if (useFoxholeConnectorOverstretchPreview(data, asset)) return [];
+    return resolveFacilityPipeSideSocketsFromPath(sampleFoxholeSceneV2Connector(data, asset), sideSockets);
 }
 
 export function resolveConnectorTrimSpriteAnchor(
@@ -139,12 +119,6 @@ export function usesStraightChordPath(pathStyle?: string): boolean {
     return pathStyle === 'straight-telescoping' || pathStyle === 'endpoints-only';
 }
 
-export function usesStraightSampledConnectorPath(pathStyle?: string, foxholeKey?: string): boolean {
-    return pathStyle === 'trench' || usesStraightChordPath(pathStyle)
-        || usesMineSplineConnector(String(foxholeKey ?? ''))
-        || String(foxholeKey ?? '').trim().toLowerCase().includes('cranerail');
-}
-
 export function resolveChordLength(start: SplinePathEndpoint, end: SplinePathEndpoint): number {
     return Math.hypot(end.x - start.x, end.y - start.y);
 }
@@ -181,23 +155,6 @@ export function resolveStraightConnectorEndpointRotations(
         endRotation: usesSocketFacingEndRotation(String(foxholeKey ?? ''))
             ? normalizeSplineRotationRadians(rotation + Math.PI)
             : rotation,
-    };
-}
-
-export function sampleStraightConnectorPath(
-    start: SplinePathEndpoint,
-    end: SplinePathEndpoint,
-): ConnectorSplinePathSample {
-    const points = [
-        { x: start.x, y: start.y },
-        { x: end.x, y: end.y },
-    ];
-    const lengths = buildArcLengthTable(points);
-
-    return {
-        points,
-        lengths,
-        totalLength: lengths[lengths.length - 1] ?? 0,
     };
 }
 
@@ -351,52 +308,26 @@ export function resolveConnectorTrimPositions(
     };
 }
 
-function resolveHybridPipeBezierEndpoint(
-    endpoint: SplinePathEndpoint,
-    role: 'start' | 'end',
-    foxholeKey?: string,
-): SplinePathEndpoint {
-    if (role !== 'end') {
-        return endpoint;
-    }
-
-    return {
-        ...endpoint,
-        rotation: resolveHybridPipeBezierEndRotation(endpoint.rotation, foxholeKey),
-    };
+interface ConnectorPathOptions {
+    foxholeKey?: string;
+    connector?: FoxholeManifestConnector | null;
+    endAttachmentNodeId?: string;
+    endFixedRailEnd?: string;
 }
 
-export function sampleHybridPipePath(
-    start: SplinePathEndpoint,
-    end: SplinePathEndpoint,
-    constraints: SplinePathConstraints,
-    options?: {
-        foxholeKey?: string;
-    },
-): ConnectorSplinePathSample {
-    // Underground stores tangent-aligned rotations; extension routing uses socket-facing angles.
-    const routingEnd = isUndergroundPipe(String(options?.foxholeKey ?? ''))
-        ? {
-            ...end,
-            rotation: normalizeSplineRotationRadians(end.rotation + Math.PI),
-        }
-        : end;
-    const curveT = normalizePipeCurveT(constraints.curveT);
-    const rigid = sampleExtensionPipePath(start, routingEnd, constraints);
-    if (curveT <= 0) {
-        return rigid;
-    }
-
-    const bezierEnd = resolveHybridPipeBezierEndpoint(end, 'end', options?.foxholeKey);
-    const curved = sampleConnectorSplinePath(start, bezierEnd, {
-        ...constraints,
-        curveT: 1,
-    });
-    if (curveT >= 1) {
-        return curved;
-    }
-
-    return blendConnectorPathSamples(rigid, curved, curveT);
+function connectorGeometry(start: SplinePathEndpoint, end: SplinePathEndpoint, constraints: SplinePathConstraints,
+    pathStyle?: string, options?: ConnectorPathOptions) {
+    const data = {
+        foxholeKey: options?.foxholeKey ?? '', blueprint: false,
+        startX: start.x, startY: start.y, startRotation: start.rotation, startHandleLength: start.handleLength,
+        endX: end.x, endY: end.y, endRotation: end.rotation, endHandleLength: end.handleLength,
+        endAttachmentNodeId: options?.endAttachmentNodeId, endFixedRailEnd: options?.endFixedRailEnd,
+        minLength: constraints.minLength ?? 0, maxLength: constraints.maxLength ?? Infinity,
+        minRadius: constraints.minRadius ?? 0, maxRadius: constraints.maxRadius ?? 0,
+        maxBuffer: constraints.maxBuffer ?? 0, curveT: constraints.curveT ?? 0,
+        maxTargetAngleDeg: constraints.maxTargetAngleDeg, maxArcAngleDeg: constraints.maxArcAngleDeg,
+    };
+    return { data, asset: { connector: { ...options?.connector, pathStyle: pathStyle ?? options?.connector?.pathStyle ?? '' } } };
 }
 
 export function sampleConnectorPath(
@@ -404,22 +335,10 @@ export function sampleConnectorPath(
     end: SplinePathEndpoint,
     constraints: SplinePathConstraints,
     pathStyle?: string,
-    options?: {
-        foxholeKey?: string;
-    },
+    options?: ConnectorPathOptions,
 ): ConnectorSplinePathSample {
-    if (isBarbedWireFence(options?.foxholeKey)) {
-        return sampleBarbedWireFencePath(start, end, constraints);
-    }
-    if (usesStraightSampledConnectorPath(pathStyle, options?.foxholeKey)) {
-        return sampleStraightConnectorPath(start, end);
-    }
-
-    if (usesPipeExtensionPath(pathStyle, options?.foxholeKey)) {
-        return sampleHybridPipePath(start, end, constraints, options);
-    }
-
-    return sampleConnectorSplinePath(start, end, constraints);
+    const { data, asset } = connectorGeometry(start, end, constraints, pathStyle, options);
+    return sampleFoxholeSceneV2Connector(data, asset);
 }
 
 export function resolveConnectorEndpointRotationsForPathStyle(

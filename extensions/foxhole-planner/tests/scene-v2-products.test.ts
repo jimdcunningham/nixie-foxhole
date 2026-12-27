@@ -140,7 +140,9 @@ test('pipe products preserve surface socket-facing and underground tangent-align
         assert.equal(data.endRotation, assetId === 'facilitypipe' ? Math.PI : 0);
         const path = sampleFoxholeSceneV2Connector(data, foxholeSceneV2Assets[assetId]!);
         assert.ok(Math.abs(path.totalLength - data.endX) < 1e-8);
-        const sides = resolveFacilityPipeSideSocketsFromPath(path, 9.5);
+        const sides = resolveFacilityPipeSideSocketsFromPath(path, foxholeSceneV2Assets[assetId]!.connector?.sideSockets ?? []);
+        assert.equal(sides.length, assetId === 'facilitypipe' ? 2 : 0);
+        sides.forEach((socket, index) => assert.ok(Math.abs(socket.y - (index ? 4.8 : -4.8)) < 1e-8));
         assert.ok(sides.every(socket => Math.abs(socket.x - data.endX * 0.5) < 1e-8));
     }
 });

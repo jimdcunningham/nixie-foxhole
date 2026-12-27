@@ -7,12 +7,10 @@ import type { FoxholeSocketSnapPoint } from './structure-socket-snapping.ts';
 import { isFoxholeSocketAvailableForAttachment } from './types.ts';
 import type { FoxholeStructureSocketAttachmentMap } from './types.ts';
 import { isFoxholePowerSocketConnectionAvailable } from './connector.ts';
-import { isPowerlineConnector, normalizeFoxholeSplineConnectorState, usesSplineConnectorSocketSnapping, resolveEffectiveConnectorPathStyle, FOXHOLE_BOARD_SPRITE_SCALE } from './spline-connector.ts';
+import { isPowerlineConnector, normalizeFoxholeSplineConnectorState, usesSplineConnectorSocketSnapping, resolveEffectiveConnectorPathStyle } from './spline-connector.ts';
 import { resolveFoxholeSplineConnectorSockets, resolveFoxholePointConnectorSockets } from './spline-connector-sockets.ts';
-import { resolveConnectorPathStyle, resolveConnectorSpanCrossHalfWidth } from './pipe-connector-path.ts';
+import { resolveConnectorPathStyle } from './pipe-connector-path.ts';
 import { resolveFoxholeSplinePathConstraints } from './spline-connector-guides.ts';
-import { getFoxholeStructureCatalog } from './catalog.ts';
-import { resolveFoxholeSplineConnectorRenderLayers } from './spline-connector-upgrade-layers.ts';
 import { resolveConnectorEndpointSocketNames } from './connector-behavior.ts';
 
 const OWNER = 'nixie.foxhole-planner';
@@ -39,23 +37,11 @@ export function collectNixieSceneV2FoxholeSockets(context: NixieSceneV2Placement
             let sockets;
             if (spline) {
                 const state = normalizeFoxholeSplineConnectorState({ ...spline,
-                    start: { x: Number(spline.startX), y: Number(spline.startY), rotation: Number(spline.startRotation) },
-                    end: { x: Number(spline.endX), y: Number(spline.endY), rotation: Number(spline.endRotation) } });
+                    start: { x: Number(spline.startX), y: Number(spline.startY), rotation: Number(spline.startRotation), handleLength: Number(spline.startHandleLength) },
+                    end: { x: Number(spline.endX), y: Number(spline.endY), rotation: Number(spline.endRotation), handleLength: Number(spline.endHandleLength) } });
                 const pathStyle = resolveEffectiveConnectorPathStyle(resolveConnectorPathStyle(structure.connector), key);
-                const selections = data(entity, 'modification')?.selections;
-                const variants = Object.fromEntries(Array.isArray(selections)
-                    ? selections.flatMap(selection =>
-                        selection && typeof selection === 'object' && !Array.isArray(selection)
-                        && typeof selection.slotId === 'string' && typeof selection.variantId === 'string'
-                            ? [[selection.slotId, selection.variantId]]
-                            : [])
-                    : []);
-                const layers = resolveFoxholeSplineConnectorRenderLayers({ asset: getFoxholeStructureCatalog('/foxhole/assets/').assetByKey[key],
-                    modificationVariantIds: variants });
-                const span = layers.find(layer => layer.id.toLowerCase() === 'span') ?? layers.find(layer => layer.id.toLowerCase() === 'underlay');
                 sockets = resolveFoxholeSplineConnectorSockets({ structure, state, pathStyle,
-                    constraints: resolveFoxholeSplinePathConstraints(state, pathStyle, structure.connector?.maxBufferCm ?? structure.connector?.minLengthCm ?? 0),
-                    lateralOffset: resolveConnectorSpanCrossHalfWidth(span, FOXHOLE_BOARD_SPRITE_SCALE) });
+                    constraints: resolveFoxholeSplinePathConstraints(state, pathStyle, structure.connector?.maxBufferCm) });
             } else {
                 sockets = resolveFoxholePointConnectorSockets(structure, { points: Array.isArray(source.points) ? source.points as number[] : [],
                     startSocketName: typeof source.startSocketName === 'string' ? source.startSocketName : undefined,

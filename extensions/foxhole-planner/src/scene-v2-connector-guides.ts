@@ -19,18 +19,14 @@ export function allowsFoxholeConnectorGuideRotation(data: FoxholeSceneV2SplineCo
     return style !== 'straight-telescoping' && style !== 'endpoints-only';
 }
 
-export function sampleFoxholeConnectorGuide(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata) {
-    const behavior = resolveConnectorBehavior(data.foxholeKey, asset?.connector);
-    const fallback = Number(asset?.connector?.maxBufferCm ?? asset?.connector?.minLengthCm ?? 0) * 0.32;
-    return sampleFoxholeSceneV2Connector({ ...data, maxBuffer: behavior.undergroundPipe ? 96 : data.maxBuffer > 0 ? data.maxBuffer : fallback }, asset);
-}
+export { sampleFoxholeSceneV2Connector as sampleFoxholeConnectorGuide };
 
 export function renderFoxholeConnectorGuides(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata,
     visibleHandles?: readonly { id: string }[]): NixieExtensionRenderNodeV1[] {
     const behavior = resolveConnectorBehavior(data.foxholeKey, asset?.connector);
     const points = useFoxholeConnectorOverstretchPreview(data, asset)
         ? [{ x: data.startX, y: data.startY }, { x: data.endX, y: data.endY }]
-        : sampleFoxholeConnectorGuide(data, asset).points;
+        : sampleFoxholeSceneV2Connector(data, asset).points;
     const stem: NixieExtensionGraphicsCommandV1[] = behavior.powerline || points.length < 2
         ? []
         : [

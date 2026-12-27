@@ -1,9 +1,13 @@
 import { Container, Graphics } from 'pixi.js';
 import { resolveFoxholeConnectorEndpointSockets } from './connector.ts';
+import { railSocketEndHeading } from '../../../../../../../extensions/foxhole-planner/src/rail-connector-path.ts';
+import { resolveConnectorBehavior } from './connector-behavior.ts';
 import { resolveFacilityPipeSideSocketPlacements } from './pipe-connector-path.ts';
 import { resolveConnectorSocketSnapStemRotation, resolveConnectorEndpointVisualRotation, resolveConnectorAttachmentStatusVisualRotation } from './spline-connector.ts';
 import type { FoxholeSplineConnectorState } from './spline-connector.ts';
 import { createFoxholePipeSocketVisual, createFoxholePowerSocketVisual, resolveFoxholeSocketKind } from './structure-socket-visuals.ts';
+import { normalizeFoxholeSocketTags } from './structure-socket-snapping.ts';
+import { normalizeFoxholeBuildSocketName } from './structure-socket-resolution.ts';
 import type { FoxholeSocketTagBitfield } from './structure-socket-snapping.ts';
 
 export interface FoxholeSplineConnectorResolvedSocket {
@@ -46,37 +50,53 @@ export function resolveFoxholePointConnectorSockets(structure: Parameters<typeof
     });
 }
 
+type ConnectorSocketState = Pick<FoxholeSplineConnectorState, 'start' | 'end' | 'startSocketName' | 'endSocketName' | 'foxholeKey' | 'endAttachment'>
+    & { endAttachmentNodeId?: string; endFixedRailEnd?: string };
+
+export function resolveSplineEndHeading(state: ConnectorSocketState): number {
+    return resolveConnectorBehavior(state.foxholeKey).railTrack ? railSocketEndHeading({
+        foxholeKey: state.foxholeKey, endAttachmentNodeId: state.endAttachment?.nodeId ?? state.endAttachmentNodeId,
+        endFixedRailEnd: state.endFixedRailEnd,
+    }, state.start, state.end) : state.end.rotation;
+}
+
 export function resolveFoxholeSplineConnectorSockets(options: {
     structure: Parameters<typeof resolveFoxholeConnectorEndpointSockets>[0];
-    state: Pick<FoxholeSplineConnectorState, 'start' | 'end' | 'startSocketName' | 'endSocketName' | 'foxholeKey'>;
+    state: ConnectorSocketState;
     constraints: Parameters<typeof resolveFacilityPipeSideSocketPlacements>[2];
     pathStyle?: string;
-    lateralOffset: number;
     visualRotations?: boolean;
 }): FoxholeSplineConnectorResolvedSocket[] {
     const { state } = options;
     const endpoints = resolveFoxholeConnectorEndpointSockets(options.structure, state);
+    const end = { ...state.end, rotation: resolveSplineEndHeading(state) };
     const sockets: FoxholeSplineConnectorResolvedSocket[] = [];
     for (const role of ['start', 'end'] as const) {
         const socket = endpoints[role];
         if (!socket) {
             continue;
         }
-        const endpoint = state[role];
+        const endpoint = role === 'end' ? end : state.start;
         const rotation = options.visualRotations
-            ? resolveConnectorEndpointVisualRotation(role, state.start, state.end, state.foxholeKey)
+            ? resolveConnectorEndpointVisualRotation(role, state.start, end, state.foxholeKey)
             : endpoint.rotation;
         sockets.push({ name: socket.name, endpoint: role, componentType: socket.componentType,
             pipeType: socket.pipeType, socketTags: socket.socketTags, localX: endpoint.x, localY: endpoint.y,
             rotationRadians: resolveConnectorSocketSnapStemRotation(role, rotation, 0, state.foxholeKey) });
     }
-    const template = endpoints.start ?? endpoints.end;
-    if (template) {
-        for (const socket of resolveFacilityPipeSideSocketPlacements(state.start, state.end, options.constraints,
-            options.pathStyle, state.foxholeKey, { lateralOffset: options.lateralOffset })) {
+    const sides = resolveFacilityPipeSideSocketPlacements(state.start, state.end, options.constraints, options.pathStyle, options.structure);
+    if (sides.length) {
+        // Older manifests filtered out one static socket. Its sibling has the same
+        // native compatibility tags, which differ from the pipe ends.
+        const templateFor = (name: string) => options.structure.buildSockets.find(socket =>
+            normalizeFoxholeBuildSocketName(socket.name) === normalizeFoxholeBuildSocketName(name));
+        const sibling = sides.map(socket => templateFor(socket.name)).find(Boolean);
+        for (const socket of sides) {
+            const template = templateFor(socket.name) ?? sibling;
+            if (!template) continue;
             sockets.push({ name: socket.name, endpoint: 'side', componentType: template.componentType,
-                pipeType: template.pipeType, socketTags: template.socketTags, localX: socket.x, localY: socket.y,
-                rotationRadians: socket.rotation });
+                pipeType: template.pipeType, socketTags: normalizeFoxholeSocketTags(template.socketTags),
+                localX: socket.x, localY: socket.y, rotationRadians: socket.rotation });
         }
     }
     return sockets;

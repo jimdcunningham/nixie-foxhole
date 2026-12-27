@@ -10,7 +10,7 @@ const EPSILON = 1e-8;
 // Two arcs share their join and must fit the spatial plan's 512-point limit.
 const MAX_SEGMENTS_PER_ARC = 255;
 
-export function railPathMode(data: FoxholeSceneV2SplineConnectorData): 'arc' | 'biarc' {
+export function railPathMode(data: Pick<FoxholeSceneV2SplineConnectorData, 'foxholeKey'>): 'arc' | 'biarc' {
     return usesBiarcRailPath(data.foxholeKey) ? 'biarc' : 'arc';
 }
 
@@ -20,9 +20,14 @@ export function railRunningSurfaceHeight(gauge: 'standard' | 'small' | 'crane', 
     return (gauge === 'small' ? 20 : 36) * 0.32;
 }
 
-export function railUsesBothHeadings(data: FoxholeSceneV2SplineConnectorData): boolean {
+export function railUsesBothHeadings(data: Pick<FoxholeSceneV2SplineConnectorData, 'foxholeKey' | 'endAttachmentNodeId' | 'endFixedRailEnd'>): boolean {
     // A connected receiving socket supplies a second heading even for a track with no tangent handles.
     return railPathMode(data) === 'biarc' || Boolean(data.endAttachmentNodeId || data.endFixedRailEnd);
+}
+
+export function railSocketEndHeading(data: Pick<FoxholeSceneV2SplineConnectorData, 'foxholeKey' | 'endAttachmentNodeId' | 'endFixedRailEnd'>,
+    start: SplinePathEndpoint, end: SplinePathEndpoint): number {
+    return railUsesBothHeadings(data) ? end.rotation : railArcEndRotation(start, end);
 }
 
 /** Stop position drags at the plane through the first handle, perpendicular to its heading. */

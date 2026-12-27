@@ -255,7 +255,7 @@ test('power selection retains Native chord geometry and endpoint midpoint', () =
     assert.equal(foxholeSceneV2StateAdapter.selectionLocalQuad!({ ...entity, components: [] }), null);
 });
 
-test('deleting a connected entity clears reciprocal sockets atomically and rejected saves restore them', () => {
+test('deleting a connected entity clears reciprocal sockets atomically and rejected saves restore them', async () => {
     for (const accepted of [true, false]) {
         const { host, manifest } = fixture();
         const converted = convertNixieSceneV1ToV2([
@@ -278,7 +278,7 @@ test('deleting a connected entity clears reciprocal sockets atomically and rejec
         controller.load(host.exportDocument(), [{ ownerId: 'nixie.foxhole-planner', name: 'Foxhole',
             contribution: manifest.contributes.components }]);
         const before = controller.exportDocument();
-        assert.equal(controller.deleteEntities([converted.content.entities[1]!.entityId]).ok, accepted);
+        assert.equal((await controller.deleteEntities([converted.content.entities[1]!.entityId])).ok, accepted);
         assert.equal(saves, 1);
         if (accepted) {
             const plant = controller.entities.find(entity => entity.entityId === converted.content.entities[0]!.entityId)!;

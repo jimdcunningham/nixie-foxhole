@@ -1,6 +1,6 @@
 import { getFoxholeManifestRevision } from '#foxhole/plugins/foxhole/nixie/manifest.ts';
 import { canFoxholeSocketConnectionOpenWalls } from '#foxhole/plugins/foxhole/nixie/socket-wall-visibility.ts';
-import { resolveFoxholeSplineConnectorSockets, populateFoxholeSplineConnectorSocketOverlay } from '#foxhole/plugins/foxhole/nixie/spline-connector-sockets.ts';
+import { resolveFoxholeSplineConnectorSockets, resolveSplineEndHeading, populateFoxholeSplineConnectorSocketOverlay } from '#foxhole/plugins/foxhole/nixie/spline-connector-sockets.ts';
 import type { FoxholeSplineConnectorResolvedSocket } from '#foxhole/plugins/foxhole/nixie/spline-connector-sockets.ts';
 import { resolveFoxholeSplineDeleteMutation } from '#foxhole/plugins/foxhole/nixie/spline-connector-delete.ts';
 import { FOXHOLE_POWERLINE_CORE_WIDTH as POWERLINE_CORE_WIDTH, isFoxholePowerlineOverLength, resolveFoxholePowerlineStroke } from '#foxhole/plugins/foxhole/nixie/powerline-stroke.ts';
@@ -82,8 +82,6 @@ import {
     resolveConnectorSpanTextureMapping,
     resolveConnectorTrimPositions,
     resolveConnectorRampSpriteAnchor,
-    resolveFacilityPipeSideSocketPlacements,
-    resolveConnectorSpanCrossHalfWidth,
     resolveConnectorTrimSpriteAnchor,
     resolveLandWallLayerMeshConfig,
     resolveStraightConnectorEndpointRotations,
@@ -775,7 +773,7 @@ export class FoxholeSplineConnectorNode extends BoardNodeBase<FoxholeSplineConne
         const isPowerline = isPowerlineConnector(this.boardState.foxholeKey);
         if (showGuides && !isPowerline) {
             const guideHitRadius = Math.max(8, context.worldPerPx * 8);
-            const guideSample = this.getGuidePathSample();
+            const guideSample = this.getSampledPath();
             if (distanceToSplinePath(localPoint, guideSample.points) <= guideHitRadius) {
                 return true;
             }
@@ -2509,97 +2507,19 @@ export class FoxholeSplineConnectorNode extends BoardNodeBase<FoxholeSplineConne
             return [];
         }
 
-        const endpointSockets = resolveFoxholeConnectorEndpointSockets(structure, {
-            startSocketName: this.boardState.startSocketName,
-            endSocketName: this.boardState.endSocketName,
+        const nodeRotation = Number.isFinite(rotationOverride) ? Number(rotationOverride) : getNodeRotation(this);
+        return resolveFoxholeSplineConnectorSockets({
+            structure, state: this.boardState,
+            constraints: this.getPathConstraints(), pathStyle: this.getResolvedPathStyle(),
+        }).flatMap(socket => {
+            if (!hasFoxholeSnapSocketTags(socket.socketTags)) return [];
+            const world = toSplineEndpointWorldPoint(this,
+                { x: socket.localX, y: socket.localY, rotation: socket.rotationRadians }, viewport, originOverride, nodeRotation);
+            return [{
+                nodeId: String(this.boardId), socketName: socket.name, x: world.x, y: world.y,
+                rotation: normalizeSplineRotationRadians(socket.rotationRadians + nodeRotation), socketTags: socket.socketTags,
+            }];
         });
-
-        const sockets: FoxholeSocketSnapPoint[] = [];
-        const startSocketName = String(this.boardState.startSocketName ?? '').trim();
-        const endSocketName = String(this.boardState.endSocketName ?? '').trim();
-        const nodeRotation = Number.isFinite(rotationOverride)
-            ? Number(rotationOverride)
-            : getNodeRotation(this);
-
-        if (startSocketName && endpointSockets.start && hasFoxholeSnapSocketTags(endpointSockets.start.socketTags)) {
-            const world = toSplineEndpointWorldPoint(
-                this,
-                this.boardState.start,
-                viewport,
-                originOverride,
-                nodeRotation,
-            );
-            sockets.push({
-                nodeId: String(this.boardId),
-                socketName: startSocketName,
-                x: world.x,
-                y: world.y,
-                rotation: resolveConnectorSocketSnapStemRotation(
-                    'start',
-                    this.boardState.start.rotation,
-                    nodeRotation,
-                    this.boardState.foxholeKey,
-                ),
-                socketTags: endpointSockets.start.socketTags,
-            });
-        }
-
-        if (endSocketName && endpointSockets.end && hasFoxholeSnapSocketTags(endpointSockets.end.socketTags)) {
-            const world = toSplineEndpointWorldPoint(
-                this,
-                this.boardState.end,
-                viewport,
-                originOverride,
-                nodeRotation,
-            );
-            sockets.push({
-                nodeId: String(this.boardId),
-                socketName: endSocketName,
-                x: world.x,
-                y: world.y,
-                rotation: resolveConnectorSocketSnapStemRotation(
-                    'end',
-                    this.boardState.end.rotation,
-                    nodeRotation,
-                    this.boardState.foxholeKey,
-                ),
-                socketTags: endpointSockets.end.socketTags,
-            });
-        }
-
-        const sideSocketTemplate = endpointSockets.start ?? endpointSockets.end;
-        if (sideSocketTemplate && hasFoxholeSnapSocketTags(sideSocketTemplate.socketTags)) {
-            for (const sideSocket of resolveFacilityPipeSideSocketPlacements(
-                this.boardState.start,
-                this.boardState.end,
-                this.getPathConstraints(),
-                this.getResolvedPathStyle(),
-                this.boardState.foxholeKey,
-                { lateralOffset: this.getFacilityPipeSideSocketLateralOffset() },
-            )) {
-                const world = toSplineEndpointWorldPoint(
-                    this,
-                    {
-                        x: sideSocket.x,
-                        y: sideSocket.y,
-                        rotation: sideSocket.rotation,
-                    },
-                    viewport,
-                    originOverride,
-                    nodeRotation,
-                );
-                sockets.push({
-                    nodeId: String(this.boardId),
-                    socketName: sideSocket.name,
-                    x: world.x,
-                    y: world.y,
-                    rotation: sideSocket.rotation + nodeRotation,
-                    socketTags: sideSocketTemplate.socketTags,
-                });
-            }
-        }
-
-        return sockets;
     }
 
     /**
@@ -2776,25 +2696,15 @@ export class FoxholeSplineConnectorNode extends BoardNodeBase<FoxholeSplineConne
 
     private getPathConstraints(state = this.boardState) {
         const connector = this.getResolvedConnector();
-        return resolveFoxholeSplinePathConstraints(state, this.getResolvedPathStyle(), connector?.maxBufferCm ?? connector?.minLengthCm ?? 0);
-    }
-
-    private getGuidePathSample() {
-        return resolveFoxholeSplineGuidePath(this.boardState, this.getPathConstraints(), this.getResolvedPathStyle());
-    }
-
-    private drawPathGuide(alpha: number, guideColor: number): void {
-        drawFoxholeSplinePathGuide(this.pathGuideGraphics, this.getGuidePathSample().points, alpha, guideColor);
+        return resolveFoxholeSplinePathConstraints(state, this.getResolvedPathStyle(), connector?.maxBufferCm);
     }
 
     private getSampledPath() {
-        return sampleConnectorPath(
-            this.boardState.start,
-            this.boardState.end,
-            this.getPathConstraints(),
-            this.getResolvedPathStyle(),
-            { foxholeKey: this.boardState.foxholeKey },
-        );
+        return resolveFoxholeSplineGuidePath(this.boardState, this.getPathConstraints(), this.getResolvedPathStyle(), this.getResolvedConnector());
+    }
+
+    private drawPathGuide(alpha: number, guideColor: number): void {
+        drawFoxholeSplinePathGuide(this.pathGuideGraphics, this.getSampledPath().points, alpha, guideColor);
     }
 
     private isCurrentPathViable(sampled = this.getSampledPath()): boolean {
@@ -3761,15 +3671,8 @@ export class FoxholeSplineConnectorNode extends BoardNodeBase<FoxholeSplineConne
         }
 
         return resolveFoxholeSplineConnectorSockets({ structure,
-            state: { ...renderedState, foxholeKey: this.boardState.foxholeKey },
-            constraints: this.getPathConstraints(), pathStyle: this.getResolvedPathStyle(),
-            lateralOffset: this.getFacilityPipeSideSocketLateralOffset(), visualRotations: true });
-    }
-
-    private getFacilityPipeSideSocketLateralOffset(): number {
-        const layers = this.getResolvedRenderLayers();
-        const spanLayer = getLayerById(layers, 'span') ?? getLayerById(layers, 'underlay');
-        return resolveConnectorSpanCrossHalfWidth(spanLayer, FOXHOLE_BOARD_SPRITE_SCALE);
+            state: { ...this.boardState, ...renderedState },
+            constraints: this.getPathConstraints(), pathStyle: this.getResolvedPathStyle(), visualRotations: true });
     }
 
     private isConnectorSocketOccupied(socket: FoxholeSplineConnectorResolvedSocket): boolean {
@@ -4376,7 +4279,7 @@ export class FoxholeSplineConnectorNode extends BoardNodeBase<FoxholeSplineConne
         const nodeRotation = getNodeRotation(this);
         const stemRotation = resolveConnectorSocketSnapStemRotation(
             endpointRole,
-            endpoint.rotation,
+            endpointRole === 'end' ? resolveSplineEndHeading(this.boardState) : endpoint.rotation,
             nodeRotation,
             this.boardState.foxholeKey,
         );
@@ -4481,7 +4384,7 @@ export class FoxholeSplineConnectorNode extends BoardNodeBase<FoxholeSplineConne
                 y: world.y,
                 rotation: resolveConnectorSocketSnapStemRotation(
                     'end',
-                    this.boardState.end.rotation,
+                    resolveSplineEndHeading(this.boardState),
                     nodeRotation,
                     this.boardState.foxholeKey,
                 ),
