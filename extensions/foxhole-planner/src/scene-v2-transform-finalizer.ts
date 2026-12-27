@@ -603,9 +603,14 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
     const canSnap = request.snappingEnabled !== false && (!gesture || gesture.snappingEnabled);
     // Grid placement and socket proximity use separate points during an anchor drag.
     const rawSetting = request.context.settings?.['nixie.scene.rawAnchorPoint'];
-    const [rawX, rawY] = typeof rawSetting === 'string' ? rawSetting.split(',').map(Number) : [];
+    const [rawX, rawY, rawZ] = typeof rawSetting === 'string' ? rawSetting.split(',').map(Number) : [];
     const snapPoint = gesture && (rawX !== undefined && rawY !== undefined && Number.isFinite(rawX) && Number.isFinite(rawY)
-        ? { ...gesture.worldPoint, x: rawX, y: rawY } : gesture.worldPoint);
+        ? { x: rawX, y: rawY, z: Number.isFinite(rawZ) ? rawZ : gesture.worldPoint.z } : gesture.worldPoint);
+    // A flat placement pointer has no depth. Project only the capture/ranking coordinates,
+    // keeping the real socket height for geometry, constraints and the attachment itself.
+    const flatPlacement = request.interaction === 'placement' && !!snapPoint && snapPoint.z === undefined;
+    const capturePosition = (position: SpatialPoint, point: SpatialPoint): SpatialPoint =>
+        flatPlacement ? [position[0], position[1], point[2]] : position;
     const tolerances = socketTolerances(request.context.settings);
     const captureReach = socketCaptureReach(tolerances, request.context.viewport?.renderScale);
     const releaseReach = captureReach + tolerances.releaseBuffer;
@@ -794,7 +799,7 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
             for (const target of targets) {
                 const retained = isRetainedEndpoint(endpoint.role, target);
                 const outsideCursor = cursor !== undefined && !(power && gesture?.connectionTarget)
-                    && !insideSocketRange(cursor, target.world, retained ? releaseReach : captureReach);
+                    && !insideSocketRange(cursor, capturePosition(target.world, cursor), retained ? releaseReach : captureReach);
                 const showCandidate = snapDebug && snapDebug.targets.length < 512;
                 if (outsideCursor && !showCandidate) continue;
                 const key = target.entityId + ':' + target.socket.name;
@@ -929,13 +934,14 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
             : proposedPoint;
         const targets = requestedPort ? eligible.filter(candidate => candidate.entityId === requestedPort.entityId
             && (!requestedPort.portId || candidate.id.toLowerCase() === requestedPort.portId)) : eligible;
-        const retained = targets.find(({ target }) => isRetainedEndpoint(endpoint.role, target)
-            && insideSocketRange(point, target.world, releaseReach) && validGeometry(target));
+        if (flatPlacement) for (const candidate of targets) candidate.position = capturePosition(candidate.position, point);
+        const retained = targets.find(({ target, position }) => isRetainedEndpoint(endpoint.role, target)
+            && insideSocketRange(point, position, releaseReach) && validGeometry(target));
         const selected = !gesture && !pose ? bestByEndpoint.get(endpoint)
             : canSnap ? selectNixieConnectionTargetV1({
                 point,
-                targets: targets.filter(({ target }) => (requestedPort
-                    || insideSocketRange(point, target.world, captureReach)) && validGeometry(target)),
+                targets: targets.filter(({ target, position }) => (requestedPort
+                    || insideSocketRange(point, position, captureReach)) && validGeometry(target)),
                 maximumDistance: pose ? 1 : captureReach,
                 ...(requestedPort ? { hoveredEntityIds: [requestedPort.entityId] } : {}),
             }) : null;

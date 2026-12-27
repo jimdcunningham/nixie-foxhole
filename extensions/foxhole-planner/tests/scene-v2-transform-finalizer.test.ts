@@ -1423,10 +1423,10 @@ test('placing the first pipe endpoint points the draft straight out of the snapp
     assert.ok(Math.abs(Number(geometry.endY) - Number(geometry.startY) - 48) < 1e-8);
 });
 
-test('first spline snaps keep the free end level with the socket across catalog families', () => {
-    const snapped = new Set<string>();
+test('catalog spline placement probes the original pointer and preserves the real socket height', () => {
     for (const [id, asset] of Object.entries(assets)) {
-        if (!asset.connector) continue;
+        if (!asset.connector?.spline) continue;
+        const connectable = asset.buildSockets.some(socket => socket.socketTags?.some(tag => tag.mask && tag.category));
         const template = createFoxholeSceneV2SplineProductData(id, asset.connector);
         const draft = pipe('draft', 0);
         Object.assign(draft.components[1]!.data, template);
@@ -1435,24 +1435,28 @@ test('first spline snaps keep the free end level with the socket across catalog 
         if (hostKey === id) Object.assign(host.components[1]!.data, template);
         else host.components[1]!.data.assetId = hostKey;
         const socket = hostKey !== id ? assets[hostKey]!.buildSockets[0] : undefined;
-        const x = socket?.x ?? 0, y = socket?.y ?? 0, height = 10 + (socket?.z ?? 0);
+        const x = socket?.x ?? 0, y = socket?.y ?? 0, height = 160 + (socket?.z ?? 0);
         const transform = { x, y, rotation: 0, scaleX: 1, scaleY: 1 };
-        const target = withFoxholeSceneV2TransformProposal(host, {}, 10);
+        const target = withFoxholeSceneV2TransformProposal(host, {}, 160);
         for (const phase of ['preview', 'commit'] as const) {
-            const z = height + 30;
-            const result = finalizeFoxholeSceneV2Transform({
-                contractVersion: 1, entityId: draft.entityId, interaction: 'placement', transform, groundElevation: z,
-                geometryGesture: { phase, handleId: 'start', snappingEnabled: true, worldPoint: { x, y, z }, hoveredEntityIds: ['host'] },
-                context: { contractVersion: 1, entities: [withFoxholeSceneV2TransformProposal(draft, transform, z), target],
-                    settings: { 'nixie.scene.snapFeedback': true } },
-            });
-            if (!result.snap) continue;
-            snapped.add(id);
-            assert.equal(result.transform.elevation, height, id);
+            const probe = (worldPoint: { x: number; y: number; z?: number }, raw?: string) =>
+                finalizeFoxholeSceneV2Transform({
+                    contractVersion: 1, entityId: draft.entityId, interaction: 'placement', transform, groundElevation: worldPoint.z,
+                    geometryGesture: { phase, handleId: 'start', snappingEnabled: true, worldPoint, hoveredEntityIds: ['host'] },
+                    context: { contractVersion: 1, entities: [withFoxholeSceneV2TransformProposal(draft, transform, worldPoint.z ?? 0), target],
+                        settings: { 'nixie.scene.snapFeedback': true, ...(raw ? { 'nixie.scene.rawAnchorPoint': raw } : {}) } },
+                });
+            for (const result of [
+                probe({ x, y, z: height + 30 }),
+                probe({ x, y: y + 100 }, `${x},${y}`),
+                probe({ x, y, z: 0 }, `${x},${y},${height}`),
+            ]) {
+                assert.equal(!!result.snap, connectable, `${id} ${phase}`);
+                if (connectable) assert.equal(result.transform.elevation, height, id);
+            }
+            assert.equal(probe({ x, y, z: height }, `${x},${y},0`).snap, undefined, id);
+            assert.equal(probe({ x, y }, `${x},${y + 1000}`).snap, undefined, id);
         }
-    }
-    for (const id of ['railtrackspline', 'smallrailtrackspline', 'trenchconnectort3', 'powerline', 'fieldbridge']) {
-        assert.ok(snapped.has(id), id);
     }
 });
 
