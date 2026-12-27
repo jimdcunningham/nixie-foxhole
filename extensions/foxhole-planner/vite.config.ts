@@ -2,7 +2,7 @@ import {copyFile, readFile, writeFile, mkdir, unlink} from 'node:fs/promises';
 import {resolve, dirname} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {defineConfig, normalizePath, type Plugin} from 'vite';
-import {parseNixieExtensionManifestV1} from '@nixiejs/extension-sdk';
+import * as installedSdk from '@nixiejs/extension-sdk';
 import {parseNixieProductProviderV1, parseNixieResourceV1} from '@nixiejs/extension-sdk/scene-v2';
 import {loadPlannerCatalog, catalogPinPath} from './build/prepare-catalog-input.mjs';
 import {buildRuntimeCatalog} from './build/runtime-catalog.mjs';
@@ -32,9 +32,22 @@ function catalogPlugin(development: boolean): Plugin {
             const {pin, inputFile, catalog, bytes} = await loadPlannerCatalog();
             this.addWatchFile(inputFile);
             const authoredSource = JSON.parse(await readFile(new URL('./nixie.extension.json', import.meta.url), 'utf8'));
-            const parseHostManifest: typeof parseNixieExtensionManifestV1 = hostSdk
-                ? (await import(pathToFileURL(resolve(hostSdk, 'packages/extension-sdk/dist/index.js')).href)).parseNixieExtensionManifestV1
-                : parseNixieExtensionManifestV1;
+            // Studio may alias a newer SDK than the standalone npm install.
+            // Check the actual bundle input before emitting an unusable picker.
+            const sdk: typeof installedSdk = hostSdk
+                ? await import(pathToFileURL(resolve(hostSdk, 'packages/extension-sdk/dist/index.js')).href)
+                : installedSdk;
+            if (catalog.sharedResources.some(row => row.id === 'map.region-atlas')) {
+                const connection = await sdk.createFakeNixieExtensionHost().connect();
+                try {
+                    if (typeof Reflect.get(connection, 'resources')?.acquireUrl !== 'function') {
+                        throw Error('The region atlas requires an SDK with resource URL support. Install a compatible SDK or set NIXIE_HOST_ROOT to a built Studio checkout.');
+                    }
+                } finally {
+                    connection.dispose();
+                }
+            }
+            const parseHostManifest = sdk.parseNixieExtensionManifestV1;
             let authored = parseHostManifest(authoredSource);
             try {
                 authored = parseHostManifest({...authoredSource, contributes: {...authoredSource.contributes,

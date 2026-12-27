@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { createFakeNixieExtensionHost, parseNixieExtensionManifestV1, resolveNixieResourceV1 } from '@nixiejs/extension-sdk';
+import { parseNixieExtensionManifestV1, resolveNixieResourceV1 } from '@nixiejs/extension-sdk';
 import maps from '../src/scene-v2-map-data-node.ts';
 import {catalog} from '../build/catalog-node.ts';
 const foxholeMapResources = catalog.sharedResources.filter(row => row.id.startsWith('map.')).map(row => ({...row, id: 'foxhole.map.' + row.id.slice(4)}));
@@ -16,15 +16,6 @@ test('all catalog map resources resolve through the declared texture template', 
     const atlas = maps.regionAtlas;
     assert.equal(foxholeMapResources.length, 763 + standaloneRegions.length + (atlas ? 1 : 0));
     if (atlas) {
-        // The independent publication workflow runs these tests with the SDK it bundles.
-        const connection = await createFakeNixieExtensionHost().connect();
-        try {
-            assert.ok('resources' in connection && connection.resources && typeof connection.resources === 'object'
-                && 'acquireUrl' in connection.resources && typeof connection.resources.acquireUrl === 'function',
-                'Publishing the region atlas requires an SDK with resource URL support');
-        } finally {
-            connection.dispose();
-        }
         assert.ok(foxholeMapResources.some(resource => resource.id === atlas.resourceId));
         assert.deepEqual(Object.keys(atlas.frames).sort(), maps.regions.map(region => region.key).sort());
         for (const {x, y, width, height} of Object.values(atlas.frames)) {
