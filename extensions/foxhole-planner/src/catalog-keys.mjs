@@ -1,3 +1,5 @@
+import legacySockets from './connector-side-sockets.json' with {type: 'json'};
+
 const ALPHABET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const MAX_ALIASES = 512;
 const ALIAS = /^[A-Za-z]{1,2}$/;
@@ -93,6 +95,16 @@ export function decodeFoxholeCatalogMetadata(catalog) {
     const names = new Map(aliases);
     const products = catalog.products.map(product => product.data === undefined ? product
         : {...product, data: rewriteKeys(product.data, names, true)});
+    // Remove with connector-side-sockets.json once the pin carries spline socket
+    // transforms. Preview and the built extension share this manifest receipt.
+    if (catalog.data.privateFiles?.['manifest.v1.json'] === legacySockets.manifest) {
+        for (const product of products) {
+            const connector = product.data?.connector;
+            if (connector && connector.sideSockets === undefined && Object.hasOwn(legacySockets.sockets, product.id)) {
+                connector.sideSockets = legacySockets.sockets[product.id];
+            }
+        }
+    }
     const data = Object.fromEntries(Object.entries(catalog.data).map(([key, value]) => [
         key, sharedMetadata(key) ? rewriteKeys(value, names, true) : value,
     ]));

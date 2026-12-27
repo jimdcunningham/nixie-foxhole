@@ -1,4 +1,5 @@
 import { resolveFoxholeCatalogSearchAliases } from '../../../extensions/foxhole-planner/src/catalog-search-aliases.ts';
+import { resolveFoxholeConnectorSideSockets, type FoxholeSceneV2ConnectorSideSocket } from '../../../extensions/foxhole-planner/src/connector-component-configs.ts';
 import { resolveFoxholeModificationTextureAnchor } from '../../../extensions/foxhole-planner/src/modification-anchor.ts';
 import { readNativeSplineSurface } from '../../../extensions/foxhole-planner/src/native-spline-surface.ts';
 import type { NativeSplineSurface } from '../../../extensions/foxhole-planner/src/native-spline-surface.ts';
@@ -164,6 +165,7 @@ export interface FoxholeConnectorSurfaceChecks {
 }
 
 export interface FoxholeSceneV2ConnectorMetadata {
+    sideSockets?: FoxholeSceneV2ConnectorSideSocket[];
     footprints?: FoxholeSceneV2SplineFootprint[];
     pathStyle: string;
     behavior?: import('../../../extensions/foxhole-planner/src/connector-behavior.ts').FoxholeConnectorBehaviorManifest;
@@ -1074,6 +1076,7 @@ export function createFoxholeSceneV2AssetMetadata(
         });
         const cargo = createCargoMetadata(asset);
         const footprints = normalizeFoxholeSplineFootprints(asset.connector?.footprints);
+        const sideSockets = resolveFoxholeConnectorSideSockets(asset.connector?.configs ?? asset.connector?.componentConfigs, asset.buildSockets, asset.id);
         const connector = asset.connector
             ? {
                 pathStyle: resolveConnectorVisualPathStyle(asset.connector.pathStyle, asset.id) ?? '',
@@ -1082,6 +1085,7 @@ export function createFoxholeSceneV2AssetMetadata(
                     || resolveConnectorBehavior(asset.id, asset.connector).trimSpan
                     || resolveConnectorBehavior(asset.id, asset.connector).mineSpline,
                 ...resolveConnectorEndpointSocketNames(asset.id, asset.connector),
+                ...(sideSockets.length ? { sideSockets } : {}),
                 ...(footprints.length ? { footprints } : {}),
                 minLengthCm: asset.connector.minLengthCm,
                 maxLengthCm: asset.connector.maxLengthCm,

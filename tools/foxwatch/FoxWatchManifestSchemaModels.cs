@@ -517,6 +517,8 @@ public sealed class FoxWatchManifestSplineComponentConfig
 {
     public string ComponentName { get; set; } = string.Empty;
 
+    public bool IsBuildSocket { get; set; }
+
     public double? Distance { get; set; }
 
     public List<double>? RelativeLocation { get; set; }
