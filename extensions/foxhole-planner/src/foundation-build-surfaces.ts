@@ -11,10 +11,11 @@ interface BuildSurface {
     elevation: number;
 }
 
-const cache = new WeakMap<FoxholeSceneV2AssetMetadata, readonly BuildSurface[]>();
+type SurfaceSource = Pick<FoxholeSceneV2AssetMetadata, 'codeName' | 'foundationBuildSurfaces'>;
+const cache = new WeakMap<SurfaceSource, readonly BuildSurface[]>();
 
 /** BuildSurface query geometry in board units. Legacy release pins use matching cooked collider data. */
-export function foxholeFoundationBuildSurfaces(asset: FoxholeSceneV2AssetMetadata): readonly BuildSurface[] {
+export function foxholeFoundationBuildSurfaces(asset: SurfaceSource): readonly BuildSurface[] {
     const cached = cache.get(asset);
     if (cached) return cached;
     const fallback = Object.hasOwn(legacy.surfaces, asset.codeName)

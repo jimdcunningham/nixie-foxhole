@@ -762,7 +762,7 @@ test('importer flips legacy rail bezier rotations into Nixie tangents', async ()
 
     assert.ok(rail);
     assert.equal(rail.type, FOXHOLE_SPLINE_CONNECTOR_NODE_TYPE);
-    assert.equal(rail.state.foxholeKey, 'smallrailtracksplinefoundation');
+    assert.equal(rail.state.foxholeKey, 'smallrailtracksplinebiarc');
     assert.equal(rail.state.start?.x, 0);
     assert.equal(rail.state.start?.y, 0);
     assert.equal(rail.state.end?.x, 288);

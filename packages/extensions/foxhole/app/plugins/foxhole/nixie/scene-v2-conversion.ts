@@ -129,6 +129,8 @@ const CONNECTOR_STATE_KEYS = [
     'endAttachment',
 ] as const;
 const SPLINE_CONNECTOR_STATE_KEYS = [
+    'startZ',
+    'endZ',
     'foxholeKey',
     'start',
     'end',
@@ -738,6 +740,8 @@ function convertSplineConnectorState(
     return {
         data: {
             foxholeKey,
+            ...(state.startZ === undefined ? {} : { startZ: optionalNumber('startZ', -1e9, 1e9) ?? 0 }),
+            ...(state.endZ === undefined ? {} : { endZ: optionalNumber('endZ', -1e9, 1e9) ?? 0 }),
             startX: start.x,
             startY: start.y,
             startRotation: start.rotation,
