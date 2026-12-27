@@ -476,6 +476,28 @@ test('creating a real Foxhole power line commits both its endpoint attachment an
     assert.deepEqual((f.mutations[0] as Array<{ entityId: string; }>).map(mutation => mutation.entityId).sort(), ['new-line', 'switch']);
 });
 
+test('both power line endpoints use the original pointer even when the grid lands below the socket', async () => {
+    const f = splineFixture('foxhole-planner');
+    const product = (id: string) => listFoxholeSceneV2Products({ contractVersion: 1, query: id, offset: 0, limit: 100 })
+        .items.find(entry => entry.product.id === `asset.${id}`)!.product;
+    for (const [id, x] of [['left', 0], ['right', 320]] as const) {
+        assert.ok(f.runtime.instantiateProduct(product('powerbox'), f.manifest.id, id, () => id).ok);
+        assert.ok(f.runtime.updateEntityComponent(id, { ownerId: 'nixie.core', componentId: 'transform', set: { x, y: 0 } }).ok);
+    }
+    attachRealFinalizer(f, finalizeFoxholeSceneV2Transform);
+    assert.ok(f.runtime.beginProductPlacement(product('powerline'), f.manifest.id, 'Power Line', () => 'wire', f.isGenerationCurrent));
+    const endpoint = (x: number) => ({ x: x + 32, y: 0, elevation: 0, splinePointer: { x: x + 38.4, y: 0.0128, z: 198.08 } });
+    assert.ok((await f.runtime.commitProductPlacement(endpoint(0))).ok);
+    const preview = await f.runtime.previewProductPlacement(endpoint(320));
+    assert.ok((await f.runtime.commitProductPlacement(endpoint(320))).ok);
+    for (const entity of [preview, f.runtime.entities.find(item => item.entityId === 'wire')]) {
+        const data = entity?.components.find(component => component.componentId === 'spline-connector')?.data;
+        assert.ok(data);
+        assert.equal(data.startAttachmentNodeId, 'left');
+        assert.equal(data.endAttachmentNodeId, 'right');
+    }
+});
+
 test('pending creation finalizers remain detached, reject duplicate confirmation and retire safely after cancellation or replacement', async () => {
     for (const expire of [(f: ReturnType<typeof splineFixture>) => f.runtime.cancelProductPlacement(),
         (f: ReturnType<typeof splineFixture>) => f.retireGeneration(),
