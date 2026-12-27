@@ -2,6 +2,8 @@ import {worldPlacementMatrix} from '../authoring/world-placement.mjs';
 import profiles from './obstacle-collision.json' with {type:'json'};
 import faces from './obstacle-faces.json' with {type:'json'};
 import {terrainContact} from './terrain-contact.mjs';
+import {catalogBindingFor,selectFixedAsset} from '../authoring/catalog-world-policy.mjs';
+import fixed from './fixed-collision.json' with {type:'json'};
 
 // Native X,Y,Z map to renderer X,Z,-Y. The board reverses renderer Z.
 function projected(m,x,y,z,frame){
@@ -54,7 +56,7 @@ const allowsRoadCrossing=kind=>/^(?:gatet[123]|barbedwirespline|sandbag(?:half|f
 
 // Build once per region. Do not fill gaps between separate pieces of masonry
 // or infer collisions from a visual bounding box, roofs or interaction zones.
-export function obstacleBlockers(data,frame,visible=()=>true,assets=new Map(),ground=()=>null,surface){
+export function obstacleBlockers(data,frame,visible=()=>true,assets=new Map(),ground=()=>null,surface,warState){
  const cells=new Map(),size=32*frame.scale;
  const intersects=surface?.someTriangle&&terrainContact(frame,surface);
  let query=0;
@@ -73,24 +75,31 @@ export function obstacleBlockers(data,frame,visible=()=>true,assets=new Map(),gr
     cells.get(key).push(item);
    }
  }
+ function addBody(vertices,indices,actor,m){
+  const transform=()=>{
+   const points=[];
+   for(let i=0;i<vertices.length;i+=3)points.push(projected(m,vertices[i]/100,vertices[i+1]/100,vertices[i+2]/100,frame));
+   return points;
+  };
+  add(transform(),actor,true,indices,transform);
+ }
  for(const p of data.prototypes){
   const path=p.path?.split('.')[0],shapes=profiles[path];
-  const id=p.catalogBinding?.asset;
-  // FoxWatch can classify fixed world buildings as structures or infrastructure.
-  // The binding, not the visual layer, identifies the authored floor.
-  const floors=id&&p.catalogBinding.kind==='fixed'
-   ? (assets.get(id)?.footprintPolygons??assets.get(id.replace(/^destroyed/,''))?.footprintPolygons) : undefined;
-  if(!shapes&&!floors)continue;
+  const binding=p.catalogBinding?.kind==='fixed'?p.catalogBinding:null;
+  if(!shapes&&!binding)continue;
+  const variants=binding&&p.name&&fixed.assets[binding.asset]?catalogBindingFor(p,fixed):binding;
   for(const row of p.placements){
    const {actor}=row,m=worldPlacementMatrix(p,row);
-   for(let j=0;j<(shapes?.length??0);j++){
-    const vertices=shapes[j];
-    const transform=()=>{
-     const points=[];
-     for(let i=0;i<vertices.length;i+=3)points.push(projected(m,vertices[i]/100,vertices[i+1]/100,vertices[i+2]/100,frame));
-     return points;
-    };
-    add(transform(),actor,true,faces[path][j],transform);
+   for(let j=0;j<(shapes?.length??0);j++)addBody(shapes[j],faces[path][j],actor,m);
+   if(!binding)continue;
+   const id=selectFixedAsset({...variants,matrix:row.matrix},warState);
+   const floors=assets.get(id)?.footprintPolygons;
+   // Dedicated build restrictions still apply. The host excludes interaction
+   // volumes from legacy floor data before passing it to the map.
+   if(!floors?.length){
+    for(const component of fixed.assets[id]??[]){
+     for(const part of component.parts)addBody(part.vertices,part.faces,actor,m);
+    }
    }
    for(const {shape} of floors??[]){
     const points=[];

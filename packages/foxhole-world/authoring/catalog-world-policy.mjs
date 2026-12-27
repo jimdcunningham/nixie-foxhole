@@ -39,7 +39,7 @@ function relicAsset(p,state){
  if(!icon||!Number.isInteger(icon.flags)||icon.flags<0)return p.asset;
  return icon.flags&0x04?p.relicVariants.destroyed:p.relicVariants.built;
 }
-function selectFixedAsset(placement,state){
+export function selectFixedAsset(placement,state){
  if(!placement.runwayVariants)return relicAsset(placement,state);
  const icon=state?.items?.find(item=>Object.hasOwn(placement.runwayVariants,item.iconType)
   && Math.hypot((item.x-.5)*2184-placement.matrix[12],(.5-item.y)*1890-placement.matrix[14])<=2);

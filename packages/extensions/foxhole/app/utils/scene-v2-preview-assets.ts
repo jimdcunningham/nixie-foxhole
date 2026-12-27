@@ -1,6 +1,7 @@
 import { createFixedRailIndex } from '../../../../../extensions/foxhole-planner/src/fixed-rail-index.ts';
 import type { FoxholeSceneV2MapMetadata } from '../../../../../extensions/foxhole-planner/src/scene-v2-map-metadata.ts';
-import { shallowRef } from 'vue';
+import { computed, shallowRef } from 'vue';
+import { foxholeFootprintHelpers } from '../../../../../extensions/foxhole-planner/src/scene-v2-footprints.ts';
 import { decodeFoxholeCatalogMetadata } from '../../../../../extensions/foxhole-planner/src/catalog-keys.mjs';
 import type { FoxholeSceneV2AssetMetadata } from '../../../../../extensions/foxhole-planner/src/scene-v2-asset-metadata.ts';
 import { readFoxholeProductCatalog, type FoxholeAssetGeneration } from './asset-generation.ts';
@@ -32,4 +33,21 @@ export async function prepareFoxholePreviewAssets(generation: FoxholeAssetGenera
 
 export function readFoxholePreviewAssetsVersion() {
     return assets.value;
+}
+
+// Keep interaction geometry available to the editor. Only the map obstacle
+// index needs a view containing authored obstruction footprints alone.
+const mapObstacles = computed(() => {
+    const floors = new Map<string, Pick<FoxholeSceneV2AssetMetadata, 'footprintPolygons'>>();
+    for (const [id, asset] of assets.value) {
+        const footprintPolygons = asset.footprintPolygons?.filter(polygon =>
+            polygon.bCheckForObstructions !== false && !polygon.ignoreMask &&
+            (polygon.source ? polygon.source === 'dedicated' : !foxholeFootprintHelpers(polygon, asset).length));
+        if (footprintPolygons?.length) floors.set(id, { footprintPolygons });
+    }
+    return floors;
+});
+
+export function readFoxholeMapObstacles() {
+    return mapObstacles.value;
 }

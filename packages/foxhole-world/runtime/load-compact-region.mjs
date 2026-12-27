@@ -190,7 +190,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
    if(!placementData)return false;
    if((blockers??=treeBlockers(placementData,frame))(polygon))return true;
    if(assets!==placementAssets){placementAssets=assets;obstacles=null;}
-   obstacles??=obstacleBlockers(placementData,frame,actorVisible,assets,scene.sampleGround,sample);
+   obstacles??=obstacleBlockers(placementData,frame,actorVisible,assets,scene.sampleGround,sample,warState);
    return obstacles(polygon)||!!roadHit?.(polygon,subjectKind);
   },
   root,passes,whenDisposed:()=>disposal,combinedPasses:{terrain:passes[0],shoulders:passes[1]},sharedPasses:{surfaceDecals:passes[2],colorFinish:passes[3]},metrics:provider.metrics,get environment(){return environment;},get sites(){return [...modelGroups.values()].flatMap(group=>group.world?.sites||[]);},scene:{get counts(){const counts={failed:[],lodFailures:[],byCategory:{},catalog:{visible:0,byAsset:{}}};for(const [key,group]of modelGroups){if(key==='bridges')continue;for(const [name,value]of Object.entries(group.world?.counts||{})){if(name==='minY')counts.minY=Math.min(counts.minY??Infinity,value);else if(name==='maxY')counts.maxY=Math.max(counts.maxY??-Infinity,value);else if(typeof value==='number')counts[name]=(counts[name]||0)+value;else if(Array.isArray(value))counts[name]=[...(counts[name]||[]),...value];else if(name==='byCategory')Object.assign(counts.byCategory,value);else if(name==='catalog'){counts.catalog.visible+=value.visible||0;for(const [asset,n]of Object.entries(value.byAsset||{}))counts.catalog.byAsset[asset]=(counts.catalog.byAsset[asset]||0)+n;}}}return counts;}},
@@ -208,7 +208,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
    if(!loading&&!demand?.busy&&!streamingBusy())provider.finish();return tour;
   },
   setShellEdges(visible){shellEdgeFlags=visible;shellWalls.forEach((wall,i)=>wall.visible=visible[i]!==false);},
-  setWarState(state){if(state===warState)return;warState=state;placementRevision++;syncPlanningOverlays();applyWarState();},
+  setWarState(state){if(state===warState)return;warState=state;obstacles=null;placementRevision++;syncPlanningOverlays();applyWarState();},
   setTerrainMapImage(loader){if(!terrainMapImage.set(loader)||terrainSurface!=='map')return Promise.resolve(false);return liveTerrainPass.updateMapTexture(terrainMapImage.read);},
   setPlanningOverlays(options={}){const waterChanged=waterOverlaysEnabled(terrainOverlays)!==waterOverlaysEnabled(options);terrainOverlays=options;syncPlanningOverlays(waterChanged);},
   setModelLights(enabled){if(enabled!==modelLights){modelLights=enabled;catalogLights.invalidate();}},

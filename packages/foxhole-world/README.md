@@ -86,6 +86,31 @@ Prepared world recipes omit non-mesh crane spawn components. `authoring/native-c
 
 The compact runtime deduplicates component records by actor and places the catalog stationary crane at each native spawn, preserving actor rotation, scale and component yaw. Catalog GLBs retain spawn placeholders and reference a single content-addressed, posed crane. Its authored bone pose is baked once in that shared resource, rather than duplicated inside each building. Region instances reuse the catalog geometry/material source and retire independently when a region closes. Buildings and spawned cranes remain controlled by their existing category layers.
 
+## Map placement collision
+
+Regenerate the scenery hulls and their face indices together after exporting
+the world. Generate fixed building profiles from the corresponding complete
+FoxWatch bundle and published compact map set. Run these from the repository root.
+
+```sh
+node packages/foxhole-world/authoring/prepare-obstacles.mjs <assets/world> <Importer.dll> <War/Content/Paks>
+node packages/foxhole-world/authoring/prepare-fixed-collision.mjs <decoded-asset-bundle> <assets>
+```
+
+The second command reads the catalog manifest and all compact region bindings,
+including alternate runway and relic states. The generated file records the
+Steam build, pak fingerprint and source components. Regenerate it when those
+inputs change. The geometry tests require the local compact maps for the
+King’s Cage and catalog coverage checks.
+
+Dedicated obstruction footprints take precedence. For buildings with only
+interaction volumes, Planner uses the native blocking bodies on the tagged
+structural meshes. For untagged structures it uses visible blocking static
+meshes attached to the structure root. Review that fallback if FoxWatch
+exposes a more specific placement channel. The two-metre height allowance
+remains a Planner estimate. Validate disputed placements in game before
+changing it.
+
 ## Native Layout And Live War Selection
 
 The shipped map stores alternative town layouts in `StructureLayerComponent.IncludedInLayers` and `ExcludedByLayers`, plus resource proxy candidates. Rendering all of them simultaneously creates overlapping buildings and excess oil rigs. `importer/PlacementRules.cs` preserves these masks and attached-actor ownership. Refresh the source metadata with `node tools/foxwatch/scripts/sync-world-placement-rules.mjs` (or `--only=westgate`); `FOXWATCH_PAK_PATH` overrides the local installed PAK directory. This reads map metadata and does not regenerate meshes, textures or compact recipes.
