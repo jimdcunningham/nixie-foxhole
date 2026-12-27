@@ -49,7 +49,7 @@ for (const row of checks.values()) {
     if (!original || row.sha256 !== original.sha256 || row.version !== original.version) {
         throw new Error('Diagnostic result does not match this corpus snapshot');
     }
-    for (const key of ['renderErrors', 'renderChecked', 'moveLoadCalls', 'undoLoadCalls']) {
+    for (const key of ['placementMs', 'placementWarnings', 'unsupported', 'overlapping', 'renderErrors', 'renderChecked', 'moveLoadCalls', 'undoLoadCalls']) {
         if (Number.isFinite(row[key])) original[key] = row[key];
     }
 }
@@ -73,9 +73,13 @@ function diagnostics() {
     const rows = [...groups.values()].sort((a, b) => b.count - a.count).map(g =>
         `<tr><th scope="row">${escape(g.assetId)}</th><td>${escape(g.failure)}</td><td>${g.ids.length}</td>
         <td>${format(g.count)}</td><td><button type="button" class="inspect" data-id="${escape(g.example.id).replaceAll('"', '&quot;')}">${escape(g.example.id.slice(0, 8))}</button></td></tr>`);
+    const placed = checked.filter(row => Number.isInteger(row.placementWarnings));
     const failed = checked.filter(r => r.renderErrors > 0).length;
     const total = key => checked.reduce((sum, r) => sum + (r[key] ?? 0), 0).toLocaleString('en-US');
     return `<section id="checks"><h2>Planner render checks and edit traces</h2>
+        ${placed.length ? `<h3>Structural placement</h3><p>${total('placementWarnings')} entities flagged in ${placed.filter(r => r.placementWarnings).length} of ${placed.length} plans.
+        ${total('unsupported')} lack foundation support and ${total('overlapping')} overlap another placement. An entity can have both warnings.
+        Terrain and live resource sites were not loaded. See the diagnostic NDJSON for IDs and collision peers.</p>` : ''}
         ${checked.length ? `<p>Planner produced ${total('renderErrors')} failures in ${total('renderChecked')} renderer requests across ${checked.length} plans.
         The check uses Studio contexts and the SDK validator at default settings. It excludes the browser, texture loading and Pixi.</p>
         <div class="stats"><span><b class="${failed ? 'warn' : ''}">${failed}</b> affected plans</span><span><b>${checked.length - failed}</b> without render errors</span></div>
@@ -112,7 +116,8 @@ const browserDetails = {
     browserImportHeapMiB: 'Import heap MiB', browserReloadHeapMiB: 'Reload heap MiB',
     assetHits: 'Asset hits', assetMisses: 'Asset misses', pageErrors: 'Page errors',
 };
-const counts = { renderChecked: 'Render checks', renderErrors: 'Render errors',
+const counts = { placementWarnings: 'Placement warnings', unsupported: 'Unsupported', overlapping: 'Overlapping', placementMs: 'Placement ms',
+    renderChecked: 'Render checks', renderErrors: 'Render errors',
     moveLoadCalls: 'Loads on move', undoLoadCalls: 'Loads on undo', sourceEntities: 'Source', snapshots: 'Snapshots', entities: 'Scene', layers: 'Layers',
     buildings: 'Buildings', distinctBuildings: 'Building types', catalogAssets: 'Catalog placements',
     connectionEntries: 'Connection entries', warnings: 'Upgrade warnings', pendingImages: 'Pending images',

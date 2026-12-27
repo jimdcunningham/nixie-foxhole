@@ -59,3 +59,7 @@ $env:NIXIE_HOST_ROOT = $studio
 $env:NIXIE_FOXHOLE_ROOT = $planner
 node --experimental-transform-types --test "$tools/benchmark.test.mjs" "$tools/scene.test.mjs"
 ```
+
+### Structural placement baseline
+
+The diagnostic pass with `--render-check` validates the reopened scene and records `placementMs` for the full structural pass. Each flagged entity appears once in `placementDetails` with its ID, asset, support status and all overlapping peer IDs. The extra peer search runs outside the timer. Sort the report by unsupported or overlapping entities. Counts can overlap and other rules can also flag entities. These are warnings, not proof of invalid gameplay. No streamed terrain, live resource sites or road queries are available. Compare identical archive hashes and record the build and catalog. Never use this pass for clean timings.
