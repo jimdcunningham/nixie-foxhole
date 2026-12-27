@@ -1425,7 +1425,7 @@ test('placing the first pipe endpoint points the draft straight out of the snapp
     assert.ok(Math.abs(Number(geometry.endY) - Number(geometry.startY) - 48) < 1e-8);
 });
 
-test('catalog spline placement probes the original pointer and preserves the real socket height', () => {
+function* catalogSplineTargets() {
     for (const [id, asset] of Object.entries(assets)) {
         if (!asset.connector?.spline) continue;
         const connectable = asset.buildSockets.some(socket => socket.socketTags?.some(tag => tag.mask && tag.category));
@@ -1440,6 +1440,14 @@ test('catalog spline placement probes the original pointer and preserves the rea
         const x = socket?.x ?? 0, y = socket?.y ?? 0, height = 160 + (socket?.z ?? 0);
         const transform = { x, y, rotation: 0, scaleX: 1, scaleY: 1 };
         const target = withFoxholeSceneV2TransformProposal(host, {}, 160);
+        const front = asset.buildSockets.find(s => s.name === template.endSocketName);
+        yield { id, draft, target, height, x, y, transform, connectable, length: Number(template.endX),
+            peerEnd: hostKey === id ? { x: Number(template.endX), height: 160 + (front?.z ?? 0) } : undefined };
+    }
+}
+
+test('catalog spline placement probes the original pointer and preserves the real socket height', () => {
+    for (const { id, draft, target, height, x, y, transform, connectable } of catalogSplineTargets()) {
         for (const phase of ['preview', 'commit'] as const) {
             const probe = (worldPoint: { x: number; y: number; z?: number }, raw?: string) =>
                 finalizeFoxholeSceneV2Transform({
@@ -1458,6 +1466,40 @@ test('catalog spline placement probes the original pointer and preserves the rea
             }
             assert.equal(probe({ x, y, z: height }, `${x},${y},0`).snap, undefined, id);
             assert.equal(probe({ x, y }, `${x},${y + 1000}`).snap, undefined, id);
+        }
+    }
+});
+
+test('catalog spline handles use the original pointer depth for capture and preserve the real socket height', () => {
+    for (const { id, draft, target, height: baseHeight, x, y, length, peerEnd, connectable } of catalogSplineTargets()) {
+        for (const handleId of ['start', 'end'] as const) {
+            const start = handleId === 'start';
+            const { x: socketX, height } = start && peerEnd ? peerEnd : { x, height: baseHeight };
+            const transform = { x: socketX - (start ? 0 : length), y, rotation: 0, scaleX: 1, scaleY: 1 };
+            // The opposite end is level with the target so slope checks still apply.
+            const line = withFoxholeSceneV2TransformProposal(draft, transform, 0);
+            Object.assign(line.components[1]!.data, { startZ: start ? 0 : height, endZ: start ? height : 0 });
+            for (const phase of ['preview', 'commit'] as const) {
+                const probe = (raw: string, z?: number, renderScale = 1) => finalizeFoxholeSceneV2Transform({
+                    contractVersion: 1, entityId: line.entityId, interaction: 'transform', transform,
+                    geometryGesture: { phase, handleId, snappingEnabled: true,
+                        worldPoint: { x: socketX, y: y + 100, z }, hoveredEntityIds: ['host'] },
+                    context: { contractVersion: 1, entities: [line, target], viewport: { renderScale },
+                        settings: { 'nixie.scene.snapFeedback': true, 'nixie.scene.rawAnchorPoint': raw } },
+                });
+                const raw = `${socketX},${y}`;
+                const label = `${id} ${handleId} ${phase}`;
+                for (const result of [probe(raw), probe(raw, undefined, 5), probe(`${raw},${height}`, 0)]) {
+                    assert.equal(!!result.snap, connectable, label);
+                    if (!connectable) continue;
+                    const patch = result.transaction?.operations.find(op => op.entityId === line.entityId && op.op === 'patch');
+                    assert.ok(patch?.op === 'patch', label);
+                    assert.equal(patch.set?.[handleId + 'AttachmentNodeId'], 'host', label);
+                    assert.equal(result.snap?.points[0]?.z, height, label);
+                }
+                assert.equal(probe(`${raw},0`, height).snap, undefined, label);
+                assert.equal(probe(`${socketX},${y + 1000}`).snap, undefined, label);
+            }
         }
     }
 });
