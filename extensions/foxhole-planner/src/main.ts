@@ -1,4 +1,5 @@
 import * as sdk from '@nixiejs/extension-sdk';
+import type { PickerResources } from './region-picker-images.ts';
 import { setPlannerCatalogText } from './runtime-catalog-source.ts';
 import './jost.css';
 import './region-picker.css';
@@ -11,8 +12,8 @@ const prepared = await prepare?.('foxhole.catalog');
 setPlannerCatalogText(prepared?.catalogText);
 try {
     const { sceneV2, openFoxholeRegionPicker } = await import('./runtime-systems.ts');
-    let resources: sdk.NixieExtensionResources | undefined;
-    const connection = await sdk.connectNixieExtension({
+    let resources: PickerResources | undefined;
+    const connection: sdk.NixieExtensionConnection & { resources?: PickerResources } = await sdk.connectNixieExtension({
         port: prepared?.port, identity: prepared?.identity, sceneV2,
         dialogs: { regions: (input, context) => openFoxholeRegionPicker(input, context, resources) },
     });

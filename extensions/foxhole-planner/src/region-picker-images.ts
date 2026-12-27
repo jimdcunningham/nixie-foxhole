@@ -1,7 +1,10 @@
-import type { NixieExtensionResources } from '@nixiejs/extension-sdk';
 import type { FoxholeSceneV2MapMetadata } from './scene-v2-map-metadata.ts';
 
-export type PickerResources = Pick<NixieExtensionResources, 'acquireUrl'>;
+// The currently published SDK predates resource access. Replace with Pick<NixieExtensionResources,
+// 'acquireUrl'> when the standalone npm pin advances alongside the atlas.
+export interface PickerResources {
+    acquireUrl(id: string, options?: { signal?: AbortSignal }): Promise<{ url: string; release(): void }>;
+}
 type PickerMaps = Pick<FoxholeSceneV2MapMetadata, 'regionAtlas' | 'background'>;
 
 export function regionThumbnailStyle(atlas: PickerMaps['regionAtlas'], key: string) {

@@ -53,3 +53,40 @@ npm run publish:extension
 
 The production asset library remains remote and pinned. Maps and models are not
 copied into the published package merely to make them available to Studio.
+
+## Region picker rollout
+
+Release Studio with SDK resource reads first. Pin the matching published SDK and
+package tool in the independent Planner consumer before publishing Planner.
+FoxWatch's normal catalog preparation includes the region atlas. Publish and
+verify that catalog and its completion before advancing the release pin.
+The package check requires every region to have a frame and both the atlas and
+light world background to resolve through the catalog. Older hosts retain
+label-based selection when image reads are unavailable.
+
+### Offline browser check
+
+Run from the Foxhole repository root with the pinned catalog cached, FoxWatch's
+generated map assets available, and a Studio checkout with installed dependencies
+and a built SDK. Use an empty output location. This creates a **local preview**
+without an upload plan or release completion. Keep the release pin unchanged.
+
+```sh
+node tools/foxwatch/catalog/preview-region-atlas.mjs --assets-root /path/to/foxhole/assets --output .tmp/picker-preview
+export NIXIE_FOXHOLE_CATALOG_FILE="$PWD/.tmp/picker-preview/catalog.v1.json"
+export NIXIE_FOXHOLE_CATALOG_PIN_FILE="$PWD/.tmp/picker-preview/extension-pin.json"
+export NIXIE_HOST_ROOT=/path/to/nixie
+npm run build --prefix extensions/foxhole-planner
+npm run pack --prefix extensions/foxhole-planner
+node extensions/foxhole-planner/build/verify-publication-package.mjs extensions/foxhole-planner/artifacts/extension.nxext
+node extensions/foxhole-planner/build/check-region-picker.mjs "$NIXIE_HOST_ROOT" .tmp/picker-preview
+```
+
+The browser check uses Studio's Playwright and esbuild installations. Set
+`CHROME_PATH` to use an installed Chromium browser and `PICKER_SCREENSHOTS=1`
+to save wide and narrow captures in the preview directory. It runs the built
+extension inside Studio's sandbox with local responses for the pinned URLs.
+It verifies keyboard selection while images are pending, image decoding,
+reopening and a fresh runtime with the remote assets unavailable. Timings
+measure the local fixture only. The independent publication workflow uses
+the installed npm SDK and never requires the Studio checkout.
