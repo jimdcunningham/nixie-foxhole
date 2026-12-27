@@ -32,8 +32,9 @@ for (const key of ['powerline', 'facilitypipeunderground', 'facilitypipeoverhead
             const planar = resolveFoxholeSceneV2SplineAttachments(moving, input, context, assets);
             const spatial = resolveFoxholeSpatialSplineAttachments(moving, input, context, assets);
             assert.deepEqual([planar.startX, planar.startY], [Number(geometry[`${role}X`]) + 50, geometry[`${role}Y`]], role);
-            assert.deepEqual([spatial.startX, spatial.startY, spatial.startZ], [planar.startX, planar.startY, 0], role);
-            assert.deepEqual(spatial.endpointBindings.start?.point, [geometry[`${role}X`], geometry[`${role}Y`], 0]);
+            const z = assets[key]!.buildSockets?.find(socket => socket.name === geometry[`${role}SocketName`])?.z ?? 0;
+            assert.deepEqual([spatial.startX, spatial.startY, spatial.startZ], [planar.startX, planar.startY, z], role);
+            assert.deepEqual(spatial.endpointBindings.start?.point, [geometry[`${role}X`], geometry[`${role}Y`], z]);
             assert.equal(JSON.stringify(context), before);
         }
     });

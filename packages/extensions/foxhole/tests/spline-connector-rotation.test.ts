@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { getFoxholeManifest } from '../app/plugins/foxhole/nixie/manifest.ts';
+import { resolveFoxholeSplineConnectorSockets } from '../app/plugins/foxhole/nixie/spline-connector-sockets.ts';
+import { resolveFoxholeSplineGuidePath } from '../app/plugins/foxhole/nixie/spline-connector-guides.ts';
 import {
     DEFAULT_FOXHOLE_SPLINE_CONNECTOR_STATE,
     isUndergroundPipe,
     resolveDefaultEndRotation,
-    resolveHybridPipeBezierEndRotation,
     resolveSplineConnectorCurveT,
     getFoxholeSplineConnectorConstraints,
     resolveTrimDisplayRotation,
@@ -13,7 +15,6 @@ import {
     allowsConnectorRotationHandles,
     resolveEffectiveConnectorPathStyle,
     isPowerlineConnector,
-    usesFacilityPipeGuidePath,
     usesRailTrackForkEndCaps,
     usesTrimSpanSplineConnector,
     usesFieldConnectorSpan,
@@ -53,7 +54,6 @@ import {
     resolveLandWallLayerMeshConfig,
     resolveStraightConnectorEndpointRotations,
     sampleConnectorPath,
-    usesStraightSampledConnectorPath,
 } from '../app/plugins/foxhole/nixie/pipe-connector-path.ts';
 import {
     isFoxholePowerSocketConnectionAvailable,
@@ -351,30 +351,42 @@ test('structure hover chooses an available power socket even away from the socke
 const start = { x: 0, y: 0, rotation: 0 };
 const end = { x: 120, y: 0, rotation: 0 };
 
-test('facility pipe side sockets follow the path midpoint with opposing normals', () => {
-    const sockets = resolveFacilityPipeSideSocketPlacements(
-        start,
-        end,
-        { minLength: 1, maxLength: 1000, curveT: 0 },
-        'spline',
-        'facilitypipe',
-        { lateralOffset: 10 },
-    );
+test('ground pipe side sockets use the authored spline transforms and side compatibility tags', () => {
+    const assets = getFoxholeManifest('/foxhole/assets/').assets;
+    const structure = assets.find(asset => asset.id === 'facilitypipe')!;
+    const state = { ...DEFAULT_FOXHOLE_SPLINE_CONNECTOR_STATE, foxholeKey: structure.id, start, end: { ...end, rotation: Math.PI } };
+    const constraints = getFoxholeSplineConnectorConstraints(state, 'spline');
+    const sides = resolveFoxholeSplineConnectorSockets({ structure, state, constraints, pathStyle: 'spline' })
+        .filter(socket => socket.endpoint === 'side');
+    assert.equal(sides.length, 2);
+    for (const [name, sign] of [['LeftSocket', -1], ['RightSocket', 1]] as const) {
+        const side = sides.find(socket => socket.name === name);
+        assert.ok(side);
+        assert.ok(Math.abs(side.localX - 60) < 1e-6);
+        assert.ok(Math.abs(side.localY - sign * 0.15 * 32) < 1e-6);
+        assert.ok(Math.abs(side.rotationRadians - sign * Math.PI / 2) < 1e-6);
+        assert.deepEqual(side.socketTags, [{ mask: 16779264n, category: 2048n }]);
+    }
+    assert.deepEqual(resolveFacilityPipeSideSocketPlacements(start, end, constraints, 'spline',
+        assets.find(asset => asset.id === 'facilitypipeunderground')!), []);
+});
 
-    assert.deepEqual(sockets.map(socket => socket.name), ['LeftSocket', 'RightSocket']);
-    assert.ok(Math.abs((sockets[0]?.x ?? 0) - 60) < 0.01);
-    assert.ok(Math.abs((sockets[0]?.y ?? 0) + 10) < 0.01);
-    assert.ok(Math.abs((sockets[1]?.y ?? 0) - 10) < 0.01);
-    assert.ok(Math.abs((sockets[0]?.rotation ?? 0) + (Math.PI * 0.5)) < 0.01);
-    assert.ok(Math.abs((sockets[1]?.rotation ?? 0) - (Math.PI * 0.5)) < 0.01);
-
-    assert.deepEqual(resolveFacilityPipeSideSocketPlacements(
-        start,
-        end,
-        { minLength: 1, maxLength: 1000, curveT: 0 },
-        'spline',
-        'facilitypipeunderground',
-    ), []);
+test('ordinary railway sockets take the free arc tangent and retain a connected receiving heading', () => {
+    const assets = getFoxholeManifest('/foxhole/assets/').assets;
+    for (const key of ['railtrackspline', 'smallrailtrackspline']) {
+        const structure = assets.find(asset => asset.id === key)!;
+        const end = { x: 480, y: 240, rotation: 0 };
+        const state = { ...DEFAULT_FOXHOLE_SPLINE_CONNECTOR_STATE, foxholeKey: key, start, end };
+        const constraints = getFoxholeSplineConnectorConstraints(state, 'spline');
+        const socket = (s: typeof state) => resolveFoxholeSplineConnectorSockets({ structure, state: s, constraints, pathStyle: 'spline' })
+            .find(s => s.endpoint === 'end')!;
+        // The circle through these two points tangent to the X axis has center (0, 600).
+        const guide = resolveFoxholeSplineGuidePath(state, constraints, 'spline', structure.connector);
+        assert.ok(guide.points.length > 2);
+        assert.ok(guide.points.every(point => Math.abs(Math.hypot(point.x, point.y - 600) - 600) < 1e-6));
+        assert.ok(Math.abs(socket(state).rotationRadians - Math.atan2(480, 360)) < 1e-6);
+        assert.equal(socket({ ...state, endAttachment: { nodeId: 'receiver', socketName: 'BackSocket' } }).rotationRadians, 0);
+    }
 });
 
 test('resolveConnectorSpanCrossHalfWidth uses span texture height', () => {
@@ -483,12 +495,6 @@ test('resolveDefaultEndRotation uses opposite conventions for ground and undergr
     assert.ok(Math.abs(ground - underground - Math.PI) < 0.001 || Math.abs(ground - underground + Math.PI) < 0.001);
 });
 
-test('usesFacilityPipeGuidePath includes ground and underground facility pipes', () => {
-    assert.equal(usesFacilityPipeGuidePath('facilitypipe'), true);
-    assert.equal(usesFacilityPipeGuidePath('facilitypipeunderground'), true);
-    assert.equal(usesFacilityPipeGuidePath('smallrailtrackspline'), false);
-});
-
 test('resolveDefaultEndRotation aligns underground pipe ends with the chord', () => {
     const rotation = resolveDefaultEndRotation(start, end, 'facilitypipeunderground');
     assert.ok(Math.abs(rotation) < 0.001);
@@ -497,14 +503,6 @@ test('resolveDefaultEndRotation aligns underground pipe ends with the chord', ()
 test('resolveTrimDisplayRotation aligns ground pipe front trim with path tangent', () => {
     const rotation = resolveTrimDisplayRotation(Math.PI, 'end', 'facilitypipe');
     assert.ok(Math.abs(rotation) < 0.001);
-});
-
-test('resolveHybridPipeBezierEndRotation aligns curved pipe tangents with trim display', () => {
-    const endRotation = resolveDefaultEndRotation(start, end, 'facilitypipe');
-    const bezierEndRotation = resolveHybridPipeBezierEndRotation(endRotation, 'facilitypipe');
-    const trimRotation = resolveTrimDisplayRotation(endRotation, 'end', 'facilitypipe');
-    assert.ok(Math.abs(bezierEndRotation - trimRotation) < 0.001);
-    assert.ok(Math.abs(resolveHybridPipeBezierEndRotation(endRotation, 'facilitypipeunderground') - endRotation) < 0.001);
 });
 
 test('underground and ground pipe curves approach the end along the trim tangent', () => {
@@ -571,10 +569,6 @@ test('reference roads do not imply unverified rotation limits with an invalid ti
 });
 
 test('crane rail keeps interval repetition on a straight sampled chord', () => {
-    assert.equal(usesStraightSampledConnectorPath('interval', 'cranerailtrackspline'), true);
-    assert.equal(usesStraightSampledConnectorPath('interval', 'waterminespline'), true);
-    assert.equal(usesStraightSampledConnectorPath('interval', 'facilityroad'), false);
-
     const sampled = sampleConnectorPath(
         { x: 0, y: 0, rotation: Math.PI / 2 },
         { x: 240, y: 0, rotation: -Math.PI / 2 },

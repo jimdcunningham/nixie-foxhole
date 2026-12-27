@@ -1,7 +1,5 @@
-import { hostSourceUrl } from "../host-source-url.mjs";
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { registerHooks } from 'node:module';
 import * as PIXI from 'pixi.js';
 import assets from '../../../../../extensions/foxhole-planner/src/scene-v2-assets-node.ts';
 import { renderFoxholeConnectorGuides, sampleFoxholeConnectorGuide, allowsFoxholeConnectorGuideRotation } from '../../../../../extensions/foxhole-planner/src/scene-v2-connector-guides.ts';
@@ -10,101 +8,118 @@ import { NixieExtensionRenderPlanHost } from '../../../../nixie/app/plugins/nixi
 import { composeNixieSceneV2RenderPlans } from '../../../../nixie/desktop-extensions/scene-v2-render-plan-composition.ts';
 import { renderDiagramRoute } from '../../../../../extensions/scene-v2-diagram/src/scene-v2.ts';
 
-const hook = registerHooks({ resolve(specifier, context, next) {
-    const root = specifier.startsWith('#nixie/') ? '../../../../nixie/app/' : specifier.startsWith('#foxhole/') ? '../../app/' : null;
-    return root ? { url: hostSourceUrl(root + specifier.slice(specifier.indexOf('/') + 1), import.meta.url).href, shortCircuit: true } : next(specifier, context);
-} });
-const { normalizeFoxholeSplineConnectorState, resolveEffectiveConnectorPathStyle, allowsConnectorRotationHandles } = await import('../../app/plugins/foxhole/nixie/spline-connector.ts');
-const { resolveFoxholeSplinePathConstraints, resolveFoxholeSplineGuidePath, drawFoxholeSplineEndpointGizmo } = await import('../../app/plugins/foxhole/nixie/spline-connector-guides.ts');
-const { resolveFoxholeSplineConnectorSockets, populateFoxholeSplineConnectorSocketOverlay } = await import('../../app/plugins/foxhole/nixie/spline-connector-sockets.ts');
-const { getFoxholeManifest } = await import('../../app/plugins/foxhole/nixie/manifest.ts');
-hook.deregister();
+import { createFoxholeSceneV2SplineProductData } from '../../../../../extensions/foxhole-planner/src/scene-v2-connector-products.ts';
+import type { FoxholeSceneV2SplineConnectorData } from '../../../../../extensions/foxhole-planner/src/scene-v2-spline-connectors.ts';
+import { resolveFacilityPipeSideSocketsFromPath } from '../../../../../extensions/foxhole-planner/src/connector-side-sockets.ts';
 
-test('portable connector guides preserve Native path samples and endpoint/rotation-gizmo policy', () => {
+const close = (a: number, b: number, label: string) => assert.ok(Math.abs(a - b) < 1e-6, label + ': ' + a + ' != ' + b);
+const product = (key: string) => createFoxholeSceneV2SplineProductData(key, assets[key]!.connector!) as unknown as FoxholeSceneV2SplineConnectorData;
+
+test('catalog connector guides follow the span and keep their actual endpoint and rotation handles', () => {
     let cases = 0;
-    for (const key of ['powerline', 'wallsplinet1', 'facilitypipe', 'facilitypipeunderground', 'facilitypipeoverhead', 'railtrackspline', 'minespline', 'tankstopsplinet3', 'cranerailtrackspline']) {
-        const asset = assets[key];
-        assert.ok(asset, `Missing published fixture ${key}`);
+    for (const [key, asset] of Object.entries(assets)) {
+        if (!asset.connector?.spline) continue;
+        const initial = product(key);
         for (const curveT of [0, 0.5, 1]) {
-            const data = { foxholeKey: key, startX: 12, startY: -20, startRotation: 0.3, endX: 220, endY: 50, endRotation: 2.6,
-                minLength: 96, maxLength: 640, minRadius: 16, maxRadius: 96, maxBuffer: 96, curveT, blueprint: false, maxArcAngleDeg: asset.connector?.maxArcAngleDeg };
-            const state = normalizeFoxholeSplineConnectorState({ ...data, start: { x: data.startX, y: data.startY, rotation: data.startRotation },
-                end: { x: data.endX, y: data.endY, rotation: data.endRotation } });
-            const style = resolveEffectiveConnectorPathStyle(asset.connector?.pathStyle, key);
-            const constraints = resolveFoxholeSplinePathConstraints(state, style, asset.connector?.maxBufferCm ?? asset.connector?.minLengthCm ?? 0);
-            const expected = resolveFoxholeSplineGuidePath(state, constraints, style);
-            const actual = sampleFoxholeConnectorGuide(data, asset);
-            assert.equal(actual.points.length, expected.points.length, `${key}/${curveT}/point count`);
-            actual.points.forEach((point, index) => {
-                assert.ok(Math.abs(point.x - expected.points[index]!.x) < 1e-7 && Math.abs(point.y - expected.points[index]!.y) < 1e-7, `${key}/${curveT}/${index}`);
-            });
-            const rotations = allowsConnectorRotationHandles(style, key, { maxArcAngleDeg: state.maxArcAngleDeg });
-            assert.equal(allowsFoxholeConnectorGuideRotation(data, asset), rotations, key);
-            const nodes = renderFoxholeConnectorGuides(data, asset);
-            assert.deepEqual(nodes[0]?.presentation, { contractVersion: 1, selectionOnly: true, excludeFromBounds: true });
-            const group = nodes[0]!;
-            assert.equal(group.kind, 'group');
-            if (group.kind !== 'group') {
-                throw new Error('Missing guide group.');
-            }
+            const data = { ...initial, curveT, endX: (initial.minLength + initial.maxLength) / 2 };
+            const path = sampleFoxholeConnectorGuide(data, asset);
+            close(path.points[0]!.x, 0, key);
+            close(path.points.at(-1)!.x, data.endX, key);
+            for (const point of path.points) close(point.y, 0, key);
+            const group = renderFoxholeConnectorGuides(data, asset)[0]!;
+            assert.deepEqual(group.presentation, { contractVersion: 1, selectionOnly: true, excludeFromBounds: true });
+            assert.ok(group.kind === 'group');
             const handles = group.children[1]!;
-            assert.equal(handles.kind, 'graphics');
-            if (handles.kind !== 'graphics') {
-                throw new Error('Missing guide handles.');
+            assert.ok(handles.kind === 'graphics');
+            const circles = handles.commands.filter(command => command.op === 'circle');
+            assert.deepEqual(circles.filter(circle => circle.radius === 7).map(circle => [circle.x, circle.y]), [[0, 0], [data.endX, 0]]);
+            const rotations = allowsFoxholeConnectorGuideRotation(data, asset);
+            assert.equal(circles.length, rotations ? 4 : 2, key);
+            if (rotations) {
+                const [start, end] = circles.filter(circle => circle.radius === 6);
+                close(start!.x, 36, key);
+                close(Math.hypot(end!.x - data.endX, end!.y), 36, key);
             }
-            const native = new PIXI.Graphics();
-            drawFoxholeSplineEndpointGizmo(native, state.start, 'start', key, rotations, 1, 0xD8F7FF);
-            drawFoxholeSplineEndpointGizmo(native, state.end, 'end', key, rotations, 1, 0xD8F7FF);
-            assert.equal(handles.commands.filter(command => command.op === 'circle').length, rotations ? 4 : 2);
-            const nativeCircles = native.context.instructions.flatMap(instruction => instruction.data.path.shapePath.shapePrimitives)
-                .map(primitive => primitive.shape as PIXI.Circle).map(circle => [circle.x, circle.y, circle.radius]);
-            assert.deepEqual(handles.commands.filter(command => command.op === 'circle').map(command => [command.x, command.y, command.radius]), nativeCircles);
-            native.destroy();
             cases++;
         }
     }
-    assert.equal(cases, 27);
+    assert.ok(cases > 27);
 });
 
-test('portable connector sockets retain Native endpoint/side placement, visual rotations, flow and occupied exclusions', () => {
-    const nativeAssets = getFoxholeManifest('/foxhole/assets/').assets;
+test('free rail guides are circular and the receiving socket follows the endpoint tangent', () => {
+    for (const key of ['railtrackspline', 'smallrailtrackspline']) {
+        const data = product(key), asset = assets[key]!;
+        const radius = data.minRadius * 1.5;
+        const angle = Math.PI / 3;
+        Object.assign(data, { endX: radius * Math.sin(angle), endY: radius * (1 - Math.cos(angle)), endRotation: 0 });
+        const group = renderFoxholeConnectorGuides(data, asset)[0]!;
+        assert.ok(group.kind === 'group');
+        const stem = group.children[0]!;
+        assert.ok(stem.kind === 'graphics');
+        const points = stem.commands.filter(command => command.op === 'line-to');
+        assert.ok(points.length > 2);
+        for (const point of points) close(Math.hypot(point.x, point.y - radius), radius, key);
+        const front = resolveFoxholeConnectorDisplaySockets(data, asset).find(socket => socket.endpoint === 'end')!;
+        close(front.rotation, angle, key);
+    }
+});
+
+test('surface pipe sockets stay on the authored cross-section through each bend setting', () => {
+    const asset = assets.facilitypipe!;
+    for (const curveT of [0, 0.5, 1]) {
+        const data = { ...product('facilitypipe'), endX: 480, endY: 128, startZ: 10, endZ: 70, curveT };
+        const path = sampleFoxholeConnectorGuide(data, asset);
+        // Parallel end tangents give a symmetric path with a straight central run.
+        const sides = resolveFoxholeConnectorDisplaySockets(data, asset).filter(point => point.endpoint === 'side');
+        assert.deepEqual(sides.map(point => point.socket.name), ['LeftSocket', 'RightSocket']);
+        const [left, right] = sides;
+        close((left!.x + right!.x) / 2, 240, 'midpoint x');
+        close((left!.y + right!.y) / 2, 64, 'midpoint y');
+        for (const point of sides) {
+            close(point.x, 240 + 4.8 * Math.cos(point.rotation), point.socket.name);
+            close(point.y, 64 + 4.8 * Math.sin(point.rotation), point.socket.name);
+            close(point.z, 40, point.socket.name);
+            assert.equal(point.kind, 'pipe');
+            assert.equal(point.flow, 'bidirectional');
+            assert.equal(point.socket.socketTags[0]!.mask, 16779264);
+        }
+        const center = path.points.findIndex((_, i) => path.lengths[i]! >= path.totalLength / 2);
+        const a = path.points[center - 1]!, b = path.points[center]!;
+        close(left!.rotation, Math.atan2(b.y - a.y, b.x - a.x) - Math.PI / 2, 'left facing');
+        close(right!.rotation, left!.rotation + Math.PI, 'right facing');
+    }
+});
+
+test('socket station, translation, height and yaw are independent of sprite dimensions', () => {
+    const path = { points: [{ x: 0, y: 0 }, { x: 0, y: 100 }], lengths: [0, 100], totalLength: 100 };
+    const [side] = resolveFacilityPipeSideSocketsFromPath(path, [
+        { name: 'branch', distance: 0.25, x: 2, y: -3, z: 5, rotation: -Math.PI / 4 },
+    ], 20, 60);
+    close(side!.x, 3, 'x');
+    close(side!.y, 27, 'y');
+    close(side!.z, 35, 'z');
+    close(side!.rotation, Math.PI / 4, 'yaw');
+    assert.deepEqual(resolveFacilityPipeSideSocketsFromPath(path, []), []);
+});
+
+test('utility overlays exclude occupied ports and preserve straight-span headings', () => {
+    const settings = { 'foxhole.debug.structure.powerSockets': true, 'foxhole.debug.structure.pipeSockets': true };
     for (const key of ['powerline', 'facilitypipe', 'facilitypipeunderground', 'facilitypipeoverhead', 'fieldbridge']) {
-        const asset = assets[key];
-        const structure = nativeAssets.find(value => value.id === key);
-        if (!asset || !structure) {
-            continue;
+        const asset = assets[key]!, data = { ...product(key), endX: 240, endY: 90 };
+        const sockets = resolveFoxholeConnectorDisplaySockets(data, asset);
+        const size = key === 'facilitypipe' ? 4 : 2;
+        assert.equal(sockets.length, size, key);
+        if (['fieldbridge', 'powerline', 'facilitypipeoverhead'].includes(key)) {
+            const chord = Math.atan2(90, 240);
+            close(Math.cos(sockets[0]!.rotation - chord), -1, key);
+            close(Math.cos(sockets[1]!.rotation - chord), 1, key);
         }
-        for (const curveT of [0, 0.5, 1]) {
-            const data = { foxholeKey: key, startX: 12, startY: -20, startRotation: 0.3, endX: 220, endY: 50, endRotation: 2.6,
-                startSocketName: 'BackSocket', endSocketName: 'FrontSocket', minLength: 96, maxLength: 640, minRadius: 16, maxRadius: 96, maxBuffer: 96, curveT, blueprint: false };
-            const state = normalizeFoxholeSplineConnectorState({ ...data, start: { x: data.startX, y: data.startY, rotation: data.startRotation },
-                end: { x: data.endX, y: data.endY, rotation: data.endRotation } });
-            const style = resolveEffectiveConnectorPathStyle(asset.connector?.pathStyle, key);
-            const constraints = resolveFoxholeSplinePathConstraints(state, style, asset.connector?.maxBufferCm ?? asset.connector?.minLengthCm ?? 0);
-            const span = asset.renderLayers.span ?? asset.renderLayers.underlay;
-            const expected = resolveFoxholeSplineConnectorSockets({ structure, state, constraints, pathStyle: style,
-                lateralOffset: Math.max(2, (span?.height ?? 8) * 0.5), visualRotations: true });
-            const actual = resolveFoxholeConnectorDisplaySockets(data, asset);
-            assert.equal(actual.length, expected.length, key);
-            actual.forEach((socket, index) => {
-                const target = expected[index]!;
-                assert.equal(socket.socket.name, target.name);
-                assert.equal(socket.endpoint, target.endpoint);
-                assert.ok(Math.abs(socket.x - target.localX) < 1e-7 && Math.abs(socket.y - target.localY) < 1e-7
-                    && Math.abs(socket.rotation - target.rotationRadians) < 1e-7, `${key}/${curveT}/${socket.socket.name}`);
-            });
-            const settings = { 'foxhole.debug.structure.powerSockets': true, 'foxhole.debug.structure.pipeSockets': true };
-            const free = renderFoxholeConnectorSocketOverlays(data, asset, [], settings);
-            const linked = renderFoxholeConnectorSocketOverlays({ ...data, startAttachmentNodeId: 'target', startAttachmentSocketName: 'port' }, asset,
-                [{ localSocketName: 'RightSocket', targetEntityId: 'branch', targetSocketName: 'BackSocket' }], settings);
-            const freeCount = free[0]?.kind === 'group' ? free[0].children.length : 0;
-            const linkedCount = linked[0]?.kind === 'group' ? linked[0].children.length : 0;
-            if (freeCount > 0) {
-                assert.ok(linkedCount < freeCount, key);
-            } else {
-                assert.equal(linkedCount, 0, 'generic endpoints do not draw normal power/pipe indicators');
-            }
-        }
+        const free = renderFoxholeConnectorSocketOverlays(data, asset, [], settings)[0]!;
+        const linked = renderFoxholeConnectorSocketOverlays({ ...data, startAttachmentNodeId: 'target', startAttachmentSocketName: 'port' }, asset,
+            [{ localSocketName: 'RightSocket', targetEntityId: 'branch', targetSocketName: 'BackSocket' }], settings)[0]!;
+        assert.ok(free.kind === 'group' && linked.kind === 'group');
+        assert.equal(free.children.length, key === 'fieldbridge' ? 0 : size, key);
+        assert.equal(linked.children.length, key === 'fieldbridge' ? 0 : size / 2, key);
     }
 });
 
@@ -137,40 +152,28 @@ test('host color hints update real Planner and Diagram guide graphics while reta
     }
 });
 
-test('portable all-socket connector graphics retain Native occupied endpoints, side branches and upright rigid spans', async () => {
+test('All Sockets renders occupied, free and side markers at authored positions', async () => {
     for (const key of ['powerline', 'facilitypipe', 'facilitypipeunderground', 'fieldbridge', 'railtrackspline']) {
-        const asset = assets[key]!, structure = getFoxholeManifest('/foxhole/assets/').assets.find(a => a.id === key)!;
-        assert.ok(asset && structure, key);
-        const data = { foxholeKey: key, startX: 12, startY: -20, startRotation: 0.3, endX: 220, endY: 50, endRotation: 2.6,
-            startSocketName: 'BackSocket', endSocketName: 'FrontSocket', minLength: 96, maxLength: 640, minRadius: 16, maxRadius: 96,
-            maxBuffer: 96, curveT: 0.5, blueprint: false, startAttachmentNodeId: 'source', startAttachmentSocketName: 'output' };
-        const state = normalizeFoxholeSplineConnectorState({ ...data, start: { x: data.startX, y: data.startY, rotation: data.startRotation },
-            end: { x: data.endX, y: data.endY, rotation: data.endRotation } });
-        const pathStyle = resolveEffectiveConnectorPathStyle(asset.connector?.pathStyle, key);
-        const constraints = resolveFoxholeSplinePathConstraints(state, pathStyle, asset.connector?.maxBufferCm ?? asset.connector?.minLengthCm ?? 0);
-        const span = asset.renderLayers.span ?? asset.renderLayers.underlay;
-        const sockets = resolveFoxholeSplineConnectorSockets({ structure, state, constraints, pathStyle,
-            lateralOffset: Math.max(2, (span?.height ?? 8) * 0.5), visualRotations: true });
-        const native = new PIXI.Container();
-        populateFoxholeSplineConnectorSocketOverlay(native, { sockets, foxholeKey: key, nodeRotation: 0.4,
-            isOccupied: socket => socket.endpoint === 'start' || socket.name === 'RightSocket',
-            settings: { showAllSockets: true, showPowerSockets: false, showPipeSockets: false, showSocketLabels: true } });
-        const children = renderFoxholeConnectorSocketOverlays(data, asset, [{ localSocketName: 'RightSocket' }],
+        const data = { ...product(key), endX: 192, startAttachmentNodeId: 'source', startAttachmentSocketName: 'output' };
+        const positions = [[0, 0], [192, 0]];
+        if (key === 'facilitypipe') positions.push([96, -4.8], [96, 4.8]);
+        const children = renderFoxholeConnectorSocketOverlays(data, assets[key], [{ localSocketName: 'RightSocket' }],
             { 'foxhole.debug.structure.allSockets': true, 'foxhole.debug.structure.powerSockets': false, 'foxhole.debug.structure.pipeSockets': false });
         const host = new NixieExtensionRenderPlanHost({ loadTexture: async () => PIXI.Texture.EMPTY });
         try {
             await host.replace(composeNixieSceneV2RenderPlans(null, { schemaVersion: 1, root: { id: 'root', kind: 'group', children } })!);
             host.syncWorldUpright(0.4);
             const layer = host.getRenderAnnotations().boundsExcluded[0]!;
-            assert.equal(layer.children.length, native.children.length, key);
+            assert.equal(layer.children.length, positions.length, key);
             for (const [index, child] of layer.children.entries()) {
-                const expected = native.children[index]!;
-                assert.ok(Math.abs(child.x - expected.x) < 1e-7 && Math.abs(child.y - expected.y) < 1e-7 && Math.abs(child.rotation - expected.rotation) < 1e-7, key);
-                const graphic = child.children[0] as PIXI.Graphics, expectedGraphic = expected.children[0] as PIXI.Graphics;
-                assert.equal(graphic.context.instructions[0]!.data.style.color, expectedGraphic.context.instructions[0]!.data.style.color, key);
-                const bounds = graphic.getLocalBounds(), expectedBounds = expectedGraphic.getLocalBounds();
-                assert.deepEqual([bounds.minX, bounds.minY, bounds.maxX, bounds.maxY], [expectedBounds.minX, expectedBounds.minY, expectedBounds.maxX, expectedBounds.maxY]);
+                close(child.x, positions[index]![0]!, key);
+                close(child.y, positions[index]![1]!, key);
+                close(child.rotation, key === 'fieldbridge' ? -0.4 : 0, key);
+                const graphic = child.children[0] as PIXI.Graphics;
+                assert.equal(graphic.context.instructions[0]!.data.style.color, index === 0 || index === 3 ? 0x53D769 : 0xFF4D4D, key);
+                const bounds = graphic.getLocalBounds();
+                assert.deepEqual([bounds.minX, bounds.minY, bounds.maxX, bounds.maxY], [-5, -5, 5, 5]);
             }
-        } finally { host.destroy(); native.destroy({ children: true }); }
+        } finally { host.destroy(); }
     }
 });

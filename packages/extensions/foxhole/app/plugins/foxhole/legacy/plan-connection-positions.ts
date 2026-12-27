@@ -1,19 +1,22 @@
 import type { BoardNodeSnapshot } from '#nixie/plugins/nixie/board/types/node.ts';
 import type { FoxholeStructureCatalog } from '../nixie/catalog.ts';
 import { resolveFoxholeEffectiveBuildSockets, resolveFoxholeBuildSocketPosition, normalizeFoxholeBuildSocketName } from '../nixie/structure-socket-resolution.ts';
-import { resolveConnectorPathStyle, resolveConnectorSpanCrossHalfWidth } from '../nixie/pipe-connector-path.ts';
+import { resolveConnectorPathStyle } from '../nixie/pipe-connector-path.ts';
 import { resolveFoxholeSplinePathConstraints } from '../nixie/spline-connector-guides.ts';
 import { resolveFoxholeSplineConnectorSockets } from '../nixie/spline-connector-sockets.ts';
-import { resolveFoxholeSplineConnectorRenderLayers } from '../nixie/spline-connector-upgrade-layers.ts';
 import { normalizeAngleRadians } from '../nixie/structure-socket-snapping.ts';
-import { FOXHOLE_BOARD_SPRITE_SCALE, FOXHOLE_SPLINE_CONNECTOR_NODE_TYPE, resolveEffectiveConnectorPathStyle } from '../nixie/spline-connector.ts';
+import { FOXHOLE_SPLINE_CONNECTOR_NODE_TYPE, requiresStraightConnectorSocketAlignment,
+    resolveConnectorEndpointVisualRotation, resolveEffectiveConnectorPathStyle } from '../nixie/spline-connector.ts';
 import type { FoxholeSplineConnectorState } from '../nixie/spline-connector.ts';
 import type { FoxholeStructureState } from '../nixie/types.ts';
 import type { LegacySocketAttachmentFinding, LegacySocketLink } from './plan-socket-mapper.ts';
 
 type WorldSocket = { x: number; y: number; rotation: number; endpoint?: 'start' | 'end'; };
-type PositionedNode = { snapshot: BoardNodeSnapshot; legacyId: number; };
+type PositionedNode = { snapshot: BoardNodeSnapshot; legacyId: number; sockets?: Map<string, WorldSocket | null>; };
 
+// Correct even sub-pixel discrepancies on movable endpoints. The larger
+// acceptance tolerance belongs only to the final check for conflicting anchors.
+const ALIGNMENT_EPSILON = 1e-6;
 const MAX_SOCKET_GAP_PX = 1;
 const MAX_SOCKET_FACING_ERROR_RADIANS = 5 * Math.PI / 180;
 const LARGE_STRUCTURE_AREA_PX2 = 50_000;
@@ -39,27 +42,26 @@ function resolveSocket(node: PositionedNode | undefined, socketName: string,
     if (!node) {
         return null;
     }
-    const snapshot = node.snapshot;
+    // Each link is visited in several phases. Re-sample a curve only after
+    // a move, rather than once per phase for the whole network.
+    const sockets = node.sockets ??= new Map<string, WorldSocket | null>();
+    if (!sockets.has(socketName)) sockets.set(socketName, worldSocket(node.snapshot, socketName, catalog));
+    return sockets.get(socketName) ?? null;
+}
+
+function worldSocket(snapshot: BoardNodeSnapshot, socketName: string, catalog: FoxholeStructureCatalog): WorldSocket | null {
     if (snapshot.type === FOXHOLE_SPLINE_CONNECTOR_NODE_TYPE) {
         const state = snapshot.state as FoxholeSplineConnectorState;
         const structure = catalog.structureByKey[state.foxholeKey];
         if (!structure) {
             return null;
         }
-        const asset = catalog.assetByKey[state.foxholeKey];
         const pathStyle = resolveEffectiveConnectorPathStyle(resolveConnectorPathStyle(structure.connector), state.foxholeKey);
-        const layers = asset
-            ? resolveFoxholeSplineConnectorRenderLayers({ asset, modificationVariantIds: state.modificationVariantIds })
-            : [];
-        const span = layers.find(layer => layer.id.toLowerCase() === 'span')
-            ?? layers.find(layer => layer.id.toLowerCase() === 'underlay');
         const socket = resolveFoxholeSplineConnectorSockets({
             structure,
             state,
             pathStyle,
-            constraints: resolveFoxholeSplinePathConstraints(state, pathStyle,
-                structure.connector?.maxBufferCm ?? structure.connector?.minLengthCm ?? 0),
-            lateralOffset: resolveConnectorSpanCrossHalfWidth(span, FOXHOLE_BOARD_SPRITE_SCALE),
+            constraints: resolveFoxholeSplinePathConstraints(state, pathStyle, structure.connector?.maxBufferCm),
         }).find(candidate => candidate.name === socketName);
         if (!socket) {
             return null;
@@ -103,6 +105,26 @@ function moveSplineEndpoint(node: PositionedNode, endpoint: 'start' | 'end',
     };
 }
 
+// Once two ends coincide, a straight span supplies the heading of the joint.
+// Rotate both ends together so the flexible pipe (and any of its branches)
+// has the same tangent after conversion as it does while importing.
+function alignStraightJoint(a: PositionedNode, aRole: 'start' | 'end', b: PositionedNode, bRole: 'start' | 'end'): boolean {
+    const from = a.snapshot.state as FoxholeSplineConnectorState;
+    const to = b.snapshot.state as FoxholeSplineConnectorState;
+    const aStraight = requiresStraightConnectorSocketAlignment(from.foxholeKey);
+    if (aStraight === requiresStraightConnectorSocketAlignment(to.foxholeKey)) return false;
+    const rigid = aStraight ? from : to;
+    const role = aStraight ? aRole : bRole;
+    const heading = resolveConnectorEndpointVisualRotation(role, rigid.start, rigid.end, rigid.foxholeKey);
+    const correction = normalizeAngleRadians(heading - rigid[role].rotation);
+    if (Math.abs(correction) <= ALIGNMENT_EPSILON) return false;
+    from[aRole].rotation = normalizeAngleRadians(from[aRole].rotation + correction);
+    to[bRole].rotation = normalizeAngleRadians(to[bRole].rotation + correction);
+    a.sockets?.clear();
+    b.sockets?.clear();
+    return true;
+}
+
 function moveStructureSocket(node: PositionedNode, from: WorldSocket, target: WorldSocket): void {
     const state = node.snapshot.state as FoxholeStructureState;
     const rotationDelta = normalizeAngleRadians(target.rotation - from.rotation - Math.PI);
@@ -119,6 +141,7 @@ function disconnect(node: PositionedNode | undefined, socketName: string): void 
     if (!node) {
         return;
     }
+    node.sockets?.clear();
     const state = node.snapshot.state as FoxholeSplineConnectorState & FoxholeStructureState;
     if (state.socketAttachments) {
         state.socketAttachments = Object.fromEntries(
@@ -180,16 +203,17 @@ function chooseNetworkAnchors(nodes: Map<number, PositionedNode>, links: readonl
                 }
             }
         }
-        const rigid = component.filter(id => structureArea(nodes.get(id)!, catalog) > 0)
-            .sort((a, b) => structureArea(nodes.get(b)!, catalog) - structureArea(nodes.get(a)!, catalog) || a - b);
-        const large = rigid.filter(id => structureArea(nodes.get(id)!, catalog) >= LARGE_STRUCTURE_AREA_PX2);
-        if (large.length > 0) {
-            rigid.filter(id => large.includes(id) || !movableStructures.has(id)).forEach(id => structures.add(id));
-        } else if (rigid.length > 0) {
-            const fixed = rigid.filter(id => !movableStructures.has(id));
-            (fixed.length ? fixed : rigid.slice(0, 1)).forEach(id => structures.add(id));
+        const fixed = component.filter(id => {
+            const area = structureArea(nodes.get(id)!, catalog);
+            return area >= LARGE_STRUCTURE_AREA_PX2 || (area > 0 && !movableStructures.has(id));
+        });
+        if (fixed.length) {
+            fixed.forEach(id => structures.add(id));
         } else {
-            splines.add(component.reduce((lowest, id) => Math.min(lowest, id), Infinity));
+            // When all equipment follows a branch, keep a pipe as the
+            // reference instead of fixing a valve at its legacy offset.
+            const hosts = component.filter(id => isReconciledSpline(nodes.get(id)));
+            if (hosts.length) splines.add(hosts.reduce((lowest, id) => Math.min(lowest, id)));
         }
     }
     return { structures, splines };
@@ -263,6 +287,10 @@ export function reconcileLegacyPlanConnectionPositions(options: {
     const { links, movableStructures } = collectReconciliationLinks(nodes, options.links, options.catalog);
     const gap = (a: WorldSocket, b: WorldSocket) => Math.hypot(a.x - b.x, a.y - b.y);
     const anchors = chooseNetworkAnchors(nodes, links, options.catalog, movableStructures);
+    // A side-mounted structure follows the same link on every pass. Its
+    // parent's curve may still change as upstream attachments settle.
+    const structureParents = new Map<number, LegacySocketLink>();
+    const follows = (id: number, link: LegacySocketLink) => !anchors.structures.has(id) || structureParents.get(id) === link;
     const hardEndpoints = new Set<string>();
     const endpointKey = (id: number, role: 'start' | 'end') => `${id}:${role}`;
 
@@ -272,6 +300,7 @@ export function reconcileLegacyPlanConnectionPositions(options: {
     // Bound work for malformed or contradictory networks; unresolved links are
     // disconnected below instead of making a large import loop indefinitely.
     for (let pass = 0; pass < Math.min(64, Math.max(1, links.length * 2)); pass += 1) {
+        const anchorCount = anchors.splines.size + anchors.structures.size;
         let changed = false;
         for (const phase of ['structure-endpoint', 'endpoint-endpoint', 'side-structure', 'side-endpoint', 'structure-structure'] as const) {
             for (const link of links) {
@@ -312,50 +341,49 @@ export function reconcileLegacyPlanConnectionPositions(options: {
                         anchors.splines.add(link.fromLegacyId);
                     }
                 } else if (phase === 'side-structure') {
-                    if (fromSpline && !from.endpoint && !toSpline && anchors.splines.has(link.fromLegacyId)
-                        && !anchors.structures.has(link.toLegacyId)) {
+                    if (fromSpline && !from.endpoint && !toSpline && follows(link.toLegacyId, link)) {
                         move = { node: toNode, from: to, target: from };
-                        anchors.structures.add(link.toLegacyId);
-                    } else if (toSpline && !to.endpoint && !fromSpline && anchors.splines.has(link.toLegacyId)
-                        && !anchors.structures.has(link.fromLegacyId)) {
+                    } else if (toSpline && !to.endpoint && !fromSpline && follows(link.fromLegacyId, link)) {
                         move = { node: fromNode, from, target: to };
-                        anchors.structures.add(link.fromLegacyId);
                     }
                 } else if (phase === 'side-endpoint') {
-                    if (fromSpline && !from.endpoint && to.endpoint && anchors.splines.has(link.fromLegacyId)
-                        && !hardEndpoints.has(endpointKey(link.toLegacyId, to.endpoint))) {
+                    if (fromSpline && !from.endpoint && to.endpoint && !hardEndpoints.has(endpointKey(link.toLegacyId, to.endpoint))) {
                         move = { node: toNode, endpoint: to.endpoint, from: to, target: from };
                         anchors.splines.add(link.toLegacyId);
-                    } else if (toSpline && !to.endpoint && from.endpoint && anchors.splines.has(link.toLegacyId)
-                        && !hardEndpoints.has(endpointKey(link.fromLegacyId, from.endpoint))) {
+                    } else if (toSpline && !to.endpoint && from.endpoint && !hardEndpoints.has(endpointKey(link.fromLegacyId, from.endpoint))) {
                         move = { node: fromNode, endpoint: from.endpoint, from, target: to };
                         anchors.splines.add(link.fromLegacyId);
                     }
                 } else if (phase === 'structure-structure' && !fromSpline && !toSpline) {
-                    if (anchors.structures.has(link.fromLegacyId) && !anchors.structures.has(link.toLegacyId)) {
+                    if (anchors.structures.has(link.fromLegacyId) && follows(link.toLegacyId, link)) {
                         move = { node: toNode, from: to, target: from };
-                        anchors.structures.add(link.toLegacyId);
-                    } else if (anchors.structures.has(link.toLegacyId) && !anchors.structures.has(link.fromLegacyId)) {
+                    } else if (anchors.structures.has(link.toLegacyId) && follows(link.fromLegacyId, link)) {
                         move = { node: fromNode, from, target: to };
-                        anchors.structures.add(link.fromLegacyId);
                     }
                 }
                 if (!move) {
                     continue;
                 }
+                if (!move.endpoint) {
+                    anchors.structures.add(move.node.legacyId);
+                    structureParents.set(move.node.legacyId, link);
+                }
                 const rotationDelta = normalizeAngleRadians(move.target.rotation - move.from.rotation - Math.PI);
-                if (gap(move.from, move.target) > MAX_SOCKET_GAP_PX
-                    || Math.abs(rotationDelta) > 1e-4) {
+                if (gap(move.from, move.target) > ALIGNMENT_EPSILON || Math.abs(rotationDelta) > ALIGNMENT_EPSILON) {
                     if (move.endpoint) {
                         moveSplineEndpoint(move.node, move.endpoint, move.from, move.target);
                     } else {
                         moveStructureSocket(move.node, move.from, move.target);
                     }
+                    move.node.sockets?.clear();
+                    changed = true;
+                }
+                if (from.endpoint && to.endpoint && alignStraightJoint(fromNode, from.endpoint, toNode, to.endpoint)) {
                     changed = true;
                 }
             }
         }
-        if (!changed) {
+        if (!changed && anchors.splines.size + anchors.structures.size === anchorCount) {
             break;
         }
     }

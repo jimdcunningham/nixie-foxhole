@@ -220,11 +220,6 @@ export function isUndergroundPipe(foxholeKey: string, connector?: Pick<FoxholeMa
     return resolveConnectorBehavior(foxholeKey, connector).undergroundPipe;
 }
 
-export function usesFacilityPipeGuidePath(foxholeKey?: string, connector?: Pick<FoxholeManifestConnector, 'behavior'> | null): boolean {
-    const normalizedKey = normalizeConnectorFoxholeKey(foxholeKey);
-    return normalizedKey === 'facilitypipe' || normalizedKey === 'facilitypipeunderground';
-}
-
 export function resolveDefaultEndRotation(
     start: FoxholeSplineConnectorEndpoint,
     end: FoxholeSplineConnectorEndpoint,
@@ -244,20 +239,6 @@ export function resolveTrimDisplayRotation(
     foxholeKey?: string,
 ): number {
     if (endpoint === 'end' && usesSocketFacingEndRotation(String(foxholeKey ?? ''))) {
-        return normalizeSplineRotationRadians(rotation + Math.PI);
-    }
-
-    return rotation;
-}
-
-export function resolveHybridPipeBezierEndRotation(
-    rotation: number,
-    foxholeKey?: string,
-): number {
-    if (usesSocketFacingEndRotation(String(foxholeKey ?? ''))) {
-        // Ground pipes store socket-facing end rotations. Extension routing and trim
-        // sprites use the pipe tangent, but bezier control points interpret rotation
-        // as the outgoing tangent at the endpoint.
         return normalizeSplineRotationRadians(rotation + Math.PI);
     }
 

@@ -8,14 +8,21 @@ import { isBarbedWireFence, sampleBarbedWireFencePath } from './barbed-wire-fenc
 import { blendConnectorPathSamples, sampleExtensionPipePath } from './pipe-extension-path.ts';
 import { sampleConnectorSplinePath } from './spline-ribbon-mesh.ts';
 import type { ConnectorSplinePathSample } from './spline-ribbon-mesh.ts';
-import type { FoxholeSceneV2AssetMetadata, FoxholeSceneV2VisualMetadata } from './scene-v2-asset-metadata.ts';
+import type { FoxholeSceneV2AssetMetadata, FoxholeSceneV2ConnectorMetadata, FoxholeSceneV2VisualMetadata } from './scene-v2-asset-metadata.ts';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
-import { railPathMode, railUsesBothHeadings, sampleRailConnectorPath } from './rail-connector-path.ts';
+import { railUsesBothHeadings, sampleRailConnectorPath } from './rail-connector-path.ts';
 
-export function foxholeSceneV2ConnectorConstraints(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata): SplinePathConstraints {
+// The importer can sample the same paths directly from a hydrated FoxWatch connector.
+type ConnectorGeometryAsset = {
+    connector?: Pick<FoxholeSceneV2ConnectorMetadata, 'pathStyle' | 'behavior' | 'minRadiusCm' | 'maxRadiusCm'
+        | 'minBufferCm' | 'maxBufferCm' | 'minLengthCm' | 'maxLengthCm'>;
+};
+
+export function foxholeSceneV2ConnectorConstraints(data: FoxholeSceneV2SplineConnectorData, asset?: ConnectorGeometryAsset): SplinePathConstraints {
     const behavior = resolveConnectorBehavior(data.foxholeKey, asset?.connector);
     const adjustable = behavior.pipeCurveScale && (asset?.connector?.pathStyle === 'spline' || behavior.undergroundPipe);
-    const maxBuffer = adjustable && data.maxBuffer > 0 ? data.maxBuffer : undefined;
+    const buffer = data.maxBuffer ?? (asset?.connector?.maxBufferCm ?? 0) * 0.32;
+    const maxBuffer = adjustable && buffer > 0 ? buffer : undefined;
     const straight = ['straight-telescoping', 'endpoints-only'].includes(asset?.connector?.pathStyle ?? '');
     const blueprint = data.foxholeKey === 'facilitypipe' ? asset?.connector : undefined;
     const minRadius = blueprint?.minRadiusCm === undefined ? data.minRadius : blueprint.minRadiusCm * 0.32;
@@ -36,7 +43,7 @@ export function foxholeSceneV2ConnectorEndpoints(data: FoxholeSceneV2SplineConne
 
 const LENGTH_EPSILON = 1e-4;
 
-function connectorLengthLimits(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata) {
+function connectorLengthLimits(data: FoxholeSceneV2SplineConnectorData, asset?: ConnectorGeometryAsset) {
     const blueprint = data.foxholeKey === 'facilitypipe' ? asset?.connector : undefined;
     return { minLength: blueprint?.minLengthCm === undefined ? data.minLength : blueprint.minLengthCm * 0.32,
         maxLength: blueprint?.maxLengthCm === undefined ? data.maxLength : blueprint.maxLengthCm * 0.32 };
@@ -53,7 +60,7 @@ export function isFoxholeConnectorLengthInvalid(data: FoxholeSceneV2SplineConnec
 }
 
 /** Keep extreme geometry editable without generating unbounded textures or repeats. */
-export function useFoxholeConnectorOverstretchPreview(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata): boolean {
+export function useFoxholeConnectorOverstretchPreview(data: FoxholeSceneV2SplineConnectorData, asset?: ConnectorGeometryAsset): boolean {
     const behavior = resolveConnectorBehavior(data.foxholeKey, asset?.connector);
     if (isFoxholeReferenceRoad(data.foxholeKey.toLowerCase()) || behavior.powerline) return false;
     const chord = Math.hypot(data.endX - data.startX, data.endY - data.startY);
@@ -115,7 +122,7 @@ function minimumFoxholeRailPathRadius(path: ConnectorSplinePathSample): number {
     return minimum;
 }
 
-export function sampleFoxholeSceneV2Connector(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata): ConnectorSplinePathSample {
+export function sampleFoxholeSceneV2Connector(data: FoxholeSceneV2SplineConnectorData, asset?: ConnectorGeometryAsset): ConnectorSplinePathSample {
     const behavior = resolveConnectorBehavior(data.foxholeKey, asset?.connector);
     const style = behavior.undergroundPipe ? 'spline' : asset?.connector?.pathStyle;
     const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
@@ -131,7 +138,6 @@ export function sampleFoxholeSceneV2Connector(data: FoxholeSceneV2SplineConnecto
     const constraints = foxholeSceneV2ConnectorConstraints(data, asset);
     if (style === 'spline' && behavior.pipeExtension) {
         if (data.foxholeKey.toLowerCase() === 'facilitypipe') {
-            // BPFacilityPipe inherits the native SplineConnectorComponent MinBuffer (100 cm).
             const minBuffer = foxholePipelineMinBuffer(asset);
             return sampleExtensionPipePath(start, end, constraints, minBuffer);
         }
@@ -147,7 +153,8 @@ export function sampleFoxholeSceneV2Connector(data: FoxholeSceneV2SplineConnecto
     return sampleConnectorSplinePath(start, end, constraints);
 }
 
-export function foxholePipelineMinBuffer(asset?: FoxholeSceneV2AssetMetadata): number {
+export function foxholePipelineMinBuffer(asset?: ConnectorGeometryAsset): number {
+    // Retain the Planner's 1 m fallback until FoxWatch can verify the unserialized native default.
     return (asset?.connector?.minBufferCm ?? 100) * 0.32;
 }
 

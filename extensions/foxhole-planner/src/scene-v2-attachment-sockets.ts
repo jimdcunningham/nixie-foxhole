@@ -71,9 +71,7 @@ export function resolveFoxholeEntityAttachmentSockets(entity: NixieComponentEnti
     const points = resolveFoxholeConnectorDisplaySockets(data, asset);
     const sockets: FoxholeSceneV2BuildSocketMetadata[] = points.map(point => ({
         ...templates.find(template => normalizeFoxholeBuildSocketName(template.name) === normalizeFoxholeBuildSocketName(point.socket.name)),
-        name: point.socket.name, x: point.x, y: point.y,
-        z: point.endpoint === 'start' ? data.startZ ?? 0
-            : point.endpoint === 'end' ? data.endZ ?? 0 : ((data.startZ ?? 0) + (data.endZ ?? 0)) / 2,
+        name: point.socket.name, x: point.x, y: point.y, z: point.z,
         rotation: point.rotation,
         socketTags: point.socket.socketTags,
     }));

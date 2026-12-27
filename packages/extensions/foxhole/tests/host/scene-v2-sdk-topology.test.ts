@@ -19,6 +19,8 @@ import { inspectFoxholeSceneV2Structure } from '../../../../../extensions/foxhol
 import { finalizeFoxholeSceneV2Transform } from '../../../../../extensions/foxhole-planner/src/scene-v2-transform-finalizer.ts';
 import { finalizeFoxholeSurfacePlacement } from '../../../../../extensions/foxhole-planner/src/surface-placement.ts';
 import { resolveFoxholeEntityStructureSockets } from '../../../../../extensions/foxhole-planner/src/effective-structure-sockets.ts';
+import { sampleFoxholeSceneV2Connector } from '../../../../../extensions/foxhole-planner/src/scene-v2-connector-path.ts';
+import type { FoxholeSceneV2SplineConnectorData } from '../../../../../extensions/foxhole-planner/src/scene-v2-spline-connectors.ts';
 
 const manifest = parseNixieExtensionManifestV1(JSON.parse(readFileSync(hostSourceUrl('../../../../../extensions/foxhole-planner/nixie.extension.json', import.meta.url), 'utf8')));
 const catalog = [{ ownerId: manifest.id, contribution: manifest.contributes.components! }];
@@ -158,8 +160,8 @@ test('isolated power-line creation, dependent movement and deletion commit recip
     ], { finalizeEntityIds: ['switch'] }));
     const moved = f.data('line', 'spline-connector');
     assert.equal(moved.startAttachmentNodeId, 'switch');
-    assert.equal(moved.startX, Number(beforeMove.startX) + 100);
-    assert.equal(moved.startY, Number(beforeMove.startY) + 20);
+    assert.ok(Math.abs(Number(moved.startX) - Number(beforeMove.startX) - 100) < 1e-8);
+    assert.ok(Math.abs(Number(moved.startY) - Number(beforeMove.startY) - 20) < 1e-8);
     assert.equal(moved.endX, beforeMove.endX);
     assert.equal(moved.endY, beforeMove.endY);
     await f.atomic(() => f.controller.deleteEntities(['line']));
@@ -173,6 +175,85 @@ test('isolated power-line creation, dependent movement and deletion commit recip
     assert.equal(detached.startAttachmentSocketName, undefined);
     assert.equal(detached.startX, beforeDelete.startX);
     assert.equal(detached.startY, beforeDelete.startY);
+});
+
+test('snapping to a freshly drawn rail arc and Shift-detaching retain its exit tangent through reload', async context => {
+    const f = fixture(context);
+    const rail = product('railtrackspline');
+    const draw = async (id: string, x: number, y: number, endX: number, endY: number) => {
+        assert.equal(f.controller.beginProductPlacement(rail, ownerId, 'Rail', () => id, () => true, { repeat: false }), true);
+        await f.controller.commitProductPlacement({ x, y });
+        await f.atomic(() => f.controller.commitProductPlacement({ x: endX, y: endY }));
+    };
+    await draw('curve', 0, 0, 480, 240);
+    await draw('next', 480, 240, 660, 480);
+    const angle = 2 * Math.atan2(240, 480);
+    const data = () => f.data('next', 'spline-connector') as unknown as FoxholeSceneV2SplineConnectorData;
+    assert.equal(data().startAttachmentNodeId, 'curve');
+    assert.ok(Math.abs(data().startRotation - angle) < 1e-8);
+    assert.ok(Math.abs(sampleFoxholeSceneV2Connector(data(), assets.railtrackspline).totalLength - 300) < 1e-8);
+    // Older documents kept the host's stored angle underneath the visible connection.
+    assert.equal(f.controller.updateEntityComponent('next', { ownerId, componentId: 'spline-connector', set: { startRotation: 0 } }).ok, true);
+    f.changed();
+    const geometryGesture: NixieSceneV2ObjectDragGesture = { handleId: 'start', phase: 'commit', snappingEnabled: false,
+        worldPoint: { x: 484, y: 240 }, hoveredEntityIds: [], snapGesture: { disabled: true, renderScale: 1 } };
+    await f.atomic(() => f.controller.commitComponentPlacement({
+        entityId: 'next', sourceRevision: f.entity('next').revision,
+        updates: [{ ownerId, componentId: 'spline-connector', set: { startX: data().startX + 4 } }],
+        geometryGesture,
+    }));
+    assert.equal(data().startAttachmentNodeId, undefined);
+    assert.deepEqual(f.data('curve', 'socket-attachments').attachments, []);
+    assert.ok(Math.abs(data().startRotation - angle) < 1e-8);
+    assert.ok(Math.abs(sampleFoxholeSceneV2Connector(data(), assets.railtrackspline).totalLength - Math.hypot(176, 240)) < 0.01);
+});
+
+test('deleting both anchors saves live side socket positions, heights and headings in one transaction', async context => {
+    const f = fixture(context, false);
+    for (const id of ['left', 'right', 'branch']) {
+        f.create('facilitypipe', id);
+        assert.equal(f.controller.updateEntityComponent(id, { ownerId: 'nixie.core', componentId: 'transform', set: { x: 0, y: 0 } }).ok, true);
+    }
+    for (const [id, y] of [['left', 0], ['right', 200]] as const) {
+        assert.equal(f.controller.updateEntityComponent(id, { ownerId, componentId: 'spline-connector', set: {
+            startX: 0, startY: y, endX: 300, endY: y, startZ: y + 8, endZ: y + 12, startRotation: 0, endRotation: Math.PI,
+        } }).ok, true);
+    }
+    assert.equal(f.controller.updateEntityComponent('branch', { ownerId, componentId: 'spline-connector', set: {
+        startAttachmentNodeId: 'left', startAttachmentSocketName: 'RightSocket', endAttachmentNodeId: 'right', endAttachmentSocketName: 'LeftSocket',
+        startX: 128, startY: 22, endX: 128, endY: 170, startRotation: 0, endRotation: Math.PI,
+    } }).ok, true);
+    f.changed();
+    await f.atomic(() => f.controller.deleteEntities(['left', 'right']));
+    const after = f.data('branch', 'spline-connector');
+    for (const [role, sign, y] of [['start', 1, 0], ['end', -1, 200]] as const) {
+        assert.equal(after[role + 'AttachmentNodeId'], undefined);
+        assert.equal(after[role + 'AttachmentSocketName'], undefined);
+        assert.ok(Math.abs(Number(after[role + 'X']) - 150) < 1e-8);
+        assert.ok(Math.abs(Number(after[role + 'Y']) - (y + sign * 15 * 0.32)) < 1e-8);
+        assert.ok(Math.abs(Number(after[role + 'Rotation']) - sign * Math.PI / 2) < 1e-8);
+        assert.equal(after[role + 'Z'], y + 10);
+    }
+});
+
+test('a superseded socket resolution cannot delete or detach entities', async context => {
+    const f = fixture(context);
+    f.create('powerbox', 'switch');
+    f.create('powerline', 'line');
+    assert.equal(f.controller.updateEntityComponent('line', { ownerId, componentId: 'spline-connector',
+        set: { startAttachmentNodeId: 'switch', startAttachmentSocketName: 'PowerSocket' } }).ok, true);
+    f.changed();
+    const before = f.controller.exportDocument();
+    const count = f.writes();
+    const pending = f.pauseFinalizers();
+    const deletion = f.controller.deleteEntities(['switch']);
+    await pending.started;
+    assert.deepEqual(f.controller.exportDocument(), before);
+    f.retireFinalizers();
+    pending.release();
+    assert.equal((await deletion).ok, false);
+    assert.equal(f.writes(), count);
+    assert.deepEqual(f.controller.exportDocument(), before);
 });
 
 test('isolated SDK tier actions preserve reciprocal connected-trench links through history and reload', async context => {

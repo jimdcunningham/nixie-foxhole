@@ -558,7 +558,7 @@ test('moving a pipeline carries its side-connected branch in authored geometry w
     target.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'socket-attachments', version: 1, definitionAvailable: true,
         data: { attachments: [{ localSocketName: 'LeftSocket', targetEntityId: 'branch', targetSocketName: 'BackSocket' }] } });
     const branch = pipe('branch', 0);
-    Object.assign(branch.components[0]!.data, { x: 6009.5, y: 112.5 });
+    Object.assign(branch.components[0]!.data, { x: 6000 + 15 * 0.32, y: 112.5 });
     Object.assign(branch.components[1]!.data, { startX: 0, startY: 0, startRotation: 0, endX: 135, endY: 0,
         endRotation: Math.PI, startAttachmentNodeId: target.entityId, startAttachmentSocketName: 'LeftSocket' });
     const before = structuredClone([target, branch]);

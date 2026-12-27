@@ -42,20 +42,20 @@ function powerFixture() {
     return f;
 }
 
-test('SDK-only connector deletion clears reciprocal occupancy in the same two-entity batch', () => {
+test('SDK-only connector deletion clears reciprocal occupancy in the same two-entity batch', async () => {
     const f = powerFixture();
-    assert.equal(f.controller.deleteEntities(['line']).ok, true);
+    assert.equal((await f.controller.deleteEntities(['line'])).ok, true);
     assert.equal(f.batches.length, 1);
     assert.deepEqual((f.batches[0] as Array<{ entityId: string; }>).map(entry => entry.entityId).sort(), ['line', 'switch']);
     const target = f.controller.entities.find(entity => entity.entityId === 'switch')!;
     assert.deepEqual(target.components.find(component => component.componentId === 'socket-attachments')!.data.attachments, []);
 });
 
-test('SDK-only target deletion unsets paired endpoint references while preserving geometry and appearance', () => {
+test('SDK-only target deletion unsets paired endpoint references while preserving geometry and appearance', async () => {
     const f = powerFixture();
     const before = structuredClone(f.controller.entities.find(entity => entity.entityId === 'line')!.components
         .find(component => component.componentId === 'spline-connector')!.data);
-    assert.equal(f.controller.deleteEntities(['switch']).ok, true);
+    assert.equal((await f.controller.deleteEntities(['switch'])).ok, true);
     const after = f.controller.entities.find(entity => entity.entityId === 'line')!.components
         .find(component => component.componentId === 'spline-connector')!.data;
     delete before.startAttachmentNodeId;
@@ -64,18 +64,18 @@ test('SDK-only target deletion unsets paired endpoint references while preservin
     assert.equal(f.batches.length, 1);
 });
 
-test('optional point connector attachment records are removed without changing their points', () => {
+test('optional point connector attachment records are removed without changing their points', async () => {
     const f = powerFixture();
     const data = { foxholeKey: 'facilitypipe', points: [0, 0, 160, 20],
         startAttachment: { nodeId: 'switch', socketName: 'PowerSocket' }, endAttachment: { nodeId: 'unresolved', socketName: 'Keep' } };
     assert.equal(f.controller.instantiateProduct({ contractVersion: 1, id: 'point-connector',
         components: [{ ownerId: f.manifest.id, componentId: 'connector', version: 1, data }] }, f.manifest.id, 'Point Connector', () => 'points').ok, true);
-    assert.equal(f.controller.deleteEntities(['switch']).ok, true);
+    assert.equal((await f.controller.deleteEntities(['switch'])).ok, true);
     const after = f.controller.entities.find(entity => entity.entityId === 'points')!.components.find(component => component.componentId === 'connector')!.data;
     assert.deepEqual(after, { foxholeKey: 'facilitypipe', points: data.points, endAttachment: data.endAttachment });
 });
 
-test('neutral dependency cleanup removes only matching records and preserves unresolved references and notes', () => {
+test('neutral dependency cleanup removes only matching records and preserves unresolved references and notes', async () => {
     const f = fixture('scene-v2-diagram');
     const product = f.manifest.contributes.products!.find(entry => entry.id === 'process-node')!;
     for (const id of ['source', 'dependent']) {
@@ -84,14 +84,14 @@ test('neutral dependency cleanup removes only matching records and preserves unr
     assert.equal(f.controller.updateEntityComponent('dependent', { ownerId: f.manifest.id, componentId: 'node',
         set: { dependencies: [{ nodeId: 'source', note: 'Prerequisite' }, { nodeId: 'unresolved', note: 'Keep this' }] } }).ok, true);
     f.batches.length = 0;
-    assert.equal(f.controller.deleteEntities(['source']).ok, true);
+    assert.equal((await f.controller.deleteEntities(['source'])).ok, true);
     const dependent = f.controller.entities.find(entity => entity.entityId === 'dependent')!;
     assert.deepEqual(dependent.components.find(component => component.componentId === 'node')!.data.dependencies,
         [{ nodeId: 'unresolved', note: 'Keep this' }]);
     assert.equal(f.batches.length, 1);
 });
 
-test('rejected or locked deletion leaves the complete socket graph unchanged', () => {
+test('rejected or locked deletion leaves the complete socket graph unchanged', async () => {
     for (const mode of ['rejected', 'locked'] as const) {
         const f = powerFixture();
         if (mode === 'locked') {
@@ -101,7 +101,7 @@ test('rejected or locked deletion leaves the complete socket graph unchanged', (
             f.reject();
         }
         const before = structuredClone(f.controller.entities);
-        assert.equal(f.controller.deleteEntities(['switch']).ok, false);
+        assert.equal((await f.controller.deleteEntities(['switch'])).ok, false);
         assert.deepEqual(f.controller.entities, before);
     }
 });

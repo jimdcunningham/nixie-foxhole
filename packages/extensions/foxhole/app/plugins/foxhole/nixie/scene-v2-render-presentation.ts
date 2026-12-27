@@ -9,13 +9,11 @@ import { createFoxholePowerSocketVisual, createFoxholePipeSocketVisual, createFo
 import { FOXHOLE_STRUCTURE_DEBUG_SETTING_IDS } from './structure-debug-settings.ts';
 import { Graphics } from 'pixi.js';
 import { normalizeFoxholeSplineConnectorState, resolveEffectiveConnectorPathStyle, isPowerlineConnector } from './spline-connector.ts';
-import { allowsConnectorRotationHandles, resolveConnectorPathStyle, resolveConnectorSpanCrossHalfWidth } from './pipe-connector-path.ts';
+import { allowsConnectorRotationHandles, resolveConnectorPathStyle } from './pipe-connector-path.ts';
 import { resolveFoxholeSplinePathConstraints, resolveFoxholeSplineGuidePath, drawFoxholeSplinePathGuide, drawFoxholeSplineEndpointGizmo } from './spline-connector-guides.ts';
 import { FOXHOLE_RANGE_SETTING_KEYS, FOXHOLE_RANGE_DEBUG_SETTING_KEYS, readFoxholeRangeSettingsFromGetter, isFoxholeRangeVisible } from './range-settings.ts';
 import { createFoxholeStructureRangeVisual } from './structure-range-visual.ts';
 import { FOXHOLE_NIGHT_RANGE_SETTING_IDS, resolveFoxholeNightVisionRadius } from './night-ranges.ts';
-import { getFoxholeStructureCatalog } from './catalog.ts';
-import { resolveFoxholeSplineConnectorRenderLayers } from './spline-connector-upgrade-layers.ts';
 import { resolveFoxholeSplineConnectorSockets, populateFoxholeSplineConnectorSocketOverlay } from './spline-connector-sockets.ts';
 import { resolveFoxholeStructureOverlaySockets, createFoxholeSocketAttachmentStatusVisual, createFoxholeAllSocketsLabel, getFoxholeSocketLabelPositionKey, getFoxholeSocketDebugLabel } from './structure-socket-overlay.ts';
 import { syncUprightBoardOverlayChildren } from './upright-overlay-sync.ts';
@@ -190,32 +188,20 @@ export const prepareFoxholeSceneV2RenderPresentation: NixieSceneV2RenderPresenta
         const portableSockets = plan.root.children.some(node => node.id === 'spline-connector-socket-presentation' && node.presentation?.excludeFromBounds === true);
         if (portableGuides && portableSockets) return null;
         const state = normalizeFoxholeSplineConnectorState({ ...spline,
-            start: { x: Number(spline.startX), y: Number(spline.startY), rotation: Number(spline.startRotation) },
-            end: { x: Number(spline.endX), y: Number(spline.endY), rotation: Number(spline.endRotation) } });
+            start: { x: Number(spline.startX), y: Number(spline.startY), rotation: Number(spline.startRotation), handleLength: Number(spline.startHandleLength) },
+            end: { x: Number(spline.endX), y: Number(spline.endY), rotation: Number(spline.endRotation), handleLength: Number(spline.endHandleLength) } });
         const renderLane = resolveFoxholeConnectorRenderLane(state.foxholeKey, FOXHOLE_SPLINE_CONNECTOR_RENDER_LANE);
         const structure = getFoxholeManifest('/foxhole/assets/').assets.find(asset => asset.id === state.foxholeKey);
         const connector = structure?.connector;
         const pathStyle = resolveEffectiveConnectorPathStyle(resolveConnectorPathStyle(connector), state.foxholeKey);
-        const constraints = resolveFoxholeSplinePathConstraints(state, pathStyle, connector?.maxBufferCm ?? connector?.minLengthCm ?? 0);
+        const constraints = resolveFoxholeSplinePathConstraints(state, pathStyle, connector?.maxBufferCm);
         const rotationHandles = allowsConnectorRotationHandles(pathStyle, state.foxholeKey, { maxArcAngleDeg: state.maxArcAngleDeg });
         const layerId = 'native-spline-guides';
         const socketLayerId = 'native-spline-sockets';
         const transform = entity.components.find(component => component.ownerId === 'nixie.core' && component.componentId === 'transform'
             && component.version === 1 && component.definitionAvailable)?.data;
-        const selections = componentData(entity, 'modification')?.selections;
-        const variants = Object.fromEntries(Array.isArray(selections)
-            ? selections.flatMap(selection =>
-                selection && typeof selection === 'object' && !Array.isArray(selection)
-                && typeof selection.slotId === 'string' && typeof selection.variantId === 'string'
-                    ? [[selection.slotId, selection.variantId]]
-                    : [])
-            : []);
-        const layers = resolveFoxholeSplineConnectorRenderLayers({ asset: getFoxholeStructureCatalog('/foxhole/assets/').assetByKey[state.foxholeKey],
-            modificationVariantIds: variants });
-        const spanLayer = layers.find(layer => layer.id.toLowerCase() === 'span') ?? layers.find(layer => layer.id.toLowerCase() === 'underlay');
         const sockets = structure
-            ? resolveFoxholeSplineConnectorSockets({ structure, state, constraints, pathStyle,
-                lateralOffset: resolveConnectorSpanCrossHalfWidth(spanLayer, 0.5), visualRotations: true })
+            ? resolveFoxholeSplineConnectorSockets({ structure, state, constraints, pathStyle, visualRotations: true })
             : [];
         const attachments = componentData(entity, 'socket-attachments')?.attachments;
         const occupied = new Set(Array.isArray(attachments)
@@ -232,7 +218,7 @@ export const prepareFoxholeSceneV2RenderPresentation: NixieSceneV2RenderPresenta
             }
             const colors = toolColors();
             if (!isPowerlineConnector(state.foxholeKey)) {
-                drawFoxholeSplinePathGuide(path, resolveFoxholeSplineGuidePath(state, constraints, pathStyle).points, 1, colors.stem);
+                drawFoxholeSplinePathGuide(path, resolveFoxholeSplineGuidePath(state, constraints, pathStyle, connector).points, 1, colors.stem);
             }
             handles.clear();
             drawFoxholeSplineEndpointGizmo(handles, state.start, 'start', state.foxholeKey, rotationHandles, 1, colors.handle);

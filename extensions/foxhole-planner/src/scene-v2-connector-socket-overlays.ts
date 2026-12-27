@@ -3,8 +3,9 @@ import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
 import { resolveConnectorBehavior, requiresStraightConnectorSocketAlignment, usesSocketFacingEndRotation } from './connector-behavior.ts';
 import { resolveFacilityPipeSideSocketsFromPath } from './connector-side-sockets.ts';
+import { normalizeFoxholeBuildSocketName } from './bunker-statistics-sockets.ts';
 import { foxholeSceneV2ConnectorEndpoints, sampleFoxholeSceneV2Connector, useFoxholeConnectorOverstretchPreview } from './scene-v2-connector-path.ts';
-import { railArcEndRotation, railUsesBothHeadings } from './rail-connector-path.ts';
+import { railSocketEndHeading } from './rail-connector-path.ts';
 import { renderFoxholeSocketIndicatorGroups, resolveFoxholeSocketDisplayKind, resolveFoxholeSocketDisplayFlow, FOXHOLE_SOCKET_DISPLAY_SETTING_IDS,
     FOXHOLE_POWER_SOCKET_COLOR, FOXHOLE_PIPE_SOCKET_COLORS, FOXHOLE_ALL_SOCKETS_SETTING_ID, renderFoxholeSocketStatusGroups,
     foxholeUtilitySocketLabel } from './scene-v2-socket-overlays.ts';
@@ -25,23 +26,25 @@ export function resolveFoxholeConnectorDisplaySockets(data: FoxholeSceneV2Spline
     const templates = asset.overlaySockets ?? [];
     const named = new Map<string, (typeof templates)[number]>();
     for (const socket of templates) {
-        if (socket.name && !named.has(socket.name)) {
-            named.set(socket.name, socket);
+        const name = normalizeFoxholeBuildSocketName(socket.name);
+        if (name && !named.has(name)) {
+            named.set(name, socket);
         }
     }
-    const fallback = (preferred: string | undefined) => named.get(preferred ?? '') ?? templates.find(socket => resolveFoxholeSocketDisplayKind(socket) === 'power') ?? templates[0];
+    const lookup = (name: string | undefined) => named.get(normalizeFoxholeBuildSocketName(name));
+    const fallback = (preferred: string | undefined) => lookup(preferred) ?? templates.find(socket => resolveFoxholeSocketDisplayKind(socket) === 'power') ?? templates[0];
     const source = (role: 'start' | 'end') => {
         const name = (role === 'start' ? data.startSocketName : data.endSocketName)
             || (role === 'start' ? asset.connector?.backSocketName : asset.connector?.frontSocketName);
-        return name ? { ...(named.get(name) ?? fallback(role === 'start' ? data.endSocketName : data.startSocketName)), name } : null;
+        return name ? { ...(lookup(name) ?? fallback(role === 'start' ? data.endSocketName : data.startSocketName)), name } : null;
     };
     const behavior = resolveConnectorBehavior(data.foxholeKey, asset.connector);
     const socketFacing = usesSocketFacingEndRotation(data.foxholeKey, behavior);
     const chord = Math.atan2(data.endY - data.startY, data.endX - data.startX);
     let endRotation = data.endRotation;
-    if (behavior.railTrack && !railUsesBothHeadings(data)) {
+    if (behavior.railTrack) {
         const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
-        endRotation = railArcEndRotation(start, end);
+        endRotation = railSocketEndHeading(data, start, end);
     }
     const resolved = (['start', 'end'] as const).flatMap(role => {
         const socket = source(role);
@@ -53,17 +56,26 @@ export function resolveFoxholeConnectorDisplaySockets(data: FoxholeSceneV2Spline
             ? chord + (role === 'end' && socketFacing && !behavior.powerline ? Math.PI : 0)
             : storedRotation;
         const rotation = normalizedAngle(visual + (role === 'start' || socketFacing ? Math.PI : 0));
+        const z = (role === 'start' ? data.startZ : data.endZ)
+            ?? asset.buildSockets?.find(candidate => normalizeFoxholeBuildSocketName(candidate.name) === normalizeFoxholeBuildSocketName(socket.name))?.z ?? 0;
         return [{ socket, endpoint: role as 'start' | 'end' | 'side', kind: resolveFoxholeSocketDisplayKind(socket), flow: resolveFoxholeSocketDisplayFlow(socket),
-            x: role === 'start' ? data.startX : data.endX, y: role === 'start' ? data.startY : data.endY, rotation }];
+            x: role === 'start' ? data.startX : data.endX, y: role === 'start' ? data.startY : data.endY,
+            z, rotation }];
     });
     const template = source('start') ?? source('end');
-    if (data.foxholeKey.toLowerCase() === 'facilitypipe' && template?.socketTags && !useFoxholeConnectorOverstretchPreview(data)) {
-        const span = asset.renderLayers.span ?? asset.renderLayers.underlay;
-        const offset = Math.max(2, (span?.height ?? 8) * 0.5);
-        resolved.push(...resolveFacilityPipeSideSocketsFromPath(sampleFoxholeSceneV2Connector(data, asset), offset).map(point => ({
-            socket: { ...template, name: point.name }, endpoint: 'side' as const, kind: resolveFoxholeSocketDisplayKind(template), flow: resolveFoxholeSocketDisplayFlow(template),
-            x: point.x, y: point.y, rotation: point.rotation,
-        })));
+    const sides = asset.connector?.sideSockets;
+    if (sides?.length && template?.socketTags && !useFoxholeConnectorOverstretchPreview(data, asset)) {
+        const path = sampleFoxholeSceneV2Connector(data, asset);
+        // The pinned manifest omits a parked side socket. Both sides share a mask
+        // that differs from the end caps, so prefer its sibling's template.
+        const sideTemplate = sides.map(side => lookup(side.name)).find(socket => socket?.socketTags.length);
+        const startZ = resolved.find(endpoint => endpoint.endpoint === 'start')?.z ?? data.startZ;
+        const endZ = resolved.find(endpoint => endpoint.endpoint === 'end')?.z ?? data.endZ;
+        for (const point of resolveFacilityPipeSideSocketsFromPath(path, sides, startZ, endZ)) {
+            const socket = { ...(lookup(point.name) ?? sideTemplate ?? template), name: point.name };
+            resolved.push({ socket, endpoint: 'side', kind: resolveFoxholeSocketDisplayKind(socket), flow: resolveFoxholeSocketDisplayFlow(socket),
+                x: point.x, y: point.y, z: point.z, rotation: point.rotation });
+        }
     }
     return resolved;
 }
@@ -97,8 +109,7 @@ function visibleConnectorSockets(data: FoxholeSceneV2SplineConnectorData, asset:
 export function renderFoxholeConnectorSpatialMarkers(data: FoxholeSceneV2SplineConnectorData & { startZ?: number; endZ?: number; },
     asset: FoxholeSceneV2AssetMetadata | undefined, attachments: unknown, settings: Readonly<Record<string, boolean>>): NixieSpatialMarkerV1[] {
     return visibleConnectorSockets(data, asset, attachments, settings).slice(0, 128).map((entry, index) => ({
-        id: `connector-socket-${index}`, point: [entry.x, entry.y, entry.endpoint === 'start' ? data.startZ ?? 0
-            : entry.endpoint === 'end' ? data.endZ ?? 0 : ((data.startZ ?? 0) + (data.endZ ?? 0)) / 2],
+        id: `connector-socket-${index}`, point: [entry.x, entry.y, entry.z],
         color: entry.kind === 'power' ? FOXHOLE_POWER_SOCKET_COLOR : FOXHOLE_PIPE_SOCKET_COLORS[entry.flow],
         label: settings[FOXHOLE_ALL_SOCKETS_SETTING_ID] === true ? entry.socket.name.slice(0, 128) : foxholeUtilitySocketLabel(entry.kind, entry.flow),
     }));
