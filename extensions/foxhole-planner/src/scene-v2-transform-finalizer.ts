@@ -606,11 +606,11 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
     const [rawX, rawY, rawZ] = typeof rawSetting === 'string' ? rawSetting.split(',').map(Number) : [];
     const snapPoint = gesture && (rawX !== undefined && rawY !== undefined && Number.isFinite(rawX) && Number.isFinite(rawY)
         ? { x: rawX, y: rawY, z: Number.isFinite(rawZ) ? rawZ : gesture.worldPoint.z } : gesture.worldPoint);
-    // A flat placement pointer has no depth. Project only the capture/ranking coordinates,
-    // keeping the real socket height for geometry, constraints and the attachment itself.
-    const flatPlacement = request.interaction === 'placement' && !!snapPoint && snapPoint.z === undefined;
+    // Placement and handle drags both use XY when the pointer has no depth.
+    // Project only the search coordinates. Geometry and constraints need the real socket height.
+    const planarPointer = !!snapPoint && snapPoint.z === undefined;
     const capturePosition = (position: SpatialPoint, point: SpatialPoint): SpatialPoint =>
-        flatPlacement ? [position[0], position[1], point[2]] : position;
+        planarPointer ? [position[0], position[1], point[2]] : position;
     const tolerances = socketTolerances(request.context.settings);
     const captureReach = socketCaptureReach(tolerances, request.context.viewport?.renderScale);
     const releaseReach = captureReach + tolerances.releaseBuffer;
@@ -934,7 +934,7 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
             : proposedPoint;
         const targets = requestedPort ? eligible.filter(candidate => candidate.entityId === requestedPort.entityId
             && (!requestedPort.portId || candidate.id.toLowerCase() === requestedPort.portId)) : eligible;
-        if (flatPlacement) for (const candidate of targets) candidate.position = capturePosition(candidate.position, point);
+        if (planarPointer) for (const candidate of targets) candidate.position = capturePosition(candidate.position, point);
         const retained = targets.find(({ target, position }) => isRetainedEndpoint(endpoint.role, target)
             && insideSocketRange(point, position, releaseReach) && validGeometry(target));
         const selected = !gesture && !pose ? bestByEndpoint.get(endpoint)
