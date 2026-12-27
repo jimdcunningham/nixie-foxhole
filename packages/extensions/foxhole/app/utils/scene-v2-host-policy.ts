@@ -1,3 +1,4 @@
+import { repairLegacyAttachments } from '../plugins/foxhole/nixie/legacy-attachment-repair.ts';
 import { foxholeLegacyEditingCapabilities } from './legacy-scene-editing.ts';
 import { foxholeRailPresentation } from './spatial-foxhole-rail-bed.ts';
 import { splineJunctionAnchors } from '../../../../../extensions/foxhole-planner/src/scene-v2-attachment-sockets.ts';
@@ -24,6 +25,7 @@ export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
     planarDrawingComponentIds: ['tactical-line', 'range', 'binocular-line', 'triangulation'],
     straightDragComponentIds: ['binocular-line'],
     legacyCapabilities: foxholeLegacyEditingCapabilities,
+    repairLegacyAttachments: entities => repairLegacyAttachments(entities, readFoxholePreviewAssetsVersion()),
     rail: foxholeRailPresentation,
     placementWarnings: {
         settingId: FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
