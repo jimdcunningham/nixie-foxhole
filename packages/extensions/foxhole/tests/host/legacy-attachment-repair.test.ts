@@ -7,7 +7,8 @@ import { LegacyPlanImporter } from '../../app/plugins/foxhole/legacy/plan-import
 import { buildLegacyPlanLayerRoots } from '../../app/plugins/foxhole/legacy/plan-layer-roots.ts';
 import { convertFoxholeSceneV1NodeToV2 } from '../../app/plugins/foxhole/nixie/scene-v2-conversion.ts';
 import { REVERSED_LEGACY_CAP_KEYS } from '../../app/plugins/foxhole/legacy/reversed-spline-caps.ts';
-import { repairLegacyAttachments } from '../../app/plugins/foxhole/nixie/legacy-attachment-repair.ts';
+import { foxholeFoundationBuildSurfaces } from '../../../../../extensions/foxhole-planner/src/foundation-build-surfaces.ts';
+import { recoverLegacyElevations, repairLegacyAttachments } from '../../app/plugins/foxhole/nixie/legacy-attachment-repair.ts';
 import { resolveFoxholeEntityStructureSockets } from '../../../../../extensions/foxhole-planner/src/effective-structure-sockets.ts';
 
 const catalog = new Map(Object.entries(assets));
@@ -135,4 +136,36 @@ test('inherited sockets must agree on one planar position even when the heights 
     ambiguous.set('mgait2', { ...asset, overlaySockets: undefined,
         buildSockets: sockets.map(s => s === inherited[0] ? { ...s, x: s.x + 1 } : s) });
     assert.deepEqual(repairLegacyAttachments(entities, ambiguous), []);
+});
+
+test('recover only an untouched legacy facility with full authored deck support', async () => {
+    const { boardSnapshots, upgradedSave } = await importer.importSave({ version: '1.0.5', entities: [
+        { id: 1, key: 'foundation_2x2', x: 160, y: 160, rotation: 0 },
+        { id: 2, key: 'diesel_power_plant', x: 160, y: 160, rotation: 0 },
+    ] });
+    const roots = buildLegacyPlanLayerRoots(upgradedSave, boardSnapshots);
+    const { content } = convertNixieSceneV1ToV2(roots, { transformVersion: 2, nodeConverters: [convertFoxholeSceneV1NodeToV2] });
+    const entities = content.entities.map(e => ({ ...e, components: e.components.map(c => ({ ...c, definitionAvailable: true })) }));
+    const original = structuredClone(entities);
+    const result = recoverLegacyElevations(entities, catalog);
+    assert.equal(result.length, 1);
+    assert.equal(result[0]!.elevation, foxholeFoundationBuildSurfaces(assets.foundation012x2t1!)[0]!.elevation);
+    assert.deepEqual(entities, original);
+    const subject = entities.find(e => e.entityId === result[0]!.entityId)!;
+    const deck = entities.find(e => e.components.some(c => c.componentId === 'asset' && c.data.assetId === 'foundation012x2t1'))!;
+    assert.deepEqual(recoverLegacyElevations(entities.filter(e => e !== deck), catalog), []);
+    for (const entity of [subject, deck]) {
+        for (const axis of ['x', 'y', 'z']) {
+            const point = transform(entity);
+            const previous = point[axis]!;
+            point[axis] = Number(previous) + 1;
+            assert.deepEqual(recoverLegacyElevations(entities, catalog), []);
+            point[axis] = previous;
+        }
+        entity.revision++;
+        assert.deepEqual(recoverLegacyElevations(entities, catalog), []);
+        entity.revision--;
+    }
+    transform(subject).z = result[0]!.elevation;
+    assert.deepEqual(recoverLegacyElevations(entities, catalog), []);
 });

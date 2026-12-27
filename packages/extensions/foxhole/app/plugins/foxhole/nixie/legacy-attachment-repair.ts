@@ -6,6 +6,8 @@ import { resolveFoxholeEntityStructureSockets } from '../../../../../../../exten
 import { normalizeFoxholeBuildSocketName as socketName } from '../../../../../../../extensions/foxhole-planner/src/bunker-statistics-sockets.ts';
 import { readFoxholeSceneV2CoreTransform } from '../../../../../../../extensions/foxhole-planner/src/scene-v2-core-transforms.ts';
 import { LEGACY_PLAN_BUILDING_KEY_MAP } from '../legacy/plan-building-key-map.ts';
+import { foxholeFoundationBuildSurfaces, FOXHOLE_FOUNDATION_HEIGHT_TOLERANCE } from '../../../../../../../extensions/foxhole-planner/src/foundation-build-surfaces.ts';
+import { createFoxholePlacementSnapshotCache, foxholeFoundationSupportPoseRole } from '../../../../../../../extensions/foxhole-planner/src/structure-placement.ts';
 import { LEGACY_PLAN_SOCKET_ID_MAP } from '../legacy/plan-socket-id-map.ts';
 import { REVERSED_LEGACY_CAP_KEYS } from '../legacy/reversed-spline-caps.ts';
 
@@ -50,14 +52,90 @@ function unchangedTransform(entity: Entity, state: Data) {
         && t.scale.x === (state.scaleX ?? 1) && t.scale.y === (state.scaleY ?? 1) && t.scale.z === 1;
 }
 
-function originalPlacement(entity: Entity, state: Data, entities: Map<string, Entity>) {
+function originalPlacement(entity: Entity, state: Data, entities: Map<string, Entity>, allowOriginalLayerLock = false) {
     if (data(entity, 'locking', core)?.locked || !unchangedTransform(entity, state)) return false;
     const parentId = data(entity, 'hierarchy', core)?.parentId;
     if (!parentId) return true;
     // Plan imports are flat or children of an identity layer. Never infer through a user group.
     const layer = typeof parentId === 'string' && entities.get(parentId);
-    return !!layer && !data(layer, 'locking', core)?.locked && !data(layer, 'hierarchy', core)?.parentId
+    if (!layer) return false;
+    if (allowOriginalLayerLock && layer.revision !== 0) return false;
+    if (data(layer, 'locking', core)?.locked) {
+        if (!allowOriginalLayerLock) return false;
+        try {
+            const raw = readSceneV2LegacySnapshot(layer.components);
+            const node = raw && JSON.parse(raw);
+            if (node?.type !== 'layer' || !/^legacy-layer-\d+$/.test(node.id) || node.state?.locked !== true) return false;
+        } catch { return false; }
+    }
+    return !data(layer, 'hierarchy', core)?.parentId
         && data(layer, 'legacy-source', core)?.nodeType === 'layer' && unchangedTransform(layer, { x: 0, y: 0 });
+}
+
+// An old plan's z is draw order. Only restore a physical height when the
+// unchanged original decks support every sample of the original structure.
+export function recoverLegacyElevations(entities: readonly Entity[], assets: ReadonlyMap<string, Asset>) {
+    if (!assets.size || !entities.some(entity => entity.revision === 0
+        && data(entity, 'legacy-source', core) && !data(entity, 'spline-connector')
+        && foxholeFoundationSupportPoseRole(entity, assets) === 'subject'
+        && readFoxholeSceneV2CoreTransform(entity)?.position.z === 0)) return [];
+    const byId = new Map(entities.map(entity => [entity.entityId, entity]));
+    const sources = new Map<Entity, Source>();
+    const ids = new Set<string>();
+    const duplicates = new Set<string>();
+    for (const entity of entities) {
+        const source = sourceOf(entity);
+        if (!source) continue;
+        if (ids.has(source.id)) duplicates.add(source.id);
+        ids.add(source.id);
+        sources.set(entity, source);
+    }
+    const subjects = new Set<Entity>();
+    const decks = new Set<Entity>();
+    const levels = new Set<number>();
+    for (const [entity, source] of sources) {
+        const id = source.state.foxholeKey;
+        if (source.type === 'foxholeSplineConnector' || typeof id !== 'string' || duplicates.has(source.id)
+            || entity.revision !== 0 || data(entity, 'asset')?.assetId !== id
+            || data(entity, 'spline-connector') || !originalPlacement(entity, source.state, byId, true)) continue;
+        const role = foxholeFoundationSupportPoseRole(entity, assets);
+        if (role === 'subject') subjects.add(entity);
+        if (role !== 'neighbor') continue;
+        decks.add(entity);
+        for (const surface of foxholeFoundationBuildSurfaces(assets.get(id)!)) levels.add(surface.elevation);
+    }
+    if (!subjects.size || !decks.size) return [];
+    const base = entities.filter(entity => decks.has(entity) || subjects.has(entity)
+        || data(entity, 'legacy-source', core)?.nodeType === 'layer');
+    const heights = new Map<string, number>();
+    const ambiguous = new Set<string>();
+    const prepare = createFoxholePlacementSnapshotCache();
+    // Different cooked faces of a level deck can vary within the same
+    // tolerance used by placement. Test each distinct deck level once.
+    let tested = Infinity;
+    for (const z of [...levels].sort((a, b) => b - a)) {
+        if (tested - z <= FOXHOLE_FOUNDATION_HEIGHT_TOLERANCE) continue;
+        tested = z;
+        if (!Number.isFinite(z) || z <= FOXHOLE_FOUNDATION_HEIGHT_TOLERANCE) continue;
+        const trial = base.map(entity => {
+            if (!subjects.has(entity)) return entity;
+            const pose = readFoxholeSceneV2CoreTransform(entity)!;
+            return { ...entity, components: entity.components.map(c => c.ownerId === core && c.componentId === 'transform'
+                ? { ...c, data: { ...c.data, position: { ...pose.position, z } } } : c) };
+        });
+        const scene = prepare(trial, assets);
+        for (const { entityId } of subjects) {
+            const entry = scene.entries.get(entityId);
+            if (!entry?.bounds) continue;
+            const state = scene.state(entry);
+            if (!state.requiresFoundation || !state.foundationSupported) continue;
+            const prior = heights.get(entityId);
+            if (prior !== undefined && Math.abs(prior - z) > FOXHOLE_FOUNDATION_HEIGHT_TOLERANCE) ambiguous.add(entityId);
+            heights.set(entityId, Math.max(prior ?? z, z));
+        }
+    }
+    return [...heights].flatMap(([entityId, elevation]) => ambiguous.has(entityId) ? []
+        : [{ entityId, elevation, expectedRevision: byId.get(entityId)!.revision }]);
 }
 
 function unchangedSpline(spline: Data, state: Data, ids: Map<string, string | null>) {
