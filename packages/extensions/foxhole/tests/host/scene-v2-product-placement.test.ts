@@ -4,6 +4,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { parseNixieExtensionManifestV1 } from '@nixiejs/extension-sdk';
 import { readNixieSceneV2EditableSpline } from '../../../../nixie/desktop-extensions/scene-v2-spline-editing.ts';
+import { isNixieSceneV2Layer } from '../../../../nixie/desktop-extensions/scene-v2-layer.ts';
 import { readNixieSceneV2EditablePolyline } from '../../../../nixie/desktop-extensions/scene-v2-polyline-editing.ts';
 import { getNixieSceneV2EditableHandles, buildNixieSceneV2EditableHandleUpdates,
     buildNixieSceneV2PolylineDeleteUpdates, buildNixieSceneV2PolylineInsertUpdates } from '../../../../nixie/app/utils/nixie-scene-v2-editable-handles.ts';
@@ -16,6 +17,7 @@ import { finalizeDiagramTransform } from '../../../../../extensions/scene-v2-dia
 import foxholeAssets from '../../../../../extensions/foxhole-planner/src/scene-v2-assets-node.ts';
 import { bindFoxholeModelLayerNodes } from '../../../../../extensions/foxhole-planner/src/model-layer-nodes.ts';
 import { finalizeFoxholeSurfacePlacement } from '../../../../../extensions/foxhole-planner/src/surface-placement.ts';
+import { foxholeFoundationBuildSurfaces } from '../../../../../extensions/foxhole-planner/src/foundation-build-surfaces.ts';
 import { finalizeFoxholeSceneV2Transform } from '../../../../../extensions/foxhole-planner/src/scene-v2-transform-finalizer.ts';
 import { listFoxholeSceneV2Products } from '../../../../../extensions/foxhole-planner/src/scene-v2-products.ts';
 import { NixieSceneV2EditorRuntimeController } from '../../../../nixie/app/utils/nixie-scene-v2-editor-runtime.ts';
@@ -30,6 +32,12 @@ function canvas(): NixieSceneV2CanvasPort {
         center: () => {}, fitSelectionOrScene: () => {}, fitScene: () => {}, restoreFrame: () => true,
         resetZoom: () => {}, zoomIn: () => {}, zoomOut: () => {}, selectionBounds: () => [] };
 }
+function onlyPlacedEntity(runtime: NixieSceneV2EditorRuntimeController) {
+    const content = runtime.entities.filter(entity => !isNixieSceneV2Layer(entity));
+    assert.equal(content.length, 1, 'Expected exactly one placed entity');
+    return content[0]!;
+}
+
 function fixture() {
     const runtime = new NixieSceneV2EditorRuntimeController();
     const mutations: unknown[] = [];
@@ -108,7 +116,7 @@ test('tool defaults edit a detached draft without history and apply to successiv
             await f.runtime.commitProductPlacement({ x: 420, y: 200 }, true);
         }
         assert.equal(f.mutations.length, 1);
-        const data = f.runtime.entities[0]!.components.find(component => component.componentId === componentId)!.data;
+        const data = onlyPlacedEntity(f.runtime).components.find(component => component.componentId === componentId)!.data;
         for (const [id, value] of Object.entries(set)) {
             assert.equal(data[id], value);
         }
@@ -144,7 +152,7 @@ test('Planner and neutral drawing minimums reject short input and rearm without 
         assert.equal(f.runtime.productPlacement!.anchor, undefined);
         await f.runtime.commitProductPlacement({ x: 10, y: 20 });
         assert.equal((await f.runtime.commitProductPlacement({ x: 10 + minimum, y: 20 })).ok, true);
-        assert.equal(f.runtime.entities.length, 1);
+        assert.equal(onlyPlacedEntity(f.runtime).entityId, `span-${identity}`);
         assert.equal(f.mutations.length, 1);
     }
 });
@@ -190,7 +198,7 @@ test('complete preset styling commits once without touching geometry, node conte
         const componentId = name === 'foxhole-planner' ? 'tactical-line' : 'node-style';
         const product = f.manifest.contributes.products!.find(entry => entry.id === (name === 'foxhole-planner' ? 'planning.tactical-line' : 'styled-node'))!;
         assert.equal(f.runtime.instantiateProduct(product, f.manifest.id, 'Styled', () => 'styled').ok, true);
-        const before = f.runtime.entities[0]!;
+        const before = onlyPlacedEntity(f.runtime);
         const component = before.components.find(entry => entry.componentId === componentId)!;
         const request = { contractVersion: 1 as const, subject: before };
         const result = name === 'foxhole-planner' ? inspectFoxholeSceneV2PlanningPath(request) : inspectDiagramNodeStyle(request);
@@ -201,7 +209,7 @@ test('complete preset styling commits once without touching geometry, node conte
         const count = f.mutations.length;
         assert.equal(f.runtime.updateEntityComponent(before.entityId, { ownerId: f.manifest.id, componentId, set }).ok, true);
         assert.equal(f.mutations.length, count + 1);
-        const after = f.runtime.entities[0]!;
+        const after = onlyPlacedEntity(f.runtime);
         assert.deepEqual(readNixieSceneV2LocalTransform(after), readNixieSceneV2LocalTransform(before));
         if (name === 'foxhole-planner') {
             const data = after.components.find(entry => entry.componentId === componentId)!.data;
@@ -234,13 +242,13 @@ test('product tools activate owned drawing, repeat after one atomic creation, an
     await f.runtime.commitProductPlacement({ x: 80, y: 40 });
     assert.equal((await f.runtime.commitProductPlacement({ x: 80, y: 40 }, true)).ok, true);
     assert.equal(f.mutations.length, 1);
-    assert.equal(f.runtime.entities.length, 1);
+    const route = onlyPlacedEntity(f.runtime);
     assert.equal(f.runtime.activeTool, tool.id);
     assert.equal(f.runtime.productPlacement?.pointCount, 0);
-    assert.notEqual(f.runtime.productPlacement?.entity.entityId, f.runtime.entities[0]?.entityId);
+    assert.notEqual(f.runtime.productPlacement?.entity.entityId, route.entityId);
     f.runtime.cancelProductPlacement();
     assert.equal(f.runtime.activeTool, 'selection');
-    assert.equal(f.runtime.entities.length, 1);
+    assert.equal(onlyPlacedEntity(f.runtime).entityId, route.entityId);
 });
 
 test('product tool switching, read-only state and generation replacement retire detached drafts', async () => {
@@ -282,7 +290,7 @@ test('fixed two-point Planner range products complete automatically and keep mea
     assert.equal(f.runtime.entities.length, 0);
     assert.equal((await f.runtime.commitProductPlacement({ x: 420, y: 200 })).ok, true);
     assert.equal(f.mutations.length, 1);
-    const data = f.runtime.entities[0]!.components.find(component => component.componentId === 'range')!.data;
+    const data = onlyPlacedEntity(f.runtime).components.find(component => component.componentId === 'range')!.data;
     assert.deepEqual(data.points, [0, 0, 320, 0]);
     assert.equal(data.meterPixels, 32);
     assert.equal(data.showRadius, true);
@@ -302,7 +310,7 @@ test('named triangulation and waypoint arrays draw and edit without creating a p
         await f.runtime.commitProductPlacement({ x: 160, y: 300 });
         assert.equal((await f.runtime.commitProductPlacement({ x: 160, y: 300 }, true)).ok, true);
         assert.equal(f.mutations.length, 1);
-        const entity = f.runtime.entities[0]!;
+        const entity = onlyPlacedEntity(f.runtime);
         const source = readNixieSceneV2EditablePolyline(entity, f.runtime.definitions)!;
         assert.equal(source.propertyId, propertyId);
         assert.deepEqual(source.points, [0, 0, 100, 20, 60, 100]);
@@ -311,10 +319,11 @@ test('named triangulation and waypoint arrays draw and edit without creating a p
         const updates = buildNixieSceneV2EditableHandleUpdates(entity, 'polyline-vertex-1', { x: 120, y: 40 }, true, f.runtime.definitions)!;
         assert.deepEqual(Object.keys(updates[0]!.set!), [propertyId]);
         assert.equal((await f.runtime.commitComponentPlacement({ entityId: entity.entityId, sourceRevision: entity.revision, updates })).ok, true);
-        const data = f.runtime.entities[0]!.components.find(component => component.componentId === componentId)!.data;
+        const edited = onlyPlacedEntity(f.runtime);
+        const data = edited.components.find(component => component.componentId === componentId)!.data;
         assert.deepEqual(data[propertyId], [0, 0, 120, 40, 60, 100]);
         assert.equal(Object.hasOwn(data, 'points'), false);
-        const malformed = { ...f.runtime.entities[0]!, components: f.runtime.entities[0]!.components.map(component => component.componentId === componentId
+        const malformed = { ...edited, components: edited.components.map(component => component.componentId === componentId
             ? { ...component, data: { ...component.data, [propertyId]: [0, 0, 20, 20, 50] } }
             : component) };
         assert.equal(readNixieSceneV2EditablePolyline(malformed, f.runtime.definitions), null);
@@ -337,7 +346,7 @@ test('declared point paths draft several clicks and persist only accepted vertic
         assert.equal(f.mutations.length, 0);
         assert.equal((await f.runtime.commitProductPlacement({ x: 400, y: 500 }, true)).ok, true);
         assert.equal(f.mutations.length, 1);
-        const entity = f.runtime.entities[0]!;
+        const entity = onlyPlacedEntity(f.runtime);
         assert.deepEqual(readNixieSceneV2EditablePolyline(entity, f.runtime.definitions)?.points, [0, 0, 80, 20, 110, 70]);
         assert.deepEqual(readNixieSceneV2LocalTransform(entity), { x: 100, y: 200, rotation: 0, scaleX: 1, scaleY: 1 });
         assert.equal(hasNixieSceneV2Capability(entity, 'geometry-reshape'), true);
@@ -379,12 +388,12 @@ test('declared vertex edits retain unrelated data, enforce counts and reject mal
         await f.runtime.commitProductPlacement(point);
     }
     await f.runtime.commitProductPlacement({ x: 0, y: 0 }, true);
-    const entity = f.runtime.entities[0]!;
+    const entity = onlyPlacedEntity(f.runtime);
     const definitions = f.runtime.definitions;
     assert.equal(getNixieSceneV2EditableHandles(entity, definitions).length, 3);
     const updates = buildNixieSceneV2EditableHandleUpdates(entity, 'polyline-vertex-1', { x: 70, y: 40 }, true, definitions)!;
     assert.equal((await f.runtime.commitComponentPlacement({ entityId: entity.entityId, sourceRevision: entity.revision, updates })).ok, true);
-    const edited = f.runtime.entities[0]!;
+    const edited = onlyPlacedEntity(f.runtime);
     assert.deepEqual(readNixieSceneV2EditablePolyline(edited, definitions)?.points, [0, 0, 70, 40, 120, 0]);
     assert.equal(edited.components.find(component => component.componentId === 'route')!.data.color, 8045548);
     assert.equal((await f.runtime.commitComponentPlacement({ entityId: entity.entityId, sourceRevision: entity.revision, updates })).ok, false);
@@ -439,8 +448,9 @@ test('ordinary Diagram placement finalizes the detached new subject and persists
     const result = await f.runtime.commitProductPlacement({ x: 37, y: 50 });
     assert.equal(result.ok, true);
     assert.equal(f.mutations.length, 1);
-    assert.deepEqual(readNixieSceneV2LocalTransform(f.runtime.entities[0]!), { x: 48, y: 48, rotation: 0, scaleX: 1, scaleY: 1 });
-    const data = f.runtime.entities[0]!.components.find(component => component.componentId === 'node')!.data;
+    const placed = onlyPlacedEntity(f.runtime);
+    assert.deepEqual(readNixieSceneV2LocalTransform(placed), { x: 48, y: 48, rotation: 0, scaleX: 1, scaleY: 1 });
+    const data = placed.components.find(component => component.componentId === 'node')!.data;
     assert.deepEqual([data.lastSnapX, data.lastSnapY], [48, 48]);
 });
 
@@ -533,7 +543,7 @@ test('Foxhole and neutral owned splines draw with two host clicks, detached prev
         assert.equal(f.mutations.length, 0);
         assert.equal((await f.runtime.commitProductPlacement({ x: 220, y: 180 })).ok, true);
         assert.equal(f.mutations.length, 1);
-        const authored = f.runtime.entities[0]!;
+        const authored = onlyPlacedEntity(f.runtime);
         assert.equal(hasNixieSceneV2Capability(authored, 'geometry-reshape'), true);
         assert.equal(hasNixieSceneV2Capability(authored, 'move'), true);
         assert.deepEqual(readNixieSceneV2LocalTransform(authored), { x: 100, y: 60, rotation: 0, scaleX: 1, scaleY: 1 });
@@ -618,7 +628,7 @@ test('product placement previews never persist and a click creates exactly one a
     assert.equal(runtime.productPlacement, null);
     assert.equal(mutations.length, 1);
     assert.deepEqual(runtime.selection.ids, ['placed']);
-    assert.deepEqual(readNixieSceneV2LocalTransform(runtime.entities[0]!), { x: 320, y: -96, rotation: 0, scaleX: 1, scaleY: 1 });
+    assert.deepEqual(readNixieSceneV2LocalTransform(onlyPlacedEntity(runtime)), { x: 320, y: -96, rotation: 0, scaleX: 1, scaleY: 1 });
 });
 
 test('Escape cancellation and stale permission, document, canvas and generation boundaries leave content unchanged', async () => {
@@ -700,8 +710,8 @@ for (const reject of [false, true]) test(`placement previews surface elevation w
     assert.equal((await f.runtime.commitProductPlacement({ x: 100, y: 200 })).ok, !reject);
     assert.deepEqual(intents, ['placement', 'placement']);
     assert.equal(f.mutations.length, reject ? 0 : 1);
-    assert.equal(f.runtime.entities.length, reject ? 0 : 1);
-    if (!reject) assert.equal(f.runtime.entities[0]!.components.find(c => c.componentId === 'spatial-transform')?.data.elevation, 12.8);
+    if (reject) assert.equal(f.runtime.entities.length, 0);
+    else assert.equal(onlyPlacedEntity(f.runtime).components.find(c => c.componentId === 'spatial-transform')?.data.elevation, 12.8);
 });
 
 test('real Planner surface finalizer grounds placement and live moves even with socket snapping disabled', async () => {
@@ -727,14 +737,17 @@ test('real Planner surface finalizer grounds placement and live moves even with 
     const height = (entities: readonly { entityId: string; components: readonly { componentId: string; data: Record<string, unknown>; }[] }[], id = 'plant') =>
         entities.find(e => e.entityId === id)?.components.find(c => c.componentId === 'spatial-transform')?.data.elevation;
     const preview = await f.runtime.previewProductPlacement({ x: 0, y: 0 });
-    assert.equal(height([preview!]), 76.801);
+    const [deck] = foxholeFoundationBuildSurfaces(foxholeAssets.foundation012x2t1!);
+    assert.ok(deck);
+    const expectedHeight = 64 + deck.elevation;
+    assert.equal(height([preview!]), expectedHeight);
     assert.equal(f.mutations.length, 0);
     assert.equal((await f.runtime.commitProductPlacement({ x: 0, y: 0 })).ok, true);
-    assert.equal(height(f.runtime.entities), 76.801);
+    assert.equal(height(f.runtime.entities), expectedHeight);
     assert.equal(f.mutations.length, 1);
     const offFloor = [{ entityId: 'plant', ownerId: 'nixie.core', componentId: 'transform', set: { x: 1000, y: 0 } }];
     assert.equal(height((await f.runtime.previewEntityComponentsFinalized(offFloor, 'plant'))!), 0);
-    assert.equal(height(f.runtime.entities), 76.801);
+    assert.equal(height(f.runtime.entities), expectedHeight);
     assert.equal((await f.runtime.moveEntities({ entityId: 'plant', positions: [{ entityId: 'plant', x: 1000, y: 0 }] })).ok, true);
     assert.equal(height(f.runtime.entities), 0);
     assert.equal((await f.runtime.updateEntityComponentsFinalized([{ entityId: 'plant', ownerId: 'nixie.core',
