@@ -295,6 +295,25 @@ test('ground pipe elbow reach uses the native buffer independently of the radius
     assert.ok(Math.abs(farthest({ ...pairedElbows, curveT: 1 }, 'y') - 96) < 1e-6, 'the widest setting still reaches three meters');
 });
 
+test('catalog pipes approach their front socket without doubling back as curvature changes', () => {
+    const pipes = Object.entries(assets).filter(([, asset]) => asset.connector?.behavior?.pipeExtension);
+    assert.ok(pipes.some(([, asset]) => asset.connector?.behavior?.undergroundPipe));
+    for (const [key, asset] of pipes) {
+        const template = createFoxholeSceneV2SplineProductData(key, asset.connector!);
+        for (const curveT of [0, 0.5, 1]) {
+            const data = connector(key, { ...template, endX: 320, curveT });
+            const { points, totalLength } = sampleFoxholeSceneV2Connector(data, asset);
+            assert.ok(Math.abs(totalLength - data.endX) < 1e-6, key);
+            assert.ok(points.at(-2)!.x < data.endX, key);
+            if (asset.connector?.pathStyle === 'straight-telescoping') continue;
+            const elbow = { ...data, endX: 220, endY: 220, endRotation: data.endRotation + Math.PI / 2 };
+            const bend = sampleFoxholeSceneV2Connector(elbow, asset);
+            assert.ok(bend.points.every(point => point.y <= elbow.endY + 1e-6), key);
+            assert.ok(bend.points.at(-2)!.y < elbow.endY, key);
+        }
+    }
+});
+
 test('nonzero pipe spans preserve native radius validation and underground exemptions', () => {
     const span = { startX: -120, startY: -20, startRotation: 0, endX: 120, endY: 20, endRotation: 0.25 };
     assert.equal(assets.facilitypipe?.connector?.enforceSplineModeCornerRadius, true);

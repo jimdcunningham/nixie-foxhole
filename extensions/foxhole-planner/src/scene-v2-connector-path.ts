@@ -1,7 +1,7 @@
 import { buildArcLengthTable, isSplinePathViable } from '@nixiejs/extension-sdk/scene-v2';
 import type { SplinePathConstraints, SplinePathEndpoint } from '@nixiejs/extension-sdk/scene-v2';
 import { isTrenchConnector } from './trench-connector.ts';
-import { isFoxholeReferenceRoad, resolveConnectorBehavior } from './connector-behavior.ts';
+import { isFoxholeReferenceRoad, resolveConnectorBehavior, usesSocketFacingEndRotation } from './connector-behavior.ts';
 import { isWaterWallSpline } from './water-wall-spline.ts';
 import { isBarbedWireFence, sampleBarbedWireFencePath } from './barbed-wire-fence.ts';
 import { blendConnectorPathSamples, sampleExtensionPipePath } from './pipe-extension-path.ts';
@@ -134,8 +134,9 @@ export function sampleFoxholeSceneV2Connector(data: FoxholeSceneV2SplineConnecto
         const routingEnd = behavior.undergroundPipe ? { ...end, rotation: end.rotation + Math.PI } : end;
         const rigid = sampleExtensionPipePath(start, routingEnd, constraints);
         if (constraints.curveT === 0) return rigid;
-        const bezierEnd = data.foxholeKey.toLowerCase().includes('pipe') && !behavior.undergroundPipe
-            ? { ...routingEnd, rotation: routingEnd.rotation + Math.PI } : routingEnd;
+        // Underground ends already store the Bézier tangent. Only rigid routing needs the opposite direction.
+        const bezierEnd = usesSocketFacingEndRotation(data.foxholeKey, behavior)
+            ? { ...end, rotation: end.rotation + Math.PI } : end;
         const curved = sampleConnectorSplinePath(start, bezierEnd, { ...constraints, curveT: 1 });
         return constraints.curveT === 1 ? curved : blendConnectorPathSamples(rigid, curved, constraints.curveT ?? 0);
     }

@@ -387,7 +387,7 @@ export function sampleHybridPipePath(
         return rigid;
     }
 
-    const bezierEnd = resolveHybridPipeBezierEndpoint(routingEnd, 'end', options?.foxholeKey);
+    const bezierEnd = resolveHybridPipeBezierEndpoint(end, 'end', options?.foxholeKey);
     const curved = sampleConnectorSplinePath(start, bezierEnd, {
         ...constraints,
         curveT: 1,
