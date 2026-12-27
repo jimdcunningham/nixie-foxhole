@@ -53,9 +53,9 @@ export function railPathSocket(key: string, path: ConnectorSplinePathSample, nam
 
 export function nearestRailPathSocket(key: string, path: ConnectorSplinePathSample,
     pointer: { x: number; y: number }, branchDirection: { x: number; y: number }, occupied: readonly string[], endpointClearance: number,
-    maximumDistance = Infinity) {
+    maximumDistance = Infinity, renderedPath = path) {
     const policy = railPathSocketPolicy(key);
-    if (!policy || path.totalLength <= endpointClearance * 2) return undefined;
+    if (!policy || path.totalLength <= endpointClearance * 2 || renderedPath.totalLength <= endpointClearance * 2) return undefined;
     let bestDistanceSquared = Infinity;
     let station = 0;
     for (let index = 1; index < path.points.length; index++) {
@@ -70,15 +70,17 @@ export function nearestRailPathSocket(key: string, path: ConnectorSplinePathSamp
         station = path.lengths[index - 1]! + t * (path.lengths[index]! - path.lengths[index - 1]!);
     }
     const step = Math.round(station / path.totalLength * FRACTION_STEPS);
-    const distance = step / FRACTION_STEPS * path.totalLength;
+    // Legacy imports can project onto the saved cubic. Its fraction identifies
+    // the station, but clearance, separation and facing belong to the live rail.
+    const distance = step / FRACTION_STEPS * renderedPath.totalLength;
     if (maximumDistance < 0 || bestDistanceSquared > maximumDistance * maximumDistance
-        || distance < endpointClearance || path.totalLength - distance < endpointClearance) return undefined;
+        || distance < endpointClearance || renderedPath.totalLength - distance < endpointClearance) return undefined;
     if (occupied.some(name => {
         const location = readRailPathSocket(name);
-        return location && Math.abs(location.fraction * path.totalLength - distance) < policy.minimumSeparation;
+        return location && Math.abs(location.fraction * renderedPath.totalLength - distance) < policy.minimumSeparation;
     })) return undefined;
-    const forward = railPathSocket(key, path, `RailPath-${step}-f`);
+    const forward = railPathSocket(key, renderedPath, `RailPath-${step}-f`);
     if (!forward) return undefined;
     const opposite = branchDirection.x * Math.cos(forward.rotation) + branchDirection.y * Math.sin(forward.rotation) < 0;
-    return opposite ? railPathSocket(key, path, `RailPath-${step}-b`) : forward;
+    return opposite ? railPathSocket(key, renderedPath, `RailPath-${step}-b`) : forward;
 }

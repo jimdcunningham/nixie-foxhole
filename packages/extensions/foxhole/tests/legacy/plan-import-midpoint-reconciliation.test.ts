@@ -86,6 +86,27 @@ for (const key of ['rail_large_gauge', 'rail_small_gauge']) {
     });
 }
 
+test('recorded branches retain their fraction when a legacy cubic becomes a wider rail arc', async () => {
+    // A semicircle of radius 400 passes through (400, -400). Its legacy cubic
+    // passed through (240, -400), well outside the direct projection tolerance.
+    const result = await new LegacyPlanImporter({ structureCatalog, itemCatalog }).importSave({
+        version: '1.0.5',
+        entities: [
+            { id: 1, key: 'rail_small_gauge', x: 0, y: 0, rotation: 0,
+                bezier: [{ x: 0, y: 0, rotation: 180 }, { x: 0, y: -800, rotation: 0 }],
+                connections: { 2: { 2: 0 }, 3: { 3: 0 } } },
+            ...[240, 80].map((x, i) => ({ id: i + 2, key: 'rail_small_gauge', x, y: -400, rotation: 90,
+                bezier: [{ x: 0, y: 0, rotation: 180 }, { x: 200, y: 0, rotation: 180 }],
+                connections: { 0: { 1: i + 2 } } })),
+        ],
+    });
+    const [main, linked, distant] = result.boardSnapshots.map(row => row.state as FoxholeSplineConnectorState);
+    const station = linked!.startAttachment?.socketName;
+    assert.equal(station, 'RailPath-5000-b');
+    assert.equal(main!.socketAttachments?.[station!]?.nodeId, 'legacy-2');
+    assert.equal(distant!.startAttachment, undefined);
+});
+
 function worldPoint(state: FoxholeSplineConnectorState, local: { x: number; y: number; }) {
     const cos = Math.cos(state.rotation);
     const sin = Math.sin(state.rotation);
