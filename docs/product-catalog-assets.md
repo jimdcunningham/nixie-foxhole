@@ -91,6 +91,24 @@ product catalog. Do not delete or rewrite them while migrating Planner.
 
 ## Local Checks
 
+FoxWatch builds one WebP atlas from the generated `maps/HexMaps/Icons` thumbnails,
+including both Home Regions. The catalog stores frame coordinates by region key
+and reuses the existing light world background. To rehearse against a locally
+cached release catalog before preparing the full asset snapshot, run from the
+repository root with a fresh output directory.
+
+```powershell
+node tools/foxwatch/catalog/preview-region-atlas.mjs --assets-root packages/extensions/foxhole/public/foxhole/assets --output .tmp/picker-catalog
+$env:NIXIE_FOXHOLE_CATALOG_FILE = (Resolve-Path .tmp/picker-catalog/catalog.v1.json).Path
+$env:NIXIE_FOXHOLE_CATALOG_PIN_FILE = (Resolve-Path .tmp/picker-catalog/extension-pin.json).Path
+```
+
+The preview keeps the origin and existing receipts from the installed catalog.
+For local browser tests serve requests for the two catalog image paths from
+`payload/<sha256>.webp` using a test fixture. The preview produces no upload plan
+or completion receipt. Clear the two environment overrides before publication
+and adopt the release pin only after the full snapshot has been published and verified.
+
 ```powershell
 node --test tools/foxwatch/catalog/prepare-catalog.test.mjs
 ```

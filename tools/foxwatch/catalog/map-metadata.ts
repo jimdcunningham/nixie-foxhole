@@ -56,6 +56,10 @@ function filename(value: string): string {
     return value;
 }
 
+export function regionThumbnailSources(regions: readonly { key: string; textureKey: string }[]) {
+    return regions.map(({ key, textureKey }) => ({ key, sourcePath: `maps/HexMaps/Icons/${filename(textureKey)}.webp` }));
+}
+
 /** Pure offline projection. Live war packets, local imports and host stores are deliberately absent. */
 export function createFoxholeSceneV2MapMetadata(published: PublishedFoxholeMapData, tooltipAssets: readonly FoxholeMapTooltipAsset[] = []) {
     const sources = new Map<string, FoxholeMapResourceSource>();
@@ -111,11 +115,18 @@ export function createFoxholeSceneV2MapMetadata(published: PublishedFoxholeMapDa
             resourceId: iconName ? resource(`foxhole.map.icon-${filename(iconName).toLowerCase()}`, `maps/MapIcons/${iconName}.webp`) : null }];
     }));
     const background = { light: resource('foxhole.map.world-light', 'maps/WorldMapBG.webp'), dark: resource('foxhole.map.world-dark', 'maps/WorldMapDarkBG.webp') };
-    return { metadata: { regions, icons, background, regionWidth: FOXHOLE_MAP_REGION_WIDTH, regionHeight: FOXHOLE_MAP_REGION_HEIGHT, worldSize: { ...FOXHOLE_MAP_WORLD_SIZE } },
+    return { regionIcons: regionThumbnailSources(regions),
+        metadata: { regions, icons, background, regionWidth: FOXHOLE_MAP_REGION_WIDTH, regionHeight: FOXHOLE_MAP_REGION_HEIGHT, worldSize: { ...FOXHOLE_MAP_WORLD_SIZE } },
         resources: [...sources.values()] };
 }
 
-export type FoxholeSceneV2MapMetadata = ReturnType<typeof createFoxholeSceneV2MapMetadata>['metadata'];
+export type FoxholeSceneV2MapMetadata = ReturnType<typeof createFoxholeSceneV2MapMetadata>['metadata'] & {
+    /** Absent on releases prepared before the picker used catalog images. */
+    regionAtlas?: {
+        resourceId: string; width: number; height: number;
+        frames: Record<string, { x: number; y: number; width: number; height: number }>;
+    };
+};
 
 export function foxholeSceneV2MapRegions(metadata: FoxholeSceneV2MapMetadata, regionKeys: readonly string[]) {
     return metadata.regions.filter(region => regionKeys.length ? regionKeys.includes(region.key) : !region.standalone);

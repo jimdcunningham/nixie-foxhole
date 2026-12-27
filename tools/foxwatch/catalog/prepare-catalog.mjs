@@ -6,6 +6,7 @@ import {brotliCompressSync, brotliDecompressSync, gunzipSync} from 'node:zlib';
 import {parseNixieProductCatalogV1, resolveNixieProductCatalogResourcesV1} from '@nixiejs/extension-sdk/scene-v2';
 import {validateTarget, portablePath, fileHash} from '../scripts/asset-pack-publication.mjs';
 import {createBrowserAtlas} from './browser-atlas-images.ts';
+import {createRegionAtlas, regionAtlasResource} from './region-atlas.mjs';
 import {readCatalogSources} from './read-catalog-sources.mjs';
 import {createModelTextureEncoder,prepareModelDelivery} from './model-delivery.mjs';
 import {modelBrotliOptions} from './model-delivery-geometry.mjs';
@@ -142,6 +143,11 @@ export async function prepareProductCatalog({assetsRoot, output, target: rawTarg
     for (const resource of sources.maps.resources) {
         const id = resource.id.slice('foxhole.map.'.length);
         await shared('map.' + id, 'maps/' + id + '.webp', resource.sourcePath, 'image/webp');
+    }
+    if (sources.maps.regionIcons?.length) {
+        const {bytes, metadata} = await createRegionAtlas(sources.maps.regionIcons, readSource);
+        await shared(regionAtlasResource.id, regionAtlasResource.path, bytes, regionAtlasResource.mediaType);
+        catalog.data = {...catalog.data, maps: {...catalog.data.maps, regionAtlas: metadata}};
     }
     const buildInputs = {};
     for (const name of sources.buildInputs ?? []) {

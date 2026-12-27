@@ -13,7 +13,16 @@ test('all catalog map resources resolve through the declared texture template', 
     const standaloneRegions = maps.regions.filter(region => region.standalone);
     assert.equal(warRegions.length, 53);
     assert.equal(Object.keys(maps.icons).length, 39);
-    assert.equal(foxholeMapResources.length, 763 + standaloneRegions.length);
+    const atlas = maps.regionAtlas;
+    assert.equal(foxholeMapResources.length, 763 + standaloneRegions.length + (atlas ? 1 : 0));
+    if (atlas) {
+        assert.ok(foxholeMapResources.some(resource => resource.id === atlas.resourceId));
+        assert.deepEqual(Object.keys(atlas.frames).sort(), maps.regions.map(region => region.key).sort());
+        for (const {x, y, width, height} of Object.values(atlas.frames)) {
+            assert.ok(x >= 0 && y >= 0 && width > 0 && height > 0);
+            assert.ok(x + width <= atlas.width && y + height <= atlas.height);
+        }
+    }
     assert.equal(warRegions.reduce((total, region) => total + region.labels.length, 0), 987);
     assert.equal(warRegions.reduce((total, region) => total + region.staticIcons.length, 0), 135);
     for (const region of standaloneRegions) {

@@ -24,7 +24,7 @@ export async function catalogSourceDigest({assetsRoot, sources, encoder}) {
         ...sources.assets.flatMap(asset => [asset.icon, asset.texture]),
         ...sources.models.map(model => model.path),
         ...sources.browserImageSources,
-        ...[...sources.maps.resources, ...sources.modifications, ...sources.visuals].map(row => row.sourcePath),
+        ...[...sources.maps.resources, ...(sources.maps.regionIcons ?? []), ...sources.modifications, ...sources.visuals].map(row => row.sourcePath),
         ...(sources.privateSources ?? []), ...(sources.buildInputs ?? []),
     ];
     const producer = ['package-lock.json','extensions/foxhole-planner/src/catalog-keys.mjs'];
