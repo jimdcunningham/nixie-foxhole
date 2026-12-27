@@ -9,9 +9,9 @@ import { resolveFoxholeSpatialSplineAttachments } from '../src/scene-v2-spatial-
 import { renderFoxholeConnectorSocketOverlays, renderFoxholeConnectorSpatialMarkers, resolveFoxholeConnectorDisplaySockets } from '../src/scene-v2-connector-socket-overlays.ts';
 import type { FoxholeSceneV2SplineConnectorData } from '../src/scene-v2-spline-connectors.ts';
 
-function pipe(id: string, x: number, y: number): Entity {
-    const template = listFoxholeSceneV2Products({ contractVersion: 1, query: 'facilitypipe', offset: 0, limit: 100 })
-        .items.find(item => item.product.id === 'asset.facilitypipe')!.product;
+function connector(id: string, x: number, y: number, key = 'facilitypipe'): Entity {
+    const template = listFoxholeSceneV2Products({ contractVersion: 1, query: key, offset: 0, limit: 100 })
+        .items.find(item => item.product.id === 'asset.' + key)!.product;
     return { entityId: id, revision: 1, components: [...template.components.map(component => ({ ...component,
         definitionAvailable: true, data: structuredClone(component.data) })), { ownerId: 'nixie.core',
         componentId: 'transform', version: 1, definitionAvailable: true, data: { x, y, rotation: 0, scaleX: 1, scaleY: 1 } }] };
@@ -20,7 +20,7 @@ const spline = (entity: Entity) => entity.components.find(component => component
 const close = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 1e-8, `${actual} != ${expected}`);
 
 test('pipe connector labels use friendly text in both render paths and raw IDs in All Sockets', () => {
-    const data = spline(pipe('labels', 0, 0)) as unknown as FoxholeSceneV2SplineConnectorData;
+    const data = spline(connector('labels', 0, 0)) as unknown as FoxholeSceneV2SplineConnectorData;
     const asset = assets.facilitypipe!;
     for (const all of [false, true]) {
         const settings = { 'foxhole.debug.structure.pipeSockets': true, 'foxhole.debug.structure.socketLabels': true,
@@ -37,7 +37,7 @@ test('pipe connector labels use friendly text in both render paths and raw IDs i
 
 for (const name of ['BackSocket', 'FrontSocket', 'LeftSocket', 'RightSocket']) {
     test(`attached pipe follows the reshaped target's ${name} in 2D and spatial views`, () => {
-        const target = pipe('target', -96, -16), moving = pipe('moving', 200, -88);
+        const target = connector('target', -96, -16), moving = connector('moving', 200, -88);
         Object.assign(spline(target), { startX: 0, startY: 0, startRotation: 0,
             endX: 240, endY: -192, endRotation: Math.PI, curveT: 0 });
         if (name === 'BackSocket') Object.assign(spline(target), { startX: 24, startY: -32, startRotation: 0.25 });
@@ -63,7 +63,7 @@ for (const name of ['BackSocket', 'FrontSocket', 'LeftSocket', 'RightSocket']) {
 }
 
 test('editing a connected target path refreshes the attachment without moving the source entity', () => {
-    const target = pipe('target', 40, 60), moving = pipe('moving', 100, 200);
+    const target = connector('target', 40, 60), moving = connector('moving', 100, 200);
     Object.assign(spline(target), { endX: 240, endY: -192 });
     const data = spline(moving) as unknown as FoxholeSceneV2SplineConnectorData & Record<string, unknown>;
     Object.assign(data, { endAttachmentNodeId: target.entityId, endAttachmentSocketName: 'FrontSocket' });
@@ -78,7 +78,7 @@ test('editing a connected target path refreshes the attachment without moving th
 });
 
 test('deformed endpoint bindings retain XYZ through rotated, scaled and tilted entity transforms', () => {
-    const target = pipe('target', -96, -16), moving = pipe('moving', 200, -88);
+    const target = connector('target', -96, -16), moving = connector('moving', 200, -88);
     Object.assign(spline(target), { endX: 240, endY: -192 });
     Object.assign(target.components.find(component => component.componentId === 'transform')!.data,
         { rotation: 0.6, scaleX: 1.5, scaleY: 0.75 });
@@ -96,4 +96,27 @@ test('deformed endpoint bindings retain XYZ through rotated, scaled and tilted e
     const actual = resolveFoxholeSpatialSplineAttachments(moving, data, context, assets);
     [actual.startX, actual.startY, actual.startZ].forEach((value, axis) => close(value, expected[axis]!));
     assert.deepEqual(actual.endpointBindings.start?.point, [240, -192, 0]);
+});
+
+test('attached spline ends face into the next span in both projections', () => {
+    for (const key of ['barbedwirespline', 'barbedwirewallspline', 'sandbaghalfspline', 'sandbagfullspline',
+        'facilityroad', 'facilitypipe', 'facilitypipeoverhead', 'facilitypipeunderground']) {
+        const moving = connector('moving', 0, 0, key), target = connector('target', 160, 0, key);
+        const data = spline(moving) as unknown as FoxholeSceneV2SplineConnectorData;
+        Object.assign(spline(target), { startX: 0, startY: 0, startRotation: 0, endX: 160, endY: 0 });
+        Object.assign(data, { startX: 0, startY: 0, startRotation: 0, endX: 150, endY: 0, endRotation: 0.4,
+            endAttachmentNodeId: target.entityId, endAttachmentSocketName: 'BackSocket' });
+        const context = { contractVersion: 1 as const, entities: [target, moving] };
+        const saved = structuredClone(data);
+        for (const resolved of [resolveFoxholeSceneV2SplineAttachments(moving, data, context, assets),
+            resolveFoxholeSpatialSplineAttachments(moving, data, context, assets)]) {
+            close(resolved.endX, 160);
+            close(resolved.endY, 0);
+            const socketFacing = key === 'facilitypipe' || key === 'facilitypipeoverhead';
+            assert.ok(Math.abs(Math.cos(resolved.endRotation) - (socketFacing ? -1 : 1)) < 1e-8, key);
+            const front = resolveFoxholeConnectorDisplaySockets(resolved, assets[key]!).find(s => s.endpoint === 'end')!;
+            close(Math.cos(front.rotation), 1);
+        }
+        assert.deepEqual(data, saved);
+    }
 });
