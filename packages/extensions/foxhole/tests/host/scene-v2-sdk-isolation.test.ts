@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { hostSourceUrl } from '../host-source-url.mjs';
+import { blueprintAppearancePatch } from './scene-v2-appearance-choices.ts';
 import { parseNixieExtensionManifestV1 } from '@nixiejs/extension-sdk';
 import { projectNixieInspectorSubjectV1, validateNixieInspectorResultV1 } from '@nixiejs/extension-sdk/scene-v2';
 import { NixieSceneV2EditorRuntimeController } from '../../../../nixie/app/utils/nixie-scene-v2-editor-runtime.ts';
@@ -43,9 +44,8 @@ test('real Planner structures expose SDK inspection, edit, render and reload wit
     const request = projectNixieInspectorSubjectV1(entity, manifest.id, provider);
     const result = inspectFoxholeSceneV2Structure(request);
     validateNixieInspectorResultV1(result, provider, manifest.contributes.components!.components, request);
-    const choice = result.components.find(component => component.componentId === 'appearance')!.fields.find(field => field.path.length === 0)!.choices!.options.find(option => typeof option.value === 'object' && option.value !== null && option.value.blueprint === true)!;
-    assert.ok(choice, 'the SDK must supply the Blueprint workflow');
-    const edited = controller.updateEntityComponents([{ entityId: entity.entityId, ownerId: manifest.id, componentId: 'appearance', set: choice.value as Record<string, boolean> }]);
+    const edited = controller.updateEntityComponents([{ entityId: entity.entityId, ownerId: manifest.id,
+        componentId: 'appearance', set: blueprintAppearancePatch(result) }]);
     assert.equal(edited.ok, true, edited.error);
     assert.equal(writes, 1);
     const current = controller.entities.find(candidate => candidate.entityId === entity.entityId)!;
@@ -103,10 +103,7 @@ test('isolated Planner appearance, supply, cargo and production edits persist th
         assert.equal(persisted.load(project.getSceneV2Content('scene'), catalog).ok, true);
         assert.deepEqual(persisted.exportDocument(), after);
     }
-    const appearance = inspect('facilityfactoryammo').components.find(component => component.componentId === 'appearance')!;
-    const blueprint = appearance.fields.find(field => field.path.length === 0)!.choices!.options
-        .find(option => option.value && typeof option.value === 'object' && option.value.blueprint === true)!;
-    edit('facilityfactoryammo', 'appearance', blueprint.value as Record<string, unknown>);
+    edit('facilityfactoryammo', 'appearance', blueprintAppearancePatch(inspect('facilityfactoryammo')));
     const supply = inspect('maintenancetunnel').components.find(component => component.componentId === 'maintenance-supply')!;
     edit('maintenancetunnel', 'maintenance-supply', { ...supply.initialData, range: 82 }, true);
     const cargo = inspect('largeshipresourceship').components.find(component => component.componentId === 'cargo')!;

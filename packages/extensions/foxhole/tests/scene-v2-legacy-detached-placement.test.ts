@@ -22,6 +22,7 @@ test('detached legacy pipe commits both socket links in one undoable transaction
             startSocketName: 'BackSocket', endSocketName: 'FrontSocket', minLength: 96, maxLength: 640 }, children: [] },
     ], { nodeConverters: [convertFoxholeSceneV1NodeToV2] }).content;
     const initial = { ...converted, entities: converted.entities.slice(0, 2) };
+    const [source, sink] = initial.entities;
     const project = new NixieYjsProjectSession({ projectId: 'local-detached-legacy-pipe' });
     const view = project.createSceneV2View({ id: 'scene', content: initial });
     const editor = project.createSceneV2EditorSession(view.id)!;
@@ -61,8 +62,8 @@ test('detached legacy pipe commits both socket links in one undoable transaction
     assert.equal(second.complete, true);
     const preview = previewNixieSceneV2EditableHandleUpdates(pipe, second.updates);
     const spline = preview.components.find(component => component.componentId === 'spline-connector')!.data;
-    assert.equal(spline.startAttachmentNodeId, canonical[0]!.entityId);
-    assert.equal(spline.endAttachmentNodeId, canonical[1]!.entityId);
+    assert.equal(spline.startAttachmentNodeId, source!.entityId);
+    assert.equal(spline.endAttachmentNodeId, sink!.entityId);
     assert.deepEqual(project.getSceneV2Content(view.id), before);
     const staged = await runtime.resolvePreparedScenePlacement({ ...converted, entities: [{
         entityId: preview.entityId, revision: preview.revision,
@@ -75,9 +76,9 @@ test('detached legacy pipe commits both socket links in one undoable transaction
     const after = project.getSceneV2Content(view.id)!;
     const placed = after.entities.find(entity => entity.entityId === pipe.entityId)!;
     const placedSpline = placed.components.find(component => component.componentId === 'spline-connector')!.data;
-    assert.equal(placedSpline.startAttachmentNodeId, canonical[0]!.entityId);
-    assert.equal(placedSpline.endAttachmentNodeId, canonical[1]!.entityId);
-    for (const target of canonical) {
+    assert.equal(placedSpline.startAttachmentNodeId, source!.entityId);
+    assert.equal(placedSpline.endAttachmentNodeId, sink!.entityId);
+    for (const target of initial.entities) {
         const entity = after.entities.find(candidate => candidate.entityId === target.entityId)!;
         const links = entity.components.find(component => component.componentId === 'socket-attachments')?.data.attachments;
         assert.ok(Array.isArray(links) && links.some(link => link && typeof link === 'object'

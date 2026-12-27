@@ -32,7 +32,9 @@ test('the real station WebP GLB keeps binary geometry intact and resolves every 
     const document = JSON.parse(new TextDecoder().decode(output.subarray(20, 20 + jsonLength)));
     assert.equal(document.images.length, 9);
     assert.ok(document.images.every((image: { mimeType: string; uri?: string; }) => image.mimeType === 'image/webp' && !image.uri));
-    assert.deepEqual(document.textures.map((texture: { source: number; }) => texture.source), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    const sources = document.textures.map((texture: { source?: number; extensions?: { EXT_texture_webp?: { source: number } } }) =>
+        texture.extensions?.EXT_texture_webp?.source ?? texture.source);
+    assert.deepEqual(sources, document.images.map((_: unknown, index: number) => index));
     assert.deepEqual(output.subarray(20 + jsonLength), new Uint8Array(input.subarray(20 + input.readUInt32LE(12))));
     assert.ok(input.length < 2_200_000);
     assert.throws(() => prepareNixieSceneV2ModelGlb(new Uint8Array(28)), /valid self-contained GLB/);

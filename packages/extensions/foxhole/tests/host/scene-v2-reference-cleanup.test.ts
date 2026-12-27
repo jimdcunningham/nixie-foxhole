@@ -47,7 +47,8 @@ test('SDK-only connector deletion clears reciprocal occupancy in the same two-en
     assert.equal(f.controller.deleteEntities(['line']).ok, true);
     assert.equal(f.batches.length, 1);
     assert.deepEqual((f.batches[0] as Array<{ entityId: string; }>).map(entry => entry.entityId).sort(), ['line', 'switch']);
-    assert.deepEqual(f.controller.entities[0]!.components.find(component => component.componentId === 'socket-attachments')!.data.attachments, []);
+    const target = f.controller.entities.find(entity => entity.entityId === 'switch')!;
+    assert.deepEqual(target.components.find(component => component.componentId === 'socket-attachments')!.data.attachments, []);
 });
 
 test('SDK-only target deletion unsets paired endpoint references while preserving geometry and appearance', () => {
@@ -55,7 +56,8 @@ test('SDK-only target deletion unsets paired endpoint references while preservin
     const before = structuredClone(f.controller.entities.find(entity => entity.entityId === 'line')!.components
         .find(component => component.componentId === 'spline-connector')!.data);
     assert.equal(f.controller.deleteEntities(['switch']).ok, true);
-    const after = f.controller.entities[0]!.components.find(component => component.componentId === 'spline-connector')!.data;
+    const after = f.controller.entities.find(entity => entity.entityId === 'line')!.components
+        .find(component => component.componentId === 'spline-connector')!.data;
     delete before.startAttachmentNodeId;
     delete before.startAttachmentSocketName;
     assert.deepEqual(after, before);
@@ -83,7 +85,8 @@ test('neutral dependency cleanup removes only matching records and preserves unr
         set: { dependencies: [{ nodeId: 'source', note: 'Prerequisite' }, { nodeId: 'unresolved', note: 'Keep this' }] } }).ok, true);
     f.batches.length = 0;
     assert.equal(f.controller.deleteEntities(['source']).ok, true);
-    assert.deepEqual(f.controller.entities[0]!.components.find(component => component.componentId === 'node')!.data.dependencies,
+    const dependent = f.controller.entities.find(entity => entity.entityId === 'dependent')!;
+    assert.deepEqual(dependent.components.find(component => component.componentId === 'node')!.data.dependencies,
         [{ nodeId: 'unresolved', note: 'Keep this' }]);
     assert.equal(f.batches.length, 1);
 });

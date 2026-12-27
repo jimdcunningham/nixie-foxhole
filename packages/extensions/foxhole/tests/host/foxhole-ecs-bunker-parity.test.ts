@@ -21,18 +21,21 @@ test('ECS bunker membership, socket normalization, single-piece health and weapo
     let comparedHealth = 0;
     for (const asset of catalog.assets) {
         const structure = catalog.structureByKey[asset.foxholeKey]!;
-        const metadata = assets[asset.foxholeKey]!.bunker!;
+        const product = assets[asset.foxholeKey]!;
+        const metadata = product.bunker!;
+        // The pinned socket overrides (including flame-room pipe inlets) postdate the raw manifest.
+        const sockets = nativeSockets(product.overlaySockets ?? []);
         const member = isFoxholeBunkerUnionMember({ foxholeKey: asset.foxholeKey, codeName: structure.codeName, profileType: structure.profileType,
             structuralIntegrity: structure.structuralIntegrity, isDestroyed: structure.isDestroyed, isBreached: structure.isBreached });
         assert.equal(isFoxholeEcsBunkerMember(asset.foxholeKey, metadata), member, asset.foxholeKey);
         assert.deepEqual(sdkSockets(metadata.sockets).map(socket => ({ name: socket.name, integrityBonus: socket.integrityBonus, breachFace: socket.breachFace })),
-            nativeSockets(structure.buildSockets).map(socket => ({ name: socket.name, integrityBonus: socket.integrityBonus, breachFace: socket.breachFace })), asset.foxholeKey);
+            sockets.map(socket => ({ name: socket.name, integrityBonus: socket.integrityBonus, breachFace: socket.breachFace })), asset.foxholeKey);
         if (!member) {
             continue;
         }
         const expected = buildFoxholeBunkerHealthSummary([{ nodeId: 'one', maxHealth: structure.maxHealth, repairCost: structure.repairCost,
             structuralIntegrity: structure.structuralIntegrity, breachable: structure.breachable, structuralGarrison: structure.structuralGarrison,
-            buildSockets: nativeSockets(structure.buildSockets), socketAttachments: {} }]);
+            buildSockets: sockets, socketAttachments: {} }]);
         const actual = resolveFoxholeEcsBunkerStatistics([entity('one', asset.foxholeKey)], ['one'], assets, bunkerDestructionWeapons, 3600);
         assert.deepEqual(actual?.health ?? null, expected, asset.foxholeKey);
         if (actual && expected) {

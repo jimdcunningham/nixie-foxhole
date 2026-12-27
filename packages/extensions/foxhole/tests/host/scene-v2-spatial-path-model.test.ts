@@ -34,6 +34,10 @@ test('the real pipeline renderer bends a packaged profile and keeps both exporte
     while (buffers.length < json.buffers.length) buffers.push(new ArrayBuffer(0));
     await MeshoptDecoder.ready; MeshoptDecoder.useWorkers = () => {};
     await normalizeMeshopt(json, buffers);
+    // This geometry fixture calls Pixi directly, bypassing Studio's WebP texture selection.
+    for (const texture of json.textures ?? []) {
+        texture.source = texture.extensions?.EXT_texture_webp?.source ?? texture.source;
+    }
     const source = await parseGltf(json, buffers, json.images.map(() => Texture.EMPTY));
     registerNixieSceneV2ModelAnchor(source, bytes);
     const inputBytes = source.geometries.flat().map(geometry => Array.from(geometry.positions));

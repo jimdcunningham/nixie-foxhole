@@ -281,7 +281,8 @@ test('deleting a connected entity clears reciprocal sockets atomically and rejec
         assert.equal(controller.deleteEntities([converted.content.entities[1]!.entityId]).ok, accepted);
         assert.equal(saves, 1);
         if (accepted) {
-            assert.deepEqual(controller.entities[0]!.components.find(component => component.componentId === 'socket-attachments')!.data.attachments, []);
+            const plant = controller.entities.find(entity => entity.entityId === converted.content.entities[0]!.entityId)!;
+            assert.deepEqual(plant.components.find(component => component.componentId === 'socket-attachments')!.data.attachments, []);
         } else {
             assert.deepEqual(controller.exportDocument(), before);
         }
@@ -330,7 +331,7 @@ test('component placement rejects stale, locked, read-only and failed saves atom
             } });
         assert.equal(controller.load(document, [{ ownerId: 'nixie.foxhole-planner', name: 'Foxhole',
             contribution: manifest.contributes.components }]).ok, true);
-        const initial = controller.entities[0]!;
+        const initial = controller.entities.find(entity => entity.entityId === id)!;
         const placement = foxholeSceneV2StateAdapter.startPlacement!(initial)!;
         placement.confirm({ x: -224, y: -192 });
         const { updates } = placement.confirm({ x: -64, y: -192 });
@@ -544,7 +545,7 @@ test('pipeline wheel writes reject stale, locked, read-only, detached and failed
             } });
         assert.equal(controller.load(document, [{ ownerId: 'nixie.foxhole-planner', name: 'Foxhole',
             contribution: manifest.contributes.components }]).ok, true);
-        const entity = controller.entities[0]!;
+        const entity = controller.entities.find(candidate => candidate.entityId === id)!;
         const before = controller.exportDocument();
         const result = controller.reshapeComponentGeometry({ entityId: id,
             sourceRevision: entity.revision + (scenario === 'stale' ? 1 : 0),
@@ -641,7 +642,7 @@ test('range geometry commits are atomic, revision guarded, capability checked an
             } });
         assert.equal(controller.load(document, [{ ownerId: 'nixie.foxhole-planner', name: 'Foxhole',
             contribution: manifest.contributes.components }]).ok, true);
-        const initial = controller.entities[0]!;
+        const initial = controller.entities.find(entity => entity.entityId === id)!;
         const updates = buildNixieSceneV2EditableHandleUpdates(initial, 'polyline-vertex-0', { x: 20, y: 20 }, true, definitions)!;
         if (scenario === 'invalid') {
             updates.find(update => update.componentId === 'range')!.set!.points = [0, 'invalid', 140, -20];
@@ -651,7 +652,7 @@ test('range geometry commits are atomic, revision guarded, capability checked an
         assert.equal(result.ok, scenario === 'accepted', scenario);
         if (scenario === 'accepted') {
             assert.equal(saves, 1);
-            assert.equal(controller.entities[0]!.revision, initial.revision + 1);
+            assert.equal(controller.entities.find(entity => entity.entityId === id)!.revision, initial.revision + 1);
             assert.equal(controller.reshapeComponentGeometry({ entityId: id, sourceRevision: initial.revision, updates }).ok, false);
             assert.equal(saves, 1, 'stale repeats do not save');
         } else {
@@ -864,19 +865,21 @@ test('Explorer powerline drafts preview socket links and retain the snapped anch
     const product = listFoxholeSceneV2Products({ contractVersion: 1, query: 'powerline', offset: 0, limit: 100 }).items
         .find(item => item.product.id === 'asset.powerline')!.product;
     assert.equal(runtime.beginProductPlacement(product, manifest.id, 'Power Line', () => 'drawing-line', () => true), true);
-    const [plant, pole] = runtime.entities;
+    const [plant, pole] = content.entities;
     const context = (targetId: string, worldPoint: { x: number; y: number; }) => ({ entities: runtime.entities, worldPoint,
         hoveredEntityIds: [targetId], isSettingEnabled: () => true,
         worldTransforms: new Map([...resolveNixieSceneV2Transforms(runtime.entities)].map(([id, resolved]) => [id, resolved.world])) });
-    const start = { x: 100, y: 100 }, startContext = context(plant!.entityId, start);
+    const sockets = collectNixieSceneV2FoxholeSockets(context(plant!.entityId, { x: 0, y: 0 }));
+    const socket = sockets.find(s => s.nodeId === plant!.entityId && s.socketName === 'PowerSocket')!;
+    const poleSocket = sockets.find(s => s.nodeId === pole!.entityId && s.socketName === 'PowerSocket')!;
+    const start = { x: socket.x + 2, y: socket.y - 2 }, startContext = context(plant!.entityId, start);
     const first = await runtime.previewProductPlacement(start, startContext);
     assert.equal(first?.components.find(c => c.componentId === 'spline-connector')!.data.startAttachmentNodeId, plant!.entityId);
     assert.equal(writes, 0);
-    const socket = collectNixieSceneV2FoxholeSockets(startContext).find(s => s.nodeId === plant!.entityId && s.socketName.includes('PowerSocket'))!;
     assert.equal((await runtime.commitProductPlacement(start, false, startContext)).ok, true);
     assert.ok(Math.abs(runtime.productPlacement!.anchor!.x - socket.x) < 1e-8);
     assert.ok(Math.abs(runtime.productPlacement!.anchor!.y - socket.y) < 1e-8);
-    const end = { x: 400, y: 100 }, endContext = context(pole!.entityId, end);
+    const end = { x: poleSocket.x - 2, y: poleSocket.y + 2 }, endContext = context(pole!.entityId, end);
     runtime.updateProductPlacement(end);
     const preview = await runtime.previewProductPlacement(end, endContext);
     const spline = preview!.components.find(c => c.componentId === 'spline-connector')!.data;
@@ -1153,7 +1156,8 @@ test('Scene V2 tier commands batch mixed selections and reject locked tier targe
         runtime.attachPersistence({ isAttached: () => true, canUndo: false, canRedo: false, undo: () => false, redo: () => false,
             applyEntityMutations: () => { writes++; return true; } });
         assert.equal(runtime.load(content, [{ ownerId: manifest.id, name: manifest.name, contribution: manifest.contributes.components }]).ok, true);
-        runtime.selection.set(runtime.entities.map(entity => entity.entityId));
+        const ids = content.entities.map(entity => entity.entityId);
+        runtime.selection.set(ids);
         const updates = sdkTierUpdates(runtime, 'up', manifest);
         if (locked) {
             const before = runtime.exportDocument();
@@ -1165,6 +1169,7 @@ test('Scene V2 tier commands batch mixed selections and reject locked tier targe
         assert.equal(new Set(updates.map(update => update.entityId)).size, 2);
         assert.equal((await runtime.updateEntityComponentsFinalized(updates)).ok, true);
         assert.equal(writes, 1);
-        assert.deepEqual(runtime.entities.map(entity => foxholeSceneV2StateAdapter.project(entity)!.state.foxholeKey), ['trencht2', 'trencht3', 'fortt3']);
+        const structures = ids.map(id => runtime.entities.find(entity => entity.entityId === id)!);
+        assert.deepEqual(structures.map(entity => foxholeSceneV2StateAdapter.project(entity)!.state.foxholeKey), ['trencht2', 'trencht3', 'fortt3']);
     }
 });

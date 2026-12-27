@@ -35,7 +35,7 @@ test('all structure hover attributes retain Native labels and order independentl
     console.log('Compared ' + cases + ' Native/SDK hover attribute entries.');
 });
 
-test('the explicit foundation badge never changes facility placement-support policy', () => {
+test('explicit foundation flags override facility inference and only true displays the badge', () => {
     const factory = published.assets.find(asset => asset.id === 'facilityrefinery1')!;
     for (const flag of [undefined, false, true]) {
         const generate = (categoryId: string, isFacility: boolean) => createFoxholeSceneV2AssetMetadata({ assets: [{
@@ -43,8 +43,8 @@ test('the explicit foundation badge never changes facility placement-support pol
         } as unknown as PublishedFoxholeAssetForSceneV2] }).assets.facilityrefinery1!;
         const facility = generate('facility', true);
         const defense = generate('defense', false);
-        assert.equal(facility.requiresFoundation, true);
-        assert.equal(defense.requiresFoundation, false);
+        assert.equal(facility.requiresFoundation, flag ?? true);
+        assert.equal(defense.requiresFoundation, flag ?? false);
         for (const asset of [facility, defense]) {
             assert.equal(asset.browserAttributes!.some(attribute => typeof attribute !== 'string' && attribute.label === 'Requires Foundation'), flag === true);
         }
