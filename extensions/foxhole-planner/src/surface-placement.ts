@@ -1,3 +1,4 @@
+import { RAIL_ENDPOINT_TOLERANCE } from './rail-path-sockets.ts';
 import { connectorGrade } from './connector-grade.ts';
 import type { NixieComponentEntitySnapshotV1 as Entity, NixieComponentJsonObjectV1, NixieTransformFinalizeRequestV1 as Request,
     NixieTransformFinalizeResultV1 as Result } from '@nixiejs/extension-sdk/scene-v2';
@@ -134,10 +135,11 @@ export function hasFoxholePlacedSplineFoundationSupport(subject: Entity,
     const rule = connectorSurfaceRule(asset);
     if (!rule) return true;
     const projection = createFoxholeSpatialProjection(entities);
+    const boundaryTolerance = rule.kind === 'rail-path' ? RAIL_ENDPOINT_TOLERANCE : undefined;
     const decks = entities.flatMap(entity => {
         if (entity.entityId === subject.entityId) return [];
         const asset = metadata[String(data(entity, planner, 'asset')?.assetId)];
-        const surface = asset && foundationSurfaceAt(entity, asset, projection);
+        const surface = asset && foundationSurfaceAt(entity, asset, projection, boundaryTolerance);
         return surface ? [{ entity, asset, surface }] : [];
     });
     if (!decks.length) return rule.kind === 'mixed-rail';
@@ -173,7 +175,7 @@ export function hasFoxholePlacedSplineFoundationSupport(subject: Entity,
     if (decks.length < 2 || !supported.some(Boolean)) return false;
     const seams = foxholeFoundationSeams(decks.flatMap(({ entity, asset }) => projectFoxholeLevelFoundationDecks(entity, asset, projection)));
     return samples.every(([x, y, z], index) => supported[index] || seams.some(({ polygon, elevation }) =>
-        Math.abs(elevation - z) <= FOXHOLE_FOUNDATION_HEIGHT_TOLERANCE && foxholePointInPolygon({ x, y }, polygon)));
+        Math.abs(elevation - z) <= FOXHOLE_FOUNDATION_HEIGHT_TOLERANCE && foxholePointInPolygon({ x, y }, polygon, true, boundaryTolerance)));
 }
 
 function foundationHeading(foundation: Entity, parent: Entity | undefined,

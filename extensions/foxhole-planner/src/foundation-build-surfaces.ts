@@ -37,7 +37,7 @@ export function isFoxholeFoundationUsable(entity: Entity): boolean {
 
 /** Resolve the highest authored deck at a world XY within the requested height range. */
 export function foxholeFoundationSurfaceAt(foundation: Entity, asset: FoxholeSceneV2AssetMetadata,
-    projection: ReturnType<typeof createFoxholeSpatialProjection>) {
+    projection: ReturnType<typeof createFoxholeSpatialProjection>, boundaryTolerance?: number) {
     const authored = foxholeFoundationBuildSurfaces(asset);
     if (!authored.length || !isFoxholeFoundationUsable(foundation)) return;
     const u = projection.toWorld(foundation, [1, 0, 0]);
@@ -56,7 +56,7 @@ export function foxholeFoundationSurfaceAt(foundation: Entity, asset: FoxholeSce
             const z = a[2] - (normalX * (x - a[0]) + normalY * (y - a[1])) / normalZ;
             if (!Number.isFinite(z) || z > maximum || z <= (found ?? minimum)) continue;
             const local = projection.toLocal(foundation, [x, y, z]);
-            if (foxholePointInPolygon({ x: local[0], y: local[1] }, polygon)) found = z;
+            if (foxholePointInPolygon({ x: local[0], y: local[1] }, polygon, true, boundaryTolerance)) found = z;
         }
         return found;
     };

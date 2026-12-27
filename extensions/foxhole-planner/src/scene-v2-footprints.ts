@@ -93,12 +93,13 @@ export function foxholePointInPolygon(
     point: FoxholeSceneV2Point,
     polygon: readonly FoxholeSceneV2Point[],
     includeBoundary = true,
+    boundaryTolerance = EPSILON,
 ): boolean {
     let inside = false;
     for (let current = 0, previous = polygon.length - 1; current < polygon.length; previous = current++) {
         const a = polygon[current]!;
         const b = polygon[previous]!;
-        if (foxholePointSegmentDistance(point, a, b) <= EPSILON) {
+        if (foxholePointSegmentDistance(point, a, b) <= boundaryTolerance) {
             return includeBoundary;
         }
         if ((a.y > point.y) !== (b.y > point.y)

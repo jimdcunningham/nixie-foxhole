@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseNixieExtensionRenderPlanV1, type NixieComponentEntitySnapshotV1 as Entity } from '@nixiejs/extension-sdk/scene-v2';
+import { isFoxholeConnectorLengthInvalid } from '../src/scene-v2-connector-path.ts';
 import assets from '../src/scene-v2-assets-node.ts';
 import { foxholeFoundationBuildSurfaces } from '../src/foundation-build-surfaces.ts';
 import { connectorSurfaceRule, RAIL_END_SURFACE_QUERY, railTerrainBlocked } from '../src/connector-surfaces.ts';
@@ -313,6 +314,28 @@ test('a rotated Liquid Transfer Station checks the corners, center, and four int
     assert.deepEqual(gridPoints(foundationSupportPlan(station, ...decks)), gridPoints(validPlan));
 });
 
+test('only rail length checks absorb sub-millimetre socket rounding at both catalog limits', () => {
+    const rails = Object.entries(assets).filter(([, asset]) => asset.connector?.behavior?.railTrack);
+    assert.ok(rails.length);
+    for (const [key, asset] of [...rails, ['facilitypipe', assets.facilitypipe!] as const]) {
+        const spline = createFoxholeSceneV2SplineProductData(key, asset.connector!) as unknown as FoxholeSceneV2SplineConnectorData;
+        const invalid = (length: number) => isFoxholeConnectorLengthInvalid({
+            ...spline, startX: 0, startY: 0, endX: length, endY: 0,
+        }, asset);
+        for (const [limit, sign] of [[spline.minLength, -1], [spline.maxLength, 1]] as const) {
+            assert.equal(invalid(limit), false, key);
+            assert.equal(invalid(limit + sign * 0.031), !asset.connector?.behavior?.railTrack, key);
+            assert.equal(invalid(limit + sign * 0.033), true, key);
+            const branch = (offset: number) => isFoxholeConnectorLengthInvalid({
+                ...spline, startX: 0, startY: 0, endX: limit + sign * offset, endY: 0,
+                startAttachmentNodeId: 'host', startAttachmentSocketName: 'RailPath-7929-f',
+            }, asset);
+            assert.equal(branch(0.0465), !asset.connector?.behavior?.railTrack, key);
+            assert.equal(branch(0.049), true, key);
+        }
+    }
+});
+
 test('placed foundation tracks warn when the rail path lacks support at its saved height', () => {
     for (const key of ['smallrailtracksplinefoundation', 'railtracksplinefoundation']) {
         const rail = entity('rail', key, -100);
@@ -337,6 +360,10 @@ test('placed foundation tracks warn when the rail path lacks support at its save
         assert.equal(invalidColor([rail, deck]), undefined);
         rail.components[1]!.data.y = 159;
         assert.equal(invalidColor([rail, deck]), undefined, 'artwork can overhang while the sampled rail path is supported');
+        rail.components[1]!.data.x = -160.00036620378;
+        assert.equal(invalidColor([rail, deck]), undefined, 'resolved rail socket barely outside the deck');
+        rail.components[1]!.data.x = -160.033;
+        assert.equal(invalidColor([rail, deck]), FOXHOLE_SPATIAL_INVALID_COLOR, 'over a millimetre outside');
         rail.components[1]!.data.x = -20;
         assert.equal(invalidColor([rail, deck]), FOXHOLE_SPATIAL_INVALID_COLOR, 'the end of the path extends outside the deck');
     }

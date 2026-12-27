@@ -2,11 +2,26 @@ import { connectorGrade } from './connector-grade.ts';
 import { samplePointAlongSplinePath } from '@nixiejs/extension-sdk/scene-v2';
 import type { NixieComponentEntitySnapshotV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { FoxholeSceneV2BuildSocketMetadata } from './scene-v2-asset-metadata.ts';
+import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
 import type { ConnectorSplinePathSample } from './spline-ribbon-mesh.ts';
 
-const FRACTION_STEPS = 10_000;
 const UNITS_PER_CM = .32;
+
+// Planner precision for resolved rail endpoints, not extra build range.
+// Legacy coordinates and rotated socket transforms can disagree by < 1 mm.
+export const RAIL_ENDPOINT_TOLERANCE = UNITS_PER_CM / 10;
+const FRACTION_STEPS = 10_000;
 const NAME_PATTERN = /^RailPath-(\d{1,4})-([fb])$/i;
+
+// A branch station is rounded to the nearest fraction. Bound the allowance
+// to half a step on a straight track of the catalog maximum length.
+export function railLengthTolerance(maxLengthCm: number | undefined, data: FoxholeSceneV2SplineConnectorData) {
+    const station = (data.startAttachmentNodeId && readRailPathSocket(data.startAttachmentSocketName ?? ''))
+        || (data.endAttachmentNodeId && readRailPathSocket(data.endAttachmentSocketName ?? ''));
+    return station && maxLengthCm !== undefined
+        ? Math.max(RAIL_ENDPOINT_TOLERANCE, maxLengthCm * UNITS_PER_CM / (2 * FRACTION_STEPS))
+        : RAIL_ENDPOINT_TOLERANCE;
+}
 
 // Blueprint path socket CDOs specify each gauge's reciprocal mask and separation.
 export function railPathSocketPolicy(key: string) {
