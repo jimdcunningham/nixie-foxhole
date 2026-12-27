@@ -888,6 +888,7 @@ public partial class FoxWatchManifestAssetExtractor
             var supportsEmplacedStructures = ExtractBoolValue(inheritedProperty("bSupportsEmplacedStructures")) == true;
             spatialStageStartedAt = Stopwatch.GetTimestamp();
             var emplacementLocation = ExtractEmplacementLocation(objects, blueprint, obj);
+            var obstruction = inheritedProperty("ObstructionCheckOverrideExtents");
             EmplacementExtractionElapsed += Stopwatch.GetElapsedTime(spatialStageStartedAt);
             var isEmplacedWeapon = IsEmplacedWeaponBlueprint(blueprint);
             spatialStageStartedAt = Stopwatch.GetTimestamp();
@@ -1047,6 +1048,9 @@ public partial class FoxWatchManifestAssetExtractor
                 SupportsEmplacedStructures = supportsEmplacedStructures,
                 IsEmplacedWeapon = isEmplacedWeapon,
                 EmplacementLocation = emplacementLocation,
+                ObstructionOverrideHalfExtentsCm = ExtractVectorComponent(obstruction, "X") is double ox && ox > 0
+                    && ExtractVectorComponent(obstruction, "Y") is double oy && oy > 0
+                    && ExtractVectorComponent(obstruction, "Z") is double oz && oz > 0 ? [ox, oy, oz] : null,
                 RailCouplers = railCouplers,
                 WheelBase = wheelBase,
                 TrackGauge = trackGauge,

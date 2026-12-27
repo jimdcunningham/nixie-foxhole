@@ -5,6 +5,7 @@ import type {
 import { normalizeFoxholeBuildSocketName } from './bunker-statistics-sockets.ts';
 import { structuralGroundCutouts } from './scene-v2-ground-cutouts.ts';
 import { resolveSpatialAttachments } from './scene-v2-spatial-sockets.ts';
+import { placementBox, pinnedSpan, projectedBox, type PlacementPolygon } from './placement-height.ts';
 import { groundSpanPolygons, hasGroundSpan } from './spline-volume-geometry.ts';
 import { connectorSurfaceRule, RAIL_END_SURFACE_QUERY, railEndSample } from './connector-surfaces.ts';
 import type { readFixedRailEndpoint } from './fixed-region-rails.ts';
@@ -232,6 +233,7 @@ interface FoxholePlacementBounds {
 
 const localFootprintCache = new WeakMap<FoxholeSceneV2AssetMetadata, {
     polygons: FoxholeSceneV2Point[][];
+    boxes: ReturnType<typeof placementBox>[];
     supportPolygons: FoxholeSceneV2Point[][];
     bounds?: FoxholePlacementBounds;
     foundationSurfaces: FoxholeSceneV2Point[][];
@@ -263,8 +265,14 @@ function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
     const collision = footprints.filter(polygon => polygon.source === 'collision');
     // Native mask bits have no verified mapping to Planner structures. Keep masked
     // footprints out of generic obstruction warnings until their targets are known.
-    const obstruction = foxholeFootprintPolygons({ footprintPolygons: (asset.isBunker ? authored : [...authored, ...collision]).filter(polygon =>
-        polygon.bCheckForObstructions !== false && !polygon.ignoreMask) });
+    const boxes: ReturnType<typeof placementBox>[] = [];
+    const obstruction = (asset.isBunker ? authored : [...authored, ...collision]).flatMap(polygon => {
+        const box = placementBox(asset, footprints.indexOf(polygon));
+        if (polygon.bCheckForObstructions === false || polygon.ignoreMask || box?.disabled || box?.ignoreMask) return [];
+        const points = foxholeFootprintPolygons({ footprintPolygons: [polygon] });
+        if (points.length) boxes.push(box);
+        return points;
+    });
     const landscape = authored.filter(polygon => polygon.bCheckForLandscape === true);
     const needsSupport = requiresFoundationSupport(asset);
     // Unmarked collision outlines in a packed catalog must not override procedural support.
@@ -317,7 +325,7 @@ function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
     const origin = needsSupport && !supportPolygons.length ? [{ x: 0, y: 0 }] : [];
     const points = [...polygons.flat(), ...supportPolygons.flat(), ...foundationSurfaces.flat(), ...origin];
     const bounds = pointBounds(points);
-    const result = { polygons, supportPolygons, bounds, foundationSurfaces, usesDeckFootprint: polygons === foundationSurfaces };
+    const result = { polygons, boxes, supportPolygons, bounds, foundationSurfaces, usesDeckFootprint: polygons === foundationSurfaces };
     localFootprintCache.set(asset, result);
     return result;
 }
@@ -456,11 +464,9 @@ function preparePlacementScene(
         const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
         if (Math.hypot(end.x - start.x, end.y - start.y) < 1e-6) return undefined;
         if (paving || hasGroundSpan(data.foxholeKey)) {
-            const polygons = groundSpanPolygons(data, asset, paving);
-            return polygons.length ? polygons.map(polygon => polygon.map(p => {
-                const [x, y] = frame.toWorld(entity, [p.x, p.y, p.z]);
-                return { x, y };
-            })) : undefined;
+            const spans = groundSpanPolygons(data, asset, paving ? [paving] : pinnedSpan(asset));
+            return spans.length ? spans.map(({ points, halfHeight }) =>
+                projectedBox(points, -halfHeight, halfHeight, p => frame.toWorld(entity, p))) : undefined;
         }
         const { back, front } = trenchConnectedEnds(data);
         if (back && front) connectedSpans.add(entity.entityId);
@@ -850,7 +856,7 @@ function affectedPlacements(before: PlacementScene, after: PlacementScene, movin
 
 export function collectFoxholeInvalidPlacements(entities: readonly NixieComponentEntitySnapshotV1[],
     assets: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>,
-    blocksPlacement?: (polygon: readonly FoxholeSceneV2Point[], subjectKind?: string) => boolean,
+    blocksPlacement?: (polygon: Readonly<PlacementPolygon>, subjectKind?: string) => boolean,
     mapSites?: () => readonly HarvestSite[], prepare = prepareCatalogScene, preview?: FoxholePlacementPreview): ReadonlySet<string> {
     const scene = prepare(entities, assets);
     const { entries, state, connectedSpans, nearby, terrainRailEnds } = scene;
@@ -888,7 +894,14 @@ export function collectFoxholeInvalidPlacements(entities: readonly NixieComponen
         if (placement.overlapEntityIds.length || !placement.foundationSupported
             || (entry.asset && centers.has(entry.asset.codeName)
                 && !hasConcreteRing(entry, nearby, projection ??= createFoxholeSpatialProjection(entities)))
-            || (blocksPlacement && foxholeTerrainSubject(entry.entity, assets) && worldFootprints(entry).some(p => blocksPlacement(p, kind)))) invalid.add(id);
+            || (blocksPlacement && foxholeTerrainSubject(entry.entity, assets) && worldFootprints(entry).some((polygon, i) => {
+                const box = entry.local?.boxes[i];
+                if (!box) return blocksPlacement(polygon, kind);
+                const frame = projection ??= createFoxholeSpatialProjection(entities);
+                const units = FOXHOLE_BOARD_UNITS_PER_METRE / 100;
+                return blocksPlacement(projectedBox(entry.local!.polygons[i]!, box.minCm * units, box.maxCm * units,
+                    point => frame.toWorld(entity, point)), kind);
+            }))) invalid.add(id);
     }
     if (harvesters.length) validateHarvesters(harvesters, [...sites, ...(mapSites?.() ?? [])], FOXHOLE_BOARD_UNITS_PER_METRE, invalid);
     return invalid;
