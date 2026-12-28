@@ -174,10 +174,48 @@ interface FoxholePlacementSceneEntry {
     world?: FoxholeSceneV2Matrix;
     local?: ReturnType<typeof localFootprint>;
     polygons?: FoxholeSceneV2Point[][];
+    pipeEnds?: PipeEnd[];
     foundationHeightAt?: ReturnType<typeof foxholeFoundationSurfaceAt> | null;
     levelDecks?: FoxholeLevelFoundationDeck[];
     cellKeys: string[];
     lastQuery?: number;
+}
+
+interface PipeEnd {
+    host: string;
+    station: number;
+    lateral: number;
+    start: boolean;
+    x: number;
+    y: number;
+}
+
+// A swept box runs along one edge and back along the other. The terminal
+// section extends half a box length beyond the socket. Move just that edge
+// back to the socket plane for this comparison, keeping the full path intact.
+function pipeBody(polygon: FoxholeSceneV2Point[], end: PipeEnd) {
+    const body = polygon.slice();
+    const i = end.start ? 0 : polygon.length / 2 - 1;
+    const j = polygon.length - 1 - i;
+    const a = polygon[i]!, b = polygon[j]!;
+    const dx = (a.x - b.x) / 2, dy = (a.y - b.y) / 2;
+    body[i] = { x: end.x + dx, y: end.y + dy };
+    body[j] = { x: end.x - dx, y: end.y - dy };
+    return body;
+}
+
+function onlyOpposingPipeCaps(a: FoxholePlacementSceneEntry, b: FoxholePlacementSceneEntry) {
+    if (!a.pipeEnds || !b.pipeEnds) return false;
+    const left = a.polygons![0]!, right = b.polygons![0]!;
+    let leftBody = left, rightBody = right;
+    for (const first of a.pipeEnds) for (const second of b.pipeEnds) {
+        if (first.host !== second.host || first.station !== second.station || first.lateral * second.lateral >= 0) continue;
+        leftBody = pipeBody(leftBody, first);
+        rightBody = pipeBody(rightBody, second);
+    }
+    // Each body must clear the other pipe's full footprint, even if the two
+    // pipes share joints at both ends. Crossings between joints still block.
+    return leftBody !== left && !foxholePolygonsOverlap(leftBody, right) && !foxholePolygonsOverlap(left, rightBody);
 }
 
 function bunkerSocketPosition(entry: FoxholePlacementSceneEntry, name: unknown) {
@@ -465,6 +503,20 @@ function preparePlacementScene(
         if (Math.hypot(end.x - start.x, end.y - start.y) < 1e-6) return undefined;
         if (paving || hasGroundSpan(data.foxholeKey)) {
             const spans = groundSpanPolygons(data, asset, paving ? [paving] : pinnedSpan(asset));
+            if (!paving && data.foxholeKey === 'facilitypipe' && spans.length === 1 && spans[0]!.role === 'box') {
+                for (const role of ['start', 'end'] as const) {
+                    const binding = data.endpointBindings[role];
+                    if (!binding) continue;
+                    const name = normalizeFoxholeBuildSocketName(data[`${role}AttachmentSocketName`]).toLowerCase();
+                    const side = asset.connector?.sideSockets?.find(socket => socket.name.toLowerCase() === name);
+                    if (!side) continue;
+                    const host = frame.entityById(binding.entityId);
+                    if (!host || componentData(host, 'nixie.foxhole-planner', 'spline-connector')?.foxholeKey !== data.foxholeKey) continue;
+                    const [x, y] = frame.toWorld(host, binding.point);
+                    (entry.pipeEnds ??= []).push({ host: binding.entityId, station: side.distance, lateral: side.y,
+                        start: role === 'start', x, y });
+                }
+            }
             return spans.length ? spans.map(({ points, halfHeight }) =>
                 projectedBox(points, -halfHeight, halfHeight, p => frame.toWorld(entity, p))) : undefined;
         }
@@ -483,10 +535,12 @@ function preparePlacementScene(
         const world = matrices.get(entity.entityId);
         const spline = isSpline(entity);
         const local = asset && world && !asset.isVehicle && !asset.isItem && !spline ? localFootprint(asset) : undefined;
-        const connector = spline && world ? connectorPolygons({ entity, asset, spline, world, cellKeys: [] }) : undefined;
+        const entry: FoxholePlacementSceneEntry = { entity, asset, spline, world, local, cellKeys: [] };
+        const connector = spline && world ? connectorPolygons(entry) : undefined;
         const bounds = connector ? pointBounds(connector.flat()) : local?.bounds && world ? worldBounds(local.bounds, world) : undefined;
         const cellKeys = bounds ? footprintCells(bounds) : [];
-        const entry: FoxholePlacementSceneEntry = { entity, asset, spline, bounds, world, local, cellKeys };
+        entry.bounds = bounds;
+        entry.cellKeys = cellKeys;
         if (connector) entry.polygons = connector;
         entries.set(entity.entityId, entry);
         if (!bounds) continue;
@@ -543,6 +597,7 @@ function preparePlacementScene(
             if (worldFootprints(entry).some(subject => worldFootprints(candidate).some(polygon =>
                 foxholePolygonsOverlap(subject, polygon) && !(tolerance
                     && (touchesEdge(subject, polygon, tolerance) || touchesEdge(polygon, subject, tolerance)))))) {
+                if (onlyOpposingPipeCaps(entry, candidate)) continue;
                 overlapEntityIds.push(candidate.entity.entityId);
                 if (firstOverlapOnly) return { overlapEntityIds, requiresFoundation, foundationSupported: !requiresFoundation };
             }

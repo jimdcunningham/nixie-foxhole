@@ -1,4 +1,4 @@
-import { FOXHOLE_BOARD_UNITS_PER_METRE, foxholePointInPolygon } from '../src/scene-v2-footprints.ts';
+import { FOXHOLE_BOARD_UNITS_PER_METRE, foxholePointInPolygon, foxholePolygonsOverlap } from '../src/scene-v2-footprints.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseNixieExtensionRenderPlanV1, SPLINE_PATH_INVALID_TINT } from '@nixiejs/extension-sdk/scene-v2';
@@ -932,6 +932,71 @@ test('ground pipe uses the narrow spline profile, excluding interaction boxes an
     assert.deepEqual(collectFoxholeInvalidPlacements([span, target], assets), new Set(['span', 'block']));
     attach(span, target, 'FrontSocket', 'BackSocket');
     assert.equal(collectFoxholeInvalidPlacements([span, target], assets).size, 0);
+});
+
+function groundPipe(id: string, startX: number, startY: number, endX: number, endY: number,
+    links: Record<string, string> = {}) {
+    const pipe = entity(id, 'facilitypipe');
+    const heading = Math.atan2(endY - startY, endX - startX);
+    pipe.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1,
+        definitionAvailable: true, data: { foxholeKey: 'facilitypipe', startX, startY, endX, endY,
+            startRotation: heading, endRotation: heading + Math.PI, startSocketName: 'BackSocket', endSocketName: 'FrontSocket',
+            minLength: 96, maxLength: 640, minRadius: 16, maxRadius: 96, maxBuffer: 96, curveT: 0, ...links } });
+    return pipe;
+}
+
+test('opposite pipeline branches may meet at the same resolved side joint in either direction', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const host = groundPipe('host', -160, 0, 160, 0);
+    const sides = assets.get('facilitypipe')!.connector!.sideSockets!;
+    assert.equal(sides.length, 2);
+    for (const first of ['start', 'end']) for (const second of ['start', 'end']) {
+        const branches = sides.map(({ name, y }, i) => {
+            const role = i ? second : first;
+            const far = Math.sign(y) * 180;
+            return groundPipe(name, 0, role === 'start' ? 0 : far, 0, role === 'start' ? far : 0,
+                { [role + 'AttachmentNodeId']: 'host', [role + 'AttachmentSocketName']: name });
+        });
+        const entities = [...branches, host];
+        const prepare = createFoxholePlacementSnapshotCache();
+        const scene = prepare(entities, assets);
+        const [a, b] = branches.map(branch => scene.entries.get(branch.entityId)!);
+        assert.ok(foxholePolygonsOverlap(a!.polygons![0]!, b!.polygons![0]!), 'the authored caps still overlap');
+        assert.deepEqual(collectFoxholeInvalidPlacements(entities, assets, undefined, undefined, prepare), new Set());
+        assert.deepEqual(scene.state(b!, false).overlapEntityIds, []);
+        const loose = groundPipe(branches[1]!.entityId, 0, 0, 0, Math.sign(sides[1]!.y) * 180);
+        const preview = collectFoxholeInvalidPlacements([branches[0]!, loose, host], assets, undefined, undefined, prepare,
+            { entities, invalid: new Set(), entityId: loose.entityId });
+        assert.deepEqual(preview, new Set(entities.map(e => e.entityId)));
+        assert.deepEqual(collectFoxholeInvalidPlacements(entities, assets, undefined, undefined, prepare,
+            { entities: [branches[0]!, loose, host], invalid: preview, entityId: loose.entityId }), new Set());
+    }
+});
+
+test('opposing branches can share both joints but must not cross between them', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const hosts = [groundPipe('one', -80, 0, 80, 0), groundPipe('two', 240, 0, 400, 0)];
+    const branch = (id: string, start: string, end: string) => groundPipe(id, 0, 0, 320, 0, {
+        startAttachmentNodeId: 'one', startAttachmentSocketName: start,
+        endAttachmentNodeId: 'two', endAttachmentSocketName: end,
+    });
+    const parallel = [...hosts, branch('a', 'LeftSocket', 'LeftSocket'), branch('b', 'RightSocket', 'RightSocket')];
+    assert.deepEqual(collectFoxholeInvalidPlacements(parallel, assets), new Set());
+    const crossing = [...hosts, branch('a', 'LeftSocket', 'RightSocket'), branch('b', 'RightSocket', 'LeftSocket')];
+    assert.deepEqual(collectFoxholeInvalidPlacements(crossing, assets), new Set(['a', 'b']));
+});
+
+test('same-side, unresolved and unrelated pipe contacts still collide', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const host = groundPipe('host', -160, 0, 160, 0);
+    const branch = (id: string, name: string, y: number) => groundPipe(id, 0, 0, 0, y,
+        { startAttachmentNodeId: 'host', startAttachmentSocketName: name });
+    const a = branch('a', 'RightSocket', 180);
+    const b = branch('b', 'LeftSocket', -180);
+    assert.deepEqual(collectFoxholeInvalidPlacements([host, a, branch('dup', 'RightSocket', 200)], assets), new Set(['a', 'dup']));
+    assert.deepEqual(collectFoxholeInvalidPlacements([a, b], assets), new Set(['a', 'b']));
+    const cross = groundPipe('cross', -80, 100, 80, 100);
+    assert.deepEqual(collectFoxholeInvalidPlacements([host, a, b, cross], assets), new Set(['a', 'cross']));
 });
 
 test('native height intervals are per footprint, respect masks and follow the instance elevation', () => {
