@@ -1035,7 +1035,7 @@ test('all dedicated FoxWatch boxes match the published geometry and helper copie
                 helpers++;
             }
             if (!range) continue;
-            const volume = boxes[index]!;
+            const volume = polygon.source ? boxes.find(v => v.footprintIndex === index)! : boxes[index]!;
             assert.ok(Math.abs(range.maxCm - range.minCm - 2 * volume.height!) < 1e-6, id);
             assert.ok(Math.abs(range.minCm + range.maxCm - 2 * volume.z!) < 1e-6, id);
             checked++;
@@ -1046,10 +1046,14 @@ test('all dedicated FoxWatch boxes match the published geometry and helper copie
     assert.equal(checked, Object.values(dimensions.boxes).flat().length);
     for (const [id, spans] of Object.entries(dimensions.splines)) {
         const asset = foxholeSceneV2Assets[id]!;
-        assert.deepEqual(pinnedSpan(asset), spans);
+        assert.deepEqual(asset.connector?.footprints ?? pinnedSpan(asset), spans, id);
         assert.equal(pinnedSpan({ ...asset, connector: { ...asset.connector!, footprints: spans } }), undefined);
     }
+    const { default: pin } = await import('../src/catalog-release-pin.json', { with: { type: 'json' } });
     for (const [id, extents] of Object.entries(dimensions.obstructionOverrideHalfExtentsCm)) {
+        if (pin.catalog.sha256 !== dimensions.catalog) {
+            assert.deepEqual(foxholeSceneV2Assets[id]?.obstructionOverrideHalfExtentsCm, extents, id);
+        }
         assert.ok(extents.length === 3 && extents.every(n => n > 0), id);
         const data = createFoxholeSceneV2AssetMetadata({ assets: [
             { id, sprite: { width: 32, height: 32 }, codeName: id, obstructionOverrideHalfExtentsCm: extents as [number, number, number] },
