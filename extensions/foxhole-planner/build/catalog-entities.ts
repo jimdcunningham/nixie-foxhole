@@ -17,7 +17,7 @@ function structureComponents(assetId: string, asset: FoxholeSceneV2AssetMetadata
     const hasSockets = asset.buildSockets.length > 0 || !!asset.overlaySockets?.length || !!asset.overlayRailCouplers?.length
         || Object.values(asset.modifications).some(slot => Object.values(slot.variants).some(variant => variant.overlaySockets?.length));
     return [
-        ...(asset.model ? [component('model', getFoxholeSceneV2ModelComponentData(asset.model), 'catalog')] : []),
+        ...(asset.model ? [component('model', getFoxholeSceneV2ModelComponentData(asset.model, asset), 'catalog')] : []),
         asset.connector && (asset.connector.spline || isTrenchConnector(assetId)) ? {
             ...component('spline-connector', createFoxholeSceneV2SplineProductData(assetId, asset.connector), 'instance'),
             // Actual endpoints, socket names, curvature and connections belong to the placed pipeline.

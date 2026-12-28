@@ -930,6 +930,16 @@ test('invalid socket topology still blocks insertion rather than claiming parity
     }
 });
 
+test('converted model bindings retain upright bunker and box placement without restricting trenches', () => {
+    for (const key of ['fortbuildsite', 'fortcornert1', 'fortt3', 'storagebox', 'trenchbuildsite', 'trencht2']) {
+        const node = { id: key, type: 'foxholeAsset', state: { foxholeKey: key, x: 12, y: 24 }, children: [] };
+        const converted = convertNixieSceneV1ToV2([node], { nodeConverters: [convertFoxholeSceneV1NodeToV2] });
+        const binding = converted.content.entities[0]!.components.find(component => component.componentId === 'model');
+        assert.ok(binding, key);
+        assert.equal(binding.data.surfaceAlignment, key === 'trenchbuildsite' || key === 'trencht2' ? undefined : 'upright', key);
+    }
+});
+
 test('legacy asset aliases convert to canonical SDK identities without rewriting saved Native nodes', () => {
     for (const [legacy, canonical] of [['worldroad', 'greatmarchroad'], ['GreatMarchRoad', 'greatmarchroad'],
         ['emplacedaircraftc', 'emplacedaac'], ['emplacedaircraftw', 'emplacedaaw']]) {

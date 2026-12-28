@@ -66,13 +66,15 @@ let foxholeSceneV2AppearanceSupportByAsset: ReadonlyMap<string, {
 let foxholeSceneV2CargoSupportByAsset: ReadonlyMap<string, { limit: number | null; }> | undefined;
 let foxholeSceneV2ItemIdsByCodeName: ReadonlyMap<string, string> | undefined;
 let foxholeSceneV2SocketAssetIds: ReadonlySet<string> | undefined;
+let modelAssets: ReadonlyMap<string, ReturnType<typeof getFoxholeManifest>['assets'][number]> | undefined;
 function convertedModelData(assetId: string) {
+    modelAssets ??= new Map(getFoxholeManifest('/foxhole/assets/').assets.map(asset => [asset.id, asset]));
     const model = (modelBundle.assets as Record<string, typeof modelBundle.assets.factory>)[assetId];
     return model && isFoxholeSceneV2ModelAllowed(assetId)
         && model.resourceId === `foxhole.model.${assetId}`
         && ['width', 'height', 'depth'].every(key => Number.isFinite(model[key as 'width']) && model[key as 'width'] > 0)
         && ['offsetX', 'offsetY', 'offsetZ'].every(key => Number.isFinite(model[key as 'offsetX']))
-        ? getFoxholeSceneV2ModelComponentData(model) : null;
+        ? getFoxholeSceneV2ModelComponentData(model, modelAssets.get(assetId)) : null;
 
 }
 

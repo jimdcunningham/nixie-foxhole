@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { parseNixieExtensionManifestV1 } from '@nixiejs/extension-sdk';
+import { readNixieSceneV2SpatialAxes } from '../../../../nixie/desktop-extensions/scene-v2-spatial.ts';
 import { readNixieSceneV2EditableSpline } from '../../../../nixie/desktop-extensions/scene-v2-spline-editing.ts';
 import { isNixieSceneV2Layer } from '../../../../nixie/desktop-extensions/scene-v2-layer.ts';
 import { readNixieSceneV2EditablePolyline } from '../../../../nixie/desktop-extensions/scene-v2-polyline-editing.ts';
@@ -452,6 +453,26 @@ test('ordinary Diagram placement finalizes the detached new subject and persists
     assert.deepEqual(readNixieSceneV2LocalTransform(placed), { x: 48, y: 48, rotation: 0, scaleX: 1, scaleY: 1 });
     const data = placed.components.find(component => component.componentId === 'node')!.data;
     assert.deepEqual([data.lastSnapX, data.lastSnapY], [48, 48]);
+});
+
+test('surface matching keeps bunker and box placement upright while full trenches tilt', async () => {
+    for (const [id, upright] of [['fortt1', true], ['fortcornerbuildsite', true], ['storagebox', true],
+        ['trencht1', false], ['trenchbuildsite', false]] as const) {
+        const f = splineFixture('foxhole-planner');
+        const product = listFoxholeSceneV2Products({ contractVersion: 1, query: id, offset: 0, limit: 100 })
+            .items.find(entry => entry.product.id === 'asset.' + id)!.product;
+        attachRealFinalizer(f, finalizeFoxholeSceneV2Transform);
+        assert.ok(f.runtime.beginProductPlacement(product, f.manifest.id, id, () => id, f.isGenerationCurrent), id);
+        await f.runtime.rotateSelection(0.4);
+        const point = { x: 32, y: 48, elevation: 70, surfaceNormal: { x: -0.36, y: 0.48, z: 0.8 } };
+        const preview = (await f.runtime.previewProductPlacement(point))!;
+        const axes = readNixieSceneV2SpatialAxes(preview);
+        assert.equal(axes.elevation, 70, id);
+        assert.equal(Math.hypot(axes.rotationX, axes.rotationY) < 1e-6, upright, id);
+        assert.ok(Math.abs(readNixieSceneV2LocalTransform(preview).rotation - 0.4) < 1e-6, id);
+        assert.ok((await f.runtime.commitProductPlacement(point)).ok, id);
+        assert.deepEqual(readNixieSceneV2SpatialAxes(onlyPlacedEntity(f.runtime)), axes, id);
+    }
 });
 
 test('creating a real Foxhole power line commits both its endpoint attachment and target occupancy in one batch', async () => {

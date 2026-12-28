@@ -183,8 +183,22 @@ export function selectFoxholeSceneV2ModelBuild(
     return [...selectedModels, ...models.filter(model => model.sharedPart && dependencies.has(model.id))];
 }
 
-/** Export recipes belong to runtime metadata, never persisted model components. */
-export function getFoxholeSceneV2ModelComponentData(model: FoxholeSceneV2ModelMetadata) {
+type PlacementAsset = {
+    codeName: string;
+    buildSockets: readonly { socketTags?: readonly { category?: number }[] }[];
+};
+
+// FoxWatch's Fort socket category covers bunker sites, corners, tiers and
+// upgrades without including trenches. StorageBox was observed level in game.
+// Replace these placement observations if native alignment data becomes available.
+function usesUprightPlacement(asset: PlacementAsset) {
+    return asset.codeName === 'StorageBox'
+        || asset.buildSockets.some(socket => socket.socketTags?.some(tag => tag.category === 4));
+}
+
+/** Only component bindings carry placement settings. Render plans use the bare model. */
+export function getFoxholeSceneV2ModelComponentData(model: FoxholeSceneV2ModelMetadata, asset?: PlacementAsset) {
     return { resourceId: model.resourceId, width: model.width, height: model.height, depth: model.depth,
-        offsetX: model.offsetX, offsetY: model.offsetY, offsetZ: model.offsetZ };
+        offsetX: model.offsetX, offsetY: model.offsetY, offsetZ: model.offsetZ,
+        ...(asset && usesUprightPlacement(asset) ? { surfaceAlignment: 'upright' as const } : {}) };
 }
