@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
 import { validateNixieComponentDataV1 } from '@nixiejs/extension-sdk';
 import fullModelBundle from '../../../packages/extensions/foxhole/public/foxhole/assets/models/manifest.v1.json' with { type: 'json' };
 import catalog from '../../../packages/extensions/foxhole/public/foxhole/assets/manifest.v1.json' with { type: 'json' };
-import { modelArtifactBounds, readModelArtifact } from './helpers/model-artifact-bounds.ts';
+import { modelArtifactBounds, readModelArtifact } from '../build/model-artifact-bounds.ts';
 
 const modelBundle = { ...fullModelBundle,
     assets: Object.fromEntries(Object.entries(fullModelBundle.assets).filter(([id]) => isFoxholeSceneV2ModelAllowed(id))),

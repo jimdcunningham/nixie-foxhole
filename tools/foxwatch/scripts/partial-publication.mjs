@@ -14,7 +14,7 @@ export function preserveUntargetedVariants(result, original, partial) {
 
 // Socket and collision edits require no renders. Bypass icon, recipe and
 // localization processing so a partial checkout cannot change unrelated data.
-export function refreshPlacement(original, source, ids, socket, polygon) {
+export function refreshPlacement(original, source, ids, {socket, polygon, volume, connector}) {
     if (!ids.size) throw Error('Placement refresh requires explicit --only IDs');
     const targets = new Map(original.assets.map(asset => [asset.id, asset]));
     const extracted = new Map(source.assets.map(asset => [asset.id, asset]));
@@ -27,6 +27,10 @@ export function refreshPlacement(original, source, ids, socket, polygon) {
         }
         target.buildSockets = input.buildSockets.map(socket);
         target.footprintPolygons = input.footprintPolygons.map(polygon);
+        // Volume indices address this exact polygon list. Never pair it with a previous extraction.
+        target.structureVolumes = input.structureVolumes?.map(volume);
+        target.obstructionOverrideHalfExtentsCm = input.obstructionOverrideHalfExtentsCm;
+        target.connector = connector(input.connector);
     }
     return original;
 }

@@ -31,7 +31,9 @@ export async function verifyPlannerSnapshot({directory, plan}, repoRoot) {
     if (pin.baseUrl !== plan.target.publicBaseUrl || pin.catalog.sha256 !== plan.inventorySha256
         || !['url','sha256','byteLength'].every(k => pin.completion[k] === plan.release[k])) throw Error('Test pin differs from frozen plan');
     const extensionSource = path.join(repoRoot, 'extensions/foxhole-planner');
-    const parent = path.join(repoRoot, '.tmp');
+    // Resolve the same SDK and test dependencies as Planner. The repository root
+    // can have a different SDK installed for the asset tooling.
+    const parent = path.join(extensionSource, '.tmp');
     await fs.mkdir(parent, {recursive: true});
     const scratch = await fs.mkdtemp(path.join(parent, 'catalog-tests-'));
     const fixtureRoot = path.join(scratch, 'extensions/foxhole-planner');

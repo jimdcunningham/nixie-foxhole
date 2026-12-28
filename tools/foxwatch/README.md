@@ -511,3 +511,31 @@ repository. Use `--map-data` to validate against a different map catalog and
 When a new Pak changes the template hash, use the reported hash and byte count
 to update the pins in `full-map-export.ts` after verifying the new object.
 Existing Studio builds continue to read their pinned immutable object.
+
+## Planner icon mods
+
+When preparing the full catalog from this checkout's generated assets, FoxWatch
+writes `index.generated.json` next to `extension-pin.json` in the snapshot.
+Both `assets-prepare` and Studio's release plan use this step. Keep the snapshot
+when planning a release. A dry run leaves the editor's current index alone.
+When adopting the new pin, copy the staged index to the path below in the same commit.
+
+For a separate assets directory or a standalone regeneration, run
+`node tools/foxwatch/catalog/icon-mod-index.mjs <extraction-repo-root> <catalog.v1.json> [output-file]`.
+Omitting the output file updates the tracked index.
+The extraction checkout must contain the matching published assets, manifest,
+raw FoxWatch manifest and decoded icons. The generator verifies atlas bytes,
+default icon sources and modification frames. Review and commit the generated
+`packages/extensions/foxhole/app/plugins/foxhole/nixie/icon-mods/index.generated.json`
+with the catalog change.
+It contains game paths, atlas coordinates and hashes. A different atlas hash
+disables replacements on that sheet until the index is regenerated.
+
+To run the optional pack regression, set `FOXHOLE_ICON_MOD_PAK` to Priority6's
+Improved Icons Alt pak and `NIXIE_FOXHOLE_CATALOG_FILE` to the matching catalog.
+Run `node --test packages/extensions/foxhole/tests/icon-mod.test.ts`. Keep both
+inputs outside version control. The importer reads cooked BC3 icons with inline
+or same-file bulk mip data and inline 8-bit RGBA/BGRA icons. World map markers
+match the active catalog's `Textures/UI/MapIcons/` paths independently of the
+browser atlases. The highest enabled pack wins for each texture. The selected
+packs and their priority are local to the device.

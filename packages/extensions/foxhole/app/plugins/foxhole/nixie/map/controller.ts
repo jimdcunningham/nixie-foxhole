@@ -605,7 +605,7 @@ export class FoxholeMapViewportPlugin extends Plugin {
         if (!url) return null;
         // Separate leases keep a 2D refresh from unloading the spatial surface.
         let owner: ReturnType<typeof mapTexturePool.createOwner> | undefined;
-        return { key: `${store.revision}:${url}`, load: () => (owner ??= mapTexturePool.createOwner()).load(url), release: () => owner?.releaseAll() ?? Promise.resolve() };
+        return { key: url, load: () => (owner ??= mapTexturePool.createOwner()).load(url), release: () => owner?.releaseAll() ?? Promise.resolve() };
     }
 
     private readMapSettings() {

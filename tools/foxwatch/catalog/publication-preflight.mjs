@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
+import {foxholeFootprintMatchesVolume} from '../../../extensions/foxhole-planner/src/scene-v2-footprints.ts';
 import {isFoxholeSceneV2ModelAllowed} from '../../../extensions/foxhole-planner/src/scene-v2-models.ts';
 import spatialSettings from '../asset-overrides/spatial-models.json' with {type: 'json'};
 import {hash, portablePath} from '../scripts/asset-pack-publication.mjs';
@@ -63,6 +64,21 @@ export async function preflightEncoder(config) {
 // after a complete world build. Test the actual projection, not compact keys.
 export function checkPlannerMetadata(assets) {
     const failures = [];
+    let dedicated = 0;
+    for (const [id, asset] of Object.entries(assets)) {
+        for (const [index, polygon] of (asset.footprintPolygons ?? []).entries()) {
+            if (polygon.source !== 'dedicated') continue;
+            dedicated++;
+            const volume = asset.structureVolumes?.find(v => v.category === 'footprint' && v.footprintIndex === index);
+            if (!(volume?.height > 0) || !foxholeFootprintMatchesVolume(polygon, volume)) {
+                failures.push(id + ' has no matching volume for dedicated footprint ' + index);
+            }
+        }
+    }
+    if (!dedicated) failures.push('missing dedicated footprint sources');
+    if (!Object.values(assets).some(asset => asset.obstructionOverrideHalfExtentsCm)) {
+        failures.push('missing obstruction overrides');
+    }
     const fieldCodes = new Set(Object.values(assets).map(asset => asset.codeName).filter(Boolean));
     const harvesters = Object.entries(assets).filter(([, asset]) => asset.requiredResourceFieldCodeName);
     if (!harvesters.length) failures.push('no harvesters with a required field');

@@ -13,11 +13,17 @@ test('partial rendering preserves unrelated sprites and accepts removal on targe
 test('placement refresh updates native sockets and hulls without touching renders or other assets', () => {
     const room = { id: 'room', buildSockets: [{ n: 'wall' }], destroyed: { icon: 'wreck' } };
     const original = { assets: [room, { id: 'ship' }] };
-    const input = { id: 'room', buildSockets: [{ name: 'pipe' }], footprintPolygons: [{ source: 'collision', shape: [1, 2] }] };
+    const placement = {
+        footprintPolygons: [{ source: 'dedicated', shape: [1, 2] }],
+        structureVolumes: [{ footprintIndex: 0 }],
+        obstructionOverrideHalfExtentsCm: [20, 30, 10],
+        connector: { footprints: [{ shape: 'Box' }] },
+    };
+    const input = { id: 'room', buildSockets: [{ name: 'pipe' }], ...placement };
     const apply = (ids, asset) => refreshPlacement(structuredClone(original), { assets: [asset] },
-        new Set(ids), entry => ({ n: entry.name }), entry => entry);
+        new Set(ids), {socket: entry => ({ n: entry.name }), polygon: entry => entry, volume: entry => entry, connector: entry => entry});
     assert.deepEqual(apply(['room'], input).assets, [
-        { ...room, buildSockets: [{ n: 'pipe' }], footprintPolygons: input.footprintPolygons }, { id: 'ship' },
+        { ...room, buildSockets: [{ n: 'pipe' }], ...placement }, { id: 'ship' },
     ]);
     assert.throws(() => apply([], input), /explicit/);
     assert.throws(() => apply(['room'], room), /native/);

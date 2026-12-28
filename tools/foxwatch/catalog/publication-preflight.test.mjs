@@ -61,8 +61,16 @@ test('rejects stale Planner gameplay data before world discovery, without prescr
         emplacedaac: gun, emplacedaaw: gun, trenchempt1: pad, trenchempt2: pad, trenchempt3: pad,
         field: {codeName: 'Field'}, harvester: {requiredResourceFieldCodeName: 'Field'},
         fortflamet2: room, fortflamet3: room,
+        structure: {
+            footprintPolygons: [{source: 'dedicated', shape: [-1,-1, 1,-1, 1,1, -1,1]}],
+            structureVolumes: [{category: 'footprint', footprintIndex: 0, x: 0, y: 0, rotation: 0, width: 100, length: 100, height: 20}],
+            obstructionOverrideHalfExtentsCm: [100,100,20],
+        },
     };
     checkPlannerMetadata(assets);
+    assert.throws(() => checkPlannerMetadata({...assets, structure: {}}), /dedicated footprint sources/);
+    assert.throws(() => checkPlannerMetadata({...assets, structure: {...assets.structure, structureVolumes: []}}), /no matching volume/);
+    assert.throws(() => checkPlannerMetadata({...assets, structure: {...assets.structure, obstructionOverrideHalfExtentsCm: undefined}}), /missing obstruction overrides/);
     assert.throws(() => checkPlannerMetadata({...assets, emplacedaac: {...gun, ranges: gun.ranges.slice(1)}}), /emplacedaac/);
     assert.throws(() => checkPlannerMetadata({...assets, trenchempt2: {}}), /trenchempt2/);
     assert.throws(() => checkPlannerMetadata({...assets, field: {}}), /harvester references/);

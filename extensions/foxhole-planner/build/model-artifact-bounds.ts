@@ -7,7 +7,7 @@ export function readModelArtifact(bytes: Uint8Array) {
 }
 
 /** Measure decoded vertices: transforming local AABB corners overestimates rotated walls. */
-export function modelArtifactBounds(artifact: ReturnType<typeof readModelArtifact>, readPart: (resourceId: string) => ReturnType<typeof readModelArtifact>) {
+export function modelArtifactBounds(artifact: ReturnType<typeof readModelArtifact>, readPart?: (resourceId: string) => ReturnType<typeof readModelArtifact>) {
     const minimum = [Infinity, Infinity, Infinity], maximum = [-Infinity, -Infinity, -Infinity];
     const identity = () => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
     const multiply = (a: number[], b: number[]) => Array.from({ length: 16 }, (_, index) => {
@@ -66,7 +66,10 @@ export function modelArtifactBounds(artifact: ReturnType<typeof readModelArtifac
                 }
             }
             const part = parts.get(node.name);
-            if (part) visitDocument(readPart(part), matrix);
+            if (part) {
+                if (!readPart) throw Error('Cannot measure a model without shared part ' + part);
+                visitDocument(readPart(part), matrix);
+            }
             for (const child of node.children ?? []) visit(child, matrix);
         };
         for (const root of gltf.scenes[gltf.scene ?? 0].nodes) visit(root, parent);

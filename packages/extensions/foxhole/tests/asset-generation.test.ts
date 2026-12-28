@@ -72,6 +72,7 @@ test('Studio can discover installed regions without fetching world metadata unti
     const source = readFileSync(new URL('../app/utils/asset-delivery.ts', import.meta.url), 'utf8')
         .replace(/^import .+$/gm, '').replace(/^export /gm, '').replaceAll('import.meta.dev', 'false');
     const delivery = runInNewContext(stripTypeScriptTypes(source) + '\n({prepareFoxholeAssetGeneration, hasSelectedFoxholeSpatialRegion, foxholeWorldAssetDelivery})', {
+        activateIconMods(id: string) { assert.equal(id, 'modern'); },
         shallowRef: (value: unknown) => ({value}), NixiePersistentExtensionResourceCache: Cache,
         NixieExtensionResourceUsage: class {}, TextEncoder, TextDecoder, crypto,
         createFoxholeAssetGenerationSelector, readFoxholeProductCatalog, createFoxholeCatalogLibrary: () => library,
@@ -103,6 +104,7 @@ test('a development world keeps local terrain URLs and lazily resolves its pinne
     const source = readFileSync(new URL('../app/utils/asset-delivery.ts', import.meta.url), 'utf8')
         .replace(/^import .+$/gm, '').replace(/^export /gm, '').replaceAll('import.meta.dev', 'true');
     const delivery = runInNewContext(stripTypeScriptTypes(source) + '\n({prepareFoxholeAssetGeneration})', {
+        activateIconMods(id: string) { assert.equal(id, 'local'); },
         shallowRef: (value: unknown) => ({value}), URL, window: {location: {origin, href: origin + '/project/test'}},
         NixiePersistentExtensionResourceCache: class {}, NixieExtensionResourceUsage: class {},
         createFoxholeAssetGenerationSelector, readFoxholeProductCatalog,

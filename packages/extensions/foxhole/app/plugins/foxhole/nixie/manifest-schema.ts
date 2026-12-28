@@ -910,6 +910,10 @@ const structureRenderLayerSchema = z.object({
 });
 
 const hitPolygonSchema = z.object({
+    source: z.enum(['helper', 'dedicated', 'collision']).optional(),
+    bCheckForLandscape: z.boolean().optional(),
+    bCheckForObstructions: z.boolean().optional(),
+    ignoreMask: z.number().int().optional(),
     shape: z.array(z.number()).default([]),
 });
 
@@ -1087,6 +1091,8 @@ const railCouplerSchema = z.object({
 });
 
 const structureVolumeSchema = z.object({
+    footprintIndex: z.number().int().nonnegative().optional(),
+    splineAnchor: z.literal('center').optional(),
     name: z.string().default(''),
     label: z.string().default(''),
     category: z.string().default('other'),
@@ -1563,6 +1569,9 @@ const structureManifestSchema = z.preprocess(value => {
     selectionPolygons: z.array(hitPolygonSchema).default([]),
     lineOfSightPolygons: z.array(hitPolygonSchema).default([]),
     structureVolumes: z.array(structureVolumeSchema).default([]),
+    obstructionOverrideHalfExtentsCm: z.tuple([
+        z.number().positive(), z.number().positive(), z.number().positive(),
+    ]).optional(),
     waterStencils: z.array(z.array(z.number()).length(9)).default([]),
     emplacementLocation: emplacementLocationSchema.nullish().transform(value => value ?? undefined),
     railCouplers: z.array(railCouplerSchema).default([]),

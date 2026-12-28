@@ -298,8 +298,15 @@ function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
     const cached = localFootprintCache.get(asset);
     if (cached) return cached;
     const footprints = asset.footprintPolygons ?? [];
-    const authored = footprints.filter(polygon => polygon.source ? polygon.source === 'dedicated'
-        : foxholeFootprintHelpers(polygon, asset).length === 0);
+    // Some ramp and transfer components have their own footprint volume even
+    // when FoxWatch also copies their box into the helper list. Ignore the
+    // indexed copies, which cannot establish occupancy on their own.
+    const authored = footprints.filter(polygon => {
+        if (!polygon.source) return foxholeFootprintHelpers(polygon, asset).length === 0;
+        if (polygon.source !== 'helper') return polygon.source === 'dedicated';
+        return asset.structureVolumes?.some(v => v.category === 'footprint' && v.footprintIndex === undefined
+            && foxholeFootprintMatchesVolume(polygon, v));
+    });
     const collision = footprints.filter(polygon => polygon.source === 'collision');
     // Native mask bits have no verified mapping to Planner structures. Keep masked
     // footprints out of generic obstruction warnings until their targets are known.
@@ -334,12 +341,12 @@ function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
     const foundationSurfaces = foxholeFoundationBuildSurfaces(asset).map(surface => surface.polygon);
     let polygons = obstruction.length ? obstruction : foundationSurfaces;
     if (!polygons.length) polygons = buildSitePolygons(asset);
-    // In legacy catalogs these ground footprints coincide with helper boxes.
+    // These ground footprints coincide with helper boxes in both catalog formats.
     // Keep the larger interaction halo out of terrain and overlap checks.
     const defense = asset.codeName?.toLowerCase();
     polygons = !polygons.length && asset.category === 'defense'
         && (defense === 'watchtower' || defense?.endsWith('pillbox'))
-        ? foxholeFootprintPolygons({ footprintPolygons: footprints.filter(p => !p.source
+        ? foxholeFootprintPolygons({ footprintPolygons: footprints.filter(p => (!p.source || p.source === 'helper')
             && p.bCheckForObstructions !== false && !p.ignoreMask && asset.structureVolumes?.some(v =>
                 v.category === (defense === 'watchtower' ? 'other' : 'killVolume') && foxholeFootprintMatchesVolume(p, v))) })
         : polygons;
@@ -347,7 +354,8 @@ function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
         // Gun bases may coincide with a use area. The extracted footprint is
         // still the occupied area, independent of the gun's interaction trigger.
         polygons = foxholeFootprintPolygons({ footprintPolygons: footprints.filter(p =>
-            !p.source && !p.ignoreMask && p.bCheckForObstructions !== false) });
+            !p.ignoreMask && p.bCheckForObstructions !== false && (!p.source || (p.source === 'helper'
+                && asset.structureVolumes?.some(v => v.category === 'useArea' && foxholeFootprintMatchesVolume(p, v))))) });
     }
     if (!polygons.length && (asset.landscapeHoles?.length || (asset.bunker && asset.model?.structuralProfile))) {
         // Cutouts are board units. Do not use interaction volumes as walls.

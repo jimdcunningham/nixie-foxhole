@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { resolveFoxholeAssetUrl } from '#foxhole/plugins/foxhole/nixie/asset-locations.ts';
+import FoxholeModManager from './FoxholeModManager.vue';
 import { plannerRoadTourActions, plannerRoadTourOptions, plannerRoadTourStatus } from '#foxhole/plugins/foxhole/nixie/map/road-tour-state.ts';
 import { foxholeWorldAssetDelivery, hasSelectedFoxholeSpatialRegion } from '#foxhole/utils/asset-delivery.ts';
 import { regionBakeAction } from '#foxhole/plugins/foxhole/nixie/map/region-bake.ts';
 import { downloadNxBlob } from '#nixie/utils/nx-download.ts';
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import NixieSidebarFormSection from '#nixie/components/nixie/NixieSidebarFormSection.vue';
 import NxButton from '#nixie/components/NxButton.vue';
 import NxIcon from '#nixie/components/NxIcon.vue';
@@ -33,23 +33,12 @@ import {
 } from '#foxhole/plugins/foxhole/nixie/map-settings.ts';
 import type { FoxholeMapIconCategoryKey, FoxholeMapLayerKey } from '#foxhole/plugins/foxhole/nixie/map-settings.ts';
 import { FOXHOLE_WORLD_LAYER_GROUPS, activeWorldLayerGroups, unavailableWorldLayer, worldLayerGroupPatch } from '#foxhole/plugins/foxhole/nixie/map/world-layer-groups.ts';
-import { FOXHOLE_MAP_REGIONS } from '#foxhole/plugins/foxhole/nixie/map/constants.ts';
-import { rawFoxholePublishedMapIcons } from '#foxhole/plugins/foxhole/nixie/map/data.ts';
+import { FOXHOLE_MAP_ICONS, FOXHOLE_MAP_REGIONS, resolveFoxholeMapIconUrl } from '#foxhole/plugins/foxhole/nixie/map/constants.ts';
 import { createFoxholeAssetsBaseUrl } from '#foxhole/plugins/foxhole/nixie/catalog.ts';
-import {
-    importFoxholeMapModPak,
-    importFoxholeMapModPngFiles,
-} from '#foxhole/plugins/foxhole/nixie/map/mod-importer.ts';
 import {
     getFoxholeMapModStore,
 } from '#foxhole/plugins/foxhole/nixie/map/mod-store.ts';
 import type { FoxholeMapModImportProgress } from '#foxhole/plugins/foxhole/nixie/map/mod-store.ts';
-
-interface RawFoxholeMapIcon {
-    name?: string;
-    icon?: string;
-    category?: string;
-}
 
 interface FoxholeMapIconEntry {
     key: string;
@@ -74,9 +63,16 @@ const standalonePreview = computed(() => FOXHOLE_MAP_REGIONS.some(region => regi
 const runtimeConfig = useRuntimeConfig();
 const assetsBaseUrl = createFoxholeAssetsBaseUrl(runtimeConfig.app.baseURL);
 const mapModStore = getFoxholeMapModStore();
-const mapModFileInput = ref<HTMLInputElement | null>(null);
 const mapModSectionKey = 'foxhole-war-nx.map.custom-map-mod';
 const mapModSectionOpen = useNixieInspectorFormSectionCollapse(mapModSectionKey, true);
+const modManager = ref<InstanceType<typeof FoxholeModManager>>();
+
+async function openModImport() {
+    mapModSectionOpen.value = true;
+    await nextTick();
+    modManager.value?.openImport();
+}
+
 const mapModMenuOpen = ref(false);
 const mapModMenuTrigger = ref<HTMLElement | null>(null);
 let mapTabDisposed = false;
@@ -84,15 +80,12 @@ const mapModMenuPosition = computed(() => {
     const bounds = mapModMenuTrigger.value?.getBoundingClientRect();
     return bounds ? { x: bounds.right, y: bounds.bottom, anchorTop: bounds.top } : null;
 });
-const mapModEpoch = ref(0);
 const pakImportStatus = shallowRef<FoxholeMapModImportProgress>({ ...mapModStore.pakImportStatus });
 
 let unsubscribeMapMod: (() => void) | null = null;
 
 onMounted(() => {
-    void mapModStore.ensureLoaded();
     unsubscribeMapMod = mapModStore.subscribe(() => {
-        mapModEpoch.value += 1;
         pakImportStatus.value = { ...mapModStore.pakImportStatus };
     });
 });
@@ -111,24 +104,6 @@ const mapSettings = computed(() => readFoxholeMapSettings(
 ));
 
 const worldMapVisibilityLabel = computed(() => mapSettings.value.worldMapVisible ? 'Hide 3D Map' : 'Show 3D Map');
-
-const hasImportedMapMod = computed(() => {
-    void mapModEpoch.value;
-    return mapModStore.hasImportedMapMod();
-});
-
-const mapModSourceLabel = computed(() => {
-    void mapModEpoch.value;
-    const meta = mapModStore.getManifestMeta();
-    if (!meta) {
-        return '';
-    }
-    if (meta.sourceType === 'png') {
-        return 'Loose PNG files';
-    }
-    const pakName = String(meta.sourcePakName ?? '').trim();
-    return pakName || 'Imported map mod';
-});
 
 const isPakImportActive = computed(() => pakImportStatus.value.active === true);
 const pakImportPercent = computed(() => Math.max(0, Math.min(100, Math.round(Number(pakImportStatus.value.percent ?? 0)))));
@@ -163,21 +138,6 @@ function onWorldLayerClick({ id, nextIds }: NxToggleGridOptionClick): void {
     patchSettings(worldLayerGroupPatch(id, nextIds.includes(id)), 'foxhole-war-nx-map:world-layers');
 }
 const layerDefinitions = FOXHOLE_MAP_LAYER_DEFINITIONS;
-const rawMapIcons = rawFoxholePublishedMapIcons as Record<string, RawFoxholeMapIcon>;
-
-function resolveMapIconUrl(iconName: string | null | undefined): string | null {
-    const source = String(iconName ?? '').trim();
-    if (!source) {
-        return null;
-    }
-
-    if (source.startsWith('http://') || source.startsWith('https://') || source.startsWith('/')) {
-        return resolveFoxholeAssetUrl(source, assetsBaseUrl);
-    }
-
-    return resolveFoxholeAssetUrl(`${assetsBaseUrl}maps/MapIcons/${source}.webp`, assetsBaseUrl);
-}
-
 const mapIconCategories = computed<Record<FoxholeMapIconCategoryKey, FoxholeMapIconEntry[]>>(() => {
     const categories: Record<FoxholeMapIconCategoryKey, FoxholeMapIconEntry[]> = {
         bases: [],
@@ -185,15 +145,12 @@ const mapIconCategories = computed<Record<FoxholeMapIconCategoryKey, FoxholeMapI
         structures: [],
     };
 
-    for (const [key, icon] of Object.entries(rawMapIcons)) {
-        const category = FOXHOLE_MAP_ICON_CATEGORY_KEYS.includes(icon.category as FoxholeMapIconCategoryKey)
-            ? icon.category as FoxholeMapIconCategoryKey
-            : 'structures';
-        categories[category].push({
-            key,
-            name: String(icon?.name ?? key).trim() || key,
-            iconUrl: resolveMapIconUrl(icon?.icon),
-            category,
+    for (const icon of Object.values(FOXHOLE_MAP_ICONS)) {
+        categories[icon.category].push({
+            key: icon.key,
+            name: icon.name,
+            iconUrl: resolveFoxholeMapIconUrl(assetsBaseUrl, icon, mapModStore.mapIcons.value),
+            category: icon.category,
         });
     }
 
@@ -371,20 +328,9 @@ function enableLocalMapMod(): void {
     patchSettings(patch, 'foxhole-war-nx-map:modded:enable');
 }
 
-function toggleModdedLayer(): void {
-    if (mapSettings.value.modded) {
-        setBoolean(FOXHOLE_MAP_SETTING_KEYS.modded, false);
-        return;
-    }
-    if (!hasImportedMapMod.value) {
-        showNxToast({
-            kind: 'warning',
-            title: 'No Map Mod',
-            message: 'Import a .pak or PNG map mod before showing it.',
-        });
-        return;
-    }
-    enableLocalMapMod();
+function showMapMods(enabled: boolean) {
+    if (enabled) enableLocalMapMod();
+    else setBoolean(FOXHOLE_MAP_SETTING_KEYS.modded, false);
 }
 
 function toggleLayer(layerKey: FoxholeMapLayerKey, enabled: boolean, showGroup?: string): void {
@@ -407,65 +353,6 @@ function toggleLayer(layerKey: FoxholeMapLayerKey, enabled: boolean, showGroup?:
 
     if (showGroup) patch[showGroup] = true;
     patchSettings(patch, `foxhole-war-nx-map:layer:${layerKey}`);
-}
-
-function openMapModFilePicker(): void {
-    mapModFileInput.value?.click();
-}
-
-async function onMapModFilesSelected(event: Event): Promise<void> {
-    const input = event.target as HTMLInputElement | null;
-    const fileList = input?.files ? Array.from(input.files) : [];
-    if (input) {
-        input.value = '';
-    }
-    if (!fileList.length) {
-        return;
-    }
-
-    const pakFile = fileList.find(file => file.name.toLowerCase().endsWith('.pak'));
-    const pngFiles = pakFile
-        ? []
-        : fileList.filter(file => (
-            file.type === 'image/png' || file.name.toLowerCase().endsWith('.png')
-        ));
-
-    if (!pakFile && !pngFiles.length) {
-        showNxToast({
-            kind: 'warning',
-            title: 'Unsupported Files',
-            message: 'Select a .pak map mod or one or more .png hex textures.',
-        });
-        return;
-    }
-
-    if (!(await confirmReplaceMapMod())) {
-        return;
-    }
-
-    mapModSectionOpen.value = true;
-    if (pakFile) {
-        await importMapModPakFile(pakFile);
-        return;
-    }
-
-    await importMapModPngFileList(pngFiles);
-}
-
-async function confirmReplaceMapMod(): Promise<boolean> {
-    if (!hasImportedMapMod.value) {
-        return true;
-    }
-
-    const cachedLabel = mapModSourceLabel.value || 'the current map mod';
-    return await requestNxConfirmDialog({
-        eyebrow: 'Replace Map Mod',
-        title: 'Replace the current map mod?',
-        message: `This replaces “${cachedLabel}” on this device. The cached textures will be removed.`,
-        confirmLabel: 'Replace Mod',
-        cancelLabel: 'Cancel',
-        destructive: true,
-    });
 }
 
 const regionBakePending = ref(false);
@@ -604,167 +491,6 @@ async function downloadRegionBake(scale: 1 | 2) {
     }
 }
 
-async function importMapModPakFile(file: File): Promise<void> {
-    const importFileName = file.name || 'mod.pak';
-    mapModStore.setPakImportStatus({
-        active: true,
-        fileName: importFileName,
-        currentFile: '',
-        processed: 0,
-        total: 0,
-        percent: 0,
-        error: null,
-    });
-
-    try {
-        const results = await importFoxholeMapModPak({
-            contents: file,
-            fileName: importFileName,
-            onProgress: progress => {
-                mapModStore.setPakImportStatus({
-                    active: progress.active === true,
-                    fileName: String(progress.fileName || importFileName),
-                    currentFile: String(progress.currentFile || ''),
-                    processed: Number(progress.processed ?? 0),
-                    total: Number(progress.total ?? 0),
-                    percent: Number(progress.percent ?? 0),
-                    error: null,
-                });
-            },
-        });
-
-        if (results.cancelled) {
-            showNxToast({
-                kind: 'warning',
-                title: 'Import Cancelled',
-                message: 'Stopped importing the map mod. The previous cached mod was kept.',
-            });
-            return;
-        }
-
-        if ((results.pngCount ?? 0) > 0) {
-            enableLocalMapMod();
-        }
-
-        showNxToast({
-            kind: results.pngCount < results.processedCount ? 'warning' : 'success',
-            title: results.pngCount < results.processedCount ? 'Map Mod Partially Imported' : 'Map Mod Imported',
-            message: `Imported ${results.pngCount}/${results.processedCount} map textures from ${results.pakName || importFileName}.`,
-        });
-    } catch (error) {
-        console.warn('[foxhole:map-mod] pak import failed:', error);
-        mapModStore.setPakImportStatus({
-            active: false,
-            error: error instanceof Error ? error.message : String(error),
-        });
-        showNxToast({
-            kind: 'error',
-            title: 'Import Failed',
-            message: error instanceof Error ? error.message : 'Failed to import the .pak map mod.',
-        });
-    } finally {
-        mapModStore.setPakImportStatus({ active: false });
-    }
-}
-
-async function importMapModPngFileList(files: File[]): Promise<void> {
-    const importFileName = 'PNG Files';
-    mapModStore.setPakImportStatus({
-        active: true,
-        fileName: importFileName,
-        currentFile: '',
-        processed: 0,
-        total: files.length,
-        percent: files.length ? 0 : 100,
-        error: null,
-    });
-
-    try {
-        const pngEntries = files.map(file => ({
-            file,
-            data: file,
-        }));
-        const results = await importFoxholeMapModPngFiles({
-            files: pngEntries,
-            onProgress: progress => {
-                mapModStore.setPakImportStatus({
-                    active: progress.active === true,
-                    fileName: String(progress.fileName || importFileName),
-                    currentFile: String(progress.currentFile || ''),
-                    processed: Number(progress.processed ?? 0),
-                    total: Number(progress.total ?? files.length),
-                    percent: Number(progress.percent ?? 0),
-                    error: progress.error ? String(progress.error) : null,
-                });
-            },
-        });
-
-        if (results.cancelled) {
-            showNxToast({
-                kind: 'warning',
-                title: 'Import Cancelled',
-                message: 'Stopped importing the map mod. The previous cached mod was kept.',
-            });
-            return;
-        }
-
-        if ((results.pngCount ?? 0) > 0) {
-            enableLocalMapMod();
-        }
-
-        showNxToast({
-            kind: 'success',
-            title: 'Map Mod Imported',
-            message: `Imported ${results.pngCount}/${results.total ?? files.length} map textures from loose PNG files.`,
-        });
-    } catch (error) {
-        console.warn('[foxhole:map-mod] PNG import failed:', error);
-        mapModStore.setPakImportStatus({
-            active: false,
-            error: error instanceof Error ? error.message : String(error),
-        });
-        showNxToast({
-            kind: 'error',
-            title: 'Import Failed',
-            message: 'Failed to import PNG map textures.',
-        });
-    } finally {
-        mapModStore.setPakImportStatus({ active: false });
-    }
-}
-
-async function deleteMapMod(): Promise<void> {
-    const cachedLabel = mapModSourceLabel.value || 'the current map mod';
-    const confirmed = await requestNxConfirmDialog({
-        eyebrow: 'Delete Map Mod',
-        title: 'Delete this map mod?',
-        message: `Removes “${cachedLabel}” from this device. This cannot be undone.`,
-        confirmLabel: 'Delete Mod',
-        cancelLabel: 'Cancel',
-        destructive: true,
-    });
-    if (!confirmed) {
-        return;
-    }
-
-    try {
-        await mapModStore.clearMapModCache();
-        setBoolean(FOXHOLE_MAP_SETTING_KEYS.modded, false);
-        showNxToast({
-            kind: 'success',
-            title: 'Map Mod Removed',
-            message: 'Deleted the locally cached map mod textures.',
-        });
-    } catch (error) {
-        console.warn('[foxhole:map-mod] delete failed:', error);
-        showNxToast({
-            kind: 'error',
-            title: 'Delete Failed',
-            message: 'Could not delete the local map mod cache.',
-        });
-    }
-}
-
 function isIconCategoryEnabled(categoryKey: FoxholeMapIconCategoryKey): boolean {
     return mapSettings.value.iconCategories[categoryKey];
 }
@@ -891,13 +617,6 @@ function onCategoryIconClick(
 
 const mapControlsDisabled = computed(() => !mapSettings.value.enabled);
 const mapIconsDisabled = computed(() => mapControlsDisabled.value || !mapSettings.value.icons);
-const mapModControlsDisabled = computed(() => mapControlsDisabled.value || isPakImportActive.value);
-const mapModImportLabel = computed(() => (
-    hasImportedMapMod.value ? 'Replace Mod' : 'Import Mod'
-));
-const mapModVisibilityDisabled = computed(() => (
-    mapModControlsDisabled.value || !hasImportedMapMod.value
-));
 const mapModBusy = computed(() => isPakImportActive.value || regionBakePending.value || clearingBakeCache.value);
 const canExportFullMap = computed(() => Boolean(regionBakeAction.value) && mapSettings.value.enabled && !mapModBusy.value);
 const canBakeRegion = computed(() => canExportFullMap.value && mapSettings.value.regionKeys.length === 1 && !standalonePreview.value);
@@ -1015,117 +734,6 @@ const mapModMenuItems = computed(() => [
         </template>
 
         <NixieSidebarFormSection
-            v-model="mapModSectionOpen"
-            title="Custom Map Mod"
-            :sectionKey="mapModSectionKey"
-            collapsible
-            treeLayout
-            :defaultOpen="true"
-        >
-            <template #actions>
-                <span ref="mapModMenuTrigger" @pointerdown.stop>
-                    <NxTooltip text="Map Export Options" position="bottom">
-                        <NxButton
-                            class="nixie-sidebar-row__action"
-                            :class="{ 'is-active': mapModMenuOpen }"
-                            size="sm"
-                            variant="bare"
-                            iconOnly
-                            aria-label="Map Export Options"
-                            aria-haspopup="menu"
-                            :aria-expanded="mapModMenuOpen"
-                            @click.stop="mapModMenuOpen = !mapModMenuOpen"
-                        >
-                            <NxIcon name="ph:export" size="sm" aria-hidden="true" />
-                        </NxButton>
-                    </NxTooltip>
-                </span>
-                <NxMenu
-                    v-if="mapModMenuOpen && mapModMenuPosition"
-                    :position="mapModMenuPosition"
-                    :triggerElement="mapModMenuTrigger"
-                    horizontalAlign="end"
-                    :items="mapModMenuItems"
-                    anchorToTrigger
-                    @close="mapModMenuOpen = false"
-                />
-                <NxIconButton
-                    class="nixie-sidebar-row__action"
-                    :icon="mapSettings.modded ? 'ph:eye' : 'ph:eye-slash'"
-                    :label="mapSettings.modded ? 'Hide Mod' : 'Show Mod'"
-                    :tooltip="mapSettings.modded ? 'Hide Mod' : 'Show Mod'"
-                    tooltipPosition="bottom"
-                    variant="bare"
-                    size="sm"
-                    :disabled="mapModVisibilityDisabled"
-                    :active="mapSettings.modded"
-                    @click="toggleModdedLayer"
-                />
-            </template>
-
-            <div class="nixie-sidebar-form-dense foxhole-war-nx-map-tab__mod-panel">
-                <div v-if="!modProgress" class="nx-toggle-grid foxhole-war-nx-map-tab__mod-actions" role="group" aria-label="Custom Map Mod Actions">
-                    <NxButton size="sm" :label="mapModImportLabel" :disabled="mapModControlsDisabled || mapModBusy" @click="openMapModFilePicker" />
-                    <NxButton size="sm" variant="danger" label="Delete Mod" :disabled="mapModVisibilityDisabled || mapModBusy" @click="deleteMapMod" />
-                </div>
-                <div
-                    v-if="modProgress"
-                    class="foxhole-war-nx-map-tab__mod-progress"
-                    role="status"
-                    aria-live="polite"
-                >
-                    <div
-                        class="foxhole-war-nx-map-tab__mod-progress-title"
-                        :title="modProgress.title"
-                    >
-                        {{ modProgress.title }}
-                    </div>
-                    <div
-                        class="foxhole-war-nx-map-tab__mod-progress-file"
-                        :title="modProgress.detail"
-                    >
-                        {{ modProgress.detail }}
-                    </div>
-                    <NxProgress
-                        :value="modProgress.percent"
-                        size="sm"
-                        variant="accent"
-                        :label="modProgress.title"
-                    />
-                    <div class="foxhole-war-nx-map-tab__mod-progress-footer">
-                        <button
-                            type="button"
-                            class="foxhole-war-nx-map-tab__mod-progress-cancel"
-                            :aria-label="isPakImportActive ? 'Cancel Map Mod Import' : 'Cancel Full Map Export'"
-                            @click="isPakImportActive ? mapModStore.requestCancelImport() : fullMapController?.abort()"
-                        >
-                            <span class="foxhole-war-nx-map-tab__mod-progress-caption">Cancel</span>
-                        </button>
-                        <span v-if="modProgress.total" class="foxhole-war-nx-map-tab__mod-progress-caption foxhole-war-nx-map-tab__mod-progress-stats">
-                            {{ modProgress.processed }}/{{ modProgress.total }} ({{ modProgress.percent }}%)
-                        </span>
-                    </div>
-                </div>
-
-                <p v-else-if="regionBakePending" role="status" class="foxhole-war-nx-map-tab__mod-result-status">Baking region…</p>
-                <template v-else-if="fullMapResult">
-                    <NxButton label="Download Map Pak" size="sm" @click="downloadNxBlob(fullMapResult.pak, 'War-WindowsNoEditor_NixieFullMap.pak')" />
-                    <NxButton label="Download PNG Archive" size="sm" @click="downloadNxBlob(fullMapResult.archive, 'Nixie-Foxhole-Region-PNGs.zip')" />
-                    <p role="status" class="foxhole-war-nx-map-tab__mod-result-status">Full map bake finished in {{ (fullMapResult.elapsedMs / 60000).toFixed(1) }} min.</p>
-                </template>
-                <NxButton
-                    v-if="!modProgress && hasCachedMapBakes"
-                    size="sm"
-                    variant="danger"
-                    :label="clearingBakeCache ? 'Clearing Cached Map Bakes…' : 'Clear Cached Map Bakes'"
-                    :disabled="mapModBusy"
-                    @click="clearBakeCache"
-                />
-            </div>
-        </NixieSidebarFormSection>
-        <input ref="mapModFileInput" type="file" accept=".pak,.png,image/png" multiple hidden @change="onMapModFilesSelected">
-
-        <NixieSidebarFormSection
             v-for="categoryKey in FOXHOLE_MAP_ICON_CATEGORY_KEYS"
             :key="categoryKey"
             :title="formatCategoryLabel(categoryKey)"
@@ -1173,6 +781,116 @@ const mapModMenuItems = computed(() => [
                 preserveLabelCase
                 @option-click="onCategoryIconClick(categoryKey, $event)"
             />
+        </NixieSidebarFormSection>
+
+        <NixieSidebarFormSection
+            v-model="mapModSectionOpen"
+            class="foxhole-war-nx-map-tab__mods"
+            title="Mod Manager"
+            :sectionKey="mapModSectionKey"
+            collapsible
+            treeLayout
+            :defaultOpen="true"
+        >
+            <template #actions>
+                <NxTooltip text="Import Mod" position="bottom">
+                    <NxButton
+                        class="nixie-sidebar-row__action"
+                        size="sm"
+                        variant="bare"
+                        iconOnly
+                        aria-label="Import Mod"
+                        :disabled="mapModBusy || mapModStore.saving.value || mapModStore.loadError.value"
+                        @pointerdown.stop
+                        @click.stop="openModImport"
+                    >
+                        <NxIcon name="ph:upload-simple" size="sm" />
+                    </NxButton>
+                </NxTooltip>
+                <span ref="mapModMenuTrigger" @pointerdown.stop>
+                    <NxTooltip text="Map Export Options" position="bottom">
+                        <NxButton
+                            class="nixie-sidebar-row__action"
+                            :class="{ 'is-active': mapModMenuOpen }"
+                            size="sm"
+                            variant="bare"
+                            iconOnly
+                            aria-label="Map Export Options"
+                            aria-haspopup="menu"
+                            :aria-expanded="mapModMenuOpen"
+                            @click.stop="mapModMenuOpen = !mapModMenuOpen"
+                        >
+                            <NxIcon name="ph:dots-three" size="sm" aria-hidden="true" />
+                        </NxButton>
+                    </NxTooltip>
+                </span>
+                <NxMenu
+                    v-if="mapModMenuOpen && mapModMenuPosition"
+                    :position="mapModMenuPosition"
+                    :triggerElement="mapModMenuTrigger"
+                    horizontalAlign="end"
+                    :items="mapModMenuItems"
+                    anchorToTrigger
+                    @close="mapModMenuOpen = false"
+                />
+            </template>
+
+            <FoxholeModManager ref="modManager" :busy="mapModBusy" :importing="isPakImportActive" :mapVisible="mapSettings.modded" @map="showMapMods" />
+            <div v-if="modProgress || regionBakePending || fullMapResult || hasCachedMapBakes" class="nixie-sidebar-form-dense foxhole-war-nx-map-tab__mod-panel">
+                <div
+                    v-if="modProgress"
+                    class="foxhole-war-nx-map-tab__mod-progress"
+                    role="status"
+                    aria-live="polite"
+                >
+                    <div
+                        class="foxhole-war-nx-map-tab__mod-progress-title"
+                        :title="modProgress.title"
+                    >
+                        {{ modProgress.title }}
+                    </div>
+                    <div
+                        class="foxhole-war-nx-map-tab__mod-progress-file"
+                        :title="modProgress.detail"
+                    >
+                        {{ modProgress.detail }}
+                    </div>
+                    <NxProgress
+                        :value="modProgress.percent"
+                        size="sm"
+                        variant="accent"
+                        :label="modProgress.title"
+                    />
+                    <div class="foxhole-war-nx-map-tab__mod-progress-footer">
+                        <button
+                            type="button"
+                            class="foxhole-war-nx-map-tab__mod-progress-cancel"
+                            :aria-label="isPakImportActive ? 'Cancel Mod Import' : 'Cancel Full Map Export'"
+                            @click="isPakImportActive ? mapModStore.requestCancelImport() : fullMapController?.abort()"
+                        >
+                            <span class="foxhole-war-nx-map-tab__mod-progress-caption">Cancel</span>
+                        </button>
+                        <span v-if="modProgress.total" class="foxhole-war-nx-map-tab__mod-progress-caption foxhole-war-nx-map-tab__mod-progress-stats">
+                            {{ modProgress.processed }}/{{ modProgress.total }} ({{ modProgress.percent }}%)
+                        </span>
+                    </div>
+                </div>
+
+                <p v-else-if="regionBakePending" role="status" class="foxhole-war-nx-map-tab__mod-result-status">Baking region…</p>
+                <template v-else-if="fullMapResult">
+                    <NxButton label="Download Map Pak" size="sm" @click="downloadNxBlob(fullMapResult.pak, 'War-WindowsNoEditor_NixieFullMap.pak')" />
+                    <NxButton label="Download PNG Archive" size="sm" @click="downloadNxBlob(fullMapResult.archive, 'Nixie-Foxhole-Region-PNGs.zip')" />
+                    <p role="status" class="foxhole-war-nx-map-tab__mod-result-status">Full map bake finished in {{ (fullMapResult.elapsedMs / 60000).toFixed(1) }} min.</p>
+                </template>
+                <NxButton
+                    v-if="!modProgress && hasCachedMapBakes"
+                    size="sm"
+                    variant="danger"
+                    :label="clearingBakeCache ? 'Clearing Cached Map Bakes…' : 'Clear Cached Map Bakes'"
+                    :disabled="mapModBusy"
+                    @click="clearBakeCache"
+                />
+            </div>
         </NixieSidebarFormSection>
 
         <NixieSidebarFormSection
@@ -1247,7 +965,13 @@ const mapModMenuItems = computed(() => [
     opacity: 0.45;
 }
 
+.foxhole-war-nx-map-tab__mods :deep(.nixie-sidebar-form-tree-section__body) {
+    padding: 0;
+    gap: 0;
+}
+
 .foxhole-war-nx-map-tab__mod-panel {
+    padding: var(--nx-space-2) var(--nx-space-3) var(--nx-space-3);
     display: grid;
     --foxhole-map-mod-gap: calc(var(--nx-space-1) + 1px);
     gap: var(--foxhole-map-mod-gap);
@@ -1256,15 +980,6 @@ const mapModMenuItems = computed(() => [
 }
 
 .foxhole-war-nx-map-tab__mod-panel > :deep(.nx-btn) {
-    width: 100%;
-    min-width: 0;
-}
-
-.foxhole-war-nx-map-tab__mod-actions {
-    gap: var(--foxhole-map-mod-gap);
-}
-
-.foxhole-war-nx-map-tab__mod-actions :deep(.nx-btn) {
     width: 100%;
     min-width: 0;
 }
