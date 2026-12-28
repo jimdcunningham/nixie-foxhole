@@ -2,7 +2,7 @@ import { activeIconPaths } from '../icon-mods/store.ts';
 import { FOXHOLE_MAP_REGIONS } from './constants.ts';
 import { getFoxholeMapModStore, type FoxholeMapModManifest, type FoxholeMapModImportProgress } from './mod-store.ts';
 import { installMods, mapPackId, type PlannerMod } from './mod-stack.ts';
-import { ModImporter } from './mod-pak.js';
+import { matchRegionPngs, ModImporter, type RegionPng } from './mod-pak.js';
 
 interface InspectedPak {
     id?: string;
@@ -29,7 +29,7 @@ async function inspect(file: File, paths: Set<string>): Promise<InspectedPak> {
     }
 }
 
-async function decodeMaps(name: string, contents: ArrayBuffer | File[]) {
+async function decodeMaps(name: string, contents: ArrayBuffer | RegionPng[]) {
     const store = getFoxholeMapModStore();
     let maps: PlannerMod['maps'] = {};
     // Stage the decoder output. Neither a failed decode nor cancellation touches the installed stack.
@@ -45,7 +45,7 @@ async function decodeMaps(name: string, contents: ArrayBuffer | File[]) {
         store.setPakImportStatus({ currentFile, processed, total, percent });
     };
     const result = Array.isArray(contents)
-        ? await ModImporter.importPngFiles({ game, files: contents.map(file => ({ file, data: file })), onProgress })
+        ? await ModImporter.importPngFiles({ game, files: contents, onProgress })
         : await ModImporter.importPak({ game, contents, fileName: name, onProgress });
     if (store.isImportCancelRequested()) throw cancelled();
     if (!result.pngCount) throw Error('No usable maps found in ' + name);
@@ -58,17 +58,19 @@ export async function importPlannerMods(files: readonly File[]) {
     if (store.pakImportStatus.active || store.saving.value) throw Error('Another mod change is in progress.');
     const paths = activeIconPaths();
     const pngs = files.filter(file => /\.png$/i.test(file.name));
-    const jobs: (File | File[])[] = [];
+    const { matched, skippedPngs } = matchRegionPngs(pngs, FOXHOLE_MAP_REGIONS);
+    const jobs: (File | RegionPng[])[] = [];
     for (const file of files) {
         if (/\.pak$/i.test(file.name)) jobs.push(file);
         else if (!pngs.includes(file)) throw Error('Choose Foxhole PAKs or map PNGs.');
-        else if (file === pngs[0]) jobs.push(pngs);
+        else if (file === matched[0]?.file) jobs.push(matched);
     }
     const packs: PlannerMod[] = [];
     let skipped = 0;
+    if (!jobs.length) return { packs, skipped, skippedPngs };
     try {
         for (const job of jobs) {
-            const name = Array.isArray(job) ? (job.length === 1 ? job[0]!.name : 'Map PNGs (' + job.length + ')') : job.name;
+            const name = Array.isArray(job) ? (job.length === 1 ? job[0]!.file.name : 'Map PNGs (' + job.length + ')') : job.name;
             const prefix = jobs.length > 1 ? (packs.length + 1) + '/' + jobs.length + ' · ' : '';
             store.setPakImportStatus({ active: true, fileName: prefix + name, currentFile: 'Reading textures…',
                 processed: 0, total: 0, percent: 0, error: null });
@@ -85,7 +87,7 @@ export async function importPlannerMods(files: readonly File[]) {
         if (packs.some(pack => pack.textures.size) && paths !== activeIconPaths()) throw Error('Planner catalog changed. Import the mods again.');
         const unique = installMods([], packs);
         await store.update(current => installMods(current, unique));
-        return { packs: unique, skipped };
+        return { packs: unique, skipped, skippedPngs };
     } finally {
         store.setPakImportStatus({ active: false });
     }

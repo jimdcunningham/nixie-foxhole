@@ -2577,37 +2577,19 @@ export class PakImporter {
     }
 }
 
-function buildRegionTextureKeyMap(game) {
-    const regionTextureKeys = {};
-    if (!game?.data?.foxhole?.maps) {
-        return regionTextureKeys;
+// Region exports can include a resolution suffix. Keep the original file name
+// for reporting, but only ever write a texture key from the active catalog.
+export function matchRegionPngs(files, regions) {
+    const matched = [];
+    const skippedPngs = [];
+    for (const file of files) {
+        const stem = file.name.replace(/\.png$/i, '').toLowerCase();
+        const matches = regions.filter(({ key, textureKey }) => key && textureKey
+            && (stem.includes(key.toLowerCase()) || stem.includes(textureKey.toLowerCase())));
+        if (matches.length === 1) matched.push({ file, textureKey: matches[0].textureKey });
+        else skippedPngs.push(file.name);
     }
-    for (const region of Object.values(game.data.foxhole.maps)) {
-        if (!region?.textureKey || !region?.key) {
-            continue;
-        }
-        regionTextureKeys[String(region.key).toLowerCase()] = region.textureKey;
-    }
-    return regionTextureKeys;
-}
-
-function resolveTextureKeyForPng(mapKey, regionTextureKeys) {
-    const lcMapKey = String(mapKey || '').toLowerCase();
-    let textureKey = null;
-    for (const [regionKey, regionTextureKey] of Object.entries(regionTextureKeys || {})) {
-        if (lcMapKey.includes(regionKey)) {
-            textureKey = regionTextureKey;
-            break;
-        }
-    }
-    if (!textureKey) {
-        mapModLogInfo(`Unknown map '${mapKey}'.`);
-        return mapKey;
-    }
-    if (textureKey !== mapKey) {
-        mapModLogInfo(`Corrected map path: '${mapKey}' -> '${textureKey}'`);
-    }
-    return textureKey;
+    return { matched, skippedPngs };
 }
 
 function buildFlatHexPath(ctx, width, height) {
@@ -2797,7 +2779,7 @@ export class ModImporter {
         if (!game?.foxholeMap) {
             throw new Error('importPngFiles requires game.foxholeMap');
         }
-        const pngFiles = (files || []).filter(f => f?.file?.type === 'image/png' || /\.png$/i.test(f?.file?.name || ''));
+        const pngFiles = (files || []).filter(f => f.textureKey && f.file);
         if (!pngFiles.length) {
             throw new Error('No PNG files were selected.');
         }
@@ -2827,7 +2809,7 @@ export class ModImporter {
         const TARGET_WIDTH = 2048;
         const TARGET_HEIGHT = 1776;
         const TARGET_RATIO = TARGET_WIDTH / TARGET_HEIGHT;
-        const regionTextureKeys = buildRegionTextureKeyMap(game);
+
         const maxParallel = Math.min(
             4,
             Math.max(
@@ -2862,12 +2844,9 @@ export class ModImporter {
                 if (game.foxholeMap?.isImportCancelRequested?.()) {
                     return;
                 }
-                const originalName = file.file.name;
-                const mapKey = originalName.replace(/\.png$/i, '');
-                const textureKey = resolveTextureKeyForPng(mapKey, regionTextureKeys);
-                const outPath = `${mapDir}${textureKey}.png`;
+                const outPath = `${mapDir}${file.textureKey}.png`;
                 updateProgress(outPath);
-                const transformed = await transformPngToHexTexture(file.data, {
+                const transformed = await transformPngToHexTexture(file.file, {
                     targetRatio: TARGET_RATIO,
                 });
                 imagesByPath[outPath] = transformed;

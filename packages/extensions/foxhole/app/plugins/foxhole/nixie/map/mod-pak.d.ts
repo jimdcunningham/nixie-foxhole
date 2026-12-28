@@ -79,6 +79,16 @@ export class PakImporter {
     }>;
 }
 
+export interface RegionPng {
+    file: File;
+    textureKey: string;
+}
+
+export function matchRegionPngs(files: readonly File[], regions: readonly { key: string; textureKey: string }[]): {
+    matched: RegionPng[];
+    skippedPngs: string[];
+};
+
 export class ModImporter {
     static importPak(options: {
         game: unknown;
@@ -95,7 +105,7 @@ export class ModImporter {
 
     static importPngFiles(options: {
         game: unknown;
-        files: Array<{ file: File; data: Blob; }>;
+        files: RegionPng[];
         onProgress?: ((progress: Record<string, unknown>) => void) | null;
     }): Promise<{
         pngCount: number;

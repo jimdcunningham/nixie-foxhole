@@ -51,7 +51,16 @@ async function importFiles() {
     if (input.value) input.value.value = '';
     if (!files.length || disabled.value) return;
     try {
-        const { packs: added, skipped } = await importPlannerMods(files);
+        const { packs: added, skipped, skippedPngs } = await importPlannerMods(files);
+        if (skippedPngs.length) {
+            showNxToast({
+                kind: 'warning',
+                title: skippedPngs.length === 1 ? 'Skipped PNG' : 'Skipped PNGs',
+                message: 'No matching region for ' + skippedPngs.join(', '),
+                durationMs: 8000,
+            });
+        }
+        if (!added.length) return;
         if (added.some(hasMaps)) emit('map', true);
         showNxToast({ kind: skipped ? 'warning' : 'success', title: added.length === 1 ? 'Mod Imported' : 'Mods Imported',
             message: (added.length === 1 ? description(added[0]!) : added.length + ' mods imported.')
