@@ -2498,6 +2498,7 @@ export function rebaseFoxholeManifestAssetUrls(
                     textureUrl: rebaseUrl(layer.textureUrl) ?? layer.textureUrl,
                 })),
                 variants: {
+                    ...structure.variants,
                     ...(structure.variants.default ? { default: { textureUrl: rebaseUrl(structure.variants.default.textureUrl) ?? structure.variants.default.textureUrl } } : {}),
                     ...(structure.variants.c ? { c: { textureUrl: rebaseUrl(structure.variants.c.textureUrl) ?? structure.variants.c.textureUrl } } : {}),
                     ...(structure.variants.w ? { w: { textureUrl: rebaseUrl(structure.variants.w.textureUrl) ?? structure.variants.w.textureUrl } } : {}),
