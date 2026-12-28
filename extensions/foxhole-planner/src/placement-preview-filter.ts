@@ -4,6 +4,8 @@ import type { FoxholeSceneV2AssetMetadata as Asset } from './scene-v2-asset-meta
 import { resolveFoxholeEntityStructureSockets } from './effective-structure-sockets.ts';
 import { foxholeFoundationBuildSurfaces } from './foundation-build-surfaces.ts';
 import { readFoxholeSceneV2CoreTransform } from './scene-v2-core-transforms.ts';
+import { resolveFoxholeEntityAttachmentSockets } from './scene-v2-attachment-sockets.ts';
+import { socketCompatibility } from './socket-compatibility.ts';
 import { socketCaptureReach, socketTolerances } from './socket-capture.ts';
 
 const owner = 'nixie.foxhole-planner';
@@ -26,8 +28,48 @@ function radius(entity: Entity, asset: Asset, scale: { x: number; y: number; z: 
 // changes one of the two identities, including modification and scale changes.
 const bounds = new WeakMap<Entity, { asset: Asset; x: number; y: number; radius: number }>();
 
+// Positions vary through a drag. Compatibility depends only on names, tags
+// and the target's immutable snapshot. Retain just the latest query per target.
+const socketMatches = new WeakMap<Entity, { asset: Asset; query: string; matches: boolean }>();
+
 export function foxholePlacementPreviewFilter(systemId: string, entityId: string, transform: NixieTransformV1,
-    context: Context, assets: ReadonlyMap<string, Asset>): ((candidate: Entity) => boolean) | undefined {
+    context: Context, assets: ReadonlyMap<string, Asset>, endpointPreview = false): ((candidate: Entity) => boolean) | undefined {
+    if (endpointPreview) {
+        const subject = context.entities.find(e => e.entityId === entityId);
+        const asset = subject && assets.get(String(assetId(subject)));
+        if (!subject || !asset || !subject.components.some(c => c.ownerId === owner && c.componentId === 'spline-connector')
+            || context.settings?.['nixie.scene.snapDebug'] === true) return;
+        const surface = systemId === 'transforms.surface-placement';
+        if (!surface && systemId !== 'transforms.spline-socket-snapping') return;
+        const sockets = surface ? [] : resolveFoxholeEntityAttachmentSockets(subject, asset);
+        if (!surface && !sockets.length) return;
+        // Peer paths can expose intermediate sockets. Keep their anchors and
+        // occupied structures too, including one-sided connections in old saves.
+        const query = JSON.stringify(sockets.map(socket => [socket.name, socket.socketTags]));
+        const anchors = new Set<string>();
+        for (const peer of context.entities) {
+            for (const component of peer.components) {
+                if (component.ownerId !== owner || component.componentId !== 'spline-connector') continue;
+                const { startAttachmentNodeId, endAttachmentNodeId } = component.data;
+                if (typeof startAttachmentNodeId === 'string') anchors.add(startAttachmentNodeId);
+                if (typeof endAttachmentNodeId === 'string') anchors.add(endAttachmentNodeId);
+            }
+        }
+        return entity => {
+            if (connector(entity) || anchors.has(entity.entityId)) return true;
+            const target = assets.get(String(assetId(entity)));
+            if (!target || target.connector) return true;
+            const links = entity.components.find(c => c.ownerId === owner && c.componentId === 'socket-attachments')?.data.attachments;
+            if (Array.isArray(links) && links.length) return true;
+            if (surface) return foxholeFoundationBuildSurfaces(target).length > 0;
+            const cached = socketMatches.get(entity);
+            if (cached?.asset === target && cached.query === query) return cached.matches;
+            const matches = resolveFoxholeEntityStructureSockets(entity, target).some(port =>
+                sockets.some(socket => socketCompatibility(socket, port) > 0));
+            socketMatches.set(entity, { asset: target, query, matches });
+            return matches;
+        };
+    }
     if (systemId !== 'transforms.socket-snapping' && systemId !== 'transforms.surface-placement') return;
     const subject = context.entities.find(e => e.entityId === entityId);
     if (!subject || connector(subject)) return;

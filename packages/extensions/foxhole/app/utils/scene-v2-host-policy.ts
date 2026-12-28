@@ -47,8 +47,8 @@ export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
         dependencyKey: (subject, neighbor) => bunkerSplineDependencyKey(subject, neighbor, readFoxholePreviewAssetsVersion()),
         poseRole: entity => foxholeFoundationSupportPoseRole(entity, readFoxholePreviewAssetsVersion()),
     },
-    placementPreviewFilter(systemId, entityId, transform, context) {
-        return foxholePlacementPreviewFilter(systemId, entityId, transform, context, readFoxholePreviewAssetsVersion());
+    placementPreviewFilter(systemId, entityId, transform, context, endpointPreview = false) {
+        return foxholePlacementPreviewFilter(systemId, entityId, transform, context, readFoxholePreviewAssetsVersion(), endpointPreview);
     },
     inspectorSpatialCandidateProjection(finalizerId, systemId) {
         if (finalizerId === 'align-to-foundation' && systemId === 'transforms.align-to-foundation') return foundationCandidateProjection;

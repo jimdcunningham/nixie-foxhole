@@ -9,6 +9,7 @@ import type {
 } from '@nixiejs/extension-sdk/scene-v2';
 import { clampDraggedSplineEndpoint, selectNixieConnectionTargetV1 } from '@nixiejs/extension-sdk/scene-v2';
 import foxholeSceneV2Assets from '#foxhole-scene-v2-assets';
+import { normalizedName, socketCompatibility } from './socket-compatibility.ts';
 import { resolveFoxholeEntityAttachmentSockets } from './scene-v2-attachment-sockets.ts';
 import { normalizeFoxholeBuildSocketName } from './bunker-statistics-sockets.ts';
 import { resolveFoxholeEntityStructureSockets } from './effective-structure-sockets.ts';
@@ -46,7 +47,6 @@ const RAIL_PATH_ENDPOINT_CLEARANCE = 20;
 const STRAIGHT_SOCKET_ALIGNMENT = Math.cos(Math.PI / 180);
 const MAX_MOVE_SNAP_ROTATION = Math.PI / 4;
 const MAX_FACING_ERROR = 8 * Math.PI / 180;
-const FOUNDATION_MASK = 8n;
 const assets = foxholeSceneV2Assets as Record<string, FoxholeSceneV2AssetMetadata>;
 const MAX_CACHED_RAIL_SNAP_PATHS = 512;
 const railSnapPaths = new Map<string, ReturnType<typeof sampleRailConnectorPath>>();
@@ -376,58 +376,8 @@ function socketSnapPose(request: NixieTransformFinalizeRequestV1, moved: NixieCo
     return { transform, apply, rotate, localHeading };
 }
 
-function normalizedName(value: string): string {
-    const normalized = value.trim().replace(/_GEN_VARIABLE$/iu, '');
-    return (normalized.includes(':') ? normalized.slice(normalized.lastIndexOf(':') + 1) : normalized).toLowerCase();
-}
-
-function railCouplerKind(value: string): 'front' | 'rear' | null {
-    const name = normalizedName(value);
-    if (name.includes('front') && name.includes('coupler')) {
-        return 'front';
-    }
-    if ((name.includes('rear') || name.includes('back')) && name.includes('coupler')) {
-        return 'rear';
-    }
-    return null;
-}
-
-function sharedTagCount(left: FoxholeSceneV2BuildSocketMetadata, right: FoxholeSceneV2BuildSocketMetadata): number {
-    let count = 0;
-    for (const leftTag of left.socketTags ?? []) {
-        const leftMask = BigInt(leftTag.mask) & ~FOUNDATION_MASK;
-        const leftCategory = BigInt(leftTag.category);
-        if (!leftMask || !leftCategory) {
-            continue;
-        }
-        for (const rightTag of right.socketTags ?? []) {
-            const rightMask = BigInt(rightTag.mask) & ~FOUNDATION_MASK;
-            const rightCategory = BigInt(rightTag.category);
-            if (!rightMask || !rightCategory) {
-                continue;
-            }
-            let overlap = 0n;
-            if (leftCategory & rightCategory) {
-                overlap |= leftMask & rightMask;
-            }
-            overlap |= leftMask & rightCategory;
-            overlap |= rightMask & leftCategory;
-            while (overlap > 0n) {
-                overlap &= overlap - 1n;
-                count += 1;
-            }
-        }
-    }
-    return count;
-}
-
 function compatible(left: WorldSocket, right: WorldSocket): number {
-    const leftCoupler = railCouplerKind(left.socket.name);
-    const rightCoupler = railCouplerKind(right.socket.name);
-    if (leftCoupler && rightCoupler && leftCoupler !== rightCoupler) {
-        return 1;
-    }
-    return sharedTagCount(left.socket, right.socket);
+    return socketCompatibility(left.socket, right.socket);
 }
 
 function readAttachments(entity: NixieComponentEntitySnapshotV1): Attachment[] {

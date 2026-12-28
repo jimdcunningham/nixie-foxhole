@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { NixieComponentEntitySnapshotV1 as Entity, NixieTransformFinalizeRequestV1 as Request } from '@nixiejs/extension-sdk/scene-v2';
+import { createFoxholeSceneV2SplineProductData } from '../src/scene-v2-connector-products.ts';
+import { resolveFoxholeEntityAttachmentSockets } from '../src/scene-v2-attachment-sockets.ts';
+import { socketCompatibility } from '../src/socket-compatibility.ts';
 import assets from '#foxhole-scene-v2-assets';
 import { foxholePlacementPreviewFilter } from '../src/placement-preview-filter.ts';
 import { finalizeFoxholeSceneV2Transform } from '../src/scene-v2-transform-finalizer.ts';
@@ -79,4 +82,41 @@ test('defer connector paths, unknown assets and scaled frames, and respect enlar
     const layer = structure('layer', 'fortt3');
     layer.components[0]!.data.scaleX = 0.5;
     assert.equal(filter([child, layer]), undefined);
+});
+
+test('spline previews preserve compatible ports, occupied peers, path anchors and deck supports across the catalog', () => {
+    const targets = [...catalog].filter(([, asset]) => !asset.connector && !asset.isItem).map(([id, asset]) => {
+        const entity = structure(id, id);
+        return { entity, ports: resolveFoxholeEntityStructureSockets(entity, asset), asset };
+    });
+    let pruned = 0, matched = 0, paths = 0;
+    for (const [key, asset] of catalog) {
+        if (!asset.connector?.spline) continue;
+        const path = structure('span', key);
+        const data = createFoxholeSceneV2SplineProductData(key, asset.connector);
+        data.startAttachmentNodeId = 'anchor';
+        path.components.push({ ownerId, componentId: 'spline-connector', definitionAvailable: true, version: 1, data });
+        const context: Request['context'] = { contractVersion: 1, entities: [path, distant] };
+        const filter = (system: string) => foxholePlacementPreviewFilter(system, 'span', transform, context, catalog, true);
+        const sockets = resolveFoxholeEntityAttachmentSockets(path, asset);
+        const keep = filter('transforms.spline-socket-snapping');
+        const deck = filter(surface)!;
+        paths++;
+        if (!sockets.length) { assert.equal(keep, undefined); continue; }
+        assert.ok(keep);
+        assert.ok(keep(path));
+        assert.ok(keep(structure('anchor', 'fortt3')));
+        const occupied = structure('occupied', 'fortt3');
+        occupied.components[2]!.data.attachments = [{ targetEntityId: 'span' }];
+        assert.ok(keep(occupied));
+        for (const { entity, ports, asset: target } of targets) {
+            if (foxholeFoundationBuildSurfaces(target).length) assert.ok(deck(entity));
+            if (ports.some(port => sockets.some(socket => socketCompatibility(socket, port)))) {
+                assert.ok(keep(entity), key + ' -> ' + entity.entityId);
+                matched++;
+            }
+            if (!keep(entity)) pruned++;
+        }
+    }
+    assert.ok(paths && matched && pruned);
 });
