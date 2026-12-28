@@ -1,3 +1,4 @@
+import { socketCaptureReach, socketTolerances } from './socket-capture.ts';
 import { FOXHOLE_POWERLINE_PREVIEW_LENGTH } from './scene-v2-connector-products.ts';
 import type {
     NixieComponentEntitySnapshotV1,
@@ -221,6 +222,16 @@ function connectorEndpoints(entity: NixieComponentEntitySnapshotV1): Array<{ rol
     });
 }
 
+// Finalizer requests may contain fresh copies of every snapshot. Keep only a
+// bounded set of projected targets, never entities, scene contexts or occupancy.
+const projectedTargets = new Map<string, {
+    asset: FoxholeSceneV2AssetMetadata;
+    frame: string;
+    matrix: Matrix;
+    sockets: WorldSocket[];
+}>();
+const MAX_PROJECTED_TARGETS = 1024;
+
 function sockets(entity: NixieComponentEntitySnapshotV1, matrix: Matrix,
     projection?: ReturnType<typeof createFoxholeSpatialProjection>,
     context?: NixieTransformFinalizeRequestV1['context'],
@@ -230,9 +241,30 @@ function sockets(entity: NixieComponentEntitySnapshotV1, matrix: Matrix,
     const stored = connector?.componentId === 'spline-connector' ? connector.data as unknown as FoxholeSceneV2SplineConnectorData : undefined;
     const resolved = context && stored && (stored.startAttachmentNodeId || stored.endAttachmentNodeId || stored.startFixedRailEnd || stored.endFixedRailEnd)
         ? resolveFoxholeSpatialSplineAttachments(entity, stored, context, assets, projection) : stored;
-    const localSockets = resolveFoxholeEntityAttachmentSockets(entity, asset, resolved);
-    return (includeSocket ? localSockets.filter(includeSocket) : localSockets)
-        .map(socket => worldSocket(entity, socket, matrix, projection));
+    const available = resolveFoxholeEntityAttachmentSockets(entity, asset, resolved);
+    const localSockets = includeSocket ? available.filter(includeSocket) : available;
+    const project = () => localSockets.map(socket => worldSocket(entity, socket, matrix, projection));
+    // Connector endpoints also depend on other entities and live rail geometry.
+    // Avoid evicting the entire cache on every pass over a very large scene.
+    if (!context || !projection || !asset || connector || context.entities.length > MAX_PROJECTED_TARGETS
+        || !localSockets.length || localSockets.length > 32) return project();
+    const frame = projection.frameKey(entity);
+    if (frame.length > 1024) return project();
+    const cached = projectedTargets.get(entity.entityId);
+    // The spatial frame includes ancestor transforms and elevation. Compare the
+    // planar matrix as well, and re-resolve effective sockets after modifications.
+    if (cached && cached.asset === asset && cached.frame === frame
+        && cached.matrix.tx === matrix.tx && cached.matrix.ty === matrix.ty
+        && cached.matrix.a === matrix.a && cached.matrix.b === matrix.b && cached.matrix.c === matrix.c && cached.matrix.d === matrix.d
+        && cached.sockets.length === localSockets.length && cached.sockets.every((target, i) => target.socket === localSockets[i])) {
+        return cached.sockets;
+    }
+    const projected = project();
+    if (!cached && projectedTargets.size >= MAX_PROJECTED_TARGETS) {
+        projectedTargets.delete(projectedTargets.keys().next().value!);
+    }
+    projectedTargets.set(entity.entityId, { asset, frame, matrix, sockets: projected });
+    return projected;
 }
 
 function worldSocket(entity: NixieComponentEntitySnapshotV1, socket: FoxholeSceneV2BuildSocketMetadata, matrix: Matrix,
@@ -262,29 +294,6 @@ function readEndpointSnapId(id: string | undefined) {
         // Ignore stale or unrecognized snap IDs.
     }
     return undefined;
-}
-
-// Inverse canvas scale at the zoom levels where the original defaults hit their bounds.
-const SOCKET_CAPTURE_NEAR_RENDER_SCALE = 7 / 3;
-const SOCKET_CAPTURE_FAR_RENDER_SCALE = 5;
-
-function socketCaptureReach(range: { minimum: number; maximum: number }, renderScale = 0): number {
-    const progress = Math.max(0, Math.min(1, (renderScale - SOCKET_CAPTURE_NEAR_RENDER_SCALE)
-        / (SOCKET_CAPTURE_FAR_RENDER_SCALE - SOCKET_CAPTURE_NEAR_RENDER_SCALE)));
-    return range.minimum + Math.max(0, range.maximum - range.minimum) * progress;
-}
-
-function socketTolerances(settings: NixieTransformFinalizeRequestV1['context']['settings']) {
-    const read = (key: string, fallback: number, min: number, max: number): number => {
-        const raw = settings?.[`nixie.foxhole-planner.socket.${key}`];
-        const value = typeof raw === 'string' ? Number(raw) : NaN;
-        return Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
-    };
-    return {
-        minimum: read('minimum-capture', 56, 1, 640),
-        maximum: read('maximum-capture', 120, 1, 640),
-        releaseBuffer: read('release-buffer', 14, 0, 200),
-    };
 }
 
 function insideSocketRange(point: SpatialPoint, target: SpatialPoint, reach: number): boolean {
@@ -423,24 +432,16 @@ function compatible(left: WorldSocket, right: WorldSocket): number {
 
 function readAttachments(entity: NixieComponentEntitySnapshotV1): Attachment[] {
     const value = component(entity, FOXHOLE_OWNER_ID, SOCKET_ATTACHMENTS_COMPONENT_ID)?.data.attachments;
-    if (!Array.isArray(value)) {
-        return [];
-    }
-    return value.flatMap(entry => {
-        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
-            return [];
+    const result: Attachment[] = [];
+    if (!Array.isArray(value)) return result;
+    for (const entry of value) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+        const { localSocketName, targetEntityId, targetSocketName } = entry;
+        if (typeof localSocketName === 'string' && typeof targetEntityId === 'string' && typeof targetSocketName === 'string') {
+            result.push({ localSocketName, targetEntityId, targetSocketName });
         }
-        const record = entry as Record<string, unknown>;
-        return typeof record.localSocketName === 'string'
-            && typeof record.targetEntityId === 'string'
-            && typeof record.targetSocketName === 'string'
-            ? [{
-                localSocketName: record.localSocketName,
-                targetEntityId: record.targetEntityId,
-                targetSocketName: record.targetSocketName,
-            }]
-            : [];
-    });
+    }
+    return result;
 }
 
 function attachmentAt(items: readonly Attachment[], socketName: string): Attachment | undefined {
@@ -1126,7 +1127,14 @@ function finalizeFoxholeSceneV2TransformCore(
             continue;
         }
         const targetAttachments = attachmentsByEntity.get(entity.entityId) ?? [];
-        const occupiedSocket = (name: string) => attachmentAt(targetAttachments, name) ?? endpointAttachmentAt(entity, name);
+        const occupiedByName = new Map<string, Attachment>();
+        for (const attachment of targetAttachments) {
+            const key = normalizedName(attachment.localSocketName);
+            if (!occupiedByName.has(key)) occupiedByName.set(key, attachment);
+        }
+        const connector = connectorComponent(entity);
+        const occupiedSocket = (name: string) => (occupiedByName.size ? occupiedByName.get(normalizedName(name)) : undefined)
+            ?? (connector && endpointAttachmentAt(entity, name));
         const targets = sockets(entity, matrices.get(entity.entityId) ?? localMatrix(entity), projection, request.context, socket => {
             const occupied = occupiedSocket(socket.name);
             return !occupied || movingIds.has(occupied.targetEntityId);

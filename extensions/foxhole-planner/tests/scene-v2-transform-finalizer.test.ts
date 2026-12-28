@@ -779,6 +779,36 @@ test('snaps compatible Foxhole sockets and writes reciprocal owner-local attachm
     assert.ok(result.transaction?.operations.every(operation => operation.componentId === 'socket-attachments'));
 });
 
+test('stationary snap targets follow parent poses, occupancy and asset edits even at the same revision', () => {
+    const moving = structure('moving', 0);
+    const target = structure('stationary', 160);
+    target.components.push({ ownerId: 'nixie.core', componentId: 'hierarchy', version: 1,
+        definitionAvailable: true, data: { parentId: 'root' } });
+    const root = structure('root', 0);
+    root.components.splice(1);
+    const snap = () => finalizeFoxholeSceneV2Transform({
+        contractVersion: 1, entityId: moving.entityId, interaction: 'placement',
+        transform: { x: 5, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+        context: { contractVersion: 1, entities: structuredClone([moving, target, root]) },
+    }).transform.x;
+    assert.equal(snap(), 0);
+    assert.equal(snap(), 0);
+    root.components[0]!.data.x = 10;
+    assert.equal(snap(), 10);
+    root.components.push({ ownerId: 'nixie.core', componentId: 'spatial-transform', version: 1,
+        definitionAvailable: true, data: { elevation: 150 } });
+    assert.equal(snap(), 5);
+    root.components.pop();
+    assert.equal(snap(), 10);
+    target.components[2]!.data.attachments = [{ localSocketName: 'BackFortSocket_GEN_VARIABLE',
+        targetEntityId: 'other', targetSocketName: 'FrontFortSocket' }];
+    assert.equal(snap(), 5);
+    target.components[2]!.data.attachments = [];
+    assert.equal(snap(), 10);
+    target.components[1]!.data.assetId = 'facilitytransferliquid';
+    assert.equal(snap(), 5);
+});
+
 test('rigid sockets at the same map position cannot connect across different elevations', () => {
     const moving = structure('moving', 0), target = structure('target', 160);
     target.components.push({ ownerId: 'nixie.core', componentId: 'spatial-transform', version: 1,

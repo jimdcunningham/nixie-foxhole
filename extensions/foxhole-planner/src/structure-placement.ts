@@ -166,6 +166,17 @@ function foundationSupportPoints(polygon: readonly FoxholeSceneV2Point[]) {
     return points;
 }
 
+// Only these planar values are independent of the current scene. Resolved spans,
+// height queries, connectivity and spatial query markers belong to one snapshot.
+interface ProjectedStructure {
+    asset: FoxholeSceneV2AssetMetadata;
+    world: FoxholeSceneV2Matrix;
+    bounds?: FoxholePlacementBounds;
+    cellKeys: string[];
+    polygons?: FoxholeSceneV2Point[][];
+    bunkerSockets?: Map<string, FoxholeSceneV2Point>;
+}
+
 interface FoxholePlacementSceneEntry {
     entity: NixieComponentEntitySnapshotV1;
     asset?: FoxholeSceneV2AssetMetadata;
@@ -173,6 +184,7 @@ interface FoxholePlacementSceneEntry {
     bounds?: FoxholePlacementBounds;
     world?: FoxholeSceneV2Matrix;
     local?: ReturnType<typeof localFootprint>;
+    projected?: ProjectedStructure;
     polygons?: FoxholeSceneV2Point[][];
     pipeEnds?: PipeEnd[];
     foundationHeightAt?: ReturnType<typeof foxholeFoundationSurfaceAt> | null;
@@ -220,6 +232,20 @@ function onlyOpposingPipeCaps(a: FoxholePlacementSceneEntry, b: FoxholePlacement
 
 function bunkerSocketPosition(entry: FoxholePlacementSceneEntry, name: unknown) {
     const key = normalizeFoxholeBuildSocketName(name).toLowerCase();
+    if (entry.projected) {
+        const projected = entry.projected;
+        if (!projected.bunkerSockets) {
+            projected.bunkerSockets = new Map();
+            for (const socket of projected.asset.buildSockets ?? []) {
+                const id = normalizeFoxholeBuildSocketName(socket.name).toLowerCase();
+                // Preserve the first matching alias just like the direct lookup.
+                if (!projected.bunkerSockets.has(id)) {
+                    projected.bunkerSockets.set(id, transformFoxholeSceneV2Point(projected.world, socket.x, socket.y));
+                }
+            }
+        }
+        return projected.bunkerSockets.get(key);
+    }
     const socket = entry.asset?.buildSockets?.find(candidate => normalizeFoxholeBuildSocketName(candidate.name).toLowerCase() === key);
     return socket && entry.world && transformFoxholeSceneV2Point(entry.world, socket.x, socket.y);
 }
@@ -246,8 +272,10 @@ function connectedStructurePairs(entities: readonly NixieComponentEntitySnapshot
                 || typeof link.targetEntityId !== 'string' || link.targetEntityId === entity.entityId
                 || typeof (link.localSocketName ?? link.socketName) !== 'string'
                 || typeof link.targetSocketName !== 'string') continue;
+            // A valid reciprocal link already established the pair. If it failed
+            // the position check, still try this direction independently.
             const target = connected.get(link.targetEntityId);
-            if (!target) continue;
+            if (!target || target.has(entity.entityId)) continue;
             const sourceEntry = entries.get(entity.entityId);
             const targetEntry = entries.get(link.targetEntityId);
             if (sourceEntry?.asset?.isBunker && targetEntry?.asset?.isBunker && !sourceEntry.spline && !targetEntry.spline) {
@@ -414,7 +442,10 @@ function touchesEdge(a: readonly FoxholeSceneV2Point[], b: readonly FoxholeScene
 }
 
 function worldFootprints(entry: FoxholePlacementSceneEntry): FoxholeSceneV2Point[][] {
-    return entry.polygons ??= entry.local?.polygons.map(polygon => worldPolygon(entry, polygon)) ?? [];
+    if (entry.polygons) return entry.polygons;
+    entry.polygons = entry.projected?.polygons ?? entry.local?.polygons.map(polygon => worldPolygon(entry, polygon)) ?? [];
+    if (entry.projected) entry.projected.polygons = entry.polygons;
+    return entry.polygons;
 }
 
 export function foxholeTerrainSubject(entity: NixieComponentEntitySnapshotV1,
@@ -453,10 +484,15 @@ function footprintCells(bounds: FoxholePlacementBounds): string[] {
 
 type RailLookup = typeof readFixedRailEndpoint;
 
+function sameWorld(a?: FoxholeSceneV2Matrix, b?: FoxholeSceneV2Matrix) {
+    return a === b || (!!a && !!b && a.tx === b.tx && a.ty === b.ty && a.a === b.a && a.b === b.b && a.c === b.c && a.d === b.d);
+}
+
 function preparePlacementScene(
     entities: readonly NixieComponentEntitySnapshotV1[],
     lookup: (assetId: string) => FoxholeSceneV2AssetMetadata | undefined,
     lookupRail?: RailLookup,
+    projections?: WeakMap<NixieComponentEntitySnapshotV1, ProjectedStructure>,
 ) {
     const matrices = resolveFoxholeSceneV2WorldMatrices({ contractVersion: 1, entities: [...entities] });
     const entries = new Map<string, FoxholePlacementSceneEntry>();
@@ -544,13 +580,24 @@ function preparePlacementScene(
         const spline = isSpline(entity);
         const local = asset && world && !asset.isVehicle && !asset.isItem && !spline ? localFootprint(asset) : undefined;
         const entry: FoxholePlacementSceneEntry = { entity, asset, spline, world, local, cellKeys: [] };
-        const connector = spline && world ? connectorPolygons(entry) : undefined;
-        const bounds = connector ? pointBounds(connector.flat()) : local?.bounds && world ? worldBounds(local.bounds, world) : undefined;
-        const cellKeys = bounds ? footprintCells(bounds) : [];
-        entry.bounds = bounds;
-        entry.cellKeys = cellKeys;
-        if (connector) entry.polygons = connector;
+        const cached = local && projections?.get(entity);
+        if (cached && cached.asset === asset && sameWorld(cached.world, world)) {
+            entry.projected = cached;
+            entry.bounds = cached.bounds;
+            entry.cellKeys = cached.cellKeys;
+        } else {
+            const connector = spline && world ? connectorPolygons(entry) : undefined;
+            const bounds = connector ? pointBounds(connector.flat()) : local?.bounds && world ? worldBounds(local.bounds, world) : undefined;
+            entry.bounds = bounds;
+            if (bounds) entry.cellKeys = footprintCells(bounds);
+            if (connector) entry.polygons = connector;
+            if (projections && local && asset && world) {
+                entry.projected = { asset, world, bounds, cellKeys: entry.cellKeys };
+                projections.set(entity, entry.projected);
+            }
+        }
         entries.set(entity.entityId, entry);
+        const { bounds, cellKeys } = entry;
         if (!bounds) continue;
         if (!cellKeys.length) largeFootprints.push(entry);
         for (const key of cellKeys) {
@@ -717,10 +764,11 @@ const prepareCatalogScene = (entities: PlacementSnapshot, assets: PlacementCatal
 /** Only the host supplies immutable snapshot arrays. Mutable callers use fresh geometry by default. */
 export function createFoxholePlacementSnapshotCache(lookupRail?: RailLookup): typeof prepareCatalogScene {
     const snapshots = new WeakMap<PlacementSnapshot, { assets: PlacementCatalog; scene: ReturnType<typeof prepareCatalogScene> }>();
+    const projections = new WeakMap<NixieComponentEntitySnapshotV1, ProjectedStructure>();
     return (entities, assets) => {
         const cached = snapshots.get(entities);
         if (cached?.assets === assets) return cached.scene;
-        const scene = preparePlacementScene(entities, id => assets.get(id), lookupRail);
+        const scene = preparePlacementScene(entities, id => assets.get(id), lookupRail, projections);
         snapshots.set(entities, { assets, scene });
         return scene;
     };
@@ -872,9 +920,7 @@ function affectedPlacements(before: PlacementScene, after: PlacementScene, movin
     for (const [id, entry] of after.entries) {
         const previous = before.entries.get(id);
         // Transform ancestors and resolved endpoints can move an unchanged snapshot.
-        if (previous?.entity !== entry.entity || previous.world?.tx !== entry.world?.tx || previous.world?.ty !== entry.world?.ty
-            || previous.world?.a !== entry.world?.a || previous.world?.b !== entry.world?.b
-            || previous.world?.c !== entry.world?.c || previous.world?.d !== entry.world?.d
+        if (previous?.entity !== entry.entity || !sameWorld(previous.world, entry.world)
             || (entry.spline && (previous.bounds?.minX !== entry.bounds?.minX || previous.bounds?.minY !== entry.bounds?.minY
                 || previous.bounds?.maxX !== entry.bounds?.maxX || previous.bounds?.maxY !== entry.bounds?.maxY))) changed.add(id);
     }

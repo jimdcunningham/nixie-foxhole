@@ -7,6 +7,7 @@ import { foxholePlanarBrightness } from '../../../../../extensions/foxhole-plann
 import { type FoxholePlacementPreview, bunkerSplineDependencyKey, createFoxholePlacementSnapshotCache, collectFoxholeRoadCrossings, foxholeCrossingSubject, foxholeRoadCrossingAttachments, collectFoxholeInvalidPlacements, FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID, FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
     foxholeFoundationSupportPoseRole, foxholeTerrainSubject, prepareFoxholeFoundationSupportNeighbors } from '../../../../../extensions/foxhole-planner/src/structure-placement.ts';
 import { readFoxholePreviewAssetsVersion, readPreviewRailEndpoint } from './scene-v2-preview-assets.ts';
+import { foxholePlacementPreviewFilter } from '../../../../../extensions/foxhole-planner/src/placement-preview-filter.ts';
 import { registerNixieInternalSceneV2Adapter } from '#nixie-internal/desktop-extensions/internal-scene-v2-adapters.ts';
 import type { NixieInternalSceneV2Adapter } from '#nixie-internal/desktop-extensions/internal-scene-v2-adapters.ts';
 import { regionIdForKey } from '../../../../foxhole-world/runtime/region-id.mjs';
@@ -45,6 +46,9 @@ export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
         prepare: entities => prepareFoxholeFoundationSupportNeighbors(entities, readFoxholePreviewAssetsVersion(), preparePlacementSnapshot),
         dependencyKey: (subject, neighbor) => bunkerSplineDependencyKey(subject, neighbor, readFoxholePreviewAssetsVersion()),
         poseRole: entity => foxholeFoundationSupportPoseRole(entity, readFoxholePreviewAssetsVersion()),
+    },
+    placementPreviewFilter(systemId, entityId, transform, context) {
+        return foxholePlacementPreviewFilter(systemId, entityId, transform, context, readFoxholePreviewAssetsVersion());
     },
     inspectorSpatialCandidateProjection(finalizerId, systemId) {
         if (finalizerId === 'align-to-foundation' && systemId === 'transforms.align-to-foundation') return foundationCandidateProjection;
