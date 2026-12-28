@@ -278,3 +278,63 @@ test('both rotation references use the same tilted deck as the full scene', () =
         }
     }
 });
+
+test('single drag previews preserve detachment, breakaway and reacquisition against a full commit', () => {
+    const moving = structure('moving', 'fortt3');
+    const original = structure('original', 'fortt3', 160);
+    const next = structure('next', 'fortt3', 1120);
+    const rail = pathEntity('path', 'railtrackspline', 2400);
+    moving.components[2]!.data.attachments = [{ localSocketName: 'FrontFortSocket', targetEntityId: 'original',
+        targetSocketName: 'BackFortSocket' }];
+    original.components[2]!.data.attachments = [{ localSocketName: 'BackFortSocket', targetEntityId: 'moving',
+        targetSocketName: 'FrontFortSocket' }];
+    const entities = [moving, original, rail, next, distant];
+    for (const snappingDisabled of [true, false]) for (const [x, travel] of [[5, 5], [5, 100], [550, 550], [955, 955]] as const) {
+        const pose = { ...transform, x };
+        const request: Request = { contractVersion: 1, entityId: moving.entityId, transform: pose, interaction: 'planar-translation',
+            movingEntityIds: [moving.entityId], snappingEnabled: !snappingDisabled, context: { contractVersion: 1, entities,
+                settings: { 'nixie.scene.snapFeedback': true, 'nixie.scene.socketBreakawayTravel': String(travel),
+                    'nixie.scene.socketBreakawayRenderScale': '3' } } };
+        const keep = foxholePlacementCandidateFilter(socket, moving.entityId, pose, request.context,
+            catalog, { endpoint: false, snappingDisabled })!;
+        // Studio always includes the moving entity and the original outgoing reference.
+        const narrowed = entities.filter(e => e === moving || e === original || keep(e));
+        assert.ok(narrowed.length < entities.length);
+        const run = (sample: Entity[]) => {
+            const result = finalizeFoxholeSceneV2Transform({ ...request, context: { ...request.context, entities: sample } });
+            return { ...result, transaction: result.transaction?.operations };
+        };
+        const full = run(entities);
+        assert.deepEqual(run(narrowed), full);
+        assert.equal(!!full.snap, !snappingDisabled && (travel === 100 || travel === 955));
+        if (travel === 5 || travel === 550) assert.ok(full.transaction?.some(op => op.entityId === original.entityId));
+    }
+});
+
+test('moving between different decks preserves the starting heading and elevation with Shift on or off', () => {
+    const first = structure('first', 'foundation012x2t1', 0, 0, 0.25);
+    const second = structure('second', 'foundation012x2t1', 1000, 0, 0.8);
+    second.components.push({ ownerId: 'nixie.core', componentId: 'spatial-transform', version: 1,
+        definitionAvailable: true, data: { elevation: 75, rotationX: 0.1 } });
+    const z = foxholeFoundationSurfaceAt(first, assets.foundation012x2t1!, createFoxholeSpatialProjection([first]))!([0, 0, 0])!;
+    const entities = [subject, distant, first, second];
+    for (const snappingDisabled of [true, false]) {
+        const pose = { ...transform, x: 1000 };
+        const request: Request = { contractVersion: 1, entityId: subject.entityId, transform: pose, interaction: 'planar-translation',
+            movingEntityIds: [subject.entityId], snappingEnabled: !snappingDisabled, groundElevation: -50,
+            geometryGesture: { phase: 'commit', handleId: 'object-translation', worldPoint: { x: 1000, y: 0 },
+                snappingEnabled: !snappingDisabled, hoveredEntityIds: [] },
+            context: { contractVersion: 1, entities, settings: { 'nixie.scene.dragStartPosition': [0, 0, z].join(','),
+                'nixie.scene.dragStartRotation': '0', 'nixie.foxhole-planner.foundation.snap-rotation': true } } };
+        const keep = foxholePlacementCandidateFilter(surface, subject.entityId, pose, request.context,
+            catalog, { endpoint: false, snappingDisabled })!;
+        const narrowed = entities.filter(e => e === subject || keep(e));
+        assert.deepEqual(narrowed, [subject, first, second]);
+        const full = finalizeFoxholeSurfacePlacement(request);
+        assert.ok((full.transform.elevation ?? 0) > 75);
+        assert.equal(full.transform.rotation !== undefined, !snappingDisabled);
+        assert.deepEqual(finalizeFoxholeSurfacePlacement({ ...request, preview: true,
+            geometryGesture: { ...request.geometryGesture!, phase: 'preview' },
+            context: { ...request.context, entities: narrowed } }), full);
+    }
+});
