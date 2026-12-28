@@ -1808,6 +1808,7 @@ public partial class FoxWatchManifestAssetExtractor
             {
                 Mask = tag.Mask,
                 Category = tag.Category,
+                MaxZOffsetCm = tag.MaxZOffsetCm,
                 Tag = tag.Tag,
             };
         }
@@ -4499,7 +4500,8 @@ public partial class FoxWatchManifestAssetExtractor
             var checks = new Dictionary<string, object>();
             foreach (var key in new[] { "bIsBuiltOnFoundation", "bIsBuiltOnLandscape", "bIsPartiallyBuiltOnFoundation",
                 "bUseSplineFootprintsForSurfaceChecks", "bAllowFloating", "bApplyNoBuildPhysicalMaterialsToSurfaceSamples",
-                "bIsTownOnly", "bBuildOnWater", "bSupportsOverRoadFlag", "bIgnoreBuiltRoads" })
+                "bIsTownOnly", "bBuildOnWater", "bSupportsOverRoadFlag", "bIgnoreBuiltRoads",
+                "bLinearAttachment", "bLinearAttachmentPitch" })
                 if (ExtractBoolValue(inheritedProperty(key)) is { } flag) checks[key] = flag;
             if (ExtractDouble(inheritedProperty("GroundedPipeLength")) is { } length) checks["GroundedPipeLength"] = length;
             if (inheritedProperty("NoBuildPhysicalMaterials") is { } materials)
@@ -4517,7 +4519,8 @@ public partial class FoxWatchManifestAssetExtractor
                         "NumHeightEndSamples", "NumIgnoredFootprints" })
                         if (ExtractDouble(GetNamedValue(component, key)) is { } number) checks.TryAdd(key, number);
                     foreach (var key in new[] { "bIgnoreInnerBuildFootprintPlacementChecks", "bSurfaceSamplesIgnoreHoles",
-                        "bCheckBuildFootprintsAgainstIgnoredActors", "bBuildFootprintIgnoresConnectedActors", "bCanDeployBelowSurface" })
+                        "bCheckBuildFootprintsAgainstIgnoredActors", "bBuildFootprintIgnoresConnectedActors", "bCanDeployBelowSurface",
+                        "bWorldSpaceArcTangents", "bAltMouseWheelControlsPitch", "bMouseWheelControlsHeight" })
                         if (ExtractBoolValue(GetNamedValue(component, key)) is { } flag) checks.TryAdd(key, flag);
                     if (NullIfWhiteSpace(NormalizeEnumValue(GetNamedValue(component, "WaterPlacementRequirement"))) is { } water)
                         checks.TryAdd("WaterPlacementRequirement", water);
@@ -4710,6 +4713,7 @@ public partial class FoxWatchManifestAssetExtractor
                 StartOffset = config.StartOffset,
                 EndOffset = config.EndOffset,
                 FillRemainder = config.FillRemainder,
+                Orientation = config.Orientation,
                 ExtendSplineToMinLength = config.ExtendSplineToMinLength,
                 SplineStartOffset = config.SplineStartOffset == null ? null : [.. config.SplineStartOffset],
                 SplineEndOffset = config.SplineEndOffset == null ? null : [.. config.SplineEndOffset],
@@ -7690,6 +7694,7 @@ public partial class FoxWatchManifestAssetExtractor
                     {
                         Mask = tag.Mask,
                         Category = tag.Category,
+                        MaxZOffsetCm = tag.MaxZOffsetCm,
                         Tag = tag.Tag,
                     })
                 ],
@@ -7761,6 +7766,7 @@ public partial class FoxWatchManifestAssetExtractor
                 {
                     Mask = ExtractNullableLong(GetNamedValue(entry, "SocketTypeMask")),
                     Category = ExtractNullableLong(GetNamedValue(entry, "SocketTypeCategory")),
+                    MaxZOffsetCm = ExtractDouble(GetNamedValue(entry, "MaxZOffset")),
                     Tag = NullIfWhiteSpace(NormalizeString(ExtractText(GetNamedValue(entry, "Tag")))),
                 })
                 .Where(entry => entry.Mask != null || entry.Category != null || !string.IsNullOrWhiteSpace(entry.Tag))
@@ -8977,6 +8983,7 @@ public partial class FoxWatchManifestAssetExtractor
                     {
                         Mask = tag.Mask,
                         Category = tag.Category,
+                        MaxZOffsetCm = tag.MaxZOffsetCm,
                     }).ToList() ?? [],
                     X = 0,
                     Y = 0,
@@ -8993,6 +9000,7 @@ public partial class FoxWatchManifestAssetExtractor
                     {
                         Mask = tag.Mask,
                         Category = tag.Category,
+                        MaxZOffsetCm = tag.MaxZOffsetCm,
                     }).ToList();
                 }
 
@@ -9015,6 +9023,7 @@ public partial class FoxWatchManifestAssetExtractor
                     {
                         Mask = tag.Mask,
                         Category = tag.Category,
+                        MaxZOffsetCm = tag.MaxZOffsetCm,
                     }).ToList() ?? [],
                     X = connector.DefaultTargetUnrealLocationCm is { Count: >= 1 } target ? target[0] : 0,
                     Y = connector.DefaultTargetUnrealLocationCm is { Count: >= 2 } frontTarget ? frontTarget[1] : 0,
@@ -12162,6 +12171,7 @@ public partial class FoxWatchManifestAssetExtractor
                     {
                         Mask = tag.Mask,
                         Category = tag.Category,
+                        MaxZOffsetCm = tag.MaxZOffsetCm,
                     })
                 ],
                 X = transform.X,
@@ -12356,6 +12366,7 @@ public partial class FoxWatchManifestAssetExtractor
                     {
                         Mask = tag.Mask,
                         Category = tag.Category,
+                        MaxZOffsetCm = tag.MaxZOffsetCm,
                     })
                     .ToList(),
                 IntegrityBonus = socket.IntegrityBonus,

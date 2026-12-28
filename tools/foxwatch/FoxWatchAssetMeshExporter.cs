@@ -2275,6 +2275,7 @@ public sealed partial class FoxWatchAssetMeshExporter
                 {
                     Mask = tag.GetOrDefault<long?>("SocketTypeMask"),
                     Category = tag.GetOrDefault<long?>("SocketTypeCategory"),
+                    MaxZOffsetCm = tag.GetOrDefault<float?>("MaxZOffset"),
                     Tag = NormalizeOptionalNameTag(
                         tag.GetOrDefault<string>("Tag")
                         ?? tag.GetOrDefault<FName>("Tag").Text),
@@ -2437,6 +2438,15 @@ public sealed partial class FoxWatchAssetMeshExporter
             StartOffset = fallback.GetOrDefault<float>("StartOffset"),
             EndOffset = fallback.GetOrDefault<float>("EndOffset"),
             FillRemainder = fallback.GetOrDefault<bool?>("bFillRemainder"),
+            Orientation = new FoxWatchSplineMeshOrientation(
+                fallback.GetOrDefault<bool?>("bFixedPitch"),
+                fallback.GetOrDefault<float?>("FixedPitch"),
+                fallback.GetOrDefault<bool?>("bApplySlopeOffset"),
+                fallback.GetOrDefault<bool?>("bLinearPlacement"),
+                fallback.GetOrDefault<bool?>("bIsEndCap"),
+                fallback.GetOrDefault<bool?>("bEndCapReactsToSockets"),
+                fallback.GetOrDefault<bool?>("bReactToSurface"),
+                fallback.GetOrDefault<float?>("MaxSnapToLandscapeOffset")),
             ExtendSplineToMinLength = fallback.GetOrDefault<bool?>("bExtendSplineToMinLength"),
             SplineStartOffset = TryReadVector2(fallback, "SplineStartOffset"),
             SplineEndOffset = TryReadVector2(fallback, "SplineEndOffset"),
@@ -3273,6 +3283,7 @@ public sealed partial class FoxWatchAssetMeshExporter
             {
                 Mask = tag.Mask,
                 Category = tag.Category,
+                MaxZOffsetCm = tag.MaxZOffsetCm,
             })],
             SplineDefaultTargetUnrealLocationCentimeters = reference.SplineDefaultTargetUnrealLocationCentimeters == null
                 ? null
@@ -3306,6 +3317,7 @@ public sealed partial class FoxWatchAssetMeshExporter
                 StartOffset = config.StartOffset,
                 EndOffset = config.EndOffset,
                 FillRemainder = config.FillRemainder,
+                Orientation = config.Orientation,
                 ExtendSplineToMinLength = config.ExtendSplineToMinLength,
                 SplineStartOffset = config.SplineStartOffset == null ? null : [.. config.SplineStartOffset],
                 SplineEndOffset = config.SplineEndOffset == null ? null : [.. config.SplineEndOffset],
@@ -3420,6 +3432,7 @@ public sealed partial class FoxWatchAssetMeshExporter
                 {
                     Mask = tag.Mask,
                     Category = tag.Category,
+                    MaxZOffsetCm = tag.MaxZOffsetCm,
                     Tag = tag.Tag,
                 })
             ];
@@ -3485,6 +3498,7 @@ public sealed partial class FoxWatchAssetMeshExporter
                     StartOffset = config.StartOffset,
                     EndOffset = config.EndOffset,
                     FillRemainder = config.FillRemainder,
+                    Orientation = config.Orientation,
                     ExtendSplineToMinLength = config.ExtendSplineToMinLength,
                     SplineStartOffset = config.SplineStartOffset == null ? null : [.. config.SplineStartOffset],
                     SplineEndOffset = config.SplineEndOffset == null ? null : [.. config.SplineEndOffset],
@@ -4007,7 +4021,7 @@ public sealed partial class FoxWatchAssetMeshExporter
 
     private sealed class FoxWatchPackageInspectionSnapshot
     {
-        public const int CurrentSchemaVersion = 5;
+        public const int CurrentSchemaVersion = 6;
 
         public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 
@@ -4151,6 +4165,8 @@ public sealed class FoxWatchMaterialOverrideReference
 
 public sealed class FoxWatchBlueprintSocketTagReference
 {
+    public double? MaxZOffsetCm { get; set; }
+
     public long? Mask { get; set; }
 
     public long? Category { get; set; }
@@ -4176,6 +4192,7 @@ public sealed class FoxWatchSplineConnectorMeshConfigReference
     public double StartOffset { get; set; }
     public double EndOffset { get; set; }
     public bool? FillRemainder { get; set; }
+    public FoxWatchSplineMeshOrientation? Orientation { get; set; }
     public bool? ExtendSplineToMinLength { get; set; }
     public List<double>? SplineStartOffset { get; set; }
     public List<double>? SplineEndOffset { get; set; }

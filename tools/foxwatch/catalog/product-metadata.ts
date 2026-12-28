@@ -93,10 +93,22 @@ export interface FoxholeSceneV2BuildSocketMetadata {
     breachFace?: boolean;
     integrityBonus?: boolean;
     componentType?: string;
-    socketTags?: Array<{ mask: number; category: number; tag?: string; }>;
+    socketTags?: Array<{ mask: number; category: number; tag?: string; maxZOffsetCm?: number; }>;
+}
+
+interface FoxholeSplineMeshOrientation {
+    fixedPitchEnabled?: boolean;
+    fixedPitchDeg?: number;
+    applySlopeOffset?: boolean;
+    linearPlacement?: boolean;
+    isEndCap?: boolean;
+    endCapReactsToSockets?: boolean;
+    reactToSurface?: boolean;
+    maxSnapToLandscapeOffsetCm?: number;
 }
 
 export interface FoxholeSceneV2ConnectorMeshMetadata {
+    orientation?: FoxholeSplineMeshOrientation;
     mode: string;
     interval: number;
     startOffset: number;
@@ -143,6 +155,11 @@ export interface FoxholeConnectorSurfaceChecks {
     bCheckBuildFootprintsAgainstIgnoredActors?: boolean;
     bBuildFootprintIgnoresConnectedActors?: boolean;
     bCanDeployBelowSurface?: boolean;
+    bLinearAttachment?: boolean;
+    bLinearAttachmentPitch?: boolean;
+    bWorldSpaceArcTangents?: boolean;
+    bAltMouseWheelControlsPitch?: boolean;
+    bMouseWheelControlsHeight?: boolean;
     bIsTownOnly?: boolean;
     bBuildOnWater?: boolean;
     bSupportsOverRoadFlag?: boolean;
@@ -434,7 +451,12 @@ interface PublishedFoxholeRenderLayer {
     ct?: string[];
 }
 
+function socketTagOffset(tag: { maxZOffsetCm?: number }) {
+    return tag.maxZOffsetCm == null ? {} : { maxZOffsetCm: tag.maxZOffsetCm };
+}
+
 interface PublishedFoxholeConnectorMesh {
+    orientation?: FoxholeSplineMeshOrientation;
     mode?: string;
     interval?: number;
     start?: number;
@@ -555,8 +577,8 @@ interface PublishedFoxholeBuildSocket {
     bf?: boolean;
     integrityBonus?: boolean;
     ib?: boolean;
-    socketTags?: Array<{ mask?: number; category?: number; m?: number; c?: number; tag?: string; g?: string; }>;
-    t?: Array<{ mask?: number; category?: number; m?: number; c?: number; tag?: string; g?: string; }>;
+    socketTags?: Array<{ maxZOffsetCm?: number; mask?: number; category?: number; m?: number; c?: number; tag?: string; g?: string; }>;
+    t?: Array<{ maxZOffsetCm?: number; mask?: number; category?: number; m?: number; c?: number; tag?: string; g?: string; }>;
 }
 
 interface PublishedFoxholeConversionEntry extends FoxholePublishedProductionEntry {
@@ -719,7 +741,7 @@ function overlaySocketMetadata(sockets: readonly PublishedFoxholeBuildSocket[] |
         x: socket.x, y: socket.y, z: socket.z, rotation: socket.rotation ?? socket.r,
         componentType: socket.componentType ?? socket.c, pipeType: socket.pipeType ?? socket.p,
         integrityBonus: socket.integrityBonus ?? socket.ib, breachFace: socket.breachFace ?? socket.bf,
-        socketTags: (socket.socketTags ?? socket.t ?? []).map(tag => ({ mask: tag.mask ?? tag.m ?? 0, category: tag.category ?? tag.c ?? 0, tag: tag.tag ?? tag.g })) }));
+        socketTags: (socket.socketTags ?? socket.t ?? []).map(tag => ({ mask: tag.mask ?? tag.m ?? 0, category: tag.category ?? tag.c ?? 0, ...socketTagOffset(tag), tag: tag.tag ?? tag.g })) }));
 }
 
 function finiteNumber(value: unknown, fallback = 0): number {
@@ -1106,6 +1128,7 @@ export function createFoxholeSceneV2AssetMetadata(
                     startOffset: Math.max(0, finiteNumber(config.start) * 0.32),
                     endOffset: Math.max(0, finiteNumber(config.end) * 0.32),
                     ...(config.relativeLocation ? { relativeLocation: config.relativeLocation.map(value => finiteNumber(value)) } : {}),
+                    ...(config.orientation ? { orientation: config.orientation } : {}),
                     ...(config.materialScale ? { materialScale: config.materialScale.map(value => finiteNumber(value)) } : {}),
                 })),
             } satisfies FoxholeSceneV2ConnectorMetadata
@@ -1128,9 +1151,9 @@ export function createFoxholeSceneV2AssetMetadata(
                     const mask = finiteNumber(tag.mask ?? tag.m, Number.NaN);
                     const category = finiteNumber(tag.category ?? tag.c, Number.NaN);
                     return Number.isSafeInteger(mask) && mask > 0 && Number.isSafeInteger(category) && category > 0
-                        ? [{ mask, category, ...((tag.tag ?? tag.g) ? { tag: tag.tag ?? tag.g } : {}) }]
+                        ? [{ mask, category, ...socketTagOffset(tag), ...((tag.tag ?? tag.g) ? { tag: tag.tag ?? tag.g } : {}) }]
                         : (tag.tag ?? tag.g)
-                            ? [{ mask: 0, category: 0, tag: tag.tag ?? tag.g }]
+                            ? [{ mask: 0, category: 0, ...socketTagOffset(tag), tag: tag.tag ?? tag.g }]
                             : [];
                 }),
             }];
@@ -1301,7 +1324,7 @@ export function createFoxholeSceneV2AssetMetadata(
                         ? [{ name, x: socket.x ?? 0, y: socket.y ?? 0, z: socket.z ?? 0, rotation: socket.rotation ?? socket.r ?? 0,
                             componentType: socket.componentType ?? socket.c, pipeType: socket.pipeType, integrityBonus: socket.integrityBonus ?? socket.ib,
                             breachFace: socket.breachFace ?? socket.bf, socketTags: (socket.socketTags ?? socket.t ?? []).map(tag => ({
-                                mask: tag.mask ?? tag.m ?? 0, category: tag.category ?? tag.c ?? 0, tag: tag.tag ?? tag.g,
+                                mask: tag.mask ?? tag.m ?? 0, category: tag.category ?? tag.c ?? 0, ...socketTagOffset(tag), tag: tag.tag ?? tag.g,
                             })) }]
                         : [];
                 }) },

@@ -881,6 +881,7 @@ function compactSocketTag(value) {
 
     return compactObject({
         m: compactJsonValue(value.mask),
+        maxZOffsetCm: compactJsonValue(value.maxZOffsetCm),
         c: compactJsonValue(value.category),
         g: value.tag,
     }, {
@@ -1254,6 +1255,7 @@ function compactConnectorMeshConfig(value) {
         interval: compactJsonValue(value.interval),
         start: compactJsonValue(value.startOffset),
         end: compactJsonValue(value.endOffset),
+        orientation: compactJsonValue(value.orientation),
         fillRemainder: compactJsonValue(value.fillRemainder),
         extendToMinLength: compactJsonValue(value.extendSplineToMinLength),
         splineStart: compactJsonValue(value.splineStartOffset),

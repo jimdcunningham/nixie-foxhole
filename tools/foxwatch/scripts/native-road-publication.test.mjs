@@ -6,6 +6,7 @@ import vm from 'node:vm';
 import test from 'node:test';
 import { foxholeManifestSchema } from '@nixiejs/foxhole-schema';
 import { createFoxholeSceneV2AssetMetadata } from '../catalog/product-metadata.ts';
+import { encodeFoxholeCatalogKeys, decodeFoxholeCatalogMetadata } from '../../../extensions/foxhole-planner/src/catalog-keys.mjs';
 import { createSyntheticManifest } from './synthetic-manifest-fixture.mjs';
 
 const source=await readFile(new URL('./publish-manifest.mjs',import.meta.url),'utf8');
@@ -17,7 +18,7 @@ function productionFunction(name) {
 }
 const names=['isPlainObject','isJsonEqual','hasOwn','compactJsonValue','compactObject','compactArray',
     'compactStructureRenderLayer','getTextureSidecarPath','readRenderSidecar','applyTextureMetadata',
-    'compactEnumToken','compactConnectorMeshMode','compactSplineMeshAxis','compactConnectorMeshConfig',
+    'compactEnumToken','compactConnectorMeshMode','compactSplineMeshAxis','compactConnectorMeshConfig','compactSocketTag',
     'compactNullableObject','isEmptyPlainObject','compactConnectorBehavior','compactSplineComponentConfig','compactConnector'];
 const context=vm.createContext({readFile,readImageDimensions:()=>{throw Error('native metadata lost');}});
 vm.runInContext(names.map(productionFunction).join('\n'),context);
@@ -73,5 +74,39 @@ test('connector publication keeps slope degrees separate from centimetre clearan
             assert.deepEqual(result.surfaceChecks, surfaceChecks);
             assert.deepEqual(result.footprints, footprints);
         }
+    }
+});
+
+test('spline orientation survives publication per mesh, including fixed zero pitch and absent settings', () => {
+    const surfaceChecks = {
+        bLinearAttachment: true, bLinearAttachmentPitch: false,
+        bWorldSpaceArcTangents: true, bAltMouseWheelControlsPitch: false, bMouseWheelControlsHeight: false,
+        sockets: { BackSocket: { SlopeRotationMode: 'ManualControl' }, FrontSocket: { SlopeRotationMode: 'None' } },
+    };
+    const orientation = {
+        fixedPitchEnabled: true, fixedPitchDeg: 0, applySlopeOffset: false, linearPlacement: false,
+        isEndCap: true, endCapReactsToSockets: false, reactToSurface: false, maxSnapToLandscapeOffsetCm: 0,
+    };
+    const connector = context.compactConnector({ surfaceChecks, meshConfigs: [
+        { mode: 'Interval', orientation },
+        { mode: 'Interval', orientation: { fixedPitchEnabled: false, reactToSurface: true, maxSnapToLandscapeOffsetCm: 60 } },
+        { mode: 'Interval' },
+    ] });
+    const tags = [0, 50, undefined].map(maxZOffsetCm => context.compactSocketTag({ mask: 2, category: 4, maxZOffsetCm }));
+    const fixture = createSyntheticManifest([JSON.parse(JSON.stringify({
+        id: 'span', sprite: { width: 1, height: 1 }, connector, buildSockets: [{ n: 'Front', t: tags }],
+    }))]);
+    const parsed = foxholeManifestSchema.parse(fixture).assets[0];
+    const metadata = createFoxholeSceneV2AssetMetadata(fixture).assets.span;
+    const catalog = encodeFoxholeCatalogKeys({ products: [{ id: 'span', data: metadata }] });
+    const product = decodeFoxholeCatalogMetadata(JSON.parse(JSON.stringify(catalog))).products[0].data;
+    for (const result of [parsed, product]) {
+        assert.deepEqual(result.connector.surfaceChecks, surfaceChecks);
+        assert.deepEqual(result.connector.meshConfigs[0].orientation, orientation);
+        assert.equal(result.connector.meshConfigs[1].orientation.fixedPitchEnabled, false);
+        assert.equal(result.connector.meshConfigs[1].orientation.maxSnapToLandscapeOffsetCm, 60);
+        assert.equal(result.connector.meshConfigs[1].orientation.fixedPitchDeg, undefined);
+        assert.equal(result.connector.meshConfigs[2].orientation, undefined);
+        assert.deepEqual(result.buildSockets[0].socketTags.map(tag => tag.maxZOffsetCm), [0, 50, undefined]);
     }
 });

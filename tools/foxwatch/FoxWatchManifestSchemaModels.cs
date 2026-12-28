@@ -526,6 +526,17 @@ public sealed class FoxWatchManifestSplineComponentConfig
     public List<double>? RelativeRotation { get; set; }
 }
 
+// Per mesh, independent of socket slope mode and placement limits.
+public sealed record FoxWatchSplineMeshOrientation(
+    bool? FixedPitchEnabled,
+    double? FixedPitchDeg,
+    bool? ApplySlopeOffset,
+    bool? LinearPlacement,
+    bool? IsEndCap,
+    bool? EndCapReactsToSockets,
+    bool? ReactToSurface,
+    double? MaxSnapToLandscapeOffsetCm);
+
 public sealed class FoxWatchManifestConnectorMeshConfig
 {
     public string? Mode { get; set; }
@@ -543,6 +554,8 @@ public sealed class FoxWatchManifestConnectorMeshConfig
     public double? EndOffset { get; set; }
 
     public bool? FillRemainder { get; set; }
+
+    public FoxWatchSplineMeshOrientation? Orientation { get; set; }
 
     public bool? ExtendSplineToMinLength { get; set; }
 
@@ -844,6 +857,8 @@ public sealed class FoxWatchManifestRailCoupler
 
 public sealed class FoxWatchManifestSocketTag
 {
+    public double? MaxZOffsetCm { get; set; }
+
     public long? Mask { get; set; }
 
     public long? Category { get; set; }
