@@ -30,6 +30,11 @@ const { menuOpen, menuPosition, menuHorizontalAlign, menuEntryId, openEntryMenu,
 const hasMaps = (mod: PlannerMod) => Object.keys(mod.maps).length > 0;
 const activeMaps = computed(() => packs.value.some(mod => mod.enabled && hasMaps(mod)));
 const details = computed(() => new Map(packs.value.map(mod => [mod.id, mod])));
+const emptyItems: NxTreeItem[] = [{
+    id: 'mods:empty',
+    label: 'No mods installed yet.',
+    disabled: true, selectable: false, draggable: false, droppable: false, renamable: false,
+}];
 const items = computed<NxTreeItem[]>(() => packs.value.map(mod => ({
     id: mod.id, label: mod.alias ?? modLabel(mod.name), draggable: !disabled.value, renamable: !disabled.value, droppable: false,
     icon: 'ph:dots-six-vertical',
@@ -169,11 +174,11 @@ const actions = computed(() => {
                 </template>
             </template>
         </NxTree>
+        <NxTree v-else-if="!loadError" class="mod-manager__empty" :items="emptyItems" ariaLabel="Installed Mods" />
         <NxMenu v-if="menuOpen" :items="actions" :position="menuPosition ?? undefined"
             :horizontalAlign="menuHorizontalAlign" @close="closeMenu()" />
-        <div v-if="loadError || !items.length || (activeMaps && !mapVisible)" class="nixie-sidebar-form-dense mod-controls">
+        <div v-if="loadError || (activeMaps && !mapVisible)" class="nixie-sidebar-form-dense mod-controls">
             <span v-if="loadError" role="alert">Could not load mods on this device.</span>
-            <span v-else-if="!items.length">Import Foxhole PAKs or map PNGs on this device.</span>
             <NxButton v-if="activeMaps && !mapVisible" size="sm" label="Show Modded Map" :disabled="disabled" @click="emit('map', true)" />
         </div>
     </div>
@@ -182,6 +187,7 @@ const actions = computed(() => {
 <style scoped src="#nixie/components/nixie/nixie-scene-row-actions.css"></style>
 <style scoped>
 .mod-manager { min-width: 0; }
+.mod-manager__empty :deep(.nx-tree-row) { padding-inline-start: calc(var(--nx-tree-leading-rail) + 2px); }
 .mod-manager :deep(.nx-tree-row__main[draggable="true"]::before) { cursor: grab; }
 .mod-controls { padding: var(--nx-space-2) var(--nx-space-3) var(--nx-space-3); display: grid; gap: var(--nx-space-1); }
 .mod-controls > span { font-size: var(--nx-text-xs); color: var(--nx-text-muted); }
