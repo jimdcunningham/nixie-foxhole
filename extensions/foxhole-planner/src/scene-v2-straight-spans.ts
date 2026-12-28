@@ -63,17 +63,19 @@ export function renderFoxholeStraightSpatialSpan(
         length: Math.min(512, Math.max(0, Math.floor((length2D - endInset) / step))),
     }, (_, index) => (index + 1) * step);
 
-    if (key === 'fieldbridge' || key === 'fieldpier') {
-        const profile = fieldSpans[key];
+    // RampBack/Front and PillarBack/Front are rigid socket assemblies.
+    // Keep them level at each socket independently of the span's attachment rules.
+    const profile = Object.hasOwn(fieldSpans, key) ? fieldSpans[key as keyof typeof fieldSpans] : undefined;
+    if (profile) {
         span('deck', profile.deck);
         for (const [index, role] of (['start', 'end'] as const).entries()) {
             const distance = role === 'start' ? 0 : length2D;
-            rigid(role + '-pillar', profile.pillars[index]!, profile.sockets[index]!, [distance]);
+            rigid(role + '-pillar', profile.pillars[index]!, profile.sockets[index]!, [distance], true);
             const socket = role === 'start' ? data.startSocketName : data.endSocketName;
             const attached = data[role === 'start' ? 'startAttachmentNodeId' : 'endAttachmentNodeId']
                 || (socket && data.socketAttachments?.[socket]);
             if (!attached) {
-                rigid(role + '-ramp', profile.ramps[index]!, profile.sockets[index]!, [distance]);
+                rigid(role + '-ramp', profile.ramps[index]!, profile.sockets[index]!, [distance], true);
             }
         }
     } else if (key === 'facilitycatwalkbridge') {

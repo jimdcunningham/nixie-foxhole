@@ -98,3 +98,43 @@ test('level spans retain the continuous mesh and explicit catalog pitch wins ove
         }
     }
 });
+
+test('field spans keep ramp and pillar frames upright while only the deck follows grade', () => {
+    const entity = { entityId: 'crossing', revision: 1, components: [] };
+    const spans = Object.entries(assets).filter(([, asset]) => asset.connector?.behavior?.fieldConnectorSpan);
+    assert.ok(spans.some(([key]) => key === 'fieldbridge'));
+    assert.ok(spans.some(([key]) => key === 'fieldpier'));
+    for (const [key, asset] of spans) {
+        const data = createFoxholeSceneV2SplineProductData(key, asset.connector!) as unknown as FoxholeSceneV2SplineConnectorData;
+        for (const rise of [-96, 0, 96]) {
+            for (const [startBound, endBound] of [[false, false], [false, true], [true, false], [true, true]]) {
+                const endpointBindings = {
+                    ...(startBound ? { start: { entityId: 'a', point: [0, 0, 0] as [number, number, number] } } : {}),
+                    ...(endBound ? { end: { entityId: 'b', point: [0, 0, 0] as [number, number, number] } } : {}),
+                };
+                const moved = { ...data, startX: -20, startY: 15, startZ: 12, endX: 280, endY: -385, endZ: 12 + rise,
+                    startAttachmentNodeId: startBound ? 'a' : undefined,
+                    socketAttachments: endBound ? { [data.endSocketName!]: 'b' } : {}, endpointBindings };
+                const { nodes } = parseNixieSpatialPlanV1(renderFoxholeSpatialConnector(entity, moved, asset));
+                const deck = nodes.find(node => node.id === 'deck');
+                assert.ok(deck?.kind === 'model-path', key);
+                assert.deepEqual(deck.points, [-20, 15, 12, 280, -385, 12 + rise]);
+                assert.equal(deck.instanceAlignment, undefined);
+                assert.equal(deck.instances, undefined);
+                if (key === 'facilitycatwalkbridge') {
+                    assert.ok(nodes.every(node => node.kind === 'model-path' && !node.instanceAlignment));
+                    continue;
+                }
+                assert.deepEqual(nodes.map(node => node.id), ['deck', 'start-pillar', ...(startBound ? [] : ['start-ramp']),
+                    'end-pillar', ...(endBound ? [] : ['end-ramp'])], key);
+                for (const node of nodes.slice(1)) {
+                    assert.equal(node.kind, 'model-path');
+                    assert.equal(node.instanceAlignment, 'upright', key + ' ' + node.id);
+                    assert.deepEqual(node.points, deck.points);
+                    assert.deepEqual(node.endpointBindings, startBound || endBound ? endpointBindings : undefined);
+                    assert.deepEqual(node.instances, [{ distance: node.id.startsWith('start') ? 0 : Math.hypot(300, 400, rise) }]);
+                }
+            }
+        }
+    }
+});
