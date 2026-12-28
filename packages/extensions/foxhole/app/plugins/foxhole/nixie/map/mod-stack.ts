@@ -5,6 +5,35 @@ export interface PlannerMod extends IconMod {
     alias?: string;
 }
 
+export interface ModSettings {
+    libraryId: string;
+    rows: Pick<PlannerMod, 'id' | 'enabled' | 'alias'>[];
+}
+
+// Reordering, toggling and renaming keep the original map and icon payloads.
+export function modSettingsChange(current: readonly PlannerMod[], next: readonly PlannerMod[], libraryId: string): ModSettings | null {
+    if (current.length !== next.length) return null;
+    const byId = new Map(current.map(mod => [mod.id, mod]));
+    for (const mod of next) {
+        const old = byId.get(mod.id);
+        if (!old || old.maps !== mod.maps || old.textures !== mod.textures || old.name !== mod.name) return null;
+    }
+    return { libraryId, rows: next.map(({ id, enabled, alias }) => ({ id, enabled, alias })) };
+}
+
+export function restoreModSettings(packs: PlannerMod[], libraryId: string, settings: ModSettings | null) {
+    if (!settings || settings.libraryId !== libraryId || settings.rows.length !== packs.length) return packs;
+    const byId = new Map(packs.map(mod => [mod.id, mod]));
+    const ordered: PlannerMod[] = [];
+    for (const { id, enabled, alias } of settings.rows) {
+        const mod = byId.get(id);
+        if (!mod) return packs;
+        byId.delete(id);
+        ordered.push({ ...mod, enabled, alias });
+    }
+    return ordered;
+}
+
 export function modLabel(name: string) {
     return name.replace(/^War-WindowsNoEditor_/i, '').replace(/\.pak$/i, '').replaceAll('_', ' ').trim() || name;
 }

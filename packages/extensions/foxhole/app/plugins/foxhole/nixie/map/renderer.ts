@@ -177,6 +177,7 @@ interface FoxholeMapRegionView {
     sprite: PIXI.Sprite;
     flatRdz?: { sprite: PIXI.Sprite; signature: string };
     textureLayers: Partial<Record<FoxholeMapTextureLayerKey, PIXI.Sprite>>;
+    modTextureUrl: string | null;
     textureSignature: string;
     overlaySignature: string;
     textureSyncPromise: Promise<void> | null;
@@ -524,12 +525,15 @@ export class FoxholeMapRenderer {
         this.mapModRevision = this.mapModStore.revision;
         void this.mapModStore.ensureLoaded().catch(() => {});
         this.mapModUnsubscribe = this.mapModStore.subscribe(() => {
-            const iconsChanged = this.mapIcons !== this.mapModStore.mapIcons.value;
-            if (!iconsChanged && this.mapModRevision === this.mapModStore.revision) return;
+            if (this.mapIcons !== this.mapModStore.mapIcons.value) this.refreshMapIcons();
+            if (this.mapModRevision === this.mapModStore.revision) return;
             this.mapModRevision = this.mapModStore.revision;
-            if (iconsChanged) this.refreshMapIcons();
-            if (this.initialized) {
-                this.sync();
+            if (!this.initialized) return;
+            const settings = this.context.readMapSettings();
+            if (!settings.enabled || !settings.modded) return;
+            const signature = this.getTextureSettingsSignature(settings);
+            for (const view of this.regionViews) {
+                void this.syncRegionTextureLayers(view, settings, signature);
             }
         });
     }
@@ -1497,6 +1501,7 @@ export class FoxholeMapRenderer {
             container,
             sprite,
             textureLayers: {},
+            modTextureUrl,
             textureSignature: '',
             overlaySignature: '',
             textureSyncPromise: null,
@@ -1559,6 +1564,9 @@ export class FoxholeMapRenderer {
             return texture;
         });
         this.regionTextureCache.set(cacheKey, promise);
+        void promise.catch(() => {
+            if (this.regionTextureCache.get(cacheKey) === promise) this.regionTextureCache.delete(cacheKey);
+        });
         return await promise;
     }
 
@@ -1737,7 +1745,6 @@ export class FoxholeMapRenderer {
             baseMap: settings.baseMap,
             baseMapFull: settings.baseMapFull,
             modded: settings.modded,
-            mapModRevision: settings.modded ? this.mapModRevision : '',
             roads: settings.roads,
             roadsTiers: settings.roadsTiers,
             rdz: settings.rdz,
@@ -1766,7 +1773,7 @@ export class FoxholeMapRenderer {
 
     private resolveBaseRegionTexturePath(region: FoxholeMapRegionRecord, settings: FoxholeMapSettingsSnapshot): string {
         if (settings.modded && this.mapModStore.hasTexture(region.textureKey)) {
-            return `mapmod:${this.mapModRevision}:${region.textureKey}`;
+            return `mapmod:${region.textureKey}`;
         }
         if (region.standalone) return `maps/HexMaps/Processed/${region.textureKey}.webp`;
         if (settings.baseMap) {
@@ -1809,17 +1816,18 @@ export class FoxholeMapRenderer {
         settings: FoxholeMapSettingsSnapshot,
         textureSignature: string,
     ): Promise<void> {
-        if (view.textureSignature === textureSignature) {
-            return;
-        }
-        if (view.textureSyncPromise) {
+        // Serialize work for this hex only. A rapid series of changes should
+        // load the latest winner after an in-flight decode, not each intermediate one.
+        while (view.textureSyncPromise) {
             await view.textureSyncPromise;
-            if (view.textureSignature === textureSignature) {
-                return;
-            }
+            if (view.sprite.destroyed) return;
+            settings = this.context.readMapSettings();
+            textureSignature = this.getTextureSettingsSignature(settings);
         }
-
-        view.textureSyncPromise = this.performRegionTextureSync(view, settings, textureSignature);
+        if (settings.solidMap && settings.spatialWorldData) return;
+        const modUrl = settings.modded ? this.resolveModRegionTextureUrl(view.region) : null;
+        if (view.textureSignature === textureSignature && view.modTextureUrl === modUrl) return;
+        view.textureSyncPromise = this.performRegionTextureSync(view, settings, textureSignature, modUrl);
         try {
             await view.textureSyncPromise;
         } finally {
@@ -1827,20 +1835,36 @@ export class FoxholeMapRenderer {
         }
     }
 
+    private releaseModTexture(url: string) {
+        if (!this.regionTextureCache.delete(url)) return;
+        void (this.context.releaseTexture?.(url) ?? PIXI.Assets.unload(url)).catch(() => {});
+    }
+
     private async performRegionTextureSync(
         view: FoxholeMapRegionView,
         settings: FoxholeMapSettingsSnapshot,
         textureSignature: string,
+        modUrl: string | null,
     ): Promise<void> {
-        if (settings.solidMap && settings.spatialWorldData) return;
         const baseTexturePath = this.resolveBaseRegionTexturePath(view.region, settings);
-        const currentBasePath = String(view.sprite.label ?? '');
-        if (currentBasePath !== baseTexturePath) {
-            const modTextureUrl = baseTexturePath.startsWith('mapmod:')
-                ? this.resolveModRegionTextureUrl(view.region)
-                : null;
-            view.sprite.texture = await this.loadRegionTexture(baseTexturePath, modTextureUrl);
+        if (view.sprite.label !== baseTexturePath || view.modTextureUrl !== modUrl) {
+            const previous = view.modTextureUrl;
+            let texture: PIXI.Texture;
+            try {
+                texture = await this.loadRegionTexture(baseTexturePath, modUrl);
+            } catch (error) {
+                if (view.sprite.destroyed || (modUrl && modUrl !== this.resolveModRegionTextureUrl(view.region))) return;
+                throw error;
+            }
+            if (view.sprite.destroyed) return;
+            if (modUrl && modUrl !== this.resolveModRegionTextureUrl(view.region)) {
+                this.releaseModTexture(modUrl);
+                return;
+            }
+            view.sprite.texture = texture;
             view.sprite.label = baseTexturePath;
+            view.modTextureUrl = modUrl;
+            if (previous && previous !== modUrl) this.releaseModTexture(previous);
         }
 
         const overlaySignature = this.getOverlaySettingsSignature(settings);
@@ -2393,7 +2417,12 @@ export class FoxholeMapRenderer {
                 continue;
             }
 
-            const texture = await this.loadMapIconTexture(iconMeta);
+            let override = this.mapIcons.get(iconMeta.iconName);
+            let texture = await this.loadMapIconTexture(iconMeta);
+            while (override !== this.mapIcons.get(iconMeta.iconName) && !view.liveIcons.destroyed && view.liveIconsBuildId === buildId) {
+                override = this.mapIcons.get(iconMeta.iconName);
+                texture = await this.loadMapIconTexture(iconMeta);
+            }
             if (view.liveIcons.destroyed || view.liveIconsBuildId !== buildId) {
                 return;
             }
@@ -2579,25 +2608,47 @@ export class FoxholeMapRenderer {
 
     private refreshMapIcons(): void {
         const previous = this.mapIcons;
-        const current = this.mapIcons = this.mapModStore.mapIcons.value;
+        const current = this.mapModStore.mapIcons.value;
+        this.mapIcons = current;
         this.clearHoveredIcon();
-        for (const view of this.regionViews) this.clearRegionIcons(view);
-        for (const [name, { url }] of previous) {
-            if (this.mapIcons.get(name)?.url === url || !this.iconTextureCache.delete(url)) continue;
-            void (this.context.releaseTexture?.(url) ?? PIXI.Assets.unload(url)).catch(() => {});
+        const changed = new Map<string, FoxholeLiveIconContainer[]>();
+        for (const icon of Object.values(FOXHOLE_MAP_ICONS)) {
+            if (previous.get(icon.iconName) !== current.get(icon.iconName)) changed.set(icon.key, []);
         }
-        if (!this.initialized) return;
-        const { icons } = this.context.readMapSettings();
+
+        // Keep the existing marker containers, pointer handlers and hit targets.
+        // Share one texture load across all instances of a changed marker type.
         const tasks: Promise<void>[] = [];
         for (const view of this.regionViews) {
-            const data = this.liveData[view.region.key]?.icons;
-            if (icons) tasks.push(this.syncRegionIcons(view, data));
-            tasks.push(this.syncRegionVictoryBaseBadge(view, data));
+            for (const child of view.liveIcons.children) {
+                const marker = child as FoxholeLiveIconContainer;
+                changed.get(String(marker.data?.iconType))?.push(marker);
+            }
+            tasks.push(this.syncRegionVictoryBaseBadge(view, this.liveData[view.region.key]?.icons));
+        }
+        for (const [key, markers] of changed) {
+            if (!markers.length) continue;
+            const icon = FOXHOLE_MAP_ICONS[key]!;
+            const url = resolveFoxholeMapIconUrl(this.context.getAssetsBaseUrl(), icon, current);
+            tasks.push(this.loadMapIconTexture(icon).then(texture => {
+                if (this.mapIcons.get(icon.iconName) !== current.get(icon.iconName)) return;
+                for (const marker of markers) {
+                    if (!marker.sprite || marker.sprite.destroyed) continue;
+                    marker.sprite.texture = texture;
+                    const tooltip = this.presentationHoverData.get(marker);
+                    if (tooltip) tooltip.iconUrl = url;
+                }
+            }));
         }
         void Promise.all(tasks).then(() => {
-            if (this.initialized && this.mapIcons === current) this.sync();
+            if (this.initialized) this.sync();
         }).catch(error => {
-            if (this.initialized && this.mapIcons === current) console.warn('Failed to refresh Foxhole map icons', error);
+            if (this.initialized) console.warn('Failed to refresh Foxhole map icons', error);
+        }).finally(() => {
+            for (const [name, { url }] of previous) {
+                if (current.get(name)?.url === url || !this.iconTextureCache.delete(url)) continue;
+                void (this.context.releaseTexture?.(url) ?? PIXI.Assets.unload(url)).catch(() => {});
+            }
         });
     }
 

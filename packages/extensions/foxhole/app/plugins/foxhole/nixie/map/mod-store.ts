@@ -1,6 +1,6 @@
 import { shallowRef } from 'vue';
 import type { IconMod } from '../icon-mods/mapping.ts';
-import { mapPackId, resolveMapIconMods, resolveMapMods, type PlannerMod } from './mod-stack.ts';
+import { mapPackId, modSettingsChange, resolveMapIconMods, resolveMapMods, restoreModSettings, type ModSettings, type PlannerMod } from './mod-stack.ts';
 import localforage from 'localforage';
 import { FOXHOLE_MAP_REGIONS } from './constants.ts';
 import {
@@ -81,11 +81,11 @@ export class FoxholeMapModStore {
     readonly saving = shallowRef(false);
     readonly loadError = shallowRef(false);
     private readonly storage = localforage.createInstance({ name: 'foxhole-mods', driver: localforage.INDEXEDDB });
+    private libraryId = 'legacy';
     private mapImages = new Map<string, Blob | string>();
     private mapRevision = 0;
     private cancelWorker?: () => void;
     private textureUrlsByKey = new Map<string, string>();
-    private objectUrls: string[] = [];
     private listeners = new Set<FoxholeMapModChangeListener>();
     private loadPromise: Promise<void> | null = null;
     private importStatus: FoxholeMapModImportProgress = createEmptyImportStatus();
@@ -203,9 +203,11 @@ export class FoxholeMapModStore {
 
     private async restore() {
         try {
-            const installed = await this.storage.getItem<PlannerMod[]>('packs-v1');
+            const installed = await this.storage.getItem<(PlannerMod & { libraryId?: string })[]>('packs-v1');
             if (installed) {
-                this.publish(installed);
+                this.libraryId = installed[0]?.libraryId ?? 'legacy';
+                const settings = await this.storage.getItem<ModSettings>('settings-v1');
+                this.publish(restoreModSettings(installed, this.libraryId, settings));
                 return;
             }
             // Migrate both former stores once. Preserve them for older Studio builds.
@@ -243,8 +245,16 @@ export class FoxholeMapModStore {
             await this.ensureLoaded();
             const next = change(this.packs.value);
             if (next === this.packs.value) return;
-            // Persist the order, switches and Blob references together in one IndexedDB transaction.
-            await this.storage.setItem('packs-v1', next);
+            const settings = modSettingsChange(this.packs.value, next, this.libraryId);
+            if (settings) {
+                await this.storage.setItem('settings-v1', settings);
+            } else {
+                // A single atomic library write invalidates the prior settings, even
+                // when reimporting the same PAK with newly supported textures.
+                const libraryId = crypto.randomUUID();
+                await this.storage.setItem('packs-v1', next.map(mod => ({ ...mod, libraryId })));
+                this.libraryId = libraryId;
+            }
             this.publish(next);
         } finally {
             this.saving.value = false;
@@ -254,8 +264,17 @@ export class FoxholeMapModStore {
     private publish(packs: readonly PlannerMod[]) {
         const maps = resolveMapMods(packs);
         if (maps.size !== this.mapImages.size || [...maps].some(([key, value]) => this.mapImages.get(key) !== value)) {
+            for (const [key, old] of this.mapImages) {
+                if (maps.get(key) === old) continue;
+                const url = this.textureUrlsByKey.get(key);
+                if (url && typeof old !== 'string') URL.revokeObjectURL(url);
+                this.textureUrlsByKey.delete(key);
+            }
+            for (const [key, image] of maps) {
+                if (this.mapImages.get(key) === image) continue;
+                this.textureUrlsByKey.set(key, typeof image === 'string' ? image : URL.createObjectURL(image));
+            }
             this.mapImages = maps;
-            this.registerMapModTextures();
             this.mapRevision++;
         }
         const icons = resolveMapIconMods(packs);
@@ -274,46 +293,6 @@ export class FoxholeMapModStore {
         this.packs.value = packs;
         this.emitChange();
     }
-
-    private revokeObjectUrls(): void {
-        if (typeof URL === 'undefined' || typeof URL.revokeObjectURL !== 'function') {
-            this.objectUrls = [];
-            return;
-        }
-        for (const objectUrl of this.objectUrls) {
-            try {
-                URL.revokeObjectURL(objectUrl);
-            } catch {
-                // ignore invalid/revoked URLs
-            }
-        }
-        this.objectUrls = [];
-    }
-
-    private registerMapModTextures(): void {
-        this.revokeObjectUrls();
-        this.textureUrlsByKey.clear();
-        for (const [textureKey, sourceValue] of this.mapImages) {
-            let src: string | null = null;
-            if (typeof sourceValue === 'string') {
-                src = sourceValue;
-            } else if (
-                typeof Blob !== 'undefined'
-                && sourceValue instanceof Blob
-                && typeof URL !== 'undefined'
-                && typeof URL.createObjectURL === 'function'
-            ) {
-                src = URL.createObjectURL(sourceValue);
-                this.objectUrls.push(src);
-            }
-
-            if (!src) {
-                continue;
-            }
-            this.textureUrlsByKey.set(textureKey, src);
-        }
-    }
-
 }
 
 let sharedMapModStore: FoxholeMapModStore | null = null;

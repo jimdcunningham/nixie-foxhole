@@ -5,9 +5,68 @@ import { matchRegionPngs } from '../app/plugins/foxhole/nixie/map/mod-pak.js';
 import assert from 'node:assert/strict';
 import {
     FOXHOLE_MAP_MOD_DIR,
+    FoxholeMapModStore,
     buildFoxholeMapRegionTextureKeyMap,
     getFoxholeMapModTexturePath,
 } from '../app/plugins/foxhole/nixie/map/mod-store.ts';
+
+test('stack edits write settings only, restore on reload and leave unchanged terrain URLs alone', async () => {
+    const regions = FOXHOLE_MAP_REGIONS.map(region => region.textureKey);
+    const key = regions[0]!;
+    const base = { id: 'base', name: 'base', enabled: true, textures: new Map(),
+        maps: Object.fromEntries(regions.map(k => [k, new Blob([k])])) };
+    const partial = { ...base, id: 'partial', maps: { [key]: new Blob(['partial']) } };
+    const disk = new Map<string, unknown>([['packs-v1', [partial, base]]]);
+    const writes: string[] = [];
+    let fail = false;
+    async function open() {
+        const store = new FoxholeMapModStore();
+        Object.defineProperty(store, 'storage', { value: {
+            getItem: async (k: string) => structuredClone(disk.get(k) ?? null),
+            setItem: async (k: string, value: unknown) => {
+                if (fail) throw Error('save failed');
+                writes.push(k);
+                disk.set(k, structuredClone(value));
+            },
+        } });
+        await store.ensureLoaded();
+        return store;
+    }
+    const store = await open();
+    const original = regions.map(k => store.getTextureUrl(k));
+    const urls = () => regions.map(k => store.getTextureUrl(k));
+    await store.update(([a, b]) => [b!, a!]);
+    assert.deepEqual(urls().slice(1), original.slice(1));
+    assert.notEqual(urls()[0], original[0]);
+    const revision = store.revision;
+    const before = urls();
+    await store.update(([b, a]) => [b!, { ...a!, enabled: false, alias: 'Hidden' }]);
+    assert.equal(store.revision, revision);
+    assert.deepEqual(urls(), before);
+    assert.deepEqual(writes, ['settings-v1', 'settings-v1']);
+    assert.deepEqual(disk.get('settings-v1'), { libraryId: 'legacy', rows: [
+        { id: 'base', enabled: true, alias: undefined },
+        { id: 'partial', enabled: false, alias: 'Hidden' },
+    ] });
+    const restored = await open();
+    assert.deepEqual(restored.packs.value.map(m => [m.id, m.enabled, m.alias]),
+        [['base', true, undefined], ['partial', false, 'Hidden']]);
+    fail = true;
+    await assert.rejects(restored.update(list => [...list].reverse()), /save failed/);
+    assert.equal(restored.packs.value[0]!.id, 'base');
+    assert.equal(restored.saving.value, false);
+    fail = false;
+    // Reimport the same IDs with new bytes. Previous settings must not override this new stack.
+    await restored.update(() => [partial, base]);
+    assert.equal(writes.at(-1), 'packs-v1');
+    const reimported = await open();
+    assert.deepEqual(reimported.packs.value.map(m => [m.id, m.enabled]), [['partial', true], ['base', true]]);
+    await reimported.update(list => [...list].reverse());
+    assert.equal((await open()).packs.value[0]!.id, 'base');
+    await reimported.update(() => []);
+    assert.equal((await open()).packs.value.length, 0);
+    assert.equal(reimported.getTextureUrl(key), null);
+});
 
 test('map icon overrides target published markers independently of terrain and catalog paths', () => {
     const paths = mapIconPaths(FOXHOLE_MAP_ICONS);
