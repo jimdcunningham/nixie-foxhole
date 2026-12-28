@@ -288,7 +288,9 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
   },
   get groundRevision(){if(disposed)return '0:0';return groundSampleId(terrainLoaded?sample:null)+':'+groundSampleId(layerFlags.water!==false?sampleWater:null);},
   mapAssetsAt(x,y){if(disposed)return [];const nx=frame?(x-frame.x)/frame.scale:x,nz=frame?-(y-frame.y)/frame.scale:y;return [...new Set([...modelGroups.values()].flatMap(group=>group.world?catalogMapAssetsAt(group.world.catalogPlacements||[],warState,nx,nz,group.world.actorVisible):[]))];},
-  sampleGround(x,y){if(disposed||!terrainLoaded)return null;const nx=frame?(x-frame.x)/frame.scale:x,nz=frame?-(y-frame.y)/frame.scale:y;if(Math.abs(nz)>945||Math.abs(nx)+Math.abs(nz)*.577777778>1092)return null;const height=sample(nx,nz);return height===null?null:height*(frame?.scale||1);},
+  sampleGround(x,y,visibleOnly=false){if(disposed||!terrainLoaded)return null;const nx=frame?(x-frame.x)/frame.scale:x,nz=frame?-(y-frame.y)/frame.scale:y;if(Math.abs(nz)>945||Math.abs(nx)+Math.abs(nz)*.577777778>1092)return null;const height=sample(nx,nz);
+   if(height===null || (visibleOnly && excavationMask.contains([nx,height,nz])))return null;
+   return height*(frame?.scale||1);},
   prepareFirstFrame(renderer,node=root){releasePreparation=prepareFirstFrameMaterials(renderer,renderedModelGeometries(node),root);},
   update({camera,lodScale=1,wind,time:windTime,deltaMS=16.67}={}){time+=deltaMS/1000;for(const material of fireMaterials)material.data.fireTime=time;windMaterials.update(Number.isFinite(windTime)?windTime:time,wind,camera);if(waterMat){waterMat.data.waterTime=time;waterMat.data.waterReflectionStrength=waterReflections?1:0;}for(const material of containedWater){material.data.waterTime=time;material.data.waterReflectionStrength=waterReflections?1:0;}for(const detail of detailGroups.values())detail.update(time,wind,camera);if(camera){detailCamera=camera;
    const showGrass=layerFlags.vegetation!==false&&layerFlags.terrain!==false&&terrainLoaded;

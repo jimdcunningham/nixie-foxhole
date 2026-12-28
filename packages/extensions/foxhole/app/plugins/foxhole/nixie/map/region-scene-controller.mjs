@@ -282,17 +282,17 @@ export class FoxholeRegionSceneController {
   }
   return highest;
  }
- sampleTerrain(x,y){let highest=null;if(this.layers?.terrain!==false)for(const r of this.records.values()){const value=r.scene?.sampleGround?.(x,y);if(value!=null&&Number.isFinite(value))highest=highest===null?value:Math.max(highest,value);}return highest;}
- sampleGround(x, y) {
+ sampleTerrain(x,y,visibleOnly=false){let highest=null;if(this.layers?.terrain!==false)for(const r of this.records.values()){const value=r.scene?.sampleGround?.(x,y,visibleOnly);if(value!=null&&Number.isFinite(value))highest=highest===null?value:Math.max(highest,value);}return highest;}
+ sampleGround(x, y, visibleOnly = false) {
   // Most plans show one region. Share its coordinate conversion and coverage
   // check across terrain and water while preserving overlap resolution below.
-  if (this.records.size === 1) {
+  if (!visibleOnly && this.records.size === 1) {
    const { scene } = this.records.values().next().value;
    if (!scene) return null;
    const top = scene.sampleTopSurface?.(x, y, this.layers?.terrain !== false, this.layers?.water !== false);
    if (top !== undefined) return top;
   }
-  const terrain = this.sampleTerrain(x, y);
+  const terrain = this.sampleTerrain(x, y, visibleOnly);
   return this.sampleWater(x, y, terrain ?? -Infinity) ?? terrain;
  }
  terrainMarqueeSource(){

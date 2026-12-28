@@ -53,7 +53,7 @@ function fixture(progressive,layers,{solidMap=false,adaptiveStreaming=progressiv
  if(prebuiltMap){provider.previewTerrain=async()=>{requests.push('prebuilt mesh');return 'preview.glb';};provider.texture=async path=>{requests.push(path);return {};};}
  const load=runInNewContext(source,{solidMapColors,roadMeshBlockers,createFireStaticResolver,createFireStaticMaterial,createRockSnowBlendResolver,createContainedWaterResolver,createTerrainMapImageSource,prepareAtlasRetirement:()=>{},prepareWaterSurfaceDepth,prepareVegetationWindShadows,createVegetationWind,normalizeWorldModelLayers,worldModelLayers,waterSurfaceSampler,regionGroundHeightRange,sampleRegionTopSurface,modelCells,createModelCellStream,RoadTour,buildRoadNetwork,buildClearanceSampler,performance,AbortController,AbortSignal,DOMException,Float64Array,Float32Array,Uint32Array,ArrayBuffer,Map,Set,Math,Promise,
   createNativeWaterMaterial:async({extraBits})=>({material:new Material({extraBits})}),createCompactProvider:async()=>provider,Container3D:Container,Geometry3D:Geometry,Material3D:Material,Mesh3D:Mesh,
-  createTerrainExcavationMask:()=>({bit:{name:'fixtureExcavation'},bind(){},set(){},destroy(){}}),LiveTerrainPass:Terrain,RoadShoulderPass:Shoulders,SurfaceDecalPass:Pass,SceneColorFinishEffect:Pass,
+  createTerrainExcavationMask:()=>({bit:{name:'fixtureExcavation'},contains:([x,y,z])=>x===0.25&&y===8&&z===0.25,bind(){},set(){},destroy(){}}),LiveTerrainPass:Terrain,RoadShoulderPass:Shoulders,SurfaceDecalPass:Pass,SceneColorFinishEffect:Pass,
   catalogLightBudgetFor,effectLayers,setRegionFrustumCulling,createWorldActorVisibility,buildTerrainPreview,terrainTexturePoolFor:()=>({}),createChunkedTerrainLod:options=>{terrainPolicies.push(options.adaptive);const chunks=createChunkedTerrainLod(options),update=chunks.update.bind(chunks);chunks.update=(...args)=>{updates.terrain++;return update(...args);};return chunks;},createRegionRevealQueue,createRegionLayerVisibility,completeLoadTasks,createLayerDemand,craneSpawnPlacements:()=>[],catalogBindingFor:()=>null,loadRailGeometry:async()=>({}),
   createRegionFramePreparation:()=>({frame:new Float32Array([0,0,32,0]),prepare(){}}),framedMaterialBits:bits=>bits,
   parseGlb:path=>({json:{accessors:[{max:[1,8,1]}]},view:index=>index===2?new Uint32Array(path.includes('water')&&!waterGeometry?[]:[0,1,2]):new Float32Array([0,0,0,1,0,0,0,0,1])}),WIDTH:2184,HEIGHT:1890,heightSampler:()=>()=>8,
@@ -414,6 +414,9 @@ test('terrain-only map readiness keeps source geometry deferred until refinement
  assert.ok(f.requests.includes('fixture/terrain.bin'));
  assert.equal(preview.destroyed,true);
  assert.equal(scene.sampleGround(0,0),8*32);
+ assert.equal(scene.sampleGround(8,-8,true),null);
+ assert.equal(scene.sampleGround(8,-8),8*32);
+ assert.equal(scene.sampleGround(0,0,true),8*32);
  assert.notEqual(scene.groundRevision,previewRevision,'refinement publishes a new height sampler');
  assert.equal(f.terrainPass.planning.info[0],1);
  scene.destroy();

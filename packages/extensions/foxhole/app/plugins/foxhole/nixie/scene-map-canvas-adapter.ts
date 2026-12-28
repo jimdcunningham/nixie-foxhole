@@ -475,6 +475,7 @@ export function createFoxholeSceneMapCanvas(context: NixieSceneV2CanvasContribut
             return null;
         },
         groundElevation: (x, y) => world.sampleGround(x, y),
+        selectionGroundElevation: (x, y) => world.sampleGround(x, y, true),
         groundRevision: () => world.groundRevision,
         groundMaximum: () => world.groundMaximum,
         groundHeightRange: (minX, minY, maxX, maxY) => world.groundHeightRange(minX, minY, maxX, maxY),
