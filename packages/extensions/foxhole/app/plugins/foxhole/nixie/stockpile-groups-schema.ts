@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
 const optionalNumber = z.number().nullish().transform(value => value ?? undefined);
-const nativeRecords = z.array(z.unknown()).nullish().transform(value => value ?? undefined);
+// Unstructured records would otherwise share mutable objects with the input.
+const nativeRecords = z.array(z.unknown().transform(record => structuredClone(record)))
+    .nullish().transform(value => value ?? undefined);
 
 /** Additive native stores. The singular stockpile/holdProfile stays a legacy projection. */
 export const foxholeStockpileGroupSchema = z.object({

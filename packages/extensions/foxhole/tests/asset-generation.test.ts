@@ -71,15 +71,23 @@ test('Studio can discover installed regions without fetching world metadata unti
     }
     const source = readFileSync(new URL('../app/utils/asset-delivery.ts', import.meta.url), 'utf8')
         .replace(/^import .+$/gm, '').replace(/^export /gm, '').replaceAll('import.meta.dev', 'false');
+    const manifestSteps: string[] = [];
     const delivery = runInNewContext(stripTypeScriptTypes(source) + '\n({prepareFoxholeAssetGeneration, hasSelectedFoxholeSpatialRegion, foxholeWorldAssetDelivery})', {
         activateIconMods(id: string) { assert.equal(id, 'modern'); },
         shallowRef: (value: unknown) => ({value}), NixiePersistentExtensionResourceCache: Cache,
         NixieExtensionResourceUsage: class {}, TextEncoder, TextDecoder, crypto,
         createFoxholeAssetGenerationSelector, readFoxholeProductCatalog, createFoxholeCatalogLibrary: () => library,
         configureWorldAssetLocations() {}, installFoxholeAssetLocations() {}, installFoxholeMapData() {}, installFoxholeManifest() {},
-        foxholeManifestSchema: {parse() {}}, parseFoxholePublishedMapData: () => ({}),
+        prepareFoxholeManifest() {
+            manifestSteps.push('validate');
+            return () => manifestSteps.push('activate');
+        },
+        parseFoxholePublishedMapData: () => ({}),
     });
-    (await delivery.prepareFoxholeAssetGeneration(generation('modern'), 'published'))();
+    const activate = await delivery.prepareFoxholeAssetGeneration(generation('modern'), 'published');
+    assert.deepEqual(manifestSteps, ['validate']);
+    activate();
+    assert.deepEqual(manifestSteps, ['validate', 'activate']);
     assert.equal(delivery.hasSelectedFoxholeSpatialRegion('HomeRegionC'), true);
     assert.deepEqual(requests, ['https://assets.example/manifest.v1.json', 'https://assets.example/maps/map-data.v1.json']);
 

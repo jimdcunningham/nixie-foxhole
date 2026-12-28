@@ -21,7 +21,8 @@ function normalizeKey(value: unknown): string {
     return String(value ?? '').trim();
 }
 
-const productionIndexCache = new Map<string, FoxholeProductionIndex>();
+// Manifest identity changes on both generation switches and base URL changes.
+const productionIndexCache = new WeakMap<FoxholeManifest, FoxholeProductionIndex>();
 
 function normalizeOptionalNumber(value: unknown): number | null {
     return typeof value === 'number' && Number.isFinite(value)
@@ -442,13 +443,13 @@ export function canContributeFoxholeProductionStats(
 }
 
 export function getFoxholeProductionIndex(baseAssetsUrl: string): FoxholeProductionIndex {
-    const cacheKey = normalizeKey(baseAssetsUrl) || '/foxhole/assets/';
-    const existing = productionIndexCache.get(cacheKey);
+    const manifest = getFoxholeManifest(baseAssetsUrl);
+    const existing = productionIndexCache.get(manifest);
     if (existing) {
         return existing;
     }
 
-    const index = buildFoxholeProductionIndex(getFoxholeManifest(cacheKey));
-    productionIndexCache.set(cacheKey, index);
+    const index = buildFoxholeProductionIndex(manifest);
+    productionIndexCache.set(manifest, index);
     return index;
 }

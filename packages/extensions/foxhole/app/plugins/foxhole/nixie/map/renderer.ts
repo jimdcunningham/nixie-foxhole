@@ -18,6 +18,7 @@ import {
     getFoxholeItemCatalog,
     getFoxholeStructureCatalog,
 } from '#foxhole/plugins/foxhole/nixie/catalog.ts';
+import type { FoxholeItemCatalog, FoxholeStructureCatalog } from '#foxhole/plugins/foxhole/nixie/catalog.ts';
 import {
     FOXHOLE_MAP_ICONS,
     FOXHOLE_MAP_REGIONS,
@@ -223,8 +224,11 @@ interface FoxholeGridStickyLabel {
     baseY: number;
 }
 
+type HoverAssetIndex = Readonly<Record<string, { categoryName: string; previewUrl: string | null; }>>;
+const hoverAssetsByCatalog = new WeakMap<FoxholeStructureCatalog | FoxholeItemCatalog, HoverAssetIndex>();
+
 interface FoxholeMapHoverTooltipData {
-    resolvePreview?: () => string | null;
+    resolveDetails?: () => { categoryLabel: string; previewUrl: string | null; };
     iconName: string;
     categoryLabel: string;
     factionLabel: string | null;
@@ -330,8 +334,6 @@ export class FoxholeMapRenderer {
     private readonly presentationHoverData = new WeakMap<PIXI.Container, FoxholeMapHoverTooltipData>();
     private hoveredIconName: string | null = null;
     private hoveredTooltipData: FoxholeMapHoverTooltipData | null = null;
-    private readonly structureHoverAssetByName: Readonly<Record<string, { categoryName: string; previewUrl: string | null; }>>;
-    private readonly itemHoverAssetByName: Readonly<Record<string, { categoryName: string; previewUrl: string | null; }>>;
     private readonly mapModStore = getFoxholeMapModStore();
     private mapModUnsubscribe: (() => void) | null = null;
     private mapModRevision = '';
@@ -344,8 +346,6 @@ export class FoxholeMapRenderer {
             0.16445, 0.32285, 0.0627, 0, 0,
             0, 0, 0, 1, 0,
         ];
-        this.structureHoverAssetByName = this.buildStructureHoverAssetByName();
-        this.itemHoverAssetByName = this.buildItemHoverAssetByName();
         this.root.label = 'foxhole-map-root';
         this.root.sortableChildren = true;
         this.root.zIndex = -100;
@@ -2432,12 +2432,10 @@ export class FoxholeMapRenderer {
             container.eventMode = this.pointerInteractionsEnabled ? 'static' : 'none';
             container.data = iconData;
             const hoverTooltipData = {
-                ...this.resolveMapIconHoverTooltipData(iconMeta),
-                resolvePreview: () => {
+                ...this.resolveMapIconHoverTooltipData(iconMeta, () => {
                     const position = { x: getFoxholeRegionPosition(view.region).x + (iconData.x - 0.5) * FOXHOLE_REGION_WIDTH, y: getFoxholeRegionPosition(view.region).y + (iconData.y - 0.5) * FOXHOLE_REGION_HEIGHT };
-                    const key = resolveFoxholeMapIconPreviewAsset(iconData.iconType, iconMeta.assetKey, iconData.flags, this.context.resolveMapIconAsset?.(position) ?? null);
-                    return key ? this.structureHoverAssetByName[this.normalizeHoverLookupKey(key)]?.previewUrl ?? this.itemHoverAssetByName[this.normalizeHoverLookupKey(key)]?.previewUrl ?? null : null;
-                },
+                    return resolveFoxholeMapIconPreviewAsset(iconData.iconType, iconMeta.assetKey, iconData.flags, this.context.resolveMapIconAsset?.(position) ?? null);
+                }),
                 factionLabel: this.getMapIconFactionLabel(iconData.teamId),
                 factionColor: this.getMapIconFactionLabelColor(iconData.teamId),
                 isScorched: typeof iconData.flags === 'number' && (iconData.flags & FOXHOLE_MAP_FLAG_IS_SCORCHED) !== 0,
@@ -4476,7 +4474,7 @@ export class FoxholeMapRenderer {
     }
 
     private setHoveredIcon(data: FoxholeMapHoverTooltipData | null, point: { x: number; y: number; }): void {
-        if (data?.resolvePreview) data = { ...data, previewUrl: data.resolvePreview() };
+        if (data?.resolveDetails) data = { ...data, ...data.resolveDetails() };
         const nextName = String(data?.iconName ?? '').trim();
         if (!nextName.length || !data) {
             this.clearHoveredIcon();
@@ -4564,39 +4562,24 @@ export class FoxholeMapRenderer {
         return null;
     }
 
-    private buildStructureHoverAssetByName(): Readonly<Record<string, { categoryName: string; previewUrl: string | null; }>> {
-        const catalog = getFoxholeStructureCatalog(this.context.getAssetsBaseUrl());
+    private getHoverAssets(catalog: FoxholeStructureCatalog | FoxholeItemCatalog): HoverAssetIndex {
+        const existing = hoverAssetsByCatalog.get(catalog);
+        if (existing) return existing;
         const byName: Record<string, { categoryName: string; previewUrl: string | null; }> = {};
         for (const asset of catalog.assets) {
             const hoverAsset = {
                 categoryName: asset.categoryName,
                 previewUrl: asset.previewUrl,
             };
-            for (const lookupValue of [asset.foxholeKey, asset.codeName, asset.buildingKey, asset.name]) {
+            const alias = 'buildingKey' in asset ? asset.buildingKey : asset.resourceKey;
+            for (const lookupValue of [asset.foxholeKey, asset.codeName, alias, asset.name]) {
                 const key = this.normalizeHoverLookupKey(lookupValue);
                 if (key && !byName[key]) {
                     byName[key] = hoverAsset;
                 }
             }
         }
-        return byName;
-    }
-
-    private buildItemHoverAssetByName(): Readonly<Record<string, { categoryName: string; previewUrl: string | null; }>> {
-        const catalog = getFoxholeItemCatalog(this.context.getAssetsBaseUrl());
-        const byName: Record<string, { categoryName: string; previewUrl: string | null; }> = {};
-        for (const asset of catalog.assets) {
-            const hoverAsset = {
-                categoryName: asset.categoryName,
-                previewUrl: asset.previewUrl,
-            };
-            for (const lookupValue of [asset.foxholeKey, asset.resourceKey, asset.codeName, asset.name]) {
-                const key = this.normalizeHoverLookupKey(lookupValue);
-                if (key && !byName[key]) {
-                    byName[key] = hoverAsset;
-                }
-            }
-        }
+        hoverAssetsByCatalog.set(catalog, byName);
         return byName;
     }
 
@@ -4608,41 +4591,37 @@ export class FoxholeMapRenderer {
             .replace(/\s+/g, ' ');
     }
 
-    private resolveMapIconHoverTooltipData(iconMeta: typeof FOXHOLE_MAP_ICONS[string]): FoxholeMapHoverTooltipData {
-        const assetLookupKey = this.normalizeHoverLookupKey(iconMeta.assetKey);
-        const lookupKey = this.normalizeHoverLookupKey(iconMeta.name);
-        const structureAsset = this.structureHoverAssetByName[assetLookupKey] ?? this.structureHoverAssetByName[lookupKey];
-        if (structureAsset) {
-            return {
-                iconName: iconMeta.name,
-                categoryLabel: structureAsset.categoryName,
-                factionLabel: null,
-                factionColor: null,
-                isScorched: false,
-                iconUrl: resolveFoxholeMapIconUrl(this.context.getAssetsBaseUrl(), iconMeta, this.mapIcons),
-                previewUrl: structureAsset.previewUrl,
-            };
-        }
-        const itemAsset = this.itemHoverAssetByName[assetLookupKey] ?? this.itemHoverAssetByName[lookupKey];
-        if (itemAsset) {
-            return {
-                iconName: iconMeta.name,
-                categoryLabel: itemAsset.categoryName,
-                factionLabel: null,
-                factionColor: null,
-                isScorched: false,
-                iconUrl: resolveFoxholeMapIconUrl(this.context.getAssetsBaseUrl(), iconMeta, this.mapIcons),
-                previewUrl: itemAsset.previewUrl,
-            };
-        }
+    private resolveMapIconHoverTooltipData(
+        iconMeta: typeof FOXHOLE_MAP_ICONS[string],
+        previewAsset: () => string | null,
+    ): FoxholeMapHoverTooltipData {
+        const categoryLabel = this.getMapIconCategoryLabel(iconMeta.category);
         return {
             iconName: iconMeta.name,
-            categoryLabel: this.getMapIconCategoryLabel(iconMeta.category),
+            categoryLabel,
             factionLabel: null,
             factionColor: null,
             isScorched: false,
             iconUrl: resolveFoxholeMapIconUrl(this.context.getAssetsBaseUrl(), iconMeta, this.mapIcons),
             previewUrl: null,
+            // Creating all map markers must not load the catalog before a card is shown.
+            resolveDetails: () => {
+                const baseUrl = this.context.getAssetsBaseUrl();
+                const key = this.normalizeHoverLookupKey(iconMeta.assetKey);
+                const name = this.normalizeHoverLookupKey(iconMeta.name);
+                const previewKey = this.normalizeHoverLookupKey(previewAsset());
+                const structures = this.getHoverAssets(getFoxholeStructureCatalog(baseUrl));
+                const structure = structures[key] ?? structures[name];
+                const preview = structures[previewKey]?.previewUrl;
+                const items = !structure || (previewKey && !preview)
+                    ? this.getHoverAssets(getFoxholeItemCatalog(baseUrl))
+                    : undefined;
+                const asset = structure ?? items?.[key] ?? items?.[name];
+                return {
+                    categoryLabel: asset?.categoryName ?? categoryLabel,
+                    previewUrl: preview ?? items?.[previewKey]?.previewUrl ?? null,
+                };
+            },
         };
     }
 

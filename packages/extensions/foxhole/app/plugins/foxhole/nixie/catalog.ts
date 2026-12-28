@@ -20,6 +20,7 @@ import { isFoxholeBuildSiteKey } from './hold-profile.ts';
 import {
     buildFoxholeProductionIndex,
     createFoxholeProductionCommodityKey,
+    getFoxholeProductionIndex,
 } from './production/index.ts';
 import type { FoxholeProductionChannel, FoxholeProductionRecipe } from './production/types.ts';
 
@@ -1174,9 +1175,11 @@ function createItemAsset(
     };
 }
 
-export function buildFoxholeStructureCatalog(manifest: FoxholeManifest): FoxholeStructureCatalog {
+export function buildFoxholeStructureCatalog(
+    manifest: FoxholeManifest,
+    productionIndex = buildFoxholeProductionIndex(manifest),
+): FoxholeStructureCatalog {
     const categoryById = buildCategoryMap(manifest);
-    const productionIndex = buildFoxholeProductionIndex(manifest);
     const assetByKey: Record<string, FoxholeStructureAsset> = {};
     const packagedPalletByShippableType: Record<string, FoxholeSharedPackagedPalletAsset> = Object.fromEntries(Object.entries(manifest.shared?.packaging ?? {})
         .map(([shippableType, pallet]) => {
@@ -1252,9 +1255,11 @@ export function buildFoxholeStructureCatalog(manifest: FoxholeManifest): Foxhole
     };
 }
 
-export function buildFoxholeItemCatalog(manifest: FoxholeManifest): FoxholeItemCatalog {
+export function buildFoxholeItemCatalog(
+    manifest: FoxholeManifest,
+    productionIndex = buildFoxholeProductionIndex(manifest),
+): FoxholeItemCatalog {
     const categoryById = buildCategoryMap(manifest);
-    const productionIndex = buildFoxholeProductionIndex(manifest);
     const assetByKey: Record<string, FoxholeItemAsset> = {};
     const assets = manifest.assets
         .filter(item => item.isItem === true)
@@ -1309,12 +1314,13 @@ function refreshManifestCaches(): void {
 export function getFoxholeStructureCatalog(baseAssetsUrl: string): FoxholeStructureCatalog {
     refreshManifestCaches();
     const cacheKey = String(baseAssetsUrl ?? '').trim() || '/foxhole/assets/';
+    const build = () => buildFoxholeStructureCatalog(getFoxholeManifest(cacheKey), getFoxholeProductionIndex(cacheKey));
     const shared = getNixieExtensionProductCatalog();
     if (shared?.extensions.value.some(entry => entry.ownerId === 'nixie.foxhole-planner')) {
         return shared.domainData('nixie.foxhole-planner', `structures:${cacheKey}`, () => {
             // Adopt any catalog prepared during contribution registration. Later
             // generations rebuild from the current manifest, once for all panels.
-            const catalog = structureCatalogCache.get(cacheKey) ?? buildFoxholeStructureCatalog(getFoxholeManifest(cacheKey));
+            const catalog = structureCatalogCache.get(cacheKey) ?? build();
             structureCatalogCache.delete(cacheKey);
             return catalog;
         }, getFoxholeManifestRevision());
@@ -1324,7 +1330,7 @@ export function getFoxholeStructureCatalog(baseAssetsUrl: string): FoxholeStruct
         return existing;
     }
 
-    const catalog = buildFoxholeStructureCatalog(getFoxholeManifest(cacheKey));
+    const catalog = build();
     structureCatalogCache.set(cacheKey, catalog);
     return catalog;
 }
@@ -1332,12 +1338,13 @@ export function getFoxholeStructureCatalog(baseAssetsUrl: string): FoxholeStruct
 export function getFoxholeItemCatalog(baseAssetsUrl: string): FoxholeItemCatalog {
     refreshManifestCaches();
     const cacheKey = String(baseAssetsUrl ?? '').trim() || '/foxhole/assets/';
+    const build = () => buildFoxholeItemCatalog(getFoxholeManifest(cacheKey), getFoxholeProductionIndex(cacheKey));
     const shared = getNixieExtensionProductCatalog();
     if (shared?.extensions.value.some(entry => entry.ownerId === 'nixie.foxhole-planner')) {
         return shared.domainData('nixie.foxhole-planner', `items:${cacheKey}`, () => {
             // Adopt any catalog prepared during contribution registration. Later
             // generations rebuild from the current manifest, once for all panels.
-            const catalog = itemCatalogCache.get(cacheKey) ?? buildFoxholeItemCatalog(getFoxholeManifest(cacheKey));
+            const catalog = itemCatalogCache.get(cacheKey) ?? build();
             itemCatalogCache.delete(cacheKey);
             return catalog;
         }, getFoxholeManifestRevision());
@@ -1347,7 +1354,7 @@ export function getFoxholeItemCatalog(baseAssetsUrl: string): FoxholeItemCatalog
         return existing;
     }
 
-    const catalog = buildFoxholeItemCatalog(getFoxholeManifest(cacheKey));
+    const catalog = build();
     itemCatalogCache.set(cacheKey, catalog);
     return catalog;
 }

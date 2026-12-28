@@ -1,11 +1,11 @@
 import { selectLegacyRailVariants } from './plan-rail-variants.ts';
 import type { BoardNodeSnapshot } from '#nixie/plugins/nixie/board/types/node.ts';
 import {
-    buildFoxholeItemCatalog,
-    buildFoxholeStructureCatalog,
+    getFoxholeItemCatalog,
+    getFoxholeStructureCatalog,
 } from '../nixie/catalog.ts';
-import { getFoxholeManifest } from '../nixie/manifest.ts';
 import { canContributeFoxholeProductionStats, getFoxholeProductionIndex } from '../nixie/production/index.ts';
+import type { FoxholeProductionIndex } from '../nixie/production/types.ts';
 import { createFoxholeStructureAssetSnapshot } from '../nixie/structure-asset-snapshot.ts';
 import type { FoxholeStructureState } from '../nixie/types.ts';
 import { resolveLegacyPlanOrientationOffsetDeg } from './plan-orientation-map.ts';
@@ -192,9 +192,8 @@ function applyLegacyProductionState(
     state: FoxholeStructureState,
     entity: LegacyPlanEntity,
     structure: { id: string; parentStructureId?: string | null; },
-    assetsBaseUrl: string,
+    index: FoxholeProductionIndex,
 ): void {
-    const index = getFoxholeProductionIndex(assetsBaseUrl);
     const rawOrders = Array.isArray(entity.productionOrders) && entity.productionOrders.length > 0
         ? entity.productionOrders
         : (typeof entity.selectedProduction === 'number'
@@ -244,6 +243,7 @@ export class LegacyPlanImporter {
     private readonly upgrader: LegacyPlanSaveUpgrader;
     private readonly structureCatalog: FoxholeStructureCatalog;
     private readonly itemCatalog: FoxholeItemCatalog;
+    private readonly productionIndex: FoxholeProductionIndex;
     private readonly facilityResolver: LegacyPlanFacilityUpgradeResolver;
     private readonly socketMapper = new LegacyPlanSocketMapper();
     private readonly splineMapper = new LegacyPlanSplineMapper();
@@ -254,9 +254,9 @@ export class LegacyPlanImporter {
         this.reader = new LegacyPlanArchiveReader(options.boundedArchive);
         this.upgrader = new LegacyPlanSaveUpgrader(options.upgrader);
         const assetsBaseUrl = options.assetsBaseUrl ?? '/foxhole/assets/';
-        const manifest = getFoxholeManifest(assetsBaseUrl);
-        this.structureCatalog = options.structureCatalog ?? buildFoxholeStructureCatalog(manifest);
-        this.itemCatalog = options.itemCatalog ?? buildFoxholeItemCatalog(manifest);
+        this.structureCatalog = options.structureCatalog ?? getFoxholeStructureCatalog(assetsBaseUrl);
+        this.itemCatalog = options.itemCatalog ?? getFoxholeItemCatalog(assetsBaseUrl);
+        this.productionIndex = getFoxholeProductionIndex(assetsBaseUrl);
         this.facilityResolver = new LegacyPlanFacilityUpgradeResolver(this.structureCatalog);
         this.cargoMapper = new LegacyPlanCargoMapper(this.structureCatalog, this.itemCatalog);
         this.fixtureName = options.fixtureName;
@@ -397,7 +397,7 @@ export class LegacyPlanImporter {
                     ? { ...socketAttachments }
                     : {};
                 applyLegacyStructureFlags(state, resolved.entity);
-                applyLegacyProductionState(state, resolved.entity, structure, '/foxhole/assets/');
+                applyLegacyProductionState(state, resolved.entity, structure, this.productionIndex);
                 if (resolved.entity.disableProduction === true) {
                     const parent = structure.parentStructureId
                         ? this.structureCatalog.structureByKey[structure.parentStructureId]
@@ -423,7 +423,7 @@ export class LegacyPlanImporter {
                     state.markedItemCodenames = cargo.markedItemCodenames;
                 }
                 applyLegacyStructureFlags(state, resolved.entity);
-                applyLegacyProductionState(state, resolved.entity, structure, '/foxhole/assets/');
+                applyLegacyProductionState(state, resolved.entity, structure, this.productionIndex);
             }
 
             boardSnapshots.push(snapshot);

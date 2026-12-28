@@ -896,7 +896,9 @@ const spriteSchema = z.object({
 });
 
 const structureRenderLayerSchema = z.object({
-    nativeSurface: z.custom<NativeSplineSurface>(value => readNativeSplineSurface(value) !== undefined).optional(),
+    // Custom validators retain the input by reference. Detach the mesh before caching it.
+    nativeSurface: z.custom<NativeSplineSurface>(value => readNativeSplineSurface(value) !== undefined)
+        .transform(surface => structuredClone(surface)).optional(),
     id: z.string().min(1),
     textureUrl: optionalStringSchema,
     width: optionalNumberSchema,
@@ -2353,6 +2355,8 @@ export function createLocaleCandidates(locale: string | null | undefined): strin
         'en',
     ].filter(Boolean)));
 }
+
+/** Clone validated data once per base URL so callers never mutate the generation. */
 export function rebaseFoxholeManifestAssetUrls(
     manifest: FoxholeManifest,
     fromBaseAssetsUrl: string,
@@ -2361,19 +2365,19 @@ export function rebaseFoxholeManifestAssetUrls(
     const normalizedFromBase = `${trimSlashes(String(fromBaseAssetsUrl ?? ''))}/`.replace(/^\/$/, '/');
     const normalizedToBase = `${trimSlashes(String(toBaseAssetsUrl ?? ''))}/`.replace(/^\/$/, '/');
     if (normalizedFromBase === normalizedToBase && !hasFoxholeAssetLocations()) {
-        return manifest;
+        return structuredClone(manifest);
     }
 
-    const rebaseUrl = (value: string | null | undefined): string | null | undefined => {
-        if (!value) {
+    const rebaseUrl = (value: string | undefined): string | undefined => {
+        if (!value || !value.startsWith(normalizedFromBase)) {
             return value;
         }
-        return value.startsWith(normalizedFromBase)
-            ? resolveFoxholeAssetUrl(`${normalizedToBase}${value.slice(normalizedFromBase.length)}`, normalizedToBase)
-            : value;
+        const url = resolveFoxholeAssetUrl(`${normalizedToBase}${value.slice(normalizedFromBase.length)}`, normalizedToBase);
+        if (typeof url !== 'string' || !url.trim()) throw new Error('Invalid resolved Foxhole asset URL.');
+        return url;
     };
 
-    return foxholeManifestSchema.parse({
+    return structuredClone({
         ...manifest,
         ...(manifest.localizationIndex
             ? {
@@ -2391,14 +2395,14 @@ export function rebaseFoxholeManifestAssetUrls(
         shared: {
             modifications: Object.fromEntries(Object.entries(manifest.shared?.modifications ?? {}).map(([sharedModificationId, modification]) => [sharedModificationId, {
                 ...modification,
-                subTypeIconUrl: rebaseUrl(modification.subTypeIconUrl ?? null),
+                subTypeIconUrl: rebaseUrl(modification.subTypeIconUrl),
                 icons: modification.icons
                     ? {
-                        default: rebaseUrl(modification.icons.default ?? null),
-                        rendered: rebaseUrl(modification.icons.rendered ?? null),
+                        default: rebaseUrl(modification.icons.default),
+                        rendered: rebaseUrl(modification.icons.rendered),
                     }
                     : undefined,
-                previewUrl: rebaseUrl(modification.previewUrl ?? null),
+                previewUrl: rebaseUrl(modification.previewUrl),
                 sprite: modification.sprite
                     ? {
                         ...modification.sprite,
@@ -2408,7 +2412,7 @@ export function rebaseFoxholeManifestAssetUrls(
             }])),
             packaging: Object.fromEntries(Object.entries(manifest.shared?.packaging ?? {}).map(([sharedPackagingId, pallet]) => [sharedPackagingId, {
                 ...pallet,
-                textureUrl: rebaseUrl(pallet.textureUrl ?? null),
+                textureUrl: rebaseUrl(pallet.textureUrl),
             }])),
             bunkerDestruction: {
                 weapons: Object.fromEntries(Object.entries(manifest.shared?.bunkerDestruction?.weapons ?? {})),
@@ -2416,39 +2420,39 @@ export function rebaseFoxholeManifestAssetUrls(
         },
         categories: manifest.categories.map(category => ({
             ...category,
-            iconUrl: rebaseUrl(category.iconUrl ?? null),
+            iconUrl: rebaseUrl(category.iconUrl),
         })),
         assets: manifest.assets.map(structure => {
             const structureColors = structure.colors ?? [];
 
             return {
                 ...structure,
-                subTypeIconUrl: rebaseUrl(structure.subTypeIconUrl ?? null),
+                subTypeIconUrl: rebaseUrl(structure.subTypeIconUrl),
                 ...(structure.icons
                     ? {
                         icons: {
-                            default: rebaseUrl(structure.icons.default ?? null),
-                            rendered: rebaseUrl(structure.icons.rendered ?? null),
+                            default: rebaseUrl(structure.icons.default),
+                            rendered: rebaseUrl(structure.icons.rendered),
                         },
                     }
                     : {}),
-                iconUrl: rebaseUrl(structure.iconUrl ?? null),
-                previewIconUrl: rebaseUrl(structure.previewIconUrl ?? null),
-                previewUrl: rebaseUrl(structure.previewUrl ?? null),
+                iconUrl: rebaseUrl(structure.iconUrl),
+                previewIconUrl: rebaseUrl(structure.previewIconUrl),
+                previewUrl: rebaseUrl(structure.previewUrl),
                 destroyed: structure.destroyed
                     ? {
                         ...structure.destroyed,
                         ...(structure.destroyed.icons
                             ? {
                                 icons: {
-                                    default: rebaseUrl(structure.destroyed.icons.default ?? null),
-                                    rendered: rebaseUrl(structure.destroyed.icons.rendered ?? null),
+                                    default: rebaseUrl(structure.destroyed.icons.default),
+                                    rendered: rebaseUrl(structure.destroyed.icons.rendered),
                                 },
                             }
                             : {}),
-                        iconUrl: rebaseUrl(structure.destroyed.iconUrl ?? null),
-                        previewIconUrl: rebaseUrl(structure.destroyed.previewIconUrl ?? null),
-                        previewUrl: rebaseUrl(structure.destroyed.previewUrl ?? null),
+                        iconUrl: rebaseUrl(structure.destroyed.iconUrl),
+                        previewIconUrl: rebaseUrl(structure.destroyed.previewIconUrl),
+                        previewUrl: rebaseUrl(structure.destroyed.previewUrl),
                         sprite: structure.destroyed.sprite
                             ? {
                                 ...structure.destroyed.sprite,
@@ -2463,14 +2467,14 @@ export function rebaseFoxholeManifestAssetUrls(
                         ...(structure.packaged.icons
                             ? {
                                 icons: {
-                                    default: rebaseUrl(structure.packaged.icons.default ?? null),
-                                    rendered: rebaseUrl(structure.packaged.icons.rendered ?? null),
+                                    default: rebaseUrl(structure.packaged.icons.default),
+                                    rendered: rebaseUrl(structure.packaged.icons.rendered),
                                 },
                             }
                             : {}),
-                        iconUrl: rebaseUrl(structure.packaged.iconUrl ?? null),
-                        previewIconUrl: rebaseUrl(structure.packaged.previewIconUrl ?? null),
-                        previewUrl: rebaseUrl(structure.packaged.previewUrl ?? null),
+                        iconUrl: rebaseUrl(structure.packaged.iconUrl),
+                        previewIconUrl: rebaseUrl(structure.packaged.previewIconUrl),
+                        previewUrl: rebaseUrl(structure.packaged.previewUrl),
                         sprite: structure.packaged.sprite
                             ? {
                                 ...structure.packaged.sprite,
@@ -2483,9 +2487,9 @@ export function rebaseFoxholeManifestAssetUrls(
                     ? {
                         colors: structureColors.map(color => ({
                             ...color,
-                            textureUrl: rebaseUrl(color.textureUrl ?? null),
-                            previewUrl: rebaseUrl(color.previewUrl ?? null),
-                            renderedIconUrl: rebaseUrl(color.renderedIconUrl ?? null),
+                            textureUrl: rebaseUrl(color.textureUrl),
+                            previewUrl: rebaseUrl(color.previewUrl),
+                            renderedIconUrl: rebaseUrl(color.renderedIconUrl),
                         })),
                     }
                     : {}),
@@ -2500,9 +2504,9 @@ export function rebaseFoxholeManifestAssetUrls(
                 },
                 modifications: Object.fromEntries(Object.entries(structure.modifications ?? {}).map(([modificationId, modification]) => [modificationId, {
                     ...modification,
-                    textureUrl: rebaseUrl(modification.textureUrl ?? null),
-                    iconUrl: rebaseUrl(modification.iconUrl ?? null),
-                    previewUrl: rebaseUrl(modification.previewUrl ?? null),
+                    textureUrl: rebaseUrl(modification.textureUrl),
+                    iconUrl: rebaseUrl(modification.iconUrl),
+                    previewUrl: rebaseUrl(modification.previewUrl),
                 }])),
                 modificationSlots: structure.modificationSlots.map(slot => ({
                     ...slot,
@@ -2510,14 +2514,14 @@ export function rebaseFoxholeManifestAssetUrls(
                         ...variant,
                         name: variant.name,
                         description: variant.description,
-                        subTypeIconUrl: rebaseUrl(variant.subTypeIconUrl ?? null),
+                        subTypeIconUrl: rebaseUrl(variant.subTypeIconUrl),
                         icons: variant.icons
                             ? {
-                                default: rebaseUrl(variant.icons.default ?? null),
-                                rendered: rebaseUrl(variant.icons.rendered ?? null),
+                                default: rebaseUrl(variant.icons.default),
+                                rendered: rebaseUrl(variant.icons.rendered),
                             }
                             : undefined,
-                        previewUrl: rebaseUrl(variant.previewUrl ?? null),
+                        previewUrl: rebaseUrl(variant.previewUrl),
                         sprite: variant.sprite
                             ? {
                                 ...variant.sprite,

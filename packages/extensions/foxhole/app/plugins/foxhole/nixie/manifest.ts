@@ -14,19 +14,29 @@ import type { FoxholeManifest } from './manifest-schema.ts';
 
 export * from './manifest-schema.ts';
 
-let selectedManifest: unknown = null;
+let selectedManifest: FoxholeManifest | null = null;
 const manifestRevision = shallowRef(0);
 const manifestCache = new Map<string, FoxholeManifest>();
 const localizationBundleCache = new Map<string, Map<string, Record<string, string>>>();
 const localizationBundleLoadCache = new Map<string, Promise<Record<string, string>>>();
 
-/** Selected immutable generation data; compiled metadata is bootstrap-only. */
-export function installFoxholeManifest(value: unknown): void {
-    if (value !== null && (!value || typeof value !== 'object' || Array.isArray(value))) throw new Error('Invalid selected Foxhole manifest.');
+function selectManifest(value: FoxholeManifest | null): void {
     selectedManifest = value;
     manifestCache.clear(); localizationBundleCache.clear(); localizationBundleLoadCache.clear();
     manifestRevision.value++;
 }
+
+/** Validate before activation. Keep the canonical copy private, including on reactivation. */
+export function prepareFoxholeManifest(value: unknown): () => void {
+    const manifest = foxholeManifestSchema.parse(value);
+    return () => selectManifest(manifest);
+}
+
+export function installFoxholeManifest(value: unknown): void {
+    if (value === null) selectManifest(null);
+    else prepareFoxholeManifest(value)();
+}
+
 export function getFoxholeManifestRevision(): number {return manifestRevision.value;}
 
 export function getFoxholeManifest(baseAssetsUrl: string): FoxholeManifest {
@@ -37,19 +47,16 @@ export function getFoxholeManifest(baseAssetsUrl: string): FoxholeManifest {
         return existing;
     }
 
-    const manifest = createPublishedFoxholeManifest(cacheKey);
+    // The bundled manifest is only used until a generation is selected.
+    selectedManifest ??= foxholeManifestSchema.parse(publishedFoxholeManifest);
+    const manifest = rebaseFoxholeManifestAssetUrls(
+        selectedManifest,
+        DEFAULT_PUBLISHED_FOXHOLE_ASSETS_BASE_URL,
+        cacheKey,
+    );
     manifestCache.set(cacheKey, manifest);
     seedLocalizationBundleCache(cacheKey, manifest);
     return manifest;
-}
-
-function createPublishedFoxholeManifest(baseAssetsUrl: string): FoxholeManifest {
-    const clonedManifest = JSON.parse(JSON.stringify(selectedManifest ?? publishedFoxholeManifest)) as FoxholeManifest;
-    return rebaseFoxholeManifestAssetUrls(
-        foxholeManifestSchema.parse(clonedManifest),
-        DEFAULT_PUBLISHED_FOXHOLE_ASSETS_BASE_URL,
-        baseAssetsUrl,
-    );
 }
 
 function seedLocalizationBundleCache(baseAssetsUrl: string, manifest: FoxholeManifest): void {

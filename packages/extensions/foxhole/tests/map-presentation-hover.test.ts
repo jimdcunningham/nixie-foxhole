@@ -5,11 +5,62 @@ import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 
 const source = readFileSync(new URL('../app/plugins/foxhole/nixie/map/renderer.ts', import.meta.url), 'utf8');
-const methods = ['hoverPresentation', 'setHoveredIcon', 'clearHoveredIcon'].map(name => {
+const methods = [
+    'hoverPresentation', 'setHoveredIcon', 'clearHoveredIcon', 'resolveMapIconHoverTooltipData',
+    'getHoverAssets', 'normalizeHoverLookupKey',
+].map(name => {
     const match = source.match(new RegExp(`    (?:private )?${name}\\([\\s\\S]*?\\n    }`));
     assert.ok(match);
     return match[0];
 }).join('\n');
+
+test('marker creation defers catalog work until hover and follows generation and preview changes', () => {
+    const shown: any[] = [];
+    let structureScans = 0, itemScans = 0;
+    const structures = (name: string) => ({
+        get assets() {
+            structureScans++;
+            return [{ buildingKey: 'factory', categoryName: name, previewUrl: '/factory.webp' }];
+        },
+    });
+    let active = structures('Industry');
+    const items = {
+        get assets() {
+            itemScans++;
+            return [{ resourceKey: 'metal', categoryName: 'Materials', previewUrl: '/metal.webp' }];
+        },
+    };
+    const Renderer = runInNewContext(stripTypeScriptTypes(`class Renderer { ${methods} }; Renderer;`), {
+        hoverAssetsByCatalog: new WeakMap(),
+        getFoxholeStructureCatalog: () => active,
+        getFoxholeItemCatalog: () => items,
+        resolveFoxholeMapIconUrl: () => '/icon.webp',
+        canvasHoverPopover: { value: null },
+        showCanvasHoverPopover(_owner: unknown, content: unknown) { shown.push(content); },
+    });
+    const renderer = new Renderer();
+    renderer.context = { getAssetsBaseUrl: () => '/foxhole/assets/' };
+    renderer.getMapIconCategoryLabel = () => 'Other';
+    let preview: string | null = 'factory';
+    const factory = renderer.resolveMapIconHoverTooltipData({ name: 'Factory' }, () => preview);
+    const metal = renderer.resolveMapIconHoverTooltipData({ name: 'Metal' }, () => 'metal');
+    assert.deepEqual([structureScans, itemScans], [0, 0]);
+    const point = { x: 0, y: 0 };
+    renderer.setHoveredIcon(factory, point);
+    assert.equal(shown[0].category, 'Industry');
+    assert.equal(shown[0].previewUrl, '/factory.webp');
+    assert.deepEqual([structureScans, itemScans], [1, 0]);
+    renderer.setHoveredIcon(metal, point);
+    assert.equal(shown[1].category, 'Materials');
+    assert.equal(shown[1].previewUrl, '/metal.webp');
+    assert.deepEqual([structureScans, itemScans], [1, 1]);
+    active = structures('Replacement');
+    preview = null;
+    renderer.setHoveredIcon(factory, point);
+    assert.equal(shown[2].category, 'Replacement');
+    assert.equal(shown[2].previewUrl, null);
+    assert.deepEqual([structureScans, itemScans], [2, 1]);
+});
 
 test('projected icons use the original custom card payload and clear foreign or disabled targets', () => {
     const popover = { value: null as any };
