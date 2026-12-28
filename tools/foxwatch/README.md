@@ -514,9 +514,15 @@ Existing Studio builds continue to read their pinned immutable object.
 
 ## Planner icon mods
 
-When publishing new browser atlases, regenerate the Planner icon index against the
-same extraction and the exact catalog being pinned. From the repository root run
-`node tools/foxwatch/catalog/icon-mod-index.mjs <extraction-repo-root> <catalog.v1.json>`.
+When preparing the full catalog from this checkout's generated assets, FoxWatch
+writes `index.generated.json` next to `extension-pin.json` in the snapshot.
+Both `assets-prepare` and Studio's release plan use this step. Keep the snapshot
+when planning a release. A dry run leaves the editor's current index alone.
+When adopting the new pin, copy the staged index to the path below in the same commit.
+
+For a separate assets directory or a standalone regeneration, run
+`node tools/foxwatch/catalog/icon-mod-index.mjs <extraction-repo-root> <catalog.v1.json> [output-file]`.
+Omitting the output file updates the tracked index.
 The extraction checkout must contain the matching published assets, manifest,
 raw FoxWatch manifest and decoded icons. The generator verifies atlas bytes,
 default icon sources and modification frames. Review and commit the generated

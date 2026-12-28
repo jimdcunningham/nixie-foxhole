@@ -104,7 +104,7 @@ for (const structure of manifest.assets) {
         }
     }
 }
-const output = path.join(root, 'packages/extensions/foxhole/app/plugins/foxhole/nixie/icon-mods/index.generated.json');
+const output = process.argv[4] || path.join(root, 'packages/extensions/foxhole/app/plugins/foxhole/nixie/icon-mods/index.generated.json');
 await fs.mkdir(path.dirname(output), { recursive: true });
 // Keep each cell on one line for review when atlas placement changes.
 const json = JSON.stringify({ badgeScale: SUBTYPE_ICON_SCALE, sheets }, null, 2)

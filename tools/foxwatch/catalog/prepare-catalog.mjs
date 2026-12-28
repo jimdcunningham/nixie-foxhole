@@ -1,5 +1,7 @@
 import {existingAssetObjects,existingAssetIdentity} from '../scripts/existing-objects.mjs';
 import fs from 'node:fs/promises';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {brotliCompressSync, brotliDecompressSync, gunzipSync} from 'node:zlib';
@@ -280,7 +282,17 @@ export async function prepareProductCatalog({assetsRoot, output, target: rawTarg
     const decoded = Buffer.from(JSON.stringify(normalized));
     const documentReceipt = await snapshot('catalog.v1.json', decoded, 'application/json', 'indexes');
     const document = {url: new URL(objectPath(documentReceipt, 'application/json'), target.publicBaseUrl).href, ...documentReceipt};
-    await fs.writeFile(path.join(directory, 'catalog.v1.json'), decoded, {flag: 'wx'});
+    const catalogFile = path.join(directory, 'catalog.v1.json');
+    await fs.writeFile(catalogFile, decoded, {flag: 'wx'});
+    // Only the full extraction checkout has the raw Unreal paths and decoded icons.
+    // Keep the candidate index beside its pin, outside both the upload and the live editor.
+    const repo = path.resolve(import.meta.dirname, '../../..');
+    if (sources.browserImageSources.length && sources.buildInputs?.includes('manifest.v1.json')
+        && !path.relative(path.join(repo, 'packages/extensions/foxhole/public/foxhole/assets'), root)) {
+        await promisify(execFile)(process.execPath, [
+            path.join(import.meta.dirname, 'icon-mod-index.mjs'), repo, catalogFile, path.join(directory, 'index.generated.json'),
+        ], {windowsHide: true});
+    }
     const completion = Buffer.from(JSON.stringify({schemaVersion: 1, format: 'foxwatch-product-catalog-release-v1', catalog: document, buildInputs}));
     const completionReceipt = await snapshot('completion.json', completion, 'application/json', 'release');
     const release = {url: new URL(objectPath(completionReceipt, 'application/json'), target.publicBaseUrl).href, ...completionReceipt};
