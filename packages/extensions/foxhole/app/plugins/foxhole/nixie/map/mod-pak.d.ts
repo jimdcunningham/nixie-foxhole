@@ -40,6 +40,9 @@ export class UnrealPakReader {
 }
 
 export class PakImporter {
+    readonly pak: UnrealPakReader;
+    readonly fallbackMode: boolean;
+    scanPaths(): string[];
     constructor(buffer: ArrayBuffer);
     exportHexMaps(options?: { skipDecode?: boolean; }): Array<{
         region: string | null;

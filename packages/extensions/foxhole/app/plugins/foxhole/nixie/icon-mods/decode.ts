@@ -1,4 +1,4 @@
-import { UnrealPakReader } from '../map/mod-pak.js';
+import { PakImporter } from '../map/mod-pak.js';
 import { maxPakBytes } from './limits.ts';
 
 const maxPixels = 16 * 1024 * 1024;
@@ -69,9 +69,12 @@ export function decodeIcon(buffer: ArrayBuffer) {
 
 export async function extractIconMod<T>(buffer: ArrayBuffer, paths: Set<string>,
     encode: (image: NonNullable<ReturnType<typeof decodeIcon>>) => Promise<T>) {
-    if (buffer.byteLength > maxPakBytes) throw Error('Choose an icon pack under 128 MB.');
-    const pak = new UnrealPakReader(buffer);
-    const entries = pak.listEntries();
+    // Inspect archive paths, including the mount point. A single PAK may contain both.
+    const importer = new PakImporter(buffer);
+    const hasMaps = importer.scanPaths().length > 0;
+    if (!hasMaps && buffer.byteLength > maxPakBytes) throw Error('Choose an icon pack under 128 MB.');
+    const pak = importer.pak;
+    const entries = importer.fallbackMode ? [] : pak.listEntries();
     const mount = pak.mountPoint.replaceAll('\\', '/').replace(/^(\.\.\/)+/, '');
     const allowed = new Map([...paths].map(path => ['war/content/' + path.toLowerCase() + '.uasset', path]));
     const textures = new Map<string, T>();
@@ -95,6 +98,6 @@ export async function extractIconMod<T>(buffer: ArrayBuffer, paths: Set<string>,
         if (totalPixels > maxPixels) throw Error('The decoded icon pack is too large.');
         textures.set(path, await encode(image));
     }
-    if (!textures.size) throw Error(skipped ? 'This pack uses unsupported icon formats.' : 'No matching Foxhole icons found.');
-    return { textures, skipped };
+    if (!textures.size && !hasMaps) throw Error(skipped ? 'Unsupported icon formats.' : 'No matching Foxhole icons or maps found.');
+    return { textures, skipped, hasMaps };
 }

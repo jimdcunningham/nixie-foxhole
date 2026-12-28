@@ -49,13 +49,14 @@ test('Priority6 Alt pack matches the verified catalog across products and modifi
     const catalog = JSON.parse(await readFile(process.env.NIXIE_FOXHOLE_CATALOG_FILE!, 'utf8'));
     const targets = iconTargets(catalog.sharedResources);
     const bytes = await readFile(process.env.FOXHOLE_ICON_MOD_PAK!);
-    const { textures, skipped } = await extractIconMod(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length),
+    const { textures, skipped, hasMaps } = await extractIconMod(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length),
         new Set(targets.flatMap(t => [t.base, t.badge]).filter(Boolean)), async image => {
             assert.equal(image.width, 100);
             assert.ok(image.pixels.some((c, i) => i % 4 === 3 && c > 0));
             return new Blob();
         });
     assert.equal(skipped, 0);
+    assert.equal(hasMaps, false);
     assert.equal(textures.size, 606);
     const changes = resolveIconMods(targets, [{ name: 'Priority6', id: '1', textures, enabled: true }]);
     assert.equal(changes.length, 719);

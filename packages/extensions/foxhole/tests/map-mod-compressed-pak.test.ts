@@ -31,6 +31,7 @@ function makePak(version = 3, options: {
     method?: number;
     mixed?: boolean;
     rootEntry?: boolean;
+    mountAtHexMaps?: boolean;
     codec?: 'Zlib' | 'Gzip';
     compressionNames?: string[];
     footerSlots?: number;
@@ -86,13 +87,14 @@ function makePak(version = 3, options: {
         ]);
         const path = options.rootEntry && i === 1
             ? 'Readme.txt'
-            : `War/Content/Textures/UI/HexMaps/Processed/MapFixture${i}Hex${options.extension ?? '.uasset'}`;
+            : `${options.mountAtHexMaps ? '' : 'War/Content/Textures/UI/HexMaps/Processed/'}MapFixture${i}Hex${options.extension ?? '.uasset'}`;
         records.push(Buffer.concat([fstring(path), u64(offset), metadata]));
         const file = Buffer.concat([u64(0), metadata, ...blocks]);
         files.push(file);
         offset += file.length;
     }
-    const index = Buffer.concat([fstring('../../../'), u32(records.length), ...records]);
+    const mount = options.mountAtHexMaps ? '../../../War/Content/Textures/UI/HexMaps/Processed/' : '../../../';
+    const index = Buffer.concat([fstring(mount), u32(records.length), ...records]);
     // UE4.23/4.24 v8B: GUID, encryption flag, standard footer, then five
     // 32-byte codec names. IDs are one-based table slots, not codec constants.
     // Layout reference: trumank/repak's UnrealPak-generated v8B test archives.
@@ -112,6 +114,14 @@ function makePak(version = 3, options: {
     const pak = Buffer.concat([...files, index, footer]);
     return { buffer: pak.buffer.slice(pak.byteOffset, pak.byteOffset + pak.byteLength), payloads };
 }
+
+test('map discovery includes the mount point but keeps extraction paths relative', () => {
+    const { buffer, payloads } = makePak(3, { mountAtHexMaps: true, rootEntry: true });
+    const importer = new PakImporter(buffer);
+    assert.deepEqual(importer.scanPaths(), ['MapFixture0Hex']);
+    const [map] = importer.exportHexMaps({ skipDecode: true });
+    assert.deepEqual(Buffer.from(map!.raw.uasset!), payloads[0]);
+});
 
 test('reads a mix of compressed and uncompressed entries from one index', () => {
     const { buffer, payloads } = makePak(3, { mixed: true });

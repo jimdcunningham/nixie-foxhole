@@ -1681,7 +1681,7 @@ export class PakImporter {
             this.entries = this.pak.listEntries();
             const paths = this.entries
                 .map(entry => normalizePath(entry.path))
-                .filter(path => path.toLowerCase().includes('/hexmaps/processed/') && path.endsWith('.uasset'))
+                .filter(path => /\/hexmaps\/processed\/[^/]+\.uasset$/i.test(normalizePath(this.pak.mountPoint) + path))
                 .map(path => getAssetStem(path));
 
             this.assetPaths = [...new Set(paths)];
@@ -2355,8 +2355,8 @@ export class PakImporter {
         maxMapCount = Infinity,
         onProgress = null,
     } = {}) {
-        if (!game?.foxholeMap?.mapModStorage) {
-            throw new Error('importHexMaps requires game.foxholeMap.mapModStorage');
+        if (!game?.foxholeMap?.saveMapModCache) {
+            throw new Error('importHexMaps requires game.foxholeMap.saveMapModCache');
         }
         const emitProgress = payload => {
             if (typeof onProgress === 'function') {
@@ -2517,7 +2517,7 @@ export class PakImporter {
                 });
             }
 
-            await game.foxholeMap.refreshMapModCache();
+            await game.foxholeMap.refreshMapModCache?.();
             mapModLogInfo(`Extracted ${pngCount} PNG textures from ${pakName}.pak`);
         }
         game.constructionMenuComponent?.refresh();
@@ -2918,7 +2918,7 @@ export class ModImporter {
                 imagesByPath,
             };
             await game.foxholeMap.saveMapModCache(manifest);
-            await game.foxholeMap.refreshMapModCache();
+            await game.foxholeMap.refreshMapModCache?.();
 
             const pngCount = Object.keys(imagesByPath).length;
             emitProgress({
