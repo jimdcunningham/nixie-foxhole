@@ -8101,7 +8101,9 @@ try {
         if (targetFilter.category.size) throw Error('Placement refresh accepts --only, not --category');
         const original = JSON.parse(await readFile(publishedManifestPath, 'utf8'));
         const source = JSON.parse(await readFile(sourceManifestPath, 'utf8'));
-        const patched = refreshPlacement(original, source, targetFilter.only, compactBuildSocket, compactHitPolygon);
+        const patched = refreshPlacement(original, source, targetFilter.only, {
+            socket: compactBuildSocket, polygon: compactHitPolygon, volume: compactStructureVolume, connector: compactConnector,
+        });
         foxholeManifestSchema.parse(patched);
         for (const file of [publishedManifestPath, fixtureManifestPath]) {
             await writeTextFileIfChanged(file, stringifyJsonAscii(patched));
