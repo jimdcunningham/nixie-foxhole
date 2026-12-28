@@ -1,0 +1,68 @@
+{
+  "wallsplinet1": [
+    {
+      "fixedPitchEnabled": false,
+      "fixedPitchDeg": 0,
+      "applySlopeOffset": true,
+      "heightCm": 250
+    },
+    {
+      "fixedPitchEnabled": true,
+      "fixedPitchDeg": 0,
+      "applySlopeOffset": false
+    },
+    {
+      "fixedPitchEnabled": true,
+      "fixedPitchDeg": 0,
+      "applySlopeOffset": false
+    }
+  ],
+  "wallsplinet2": [
+    {
+      "fixedPitchEnabled": false,
+      "fixedPitchDeg": 0,
+      "applySlopeOffset": true,
+      "heightCm": 300
+    },
+    {
+      "fixedPitchEnabled": true,
+      "fixedPitchDeg": 0,
+      "applySlopeOffset": false
+    },
+    {
+      "fixedPitchEnabled": true,
+      "fixedPitchDeg": 0,
+      "applySlopeOffset": false
+    }
+  ],
+  "wallsplinet3": [
+    {
+      "fixedPitchEnabled": false,
+      "fixedPitchDeg": 0,
+      "applySlopeOffset": true,
+      "heightCm": 300
+    },
+    {
+      "fixedPitchEnabled": true,
+      "fixedPitchDeg": 0,
+      "applySlopeOffset": false
+    },
+    {
+      "fixedPitchEnabled": true,
+      "fixedPitchDeg": 0,
+      "applySlopeOffset": false
+    }
+  ],
+  "waterwallsplinet1": [
+    {
+      "fixedPitchEnabled": true,
+      "fixedPitchDeg": 0,
+      "applySlopeOffset": false
+    },
+    {
+      "fixedPitchEnabled": true,
+      "fixedPitchDeg": 0,
+      "applySlopeOffset": false
+    }
+  ]
+}

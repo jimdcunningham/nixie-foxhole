@@ -89,7 +89,8 @@ test('spline orientation survives publication per mesh, including fixed zero pit
     };
     const connector = context.compactConnector({ surfaceChecks, meshConfigs: [
         { mode: 'Interval', orientation },
-        { mode: 'Interval', orientation: { fixedPitchEnabled: false, reactToSurface: true, maxSnapToLandscapeOffsetCm: 60 } },
+        { mode: 'Interval', orientation: { fixedPitchEnabled: false, applySlopeOffset: true, reactToSurface: true, maxSnapToLandscapeOffsetCm: 60 },
+            relativeLocation: [0, 0, 250] },
         { mode: 'Interval' },
     ] });
     const tags = [0, 50, undefined].map(maxZOffsetCm => context.compactSocketTag({ mask: 2, category: 4, maxZOffsetCm }));
@@ -105,6 +106,7 @@ test('spline orientation survives publication per mesh, including fixed zero pit
         assert.deepEqual(result.connector.meshConfigs[0].orientation, orientation);
         assert.equal(result.connector.meshConfigs[1].orientation.fixedPitchEnabled, false);
         assert.equal(result.connector.meshConfigs[1].orientation.maxSnapToLandscapeOffsetCm, 60);
+        assert.deepEqual(result.connector.meshConfigs[1].relativeLocation, [0, 0, 250]);
         assert.equal(result.connector.meshConfigs[1].orientation.fixedPitchDeg, undefined);
         assert.equal(result.connector.meshConfigs[2].orientation, undefined);
         assert.deepEqual(result.buildSockets[0].socketTags.map(tag => tag.maxZOffsetCm), [0, 50, undefined]);

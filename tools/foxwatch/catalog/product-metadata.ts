@@ -456,6 +456,7 @@ function socketTagOffset(tag: { maxZOffsetCm?: number }) {
 }
 
 interface PublishedFoxholeConnectorMesh {
+    loc?: number[];
     orientation?: FoxholeSplineMeshOrientation;
     mode?: string;
     interval?: number;
@@ -1127,7 +1128,8 @@ export function createFoxholeSceneV2AssetMetadata(
                     interval: Math.max(0, finiteNumber(config.interval) * 0.32),
                     startOffset: Math.max(0, finiteNumber(config.start) * 0.32),
                     endOffset: Math.max(0, finiteNumber(config.end) * 0.32),
-                    ...(config.relativeLocation ? { relativeLocation: config.relativeLocation.map(value => finiteNumber(value)) } : {}),
+                    ...(config.relativeLocation || (config.orientation?.applySlopeOffset && config.loc)
+                        ? { relativeLocation: (config.relativeLocation ?? config.loc!).map(value => finiteNumber(value)) } : {}),
                     ...(config.orientation ? { orientation: config.orientation } : {}),
                     ...(config.materialScale ? { materialScale: config.materialScale.map(value => finiteNumber(value)) } : {}),
                 })),
