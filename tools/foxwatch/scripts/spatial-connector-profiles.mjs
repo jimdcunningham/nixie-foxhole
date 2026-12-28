@@ -32,6 +32,19 @@ export function orientSpatialStandaloneSpline(input, span, id) {
     return { ...input, scene: span.scene, assets: span.assets };
 }
 
+// The rope's pivot is at ground level. Read the actual centre line from the
+// baked, Y-up GLB before Studio restores its model anchor.
+export function trenchRopeProfile(document, meshIndex) {
+    const bounds = document.meshes[meshIndex].primitives.map(p => document.accessors[p.attributes.POSITION]);
+    const min = axis => Math.min(...bounds.map(b => b.min[axis]));
+    const max = axis => Math.max(...bounds.map(b => b.max[axis]));
+    const unitsPerMetre = 32;
+    const halfLength = (max(0) - min(0)) / 2 * unitsPerMetre;
+    const height = (max(1) + min(1)) / 2 * unitsPerMetre;
+    if (!(halfLength > 0 && Number.isFinite(halfLength) && Number.isFinite(height))) throw Error('Invalid trench rope bounds');
+    return { halfLength, height };
+}
+
 /** Resolve authored roles against actual exported mesh indices, never assumed Blender order. */
 export function spatialConnectorProfile(id, document, exported, scene) {
     const meshes = document.meshes ?? [];
@@ -80,6 +93,7 @@ export function spatialConnectorProfile(id, document, exported, scene) {
         const ropes = [part(['TrenchBuildsite02SideRope01']), part(['TrenchBuildsite02SideRope01'], 1)]
             .sort((a, b) => a.origin[1] - b.origin[1]);
         [profile.parts.start, profile.parts.end] = caps;
+        for (const part of ropes) part.rope = trenchRopeProfile(document, part.meshIndex);
         [profile.parts.leftRope, profile.parts.rightRope] = ropes;
     } else if (id === 'tankstopsplinet3' || Object.hasOwn(mineMeshes, id)) {
         const markers = id === 'tankstopsplinet3' ? tankStopMeshes : mineMeshes[id];
