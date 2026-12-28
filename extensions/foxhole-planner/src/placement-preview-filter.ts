@@ -15,6 +15,34 @@ const parent = (entity: Entity) => entity.components.find(c => c.ownerId === 'ni
     && c.componentId === 'hierarchy' && c.definitionAvailable)?.data.parentId;
 const connector = (entity: Entity) => entity.components.some(c => c.ownerId === owner
     && (c.componentId === 'connector' || c.componentId === 'spline-connector'));
+const attachments = (entity: Entity) => entity.components.find(c => c.ownerId === owner
+    && c.componentId === 'socket-attachments' && c.definitionAvailable)?.data.attachments;
+
+// A peer path's intermediate sockets can move with either anchor. Keep every
+// path, including branches, plus typed endpoint references and occupancy-only
+// trench links. Studio retains their ancestors before applying this predicate.
+function pathDependencies(entities: readonly Entity[]) {
+    const paths = new Set<string>();
+    const anchors = new Set<string>();
+    for (const entity of entities) {
+        for (const component of entity.components) {
+            if (component.ownerId !== owner || (component.componentId !== 'spline-connector' && component.componentId !== 'connector')) continue;
+            paths.add(entity.entityId);
+            for (const end of ['start', 'end']) {
+                const reference = component.data[end + 'Attachment'];
+                const id = component.data[end + 'AttachmentNodeId']
+                    ?? (reference && typeof reference === 'object' && !Array.isArray(reference) ? reference.nodeId : undefined);
+                if (typeof id === 'string') anchors.add(id);
+            }
+            const links = attachments(entity);
+            if (Array.isArray(links)) for (const link of links) {
+                if (link && typeof link === 'object' && !Array.isArray(link)
+                    && typeof link.targetEntityId === 'string') anchors.add(link.targetEntityId);
+            }
+        }
+    }
+    return { paths, anchors };
+}
 
 function radius(entity: Entity, asset: Asset, scale: { x: number; y: number; z: number }) {
     let bound = 0;
@@ -32,36 +60,43 @@ const bounds = new WeakMap<Entity, { asset: Asset; x: number; y: number; radius:
 // and the target's immutable snapshot. Retain just the latest query per target.
 const socketMatches = new WeakMap<Entity, { asset: Asset; query: string; matches: boolean }>();
 
-export function foxholePlacementPreviewFilter(systemId: string, entityId: string, transform: NixieTransformV1,
-    context: Context, assets: ReadonlyMap<string, Asset>, endpointPreview = false): ((candidate: Entity) => boolean) | undefined {
-    if (endpointPreview) {
-        const subject = context.entities.find(e => e.entityId === entityId);
-        const asset = subject && assets.get(String(assetId(subject)));
-        if (!subject || !asset || !subject.components.some(c => c.ownerId === owner && c.componentId === 'spline-connector')
+export function foxholePlacementCandidateFilter(systemId: string, entityId: string, transform: NixieTransformV1,
+    context: Context, assets: ReadonlyMap<string, Asset>, options?: { endpoint: boolean; snappingDisabled: boolean }):
+    ((candidate: Entity) => boolean) | undefined {
+    const subject = context.entities.find(e => e.entityId === entityId);
+    const lookup = (entity: Entity) => assets.get(String(assetId(entity)));
+    const asset = subject && lookup(subject);
+    if (!subject || !asset) return;
+    const surface = systemId === 'transforms.surface-placement';
+    const deck = (entity: Entity) => {
+        const target = lookup(entity);
+        return !target || foxholeFoundationBuildSurfaces(target).length > 0;
+    };
+    if (surface && context.settings?.['nixie.scene.rotationReference'] === true) {
+        // Both Shift states share this query. Neither can use a deck heading
+        // for a foundation, vehicle or path.
+        return asset.isItem || asset.isVehicle || asset.category === 'foundation' || asset.connector || connector(subject)
+            ? () => false : deck;
+    }
+    if (options?.endpoint) {
+        if (!subject.components.some(c => c.ownerId === owner && c.componentId === 'spline-connector')
             || context.settings?.['nixie.scene.snapDebug'] === true) return;
-        const surface = systemId === 'transforms.surface-placement';
         if (!surface && systemId !== 'transforms.spline-socket-snapping') return;
-        const sockets = surface ? [] : resolveFoxholeEntityAttachmentSockets(subject, asset);
-        if (!surface && !sockets.length) return;
+        const search = !surface && !options.snappingDisabled;
+        const sockets = search ? resolveFoxholeEntityAttachmentSockets(subject, asset) : [];
+        if (search && !sockets.length) return;
         // Peer paths can expose intermediate sockets. Keep their anchors and
         // occupied structures too, including one-sided connections in old saves.
         const query = JSON.stringify(sockets.map(socket => [socket.name, socket.socketTags]));
-        const anchors = new Set<string>();
-        for (const peer of context.entities) {
-            for (const component of peer.components) {
-                if (component.ownerId !== owner || component.componentId !== 'spline-connector') continue;
-                const { startAttachmentNodeId, endAttachmentNodeId } = component.data;
-                if (typeof startAttachmentNodeId === 'string') anchors.add(startAttachmentNodeId);
-                if (typeof endAttachmentNodeId === 'string') anchors.add(endAttachmentNodeId);
-            }
-        }
+        const { paths, anchors } = pathDependencies(context.entities);
         return entity => {
-            if (connector(entity) || anchors.has(entity.entityId)) return true;
-            const target = assets.get(String(assetId(entity)));
+            if (paths.has(entity.entityId) || anchors.has(entity.entityId)) return true;
+            const target = lookup(entity);
             if (!target || target.connector) return true;
-            const links = entity.components.find(c => c.ownerId === owner && c.componentId === 'socket-attachments')?.data.attachments;
+            const links = attachments(entity);
             if (Array.isArray(links) && links.length) return true;
             if (surface) return foxholeFoundationBuildSurfaces(target).length > 0;
+            if (!search) return false;
             const cached = socketMatches.get(entity);
             if (cached?.asset === target && cached.query === query) return cached.matches;
             const matches = resolveFoxholeEntityStructureSockets(entity, target).some(port =>
@@ -70,25 +105,21 @@ export function foxholePlacementPreviewFilter(systemId: string, entityId: string
             return matches;
         };
     }
-    if (systemId !== 'transforms.socket-snapping' && systemId !== 'transforms.surface-placement') return;
-    const subject = context.entities.find(e => e.entityId === entityId);
-    if (!subject || connector(subject)) return;
-    const lookup = (entity: Entity) => assets.get(String(assetId(entity)));
-    const asset = lookup(subject);
-    if (!asset || asset.connector || asset.isVehicle || asset.isEmplacedWeapon) return;
+    if (systemId !== 'transforms.socket-snapping' && !surface) return;
+    // A rigid catwalk or valve can have connector metadata but no editable
+    // path. Its structure sockets use the same geometry as other point stamps.
+    if (connector(subject) || asset.connector?.spline) return;
 
-    if (systemId === 'transforms.surface-placement') {
+    if (surface) {
+        // Guns additionally need every pad and any weapon occupying one.
+        if (asset.isEmplacedWeapon) return;
         // Static placements sample decks at the origin. Studio retains direct
         // attachments and parents even if they have no build surface.
-        return entity => {
-            const candidate = lookup(entity);
-            return !candidate || foxholeFoundationBuildSurfaces(candidate).length > 0;
-        };
+        return deck;
     }
 
-    // Debug draws even out-of-range sockets. Linked paths can depend on
-    // another entity well outside their own footprint. Keep both queries intact.
-    if (context.settings?.['nixie.scene.snapDebug'] === true || context.entities.some(connector)) return;
+    // Debug draws even out-of-range sockets.
+    if (context.settings?.['nixie.scene.snapDebug'] === true) return;
     const frame = parent(subject);
     if (frame) {
         const layer = context.entities.find(e => e.entityId === frame);
@@ -105,10 +136,17 @@ export function foxholePlacementPreviewFilter(systemId: string, entityId: string
     // One socket can move by reach, then the rotated opposite socket is at
     // most a diameter away. Keep the finalizer's one-unit seam tolerance too.
     const limit = 3 * moving + reach + 1;
+    const { paths, anchors } = pathDependencies(context.entities);
     return entity => {
-        if (parent(entity) !== frame) return true;
+        if (paths.has(entity.entityId) || anchors.has(entity.entityId) || parent(entity) !== frame) return true;
         const target = lookup(entity);
         if (!target) return true;
+        // The host retains outgoing references. The finalizer can also repair a
+        // one-sided link from outside snap range, even when snapping is disabled.
+        const links = attachments(entity);
+        if (Array.isArray(links) && links.some(link => link && typeof link === 'object' && !Array.isArray(link)
+            && typeof link.targetEntityId === 'string' && (link.targetEntityId === entityId || paths.has(link.targetEntityId)))) return true;
+        if (options?.snappingDisabled) return false;
         let bound = bounds.get(entity);
         if (bound?.asset !== target) {
             const stationary = readFoxholeSceneV2CoreTransform(entity);
