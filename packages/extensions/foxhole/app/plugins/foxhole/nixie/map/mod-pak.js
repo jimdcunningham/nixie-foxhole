@@ -143,7 +143,7 @@ class BinaryReader {
     }
 }
 
-class UnrealPakReader {
+export class UnrealPakReader {
     constructor(buffer) {
         this.buffer = buffer;
         this.bytes = new Uint8Array(buffer);

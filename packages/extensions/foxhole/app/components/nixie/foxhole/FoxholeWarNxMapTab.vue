@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FoxholeIconMods from './FoxholeIconMods.vue';
 import { resolveFoxholeAssetUrl } from '#foxhole/plugins/foxhole/nixie/asset-locations.ts';
 import { plannerRoadTourActions, plannerRoadTourOptions, plannerRoadTourStatus } from '#foxhole/plugins/foxhole/nixie/map/road-tour-state.ts';
 import { foxholeWorldAssetDelivery, hasSelectedFoxholeSpatialRegion } from '#foxhole/utils/asset-delivery.ts';
@@ -1013,6 +1014,8 @@ const mapModMenuItems = computed(() => [
             </NixieSidebarFormSection>
 
         </template>
+
+        <FoxholeIconMods v-if="isSceneV2Active" />
 
         <NixieSidebarFormSection
             v-model="mapModSectionOpen"
