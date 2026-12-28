@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { omitDuplicateTrenchFloor } from './trench-floor.mjs';
 import { fitEmplacementWire } from './emplacement-wire.mjs';
+import { modelArtifactBounds } from '../../../extensions/foxhole-planner/build/model-artifact-bounds.ts';
 import { prepareSpatialStructureScene, prepareSpatialStructureModifications, spatialStructureProfile } from './spatial-structure-profiles.mjs';
 import { orientSpatialStandaloneSpline, spatialConnectorProfile, prepareSpatialConnectorScene } from './spatial-connector-profiles.mjs';
 import { prepareSpatialReferenceScene } from './spatial-reference-models.mjs';
@@ -63,6 +64,7 @@ export async function createSpatialModelExporter(options) {
         'spatial-export-policy.mjs', 'spatial-blueprint-lights.mjs', 'spatial-structure-profiles.mjs', 'emplacement-wire.mjs', 'trench-floor.mjs', 'emplacement-wire-targets.json', 'spatial-trench-profiles.mjs',
         'spatial-connector-profiles.mjs', 'spatial-reference-models.mjs', 'spatial-geometry.mjs', 'spatial-meshopt.mjs', 'spatial-gltf-geometry.mjs', 'modification-storage-policy.mjs']
         .map(name => resolve(foxwatchRoot, 'scripts', name)));
+    sourceFiles.push(resolve(repositoryRoot, 'extensions/foxhole-planner/build/model-artifact-bounds.ts'));
     const versions = { blender: blenderVersion, sharp: sharp.versions,
         meshoptimizer: JSON.parse(await readFile(resolve(repositoryRoot, 'node_modules/meshoptimizer/package.json'), 'utf8')).version };
     const cache = await SpatialModelCache.create(option('cache-root') ?? resolve(foxwatchRoot, 'tmp/pipeline-cache/v1/spatial-models'),
@@ -183,7 +185,13 @@ export async function createSpatialModelExporter(options) {
         const anchor = { version: 1, ...exported.sceneDimensions, offsetX: center[0] * 32, offsetY: -center[1] * 32, offsetZ: (center[2] - groundZ) * 32 };
         document.asset.extras = shared ? {} : { ...document.asset.extras, nixieModelAnchor: anchor,
             nixieBlueprintOrigin: { version: 1, x: 0, y: 0, z: -groundZ * 32 }, ...(structuralProfile ? { nixieStructuralProfile: structuralProfile } : {}), ...(assembly ? { nixieModelAssembly: assembly } : {}), ...(exported.modelParts ? { nixieModelParts: exported.modelParts } : {}) };
-        fitEmplacementWire(document);
+        if (fitEmplacementWire(document)) {
+            // Fitting pulls the posts inside the Blender bounds. The origin has
+            // not moved, but sizing to the old extents would stretch the pit.
+            const { dimensions } = modelArtifactBounds({ document, binary: packed });
+            if (!dimensions.every(size => Number.isFinite(size) && size > 0)) throw Error('Invalid fitted bounds for ' + id);
+            [anchor.width, anchor.height, anchor.depth] = dimensions.map(size => size * 32);
+        }
         omitDuplicateTrenchFloor(document);
         let json = Buffer.from(JSON.stringify(document));
         json = Buffer.concat([json, Buffer.alloc((4 - json.length % 4) % 4, 32)]);
@@ -199,7 +207,8 @@ export async function createSpatialModelExporter(options) {
         await writeFile(outputPath, glb);
         console.log(`Published ${id}: ${glb.length} bytes; meshopt saved ${compression.bytesSaved}`);
         return { ...(structuralProfile ? { structuralProfile } : {}), ...(pathProfile ? { pathProfile } : {}), ...(shared ? {} : { assetId: asset.id, codeName: asset.codeName }), resourceId: `foxhole.model.${id}`, path: modelPath,
-            ...exported.sceneDimensions, offsetX: shared ? 0 : anchor.offsetX, offsetY: shared ? 0 : anchor.offsetY, offsetZ: shared ? 0 : anchor.offsetZ,
+            width: anchor.width, height: anchor.height, depth: anchor.depth,
+            offsetX: shared ? 0 : anchor.offsetX, offsetY: shared ? 0 : anchor.offsetY, offsetZ: shared ? 0 : anchor.offsetZ,
             ...(exported.modelParts ? { modelParts: exported.modelParts } : {}),
             blueprintOrigin: { x: 0, y: 0, z: -groundZ * 32 }, groundReference: groundReference ?? { zMetres: 0, basis: 'blueprint-origin' },
             lightCount, triangles: compression.precisionOptimization?.triangles ?? exported.triangles, ...geometryOptimization, meshoptBytesSaved: compression.bytesSaved,
