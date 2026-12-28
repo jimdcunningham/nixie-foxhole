@@ -760,6 +760,84 @@ const mapModMenuItems = computed(() => [
         </template>
 
         <NixieSidebarFormSection
+            v-for="categoryKey in FOXHOLE_MAP_ICON_CATEGORY_KEYS"
+            :key="categoryKey"
+            :title="formatCategoryLabel(categoryKey)"
+            :sectionKey="`foxhole-war-nx.map.icons.${categoryKey}`"
+            collapsible
+            treeLayout
+            :defaultOpen="true"
+        >
+            <template #actions>
+                <NxIconButton
+                    v-if="categoryKey === 'resources'"
+                    class="nixie-sidebar-row__action"
+                    icon="ph:palette"
+                    label="Colored Resource Icons"
+                    tooltip="Colored Resource Icons"
+                    tooltipPosition="bottom"
+                    variant="bare"
+                    size="sm"
+                    :active="mapSettings.coloredIcons"
+                    :aria-pressed="mapSettings.coloredIcons"
+                    @click="setBoolean(FOXHOLE_MAP_SETTING_KEYS.coloredIcons, !mapSettings.coloredIcons)"
+                />
+                <NxIconButton
+                    class="nixie-sidebar-row__action"
+                    :icon="isIconCategoryEnabled(categoryKey) ? 'ph:eye' : 'ph:eye-slash'"
+                    :label="isIconCategoryEnabled(categoryKey) ? 'Hide Category' : 'Show Category'"
+                    :tooltip="isIconCategoryEnabled(categoryKey) ? 'Hide Category' : 'Show Category'"
+                    tooltipPosition="bottom"
+                    variant="bare"
+                    size="sm"
+                    :disabled="mapIconsDisabled"
+                    :active="isIconCategoryEnabled(categoryKey)"
+                    @click="toggleIconCategory(categoryKey, !isIconCategoryEnabled(categoryKey))"
+                />
+            </template>
+
+            <NxToggleGrid
+                appearance="icon"
+                class="foxhole-war-nx-map-tab__icon-grid"
+                :class="{ 'is-category-muted': !isIconCategoryEnabled(categoryKey) }"
+                :modelValue="getCategoryActiveIconIds(categoryKey)"
+                :options="getCategoryIconOptions(categoryKey)"
+                :disabled="mapIconsDisabled"
+                :aria-label="formatCategoryLabel(categoryKey)"
+                preserveLabelCase
+                @option-click="onCategoryIconClick(categoryKey, $event)"
+            />
+        </NixieSidebarFormSection>
+
+        <NixieSidebarFormSection
+            v-if="showRoadTour && plannerRoadTourStatus.attached"
+            title="Dev Region Tour"
+            sectionKey="foxhole-war-nx.map.region-tour"
+            collapsible
+            treeLayout
+            :defaultOpen="true"
+        >
+            <div class="foxhole-war-nx-map-tab__road-tour" role="group" aria-label="Dev Region Tour">
+                <NxSelect label="Dev Tour Region" :modelValue="plannerRoadTourOptions.region" :options="roadTourRegions" :disabled="plannerRoadTourStatus.state !== 'idle'" @update:modelValue="setRoadTourOption('region', $event)" />
+                <div class="foxhole-war-nx-map-tab__tour-options">
+                    <NxSelect label="Speed" :modelValue="String(plannerRoadTourOptions.speed)" :options="roadTourSpeeds" @update:modelValue="setRoadTourOption('speed', $event)" />
+                    <NxSelect label="View" :modelValue="plannerRoadTourOptions.view" :options="roadTourViews" @update:modelValue="setRoadTourOption('view', $event)" />
+                </div>
+                <div class="foxhole-war-nx-map-tab__tour-actions">
+                    <NxButton size="sm" :label="plannerRoadTourStatus.state === 'running' ? 'Pause Tour' : plannerRoadTourStatus.state === 'paused' ? 'Resume Tour' : 'Start Tour'" :disabled="!plannerRoadTourStatus.canRun || plannerRoadTourStatus.state === 'loading'" @click="plannerRoadTourActions?.start()" />
+                    <NxButton size="sm" variant="secondary" label="Next Road" :disabled="!plannerRoadTourStatus.canRun || plannerRoadTourStatus.state === 'loading'" @click="plannerRoadTourActions?.next()" />
+                    <NxButton size="sm" variant="secondary" label="Stop Tour" :disabled="plannerRoadTourStatus.state === 'idle'" @click="plannerRoadTourActions?.stop()" />
+                </div>
+                <NxButton size="sm" variant="secondary" :label="plannerRoadTourStatus.shaking ? 'Stop Handheld Camera' : 'Handheld Camera'" :aria-pressed="plannerRoadTourStatus.shaking" :disabled="!plannerRoadTourStatus.canShake" @click="plannerRoadTourActions?.toggleCameraShake()" />
+                <NxButton size="sm" variant="secondary" :label="plannerRoadTourStatus.walking ? 'Stop Walking' : 'Walking Camera'" :aria-pressed="plannerRoadTourStatus.walking" :disabled="!plannerRoadTourStatus.canWalk && !plannerRoadTourStatus.walking" @click="plannerRoadTourActions?.toggleWalkingCamera()" />
+                <NxButton v-if="plannerRoadTourStatus.walking" size="sm" variant="secondary" :label="plannerRoadTourStatus.mouseCaptured ? 'Release Mouse' : 'Capture Mouse'" :aria-pressed="plannerRoadTourStatus.mouseCaptured" @click="plannerRoadTourActions?.toggleMouseLook()" />
+                <NxSwitch label="Walking Bob" :modelValue="plannerRoadTourStatus.walkingBob" @update:modelValue="plannerRoadTourActions?.toggleWalkingBob()" />
+                <p class="text-xs opacity-70">WASD to walk · Shift to move faster · hold right mouse to look · Capture Mouse for continuous look · Esc to release the cursor. Follows terrain and water; buildings do not block movement.</p>
+                <p v-if="plannerRoadTourStatus.error" role="alert" class="text-xs opacity-70">{{ plannerRoadTourStatus.error }}</p>
+            </div>
+        </NixieSidebarFormSection>
+
+        <NixieSidebarFormSection
             v-model="mapModSectionOpen"
             class="foxhole-war-nx-map-tab__mods"
             title="Mod Manager"
@@ -769,13 +847,13 @@ const mapModMenuItems = computed(() => [
             :defaultOpen="true"
         >
             <template #actions>
-                <NxTooltip text="Import" position="top">
+                <NxTooltip text="Import Mod" position="bottom">
                     <NxButton
                         class="nixie-sidebar-row__action"
                         size="sm"
                         variant="bare"
                         iconOnly
-                        aria-label="Import Mods"
+                        aria-label="Import Mod"
                         :disabled="mapModBusy || mapModStore.saving.value || mapModStore.loadError.value"
                         @pointerdown.stop
                         @click.stop="openModImport"
@@ -866,84 +944,6 @@ const mapModMenuItems = computed(() => [
                     :disabled="mapModBusy"
                     @click="clearBakeCache"
                 />
-            </div>
-        </NixieSidebarFormSection>
-
-        <NixieSidebarFormSection
-            v-for="categoryKey in FOXHOLE_MAP_ICON_CATEGORY_KEYS"
-            :key="categoryKey"
-            :title="formatCategoryLabel(categoryKey)"
-            :sectionKey="`foxhole-war-nx.map.icons.${categoryKey}`"
-            collapsible
-            treeLayout
-            :defaultOpen="true"
-        >
-            <template #actions>
-                <NxIconButton
-                    v-if="categoryKey === 'resources'"
-                    class="nixie-sidebar-row__action"
-                    icon="ph:palette"
-                    label="Colored Resource Icons"
-                    tooltip="Colored Resource Icons"
-                    tooltipPosition="bottom"
-                    variant="bare"
-                    size="sm"
-                    :active="mapSettings.coloredIcons"
-                    :aria-pressed="mapSettings.coloredIcons"
-                    @click="setBoolean(FOXHOLE_MAP_SETTING_KEYS.coloredIcons, !mapSettings.coloredIcons)"
-                />
-                <NxIconButton
-                    class="nixie-sidebar-row__action"
-                    :icon="isIconCategoryEnabled(categoryKey) ? 'ph:eye' : 'ph:eye-slash'"
-                    :label="isIconCategoryEnabled(categoryKey) ? 'Hide Category' : 'Show Category'"
-                    :tooltip="isIconCategoryEnabled(categoryKey) ? 'Hide Category' : 'Show Category'"
-                    tooltipPosition="bottom"
-                    variant="bare"
-                    size="sm"
-                    :disabled="mapIconsDisabled"
-                    :active="isIconCategoryEnabled(categoryKey)"
-                    @click="toggleIconCategory(categoryKey, !isIconCategoryEnabled(categoryKey))"
-                />
-            </template>
-
-            <NxToggleGrid
-                appearance="icon"
-                class="foxhole-war-nx-map-tab__icon-grid"
-                :class="{ 'is-category-muted': !isIconCategoryEnabled(categoryKey) }"
-                :modelValue="getCategoryActiveIconIds(categoryKey)"
-                :options="getCategoryIconOptions(categoryKey)"
-                :disabled="mapIconsDisabled"
-                :aria-label="formatCategoryLabel(categoryKey)"
-                preserveLabelCase
-                @option-click="onCategoryIconClick(categoryKey, $event)"
-            />
-        </NixieSidebarFormSection>
-
-        <NixieSidebarFormSection
-            v-if="showRoadTour && plannerRoadTourStatus.attached"
-            title="Dev Region Tour"
-            sectionKey="foxhole-war-nx.map.region-tour"
-            collapsible
-            treeLayout
-            :defaultOpen="true"
-        >
-            <div class="foxhole-war-nx-map-tab__road-tour" role="group" aria-label="Dev Region Tour">
-                <NxSelect label="Dev Tour Region" :modelValue="plannerRoadTourOptions.region" :options="roadTourRegions" :disabled="plannerRoadTourStatus.state !== 'idle'" @update:modelValue="setRoadTourOption('region', $event)" />
-                <div class="foxhole-war-nx-map-tab__tour-options">
-                    <NxSelect label="Speed" :modelValue="String(plannerRoadTourOptions.speed)" :options="roadTourSpeeds" @update:modelValue="setRoadTourOption('speed', $event)" />
-                    <NxSelect label="View" :modelValue="plannerRoadTourOptions.view" :options="roadTourViews" @update:modelValue="setRoadTourOption('view', $event)" />
-                </div>
-                <div class="foxhole-war-nx-map-tab__tour-actions">
-                    <NxButton size="sm" :label="plannerRoadTourStatus.state === 'running' ? 'Pause Tour' : plannerRoadTourStatus.state === 'paused' ? 'Resume Tour' : 'Start Tour'" :disabled="!plannerRoadTourStatus.canRun || plannerRoadTourStatus.state === 'loading'" @click="plannerRoadTourActions?.start()" />
-                    <NxButton size="sm" variant="secondary" label="Next Road" :disabled="!plannerRoadTourStatus.canRun || plannerRoadTourStatus.state === 'loading'" @click="plannerRoadTourActions?.next()" />
-                    <NxButton size="sm" variant="secondary" label="Stop Tour" :disabled="plannerRoadTourStatus.state === 'idle'" @click="plannerRoadTourActions?.stop()" />
-                </div>
-                <NxButton size="sm" variant="secondary" :label="plannerRoadTourStatus.shaking ? 'Stop Handheld Camera' : 'Handheld Camera'" :aria-pressed="plannerRoadTourStatus.shaking" :disabled="!plannerRoadTourStatus.canShake" @click="plannerRoadTourActions?.toggleCameraShake()" />
-                <NxButton size="sm" variant="secondary" :label="plannerRoadTourStatus.walking ? 'Stop Walking' : 'Walking Camera'" :aria-pressed="plannerRoadTourStatus.walking" :disabled="!plannerRoadTourStatus.canWalk && !plannerRoadTourStatus.walking" @click="plannerRoadTourActions?.toggleWalkingCamera()" />
-                <NxButton v-if="plannerRoadTourStatus.walking" size="sm" variant="secondary" :label="plannerRoadTourStatus.mouseCaptured ? 'Release Mouse' : 'Capture Mouse'" :aria-pressed="plannerRoadTourStatus.mouseCaptured" @click="plannerRoadTourActions?.toggleMouseLook()" />
-                <NxSwitch label="Walking Bob" :modelValue="plannerRoadTourStatus.walkingBob" @update:modelValue="plannerRoadTourActions?.toggleWalkingBob()" />
-                <p class="text-xs opacity-70">WASD to walk · Shift to move faster · hold right mouse to look · Capture Mouse for continuous look · Esc to release the cursor. Follows terrain and water; buildings do not block movement.</p>
-                <p v-if="plannerRoadTourStatus.error" role="alert" class="text-xs opacity-70">{{ plannerRoadTourStatus.error }}</p>
             </div>
         </NixieSidebarFormSection>
     </div>

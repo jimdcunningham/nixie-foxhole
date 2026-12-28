@@ -32,7 +32,7 @@ const activeMaps = computed(() => packs.value.some(mod => mod.enabled && hasMaps
 const details = computed(() => new Map(packs.value.map(mod => [mod.id, mod])));
 const items = computed<NxTreeItem[]>(() => packs.value.map(mod => ({
     id: mod.id, label: mod.alias ?? modLabel(mod.name), draggable: !disabled.value, renamable: !disabled.value, droppable: false,
-    icon: hasMaps(mod) ? (mod.textures.size ? 'ph:stack' : 'ph:map-trifold') : 'ph:images',
+    icon: 'ph:dots-six-vertical',
 })));
 
 function description(mod: PlannerMod) {
@@ -135,7 +135,7 @@ const actions = computed(() => {
     <div v-if="!importing" class="mod-manager" @keydown.stop @drop.stop @dragover.stop>
         <input ref="input" type="file" accept=".pak,.png,image/png" multiple hidden @change="importFiles">
         <NxTree
-            v-if="items.length" ref="tree" v-model:selectedIds="selected" v-model:renamingId="renaming"
+            v-if="items.length" ref="tree" class="nixie-scene-explorer nixie-scene-explorer__tree" :fixedRowHeight="28" v-model:selectedIds="selected" v-model:renamingId="renaming"
             :items="items" :canDrop="canDrop" ariaLabel="Installed Mods"
             @drop="drop" @delete="deleteMods" @contextmenu="contextMenu" @rename="rename"
         >
@@ -145,13 +145,14 @@ const actions = computed(() => {
             <template #actions="{ item }">
                 <template v-for="mod in [details.get(item.id)!]" :key="mod.id">
                     <NxTooltip :text="mod.enabled ? 'Disable Mod' : 'Enable Mod'" position="top">
-                        <NxButton variant="bare" size="sm" iconOnly :disabled="disabled"
+                        <NxButton class="nixie-scene-explorer__action" :class="{ 'is-persistent': !mod.enabled }"
+                            variant="bare" size="sm" iconOnly :disabled="disabled"
                             :aria-label="mod.enabled ? 'Disable Mod' : 'Enable Mod'" @click.stop="toggle(mod)">
                             <NxIcon :name="mod.enabled ? 'ph:eye' : 'ph:eye-slash'" size="sm" />
                         </NxButton>
                     </NxTooltip>
                     <NxTooltip text="More Actions" position="top">
-                        <NxButton variant="bare" size="sm" iconOnly aria-label="More Actions" :disabled="disabled"
+                        <NxButton class="nixie-scene-explorer__action" variant="bare" size="sm" iconOnly aria-label="More Actions" :disabled="disabled"
                             :class="{ 'is-active': menuOpen && menuEntryId === mod.id }" @click.stop="openEntryMenu(mod.id, $event)">
                             <NxIcon name="ph:dots-three" size="sm" />
                         </NxButton>
@@ -169,11 +170,10 @@ const actions = computed(() => {
     </div>
 </template>
 
+<style scoped src="#nixie/components/nixie/nixie-scene-row-actions.css"></style>
 <style scoped>
 .mod-manager { min-width: 0; }
-.mod-manager :deep(.nx-tree-row__actions .nx-btn) { width: 20px; min-width: 20px; height: 20px; min-height: 20px; padding: 0; }
-.mod-manager :deep(.nx-tree-row__actions) { opacity: 1; }
-.mod-manager :deep(.nx-tree-row__label) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mod-manager :deep(.nx-tree-row__main[draggable="true"]::before) { cursor: grab; }
 .mod-controls { padding: var(--nx-space-2) var(--nx-space-3) var(--nx-space-3); display: grid; gap: var(--nx-space-1); }
 .mod-controls > span { font-size: var(--nx-text-xs); color: var(--nx-text-muted); }
 .muted { color: var(--nx-text-muted); }
