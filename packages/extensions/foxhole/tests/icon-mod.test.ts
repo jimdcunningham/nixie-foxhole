@@ -1,10 +1,25 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import type { NixieComponentJsonObjectV1 } from '@nixiejs/extension-sdk/scene-v2';
 import { decodeFoxholeCatalogMetadata } from '../../../../extensions/foxhole-planner/src/catalog-keys.mjs';
 import { decodeIcon, extractIconMod } from '../app/plugins/foxhole/nixie/icon-mods/decode.ts';
-import { iconTargets, resolveIconMods } from '../app/plugins/foxhole/nixie/icon-mods/mapping.ts';
+import { hasBuildingIconOverlays, iconTargets, resolveIconMods } from '../app/plugins/foxhole/nixie/icon-mods/mapping.ts';
 import index from '../app/plugins/foxhole/nixie/icon-mods/index.generated.json' with { type: 'json' };
+
+test('production, storage and grouped stockpiles track icon packs independently', () => {
+    const marked = (componentId: string, data: NixieComponentJsonObjectV1, ownerId = 'nixie.foxhole-planner') =>
+        hasBuildingIconOverlays({ entityId: 'building', revision: 1,
+            components: [{ ownerId, componentId, version: 1, definitionAvailable: true, data }] });
+    assert.ok(marked('cargo', { items: ['Petrol'] }));
+    assert.ok(marked('cargo', { stockpileItems: [{ groupKey: 'Storage:0', codename: 'Petrol' }] }));
+    const orders = [{ recipeId: 'structure:facilityfactoryammo:recipe:0' }];
+    assert.ok(marked('production-order', { orders }));
+    assert.equal(marked('production-order', { orders, disabled: true }), false);
+    assert.equal(marked('cargo', { items: [], stockpileItems: [] }), false);
+    assert.equal(marked('production-order', { orders: [] }), false);
+    assert.equal(marked('cargo', { items: ['Petrol'] }, 'other'), false);
+});
 
 function texture() {
     const bytes = new Uint8Array(96);

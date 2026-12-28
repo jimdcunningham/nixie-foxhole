@@ -1,7 +1,9 @@
 import { catalogImageKey, registerCatalogImageOverrides } from '#nixie/utils/nixie-extension-catalog-images.ts';
+import { readFoxholePreviewAsset } from '../../../../utils/scene-v2-preview-assets.ts';
 import { getFoxholeMapModStore } from '../map/mod-store.ts';
-import { composeIcon, iconTargets, resolveIconMods, type IconMod } from './mapping.ts';
+import { composeIcon, hasBuildingIconOverlays, iconTargets, resolveIconMods, type IconMod } from './mapping.ts';
 
+const ICON_PREFIX = 'foxhole.icon.';
 let dispose: (() => void) | undefined;
 let paths = new Set<string>();
 
@@ -28,7 +30,11 @@ export function activateIconMods(generation: string | undefined, resources: Para
         unregister?.();
         const changes = resolveIconMods(targets, enabled);
         unregister = changes.length ? registerCatalogImageOverrides('nixie.foxhole-planner', generation!,
-            new Map(changes.map(change => [catalogImageKey(change.image), original => composeIcon(original.url, change)]))) : undefined;
+            new Map(changes.map(change => [catalogImageKey(change.image), original => composeIcon(original.url, change)])), {
+                appliesTo: hasBuildingIconOverlays,
+                image: resourceId => resourceId.startsWith(ICON_PREFIX)
+                    ? readFoxholePreviewAsset(resourceId.slice(ICON_PREFIX.length))?.browserIcon : undefined,
+            }) : undefined;
     }
     const unsubscribe = store.subscribe(apply);
     dispose = () => { unsubscribe(); unregister?.(); };

@@ -1,4 +1,14 @@
+import type { NixieComponentEntitySnapshotV1 } from '@nixiejs/extension-sdk/scene-v2';
 import index from './index.generated.json' with { type: 'json' };
+
+/** Only the renderer decides which of the marked items and outputs are visible. */
+export function hasBuildingIconOverlays(entity: NixieComponentEntitySnapshotV1): boolean {
+    const hasEntries = (value: unknown) => Array.isArray(value) && value.length > 0;
+    return entity.components.some(({ ownerId, componentId, definitionAvailable, data }) =>
+        ownerId === 'nixie.foxhole-planner' && definitionAvailable && (
+            (componentId === 'cargo' && (hasEntries(data.items) || hasEntries(data.stockpileItems)))
+            || (componentId === 'production-order' && data.disabled !== true && hasEntries(data.orders))));
+}
 
 export function iconTargets(resources: readonly { id: string; sha256: string }[]) {
     const receipts = new Map(resources.map(r => ['foxhole.' + r.id, r.sha256]));
