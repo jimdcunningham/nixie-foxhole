@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseNixieSpatialPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
 import { readFoxholeGeneratedModel } from './generated-models.ts';
-import { readModelArtifact } from './helpers/model-artifact-bounds.ts';
+import { readModelArtifact } from '../build/model-artifact-bounds.ts';
 import assets from '../src/scene-v2-assets-node.ts';
 import { renderSpatialTrench, renderSpatialTrenchDigSite } from '../src/scene-v2-spatial-trench.ts';
 import { structuralModelClips, triangulateStructureRegion } from '../src/scene-v2-structural-clips.ts';
