@@ -38,8 +38,37 @@ function decodeBc3(data: DataView, width: number, height: number) {
     return pixels;
 }
 
-// Accept only cooked inline Texture2D data with a complete top mip. Never
-// infer dimensions from file size or fall back to the last (smallest) mip.
+// Cooked BC3 textures may store the highest-resolution levels together after
+// the export. Validate every mip descriptor before following bulk offsets.
+function bulkBc3Start(view: DataView, offset: number, width: number, height: number) {
+    const uint = (pos: number) => view.getUint32(pos, true);
+    const levels = uint(offset + 4);
+    if (levels !== 1 + Math.floor(Math.log2(Math.max(width, height)))) return;
+    let pos = offset + 8, bulkSize = 0;
+    let inline = false;
+    for (let level = 0; level < levels; level++) {
+        const w = Math.max(4, width >> level), h = Math.max(4, height >> level);
+        const length = Math.ceil(w / 4) * Math.ceil(h / 4) * 16;
+        if (pos + 24 > view.byteLength || uint(pos) !== 1 || uint(pos + 8) !== length
+            || uint(pos + 12) !== length || uint(pos + 20) !== 0) return;
+        const flags = uint(pos + 4), pointer = uint(pos + 16);
+        pos += 24;
+        if (flags === 0x401 && !inline && pointer === bulkSize) {
+            bulkSize += length;
+        } else if (flags === 0x48 && pointer === pos) {
+            inline = true;
+            pos += length;
+        } else return;
+        if (pos + 12 > view.byteLength || uint(pos) !== w || uint(pos + 4) !== h || uint(pos + 8) !== 1) return;
+        pos += 12;
+    }
+    // Cooked texture terminator, None name, then the bulk payload and package tag.
+    const start = pos + 12;
+    if (!bulkSize || start + bulkSize + 4 !== view.byteLength || uint(pos) !== 0
+        || uint(pos + 8) !== 0 || uint(view.byteLength - 4) !== 0x9e2a83c1) return;
+    return start;
+}
+
 export function decodeIcon(buffer: ArrayBuffer) {
     const view = new DataView(buffer);
     const uint = (offset: number) => view.getUint32(offset, true);
@@ -53,13 +82,21 @@ export function decodeIcon(buffer: ArrayBuffer) {
         if (!width || !height || width > 1024 || height > 1024 || uint(pos - 8) !== 1) continue;
         const bc3 = match[1] === 'DXT5';
         const length = bc3 ? Math.ceil(width / 4) * Math.ceil(height / 4) * 16 : width * height * 4;
-        const start = offset + 32, end = start + length;
-        if (uint(offset) !== 0 || !uint(offset + 4) || uint(offset + 8) !== 1 || uint(offset + 12) !== 72
-            || uint(offset + 16) !== length || uint(offset + 20) !== length || uint(offset + 24) !== start
-            || uint(offset + 28) !== 0 || end + 12 > buffer.byteLength
-            || uint(end) !== width || uint(end + 4) !== height || uint(end + 8) !== 1) continue;
+        if (uint(offset) !== 0 || !uint(offset + 4)) continue;
+        let start = offset + 32;
+        if (bc3 && uint(offset + 12) === 0x401) {
+            const bulk = bulkBc3Start(view, offset, width, height);
+            if (bulk === undefined) continue;
+            start = bulk;
+        } else {
+            const end = start + length;
+            if (uint(offset + 8) !== 1 || uint(offset + 12) !== 0x48
+                || uint(offset + 16) !== length || uint(offset + 20) !== length || uint(offset + 24) !== start
+                || uint(offset + 28) !== 0 || end + 12 > buffer.byteLength
+                || uint(end) !== width || uint(end + 4) !== height || uint(end + 8) !== 1) continue;
+        }
         const pixels = bc3 ? decodeBc3(new DataView(buffer, start, length), width, height)
-            : new Uint8ClampedArray(buffer.slice(start, end));
+            : new Uint8ClampedArray(buffer.slice(start, start + length));
         if (match[1] === 'B8G8R8A8') {
             for (let i = 0; i < length; i += 4) [pixels[i], pixels[i + 2]] = [pixels[i + 2]!, pixels[i]!];
         }

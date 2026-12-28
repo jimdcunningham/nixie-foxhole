@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import FoxholeModManager from './FoxholeModManager.vue';
-import { resolveFoxholeAssetUrl } from '#foxhole/plugins/foxhole/nixie/asset-locations.ts';
 import { plannerRoadTourActions, plannerRoadTourOptions, plannerRoadTourStatus } from '#foxhole/plugins/foxhole/nixie/map/road-tour-state.ts';
 import { foxholeWorldAssetDelivery, hasSelectedFoxholeSpatialRegion } from '#foxhole/utils/asset-delivery.ts';
 import { regionBakeAction } from '#foxhole/plugins/foxhole/nixie/map/region-bake.ts';
@@ -34,19 +33,12 @@ import {
 } from '#foxhole/plugins/foxhole/nixie/map-settings.ts';
 import type { FoxholeMapIconCategoryKey, FoxholeMapLayerKey } from '#foxhole/plugins/foxhole/nixie/map-settings.ts';
 import { FOXHOLE_WORLD_LAYER_GROUPS, activeWorldLayerGroups, unavailableWorldLayer, worldLayerGroupPatch } from '#foxhole/plugins/foxhole/nixie/map/world-layer-groups.ts';
-import { FOXHOLE_MAP_REGIONS } from '#foxhole/plugins/foxhole/nixie/map/constants.ts';
-import { rawFoxholePublishedMapIcons } from '#foxhole/plugins/foxhole/nixie/map/data.ts';
+import { FOXHOLE_MAP_ICONS, FOXHOLE_MAP_REGIONS, resolveFoxholeMapIconUrl } from '#foxhole/plugins/foxhole/nixie/map/constants.ts';
 import { createFoxholeAssetsBaseUrl } from '#foxhole/plugins/foxhole/nixie/catalog.ts';
 import {
     getFoxholeMapModStore,
 } from '#foxhole/plugins/foxhole/nixie/map/mod-store.ts';
 import type { FoxholeMapModImportProgress } from '#foxhole/plugins/foxhole/nixie/map/mod-store.ts';
-
-interface RawFoxholeMapIcon {
-    name?: string;
-    icon?: string;
-    category?: string;
-}
 
 interface FoxholeMapIconEntry {
     key: string;
@@ -146,21 +138,6 @@ function onWorldLayerClick({ id, nextIds }: NxToggleGridOptionClick): void {
     patchSettings(worldLayerGroupPatch(id, nextIds.includes(id)), 'foxhole-war-nx-map:world-layers');
 }
 const layerDefinitions = FOXHOLE_MAP_LAYER_DEFINITIONS;
-const rawMapIcons = rawFoxholePublishedMapIcons as Record<string, RawFoxholeMapIcon>;
-
-function resolveMapIconUrl(iconName: string | null | undefined): string | null {
-    const source = String(iconName ?? '').trim();
-    if (!source) {
-        return null;
-    }
-
-    if (source.startsWith('http://') || source.startsWith('https://') || source.startsWith('/')) {
-        return resolveFoxholeAssetUrl(source, assetsBaseUrl);
-    }
-
-    return resolveFoxholeAssetUrl(`${assetsBaseUrl}maps/MapIcons/${source}.webp`, assetsBaseUrl);
-}
-
 const mapIconCategories = computed<Record<FoxholeMapIconCategoryKey, FoxholeMapIconEntry[]>>(() => {
     const categories: Record<FoxholeMapIconCategoryKey, FoxholeMapIconEntry[]> = {
         bases: [],
@@ -168,15 +145,12 @@ const mapIconCategories = computed<Record<FoxholeMapIconCategoryKey, FoxholeMapI
         structures: [],
     };
 
-    for (const [key, icon] of Object.entries(rawMapIcons)) {
-        const category = FOXHOLE_MAP_ICON_CATEGORY_KEYS.includes(icon.category as FoxholeMapIconCategoryKey)
-            ? icon.category as FoxholeMapIconCategoryKey
-            : 'structures';
-        categories[category].push({
-            key,
-            name: String(icon?.name ?? key).trim() || key,
-            iconUrl: resolveMapIconUrl(icon?.icon),
-            category,
+    for (const icon of Object.values(FOXHOLE_MAP_ICONS)) {
+        categories[icon.category].push({
+            key: icon.key,
+            name: icon.name,
+            iconUrl: resolveFoxholeMapIconUrl(assetsBaseUrl, icon, mapModStore.mapIcons.value),
+            category: icon.category,
         });
     }
 

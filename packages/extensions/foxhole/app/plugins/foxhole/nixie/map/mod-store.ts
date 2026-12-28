@@ -1,6 +1,6 @@
 import { shallowRef } from 'vue';
 import type { IconMod } from '../icon-mods/mapping.ts';
-import { mapPackId, resolveMapMods, type PlannerMod } from './mod-stack.ts';
+import { mapPackId, resolveMapIconMods, resolveMapMods, type PlannerMod } from './mod-stack.ts';
 import localforage from 'localforage';
 import { FOXHOLE_MAP_REGIONS } from './constants.ts';
 import {
@@ -76,6 +76,8 @@ export function buildFoxholeMapRegionTextureKeyMap(): Record<string, string> {
  */
 export class FoxholeMapModStore {
     readonly packs = shallowRef<readonly PlannerMod[]>([]);
+    // World markers have a separate lifetime from the (much larger) terrain images.
+    readonly mapIcons = shallowRef(new Map<string, { blob: Blob; url: string }>());
     readonly saving = shallowRef(false);
     readonly loadError = shallowRef(false);
     private readonly storage = localforage.createInstance({ name: 'foxhole-mods', driver: localforage.INDEXEDDB });
@@ -255,6 +257,19 @@ export class FoxholeMapModStore {
             this.mapImages = maps;
             this.registerMapModTextures();
             this.mapRevision++;
+        }
+        const icons = resolveMapIconMods(packs);
+        const previous = this.mapIcons.value;
+        if (icons.size !== previous.size || [...icons].some(([name, blob]) => previous.get(name)?.blob !== blob)) {
+            const next = new Map<string, { blob: Blob; url: string }>();
+            for (const [name, blob] of icons) {
+                const old = previous.get(name);
+                next.set(name, old?.blob === blob ? old : { blob, url: URL.createObjectURL(blob) });
+            }
+            this.mapIcons.value = next;
+            for (const [name, old] of previous) {
+                if (next.get(name) !== old) URL.revokeObjectURL(old.url);
+            }
         }
         this.packs.value = packs;
         this.emitChange();

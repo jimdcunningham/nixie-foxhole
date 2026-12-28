@@ -334,6 +334,7 @@ export class FoxholeMapRenderer {
     private readonly mapModStore = getFoxholeMapModStore();
     private mapModUnsubscribe: (() => void) | null = null;
     private mapModRevision = '';
+    private mapIcons = this.mapModStore.mapIcons.value;
 
     constructor(private readonly context: FoxholeMapContext) {
         this.unavailableRegionFilter.matrix = [
@@ -523,7 +524,10 @@ export class FoxholeMapRenderer {
         this.mapModRevision = this.mapModStore.revision;
         void this.mapModStore.ensureLoaded().catch(() => {});
         this.mapModUnsubscribe = this.mapModStore.subscribe(() => {
+            const iconsChanged = this.mapIcons !== this.mapModStore.mapIcons.value;
+            if (!iconsChanged && this.mapModRevision === this.mapModStore.revision) return;
             this.mapModRevision = this.mapModStore.revision;
+            if (iconsChanged) this.refreshMapIcons();
             if (this.initialized) {
                 this.sync();
             }
@@ -1244,15 +1248,7 @@ export class FoxholeMapRenderer {
             unloadUrls.add(cacheKey);
         }
 
-        for (const cacheKey of this.iconTextureCache.keys()) {
-            const iconMeta = FOXHOLE_MAP_ICONS[cacheKey];
-            const iconUrl = iconMeta
-                ? resolveFoxholeMapIconUrl(this.context.getAssetsBaseUrl(), iconMeta)
-                : null;
-            if (iconUrl) {
-                unloadUrls.add(iconUrl);
-            }
-        }
+        for (const url of this.iconTextureCache.keys()) unloadUrls.add(url);
 
         if (this.backgroundVariant) {
             unloadUrls.add(
@@ -2397,7 +2393,7 @@ export class FoxholeMapRenderer {
                 continue;
             }
 
-            const texture = await this.loadMapIconTexture(iconMeta.key);
+            const texture = await this.loadMapIconTexture(iconMeta);
             if (view.liveIcons.destroyed || view.liveIconsBuildId !== buildId) {
                 return;
             }
@@ -2475,7 +2471,7 @@ export class FoxholeMapRenderer {
                 sprite.tint = 0x516C4B;
             } else if (iconData.teamId === 'WARDENS') {
                 sprite.tint = 0x245682;
-            } else if (settings.coloredIcons && iconMeta.color !== null) {
+            } else if (settings.coloredIcons && iconMeta.color !== null && !this.mapIcons.has(iconMeta.iconName)) {
                 sprite.tint = iconMeta.color;
             }
 
@@ -2508,6 +2504,7 @@ export class FoxholeMapRenderer {
             victoryBase
                 ? {
                     iconType: victoryBase.iconType,
+                    override: iconMeta && this.mapIcons.get(iconMeta.iconName)?.url,
                     teamId: victoryBase.teamId ?? null,
                     flags: victoryBase.flags ?? null,
                 }
@@ -2523,8 +2520,8 @@ export class FoxholeMapRenderer {
             return;
         }
 
-        const texture = await this.loadMapIconTexture(iconMeta.key);
-        if (view.victoryBaseBadgeSignature !== nextSignature) {
+        const texture = await this.loadMapIconTexture(iconMeta);
+        if (view.victoryBaseBadge.destroyed || view.victoryBaseBadgeSignature !== nextSignature) {
             return;
         }
 
@@ -2580,18 +2577,42 @@ export class FoxholeMapRenderer {
         return typeof icon.flags === 'number' && (icon.flags & FOXHOLE_MAP_FLAG_IS_VICTORY_BASE) !== 0;
     }
 
-    private async loadMapIconTexture(iconKey: string): Promise<PIXI.Texture> {
-        const cacheKey = String(iconKey ?? '').trim();
-        const existing = this.iconTextureCache.get(cacheKey);
-        if (existing) {
-            return await existing;
+    private refreshMapIcons(): void {
+        const previous = this.mapIcons;
+        const current = this.mapIcons = this.mapModStore.mapIcons.value;
+        this.clearHoveredIcon();
+        for (const view of this.regionViews) this.clearRegionIcons(view);
+        for (const [name, { url }] of previous) {
+            if (this.mapIcons.get(name)?.url === url || !this.iconTextureCache.delete(url)) continue;
+            void (this.context.releaseTexture?.(url) ?? PIXI.Assets.unload(url)).catch(() => {});
         }
+        if (!this.initialized) return;
+        const { icons } = this.context.readMapSettings();
+        const tasks: Promise<void>[] = [];
+        for (const view of this.regionViews) {
+            const data = this.liveData[view.region.key]?.icons;
+            if (icons) tasks.push(this.syncRegionIcons(view, data));
+            tasks.push(this.syncRegionVictoryBaseBadge(view, data));
+        }
+        void Promise.all(tasks).then(() => {
+            if (this.initialized && this.mapIcons === current) this.sync();
+        }).catch(error => {
+            if (this.initialized && this.mapIcons === current) console.warn('Failed to refresh Foxhole map icons', error);
+        });
+    }
 
-        const iconMeta = FOXHOLE_MAP_ICONS[cacheKey];
-        const iconUrl = iconMeta ? resolveFoxholeMapIconUrl(this.context.getAssetsBaseUrl(), iconMeta) : null;
-        const promise = this.context.loadTexture(iconUrl ?? '');
-        this.iconTextureCache.set(cacheKey, promise);
-        return await promise;
+    private loadMapIconTexture(icon: typeof FOXHOLE_MAP_ICONS[string]): Promise<PIXI.Texture> {
+        const url = resolveFoxholeMapIconUrl(this.context.getAssetsBaseUrl(), icon, this.mapIcons) ?? '';
+        const existing = this.iconTextureCache.get(url);
+        if (existing) return existing;
+        const promise = this.context.loadTexture(url).catch(error => {
+            // A newer build may have retired this blob while Pixi was fetching it.
+            if (this.iconTextureCache.get(url) !== promise) return PIXI.Texture.EMPTY;
+            this.iconTextureCache.delete(url);
+            throw error;
+        });
+        this.iconTextureCache.set(url, promise);
+        return promise;
     }
 
     private resolveFactionFillColor(teamId?: string): number | null {
@@ -4374,7 +4395,7 @@ export class FoxholeMapRenderer {
                 sprite.tint = 0x516C4B;
             } else if (iconContainer.data?.teamId === 'WARDENS') {
                 sprite.tint = 0x245682;
-            } else if (settings.coloredIcons && iconMeta.color !== null) {
+            } else if (settings.coloredIcons && iconMeta.color !== null && !this.mapIcons.has(iconMeta.iconName)) {
                 sprite.tint = iconMeta.color;
             } else {
                 sprite.tint = 0xFFFFFF;
@@ -4547,7 +4568,7 @@ export class FoxholeMapRenderer {
                 factionLabel: null,
                 factionColor: null,
                 isScorched: false,
-                iconUrl: resolveFoxholeMapIconUrl(this.context.getAssetsBaseUrl(), iconMeta),
+                iconUrl: resolveFoxholeMapIconUrl(this.context.getAssetsBaseUrl(), iconMeta, this.mapIcons),
                 previewUrl: structureAsset.previewUrl,
             };
         }
@@ -4559,7 +4580,7 @@ export class FoxholeMapRenderer {
                 factionLabel: null,
                 factionColor: null,
                 isScorched: false,
-                iconUrl: resolveFoxholeMapIconUrl(this.context.getAssetsBaseUrl(), iconMeta),
+                iconUrl: resolveFoxholeMapIconUrl(this.context.getAssetsBaseUrl(), iconMeta, this.mapIcons),
                 previewUrl: itemAsset.previewUrl,
             };
         }
@@ -4569,7 +4590,7 @@ export class FoxholeMapRenderer {
             factionLabel: null,
             factionColor: null,
             isScorched: false,
-            iconUrl: resolveFoxholeMapIconUrl(this.context.getAssetsBaseUrl(), iconMeta),
+            iconUrl: resolveFoxholeMapIconUrl(this.context.getAssetsBaseUrl(), iconMeta, this.mapIcons),
             previewUrl: null,
         };
     }

@@ -28,6 +28,37 @@ test('BC3 top mip keeps straight alpha, rejects invalid offsets and incomplete d
     assert.equal(decodeIcon(new ArrayBuffer(1)), undefined);
 });
 
+test('BC3 bulk mips use the highest level and reject inconsistent sizes, pointers and trailers', () => {
+    // 8x8 stored after the export, followed in the descriptor list by three inline mips.
+    const bytes = new Uint8Array(40 + 36 * 4 + 16 * 3 + 12 + 64 + 4);
+    bytes.set(texture().subarray(0, 40));
+    const view = new DataView(bytes.buffer);
+    const put = (pos: number, value: number) => view.setUint32(pos, value, true);
+    put(8, 8); put(12, 8); put(36, 4);
+    let pos = 40;
+    for (const level of [0, 1, 2, 3]) {
+        const size = level ? 16 : 64;
+        const edge = level ? 4 : 8;
+        [1, level ? 72 : 1025, size, size, level ? pos + 24 : 0, 0].forEach((v, i) => put(pos + i * 4, v));
+        pos += 24 + (level ? size : 0);
+        [edge, edge, 1].forEach((v, i) => put(pos + i * 4, v));
+        pos += 12;
+    }
+    bytes.set(texture().subarray(64, 80), pos + 12);
+    put(bytes.length - 4, 0x9e2a83c1);
+    const image = decodeIcon(bytes.buffer)!;
+    assert.equal(image.width, 8);
+    assert.deepEqual([...image.pixels.slice(0, 4)], [255, 0, 0, 64]);
+    for (const offset of [36, 44, 48, 56, 60, 64, 92, pos, bytes.length - 4]) {
+        const invalid = bytes.slice();
+        invalid[offset] = 255;
+        assert.equal(decodeIcon(invalid.buffer), undefined, 'corrupt field at ' + offset);
+    }
+    for (const length of [64, 76, 115, pos, bytes.length - 1]) {
+        assert.equal(decodeIcon(bytes.buffer.slice(0, length)), undefined);
+    }
+});
+
 test('only exact atlas receipts participate, with independent priority per layer', () => {
     const resources = Object.entries(index.sheets).map(([id, s]) => ({ id: id.slice(8), sha256: s.sha256 }));
     const targets = iconTargets(resources);

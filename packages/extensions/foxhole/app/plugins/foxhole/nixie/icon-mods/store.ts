@@ -18,9 +18,12 @@ export function activateIconMods(generation: string | undefined, resources: Para
     const store = getFoxholeMapModStore();
     let previous: readonly IconMod[] = [];
     let unregister: (() => void) | undefined;
+    let lastPacks: typeof store.packs.value | undefined;
     function apply() {
-        const enabled = store.packs.value.filter(mod => mod.enabled && mod.textures.size);
-        if (previous.length === enabled.length && previous.every((mod, i) => mod === enabled[i])) return;
+        if (lastPacks === store.packs.value) return;
+        lastPacks = store.packs.value;
+        const enabled = store.packs.value.filter(mod => mod.enabled && [...mod.textures.keys()].some(path => paths.has(path)));
+        if (previous.length === enabled.length && previous.every((mod, i) => mod.textures === enabled[i]?.textures)) return;
         previous = enabled;
         unregister?.();
         const changes = resolveIconMods(targets, enabled);

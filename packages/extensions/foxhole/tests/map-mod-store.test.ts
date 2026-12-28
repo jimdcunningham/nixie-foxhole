@@ -1,5 +1,6 @@
 import test from 'node:test';
-import { FOXHOLE_MAP_REGIONS } from '../app/plugins/foxhole/nixie/map/constants.ts';
+import { mapIconPaths, resolveMapIconMods, resolveMapMods } from '../app/plugins/foxhole/nixie/map/mod-stack.ts';
+import { FOXHOLE_MAP_ICONS, resolveFoxholeMapIconUrl, FOXHOLE_MAP_REGIONS } from '../app/plugins/foxhole/nixie/map/constants.ts';
 import { matchRegionPngs } from '../app/plugins/foxhole/nixie/map/mod-pak.js';
 import assert from 'node:assert/strict';
 import {
@@ -7,6 +8,28 @@ import {
     buildFoxholeMapRegionTextureKeyMap,
     getFoxholeMapModTexturePath,
 } from '../app/plugins/foxhole/nixie/map/mod-store.ts';
+
+test('map icon overrides target published markers independently of terrain and catalog paths', () => {
+    const paths = mapIconPaths(FOXHOLE_MAP_ICONS);
+    const icons = Object.values(FOXHOLE_MAP_ICONS);
+    assert.ok(icons.length > 0);
+    assert.deepEqual(paths, icons.map(icon => 'Textures/UI/MapIcons/' + icon.iconName));
+    const base = new Blob(['base']), replacement = new Blob(['override']);
+    const lower = { id: 'a', name: 'a', enabled: true, maps: { 'region.png': base },
+        textures: new Map(paths.map(path => [path, base])) };
+    const top = { ...lower, id: 'b', maps: {}, textures: new Map([[paths[0]!, replacement],
+        ['Textures/UI/ItemIcons/' + icons[1]!.iconName, replacement]]) };
+    const stack = [top, lower];
+    const active = resolveMapIconMods(stack);
+    assert.equal(active.get(icons[0]!.iconName), replacement);
+    assert.equal(active.get(icons[1]!.iconName), base);
+    assert.equal(resolveMapMods(stack).get('region'), base);
+    assert.equal(resolveMapIconMods([lower, top]).get(icons[0]!.iconName), base);
+    assert.equal(resolveMapIconMods([{ ...top, enabled: false }, lower]).get(icons[0]!.iconName), base);
+    const overrides = new Map([[icons[0]!.iconName, { url: 'blob:local' }]]);
+    assert.equal(resolveFoxholeMapIconUrl('/', icons[0]!, overrides), 'blob:local');
+    assert.equal(resolveFoxholeMapIconUrl('/', icons[1]!, overrides), resolveFoxholeMapIconUrl('/', icons[1]!));
+});
 
 test('PNG region matching accepts catalog keys and exported texture filenames for every region', () => {
     for (const region of FOXHOLE_MAP_REGIONS) {

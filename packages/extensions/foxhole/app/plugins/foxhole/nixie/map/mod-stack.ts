@@ -47,6 +47,26 @@ export function moveMods(mods: readonly PlannerMod[], ids: readonly string[], ta
     return rest;
 }
 
+export const MAP_ICON_DIR = 'Textures/UI/MapIcons/';
+
+export function mapIconPaths(icons: Readonly<Record<string, { iconName: string }>>) {
+    return Object.values(icons).flatMap(({ iconName }) =>
+        iconName && !/[\\/:]/.test(iconName) ? [MAP_ICON_DIR + iconName] : []);
+}
+
+export function resolveMapIconMods(mods: readonly PlannerMod[]) {
+    const winners = new Map<string, Blob>();
+    for (const mod of mods) {
+        if (!mod.enabled) continue;
+        for (const [path, blob] of mod.textures) {
+            if (!path.startsWith(MAP_ICON_DIR)) continue;
+            const name = path.slice(MAP_ICON_DIR.length);
+            if (!winners.has(name)) winners.set(name, blob);
+        }
+    }
+    return winners;
+}
+
 /** The renderer addresses hexes by texture key, independently of a PAK's mount point. */
 export function resolveMapMods(mods: readonly PlannerMod[]) {
     const winners = new Map<string, Blob | string>();

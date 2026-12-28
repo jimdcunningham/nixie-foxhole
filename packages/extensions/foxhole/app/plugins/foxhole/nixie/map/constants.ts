@@ -136,11 +136,18 @@ export function getFoxholeRegionPosition(region: Pick<FoxholeMapRegionRecord, 'g
     };
 }
 
-export function resolveFoxholeMapIconUrl(baseAssetsUrl: string, icon: Pick<FoxholeMapIconRecord, 'iconName'>): string | null {
+export function resolveFoxholeMapIconUrl(
+    baseAssetsUrl: string,
+    icon: Pick<FoxholeMapIconRecord, 'iconName'>,
+    overrides?: ReadonlyMap<string, { url: string }>,
+): string | null {
     const iconName = String(icon.iconName ?? '').trim();
     if (!iconName) {
         return null;
     }
 
+    const override = overrides?.get(iconName);
+    if (override) return override.url;
+    if (/^(?:https?:\/\/|\/)/.test(iconName)) return resolveFoxholeAssetUrl(iconName, baseAssetsUrl);
     return resolveFoxholeAssetUrl(`${baseAssetsUrl}maps/MapIcons/${iconName}.webp`, baseAssetsUrl);
 }

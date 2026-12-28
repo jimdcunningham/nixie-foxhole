@@ -1,7 +1,7 @@
 import { activeIconPaths } from '../icon-mods/store.ts';
-import { FOXHOLE_MAP_REGIONS } from './constants.ts';
+import { FOXHOLE_MAP_ICONS, FOXHOLE_MAP_REGIONS } from './constants.ts';
 import { getFoxholeMapModStore, type FoxholeMapModManifest, type FoxholeMapModImportProgress } from './mod-store.ts';
-import { installMods, mapPackId, type PlannerMod } from './mod-stack.ts';
+import { installMods, mapIconPaths, mapPackId, type PlannerMod } from './mod-stack.ts';
 import { matchRegionPngs, ModImporter, type RegionPng } from './mod-pak.js';
 
 interface InspectedPak {
@@ -56,7 +56,8 @@ async function decodeMaps(name: string, contents: ArrayBuffer | RegionPng[]) {
 export async function importPlannerMods(files: readonly File[]) {
     const store = getFoxholeMapModStore();
     if (store.pakImportStatus.active || store.saving.value) throw Error('Another mod change is in progress.');
-    const paths = activeIconPaths();
+    const catalogPaths = activeIconPaths();
+    const paths = new Set([...catalogPaths, ...mapIconPaths(FOXHOLE_MAP_ICONS)]);
     const pngs = files.filter(file => /\.png$/i.test(file.name));
     const { matched, skippedPngs } = matchRegionPngs(pngs, FOXHOLE_MAP_REGIONS);
     const jobs: (File | RegionPng[])[] = [];
@@ -84,7 +85,7 @@ export async function importPlannerMods(files: readonly File[]) {
             packs.push({ name, enabled: true, id,
                 maps: decoded?.maps ?? {}, textures: pak?.textures ?? new Map() });
         }
-        if (packs.some(pack => pack.textures.size) && paths !== activeIconPaths()) throw Error('Planner catalog changed. Import the mods again.');
+        if (packs.some(pack => pack.textures.size) && catalogPaths !== activeIconPaths()) throw Error('Planner catalog changed. Import the mods again.');
         const unique = installMods([], packs);
         await store.update(current => installMods(current, unique));
         return { packs: unique, skipped, skippedPngs };
