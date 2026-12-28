@@ -16,7 +16,7 @@ import type { FoxholePublishedProductionEntry, FoxholeStatisticsRecipe, FoxholeS
 import { normalizeFoxholeStatisticsCost, resolveFoxholeStatisticsCosts } from '../../../extensions/foxhole-planner/src/resource-statistics.ts';
 import type { FoxholeResourceStatisticsMetadata } from '../../../extensions/foxhole-planner/src/resource-statistics.ts';
 import type { FoxholeBunkerStatisticsMetadata } from '../../../extensions/foxhole-planner/src/bunker-statistics.ts';
-import type { FoxholeBunkerStatisticsSocket } from '../../../extensions/foxhole-planner/src/bunker-statistics-sockets.ts';
+import type { FoxholeBuildSocketOrientation, FoxholeBunkerStatisticsSocket } from '../../../extensions/foxhole-planner/src/bunker-statistics-sockets.ts';
 import type { FoxholeBunkerDestructionWeaponInput } from '../../../extensions/foxhole-planner/src/bunker-statistics-destruction.ts';
 
 export interface FoxholeSceneV2ModificationVariantMetadata {
@@ -84,7 +84,7 @@ export interface FoxholeSceneV2CargoMetadata {
     allowedItems?: string[];
 }
 
-export interface FoxholeSceneV2BuildSocketMetadata {
+export interface FoxholeSceneV2BuildSocketMetadata extends FoxholeBuildSocketOrientation {
     name: string;
     x: number;
     y: number;
@@ -409,6 +409,8 @@ export interface FoxholeSceneV2AssetMetadata {
     cargo?: FoxholeSceneV2CargoMetadata;
     connector?: FoxholeSceneV2ConnectorMetadata;
     buildSockets: FoxholeSceneV2BuildSocketMetadata[];
+    /** Placement preview metadata only. These sockets are not attachment targets. */
+    buildGhostSockets?: FoxholeSceneV2BuildSocketMetadata[];
     /** Vehicle seat markers in Scene V2 local coordinates. */
     vehicleSeats?: Array<{ name?: string; seatType?: string; seatDirection?: string; x: number; y: number; rotation: number; }>;
     spotlights?: FoxholeAuthoredSpotlight[];
@@ -562,7 +564,7 @@ interface PublishedFoxholeRange extends Partial<FoxholeSceneV2StructureRange> {
     t?: string; c?: string; r?: number; a?: number; mn?: number; mx?: number; o?: number; fv?: FoxholeSceneV2FiringVolume;
 }
 
-interface PublishedFoxholeBuildSocket {
+interface PublishedFoxholeBuildSocket extends FoxholeBuildSocketOrientation {
     name?: string;
     n?: string;
     x?: number;
@@ -699,6 +701,7 @@ export interface PublishedFoxholeAssetForSceneV2 {
     markedCargoOverlay?: { offsetX?: number; offsetY?: number; };
     connector?: PublishedFoxholeConnector;
     buildSockets?: PublishedFoxholeBuildSocket[];
+    buildGhostSockets?: PublishedFoxholeBuildSocket[];
     renderLayers?: PublishedFoxholeRenderLayer[];
     conversionEntries?: PublishedFoxholeConversionEntry[];
     modifications?: PublishedFoxholeModificationSlot[];
@@ -737,8 +740,17 @@ function publishedTier(asset: PublishedFoxholeAssetForSceneV2, strings: Record<s
     return match ? Number(match[1]) : null;
 }
 
+function socketOrientation({ maxRotationDeg, maxZRotationDeg, slopeRotationMode }: FoxholeBuildSocketOrientation) {
+    return {
+        ...(maxRotationDeg == null ? {} : { maxRotationDeg }),
+        ...(maxZRotationDeg == null ? {} : { maxZRotationDeg }),
+        ...(slopeRotationMode == null ? {} : { slopeRotationMode }),
+    };
+}
+
 function overlaySocketMetadata(sockets: readonly PublishedFoxholeBuildSocket[] | undefined): FoxholeBunkerStatisticsSocket[] {
     return (sockets ?? []).map(socket => ({ name: String(socket.name ?? socket.n ?? '').trim(),
+        ...socketOrientation(socket),
         x: socket.x, y: socket.y, z: socket.z, rotation: socket.rotation ?? socket.r,
         componentType: socket.componentType ?? socket.c, pipeType: socket.pipeType ?? socket.p,
         integrityBonus: socket.integrityBonus ?? socket.ib, breachFace: socket.breachFace ?? socket.bf,
@@ -1135,7 +1147,7 @@ export function createFoxholeSceneV2AssetMetadata(
                 })),
             } satisfies FoxholeSceneV2ConnectorMetadata
             : undefined;
-        const buildSockets = (asset.buildSockets ?? []).flatMap(socket => {
+        const socketMetadata = (socket: PublishedFoxholeBuildSocket) => {
             const name = String(socket.name ?? socket.n ?? '').trim();
             if (!name) {
                 return [];
@@ -1146,6 +1158,7 @@ export function createFoxholeSceneV2AssetMetadata(
                 y: finiteNumber(socket.y) * 0.32,
                 ...(socket.z === undefined ? {} : { z: finiteNumber(socket.z) * 0.32 }),
                 rotation: finiteNumber(socket.rotation ?? socket.r) * (Math.PI / 180),
+                ...socketOrientation(socket),
                 componentType: String(socket.componentType ?? socket.c ?? ''),
                 breachFace: (socket.breachFace ?? socket.bf) === true,
                 integrityBonus: (socket.integrityBonus ?? socket.ib) !== false,
@@ -1159,7 +1172,7 @@ export function createFoxholeSceneV2AssetMetadata(
                             : [];
                 }),
             }];
-        });
+        };
         const selectionAlternative = (alternative: PublishedFoxholeSprite & { sprite?: PublishedFoxholeSprite; } | undefined, fallback = sprite) => alternative
             ? {
                 width: finiteNumber(alternative.sprite?.width ?? alternative.textureWidth, fallback.width) * FOXHOLE_BOARD_SPRITE_SCALE,
@@ -1324,6 +1337,7 @@ export function createFoxholeSceneV2AssetMetadata(
                     const name = String(socket.name ?? socket.n ?? '').trim();
                     return name
                         ? [{ name, x: socket.x ?? 0, y: socket.y ?? 0, z: socket.z ?? 0, rotation: socket.rotation ?? socket.r ?? 0,
+                            ...socketOrientation(socket),
                             componentType: socket.componentType ?? socket.c, pipeType: socket.pipeType, integrityBonus: socket.integrityBonus ?? socket.ib,
                             breachFace: socket.breachFace ?? socket.bf, socketTags: (socket.socketTags ?? socket.t ?? []).map(tag => ({
                                 mask: tag.mask ?? tag.m ?? 0, category: tag.category ?? tag.c ?? 0, ...socketTagOffset(tag), tag: tag.tag ?? tag.g,
@@ -1360,7 +1374,8 @@ export function createFoxholeSceneV2AssetMetadata(
                 : {}),
             ...(cargo ? { cargo } : {}),
             ...(connector ? { connector } : {}),
-            buildSockets,
+            buildSockets: (asset.buildSockets ?? []).flatMap(socketMetadata),
+            ...(asset.buildGhostSockets?.length ? { buildGhostSockets: asset.buildGhostSockets.flatMap(socketMetadata) } : {}),
             vehicleSeats: (asset.vehicleSeats ?? []).slice(0, 128).flatMap(value => {
                 if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
                 const seat = value as Record<string, unknown>;

@@ -559,6 +559,9 @@ function hydrateStructurePayloadInput(value: unknown): Record<string, unknown> |
         buildSockets: Array.isArray(source.buildSockets)
             ? source.buildSockets.filter(socket => !isLandscapeCheckSocketInput(socket)).map(hydrateBuildSocketInput)
             : source.buildSockets,
+        buildGhostSockets: Array.isArray(source.buildGhostSockets)
+            ? source.buildGhostSockets.map(hydrateBuildSocketInput)
+            : source.buildGhostSockets,
         railCouplers: Array.isArray(source.railCouplers) ? source.railCouplers.map(hydrateRailCouplerInput) : source.railCouplers,
         selectionPolygons: source.selectionPolygons,
         lineOfSightPolygons: source.lineOfSightPolygons,
@@ -1102,6 +1105,9 @@ const buildSocketSchema = z.object({
     name: optionalStringSchema,
     componentType: optionalStringSchema,
     pipeType: optionalStringSchema,
+    maxRotationDeg: optionalNumberSchema,
+    maxZRotationDeg: optionalNumberSchema,
+    slopeRotationMode: optionalStringSchema,
     socketTags: z.array(socketTagSchema).default([]),
     integrityBonus: optionalBooleanSchema,
     breachFace: optionalBooleanSchema,
@@ -1600,6 +1606,7 @@ const structureManifestSchema = z.preprocess(value => {
     powerGridInfo: powerGridInfoSchema.nullish().transform(value => value ?? undefined),
     connector: connectorSchema.nullish().transform(value => value ?? undefined),
     buildSockets: z.array(buildSocketSchema).default([]),
+    buildGhostSockets: z.array(buildSocketSchema).optional(),
     footprintPolygons: z.array(hitPolygonSchema).default([]),
     selectionPolygons: z.array(hitPolygonSchema).default([]),
     lineOfSightPolygons: z.array(hitPolygonSchema).default([]),

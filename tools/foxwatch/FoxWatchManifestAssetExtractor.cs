@@ -997,6 +997,7 @@ public partial class FoxWatchManifestAssetExtractor
             buildSockets = CollapseLogicalBuildSocketDuplicates(buildSockets, connector);
             buildSockets = ApplyEntrenchmentSocketVisibilityTags(buildSockets);
             buildSockets = ApplyBunkerBreachFaceMetadata(buildSockets, blueprintPackagePath, breachable == true);
+            ApplyInheritedSocketRotation(buildSockets, objects, blueprint);
             // Build sites are temporary construction visuals and must remain a single,
             // floor-clipped render rather than being rebuilt from isolated components.
             var renderLayers = codeNameText.EndsWith("BuildSite", StringComparison.OrdinalIgnoreCase)
@@ -1096,6 +1097,7 @@ public partial class FoxWatchManifestAssetExtractor
                 MaxHealth = ExtractNullableInt(inheritedProperty("MaxHealth")),
                 MaxOrders = ExtractNullableInt(inheritedProperty("MaxOrders")) ?? specializedFactoryMetadata.MaxQueueSize,
                 BuildSockets = buildSockets,
+                BuildGhostSockets = ExtractBuildGhostSockets(inheritedProperty("BuildGhostClass"), objects, blueprint, buildSockets),
                 CraneSpawns = craneSpawns,
                 FootprintPolygons = BuildFootprintPolygons(buildFootprintBoxes).Concat(
                     buildFootprintBoxes.All(box => box.IsHelper)
@@ -1672,24 +1674,11 @@ public partial class FoxWatchManifestAssetExtractor
                         return socket;
                     }
 
-                    var socketTags = socket.SocketTags.Count > 0
-                        ? socket.SocketTags.Select(CloneSocketTag).ToList()
-                        : [new FoxWatchManifestSocketTag()];
-                    socketTags[0].Tag = visibilityTag;
-
-                    return new FoxWatchManifestBuildSocket
-                    {
-                        Name = socket.Name,
-                        ComponentType = socket.ComponentType,
-                        PipeType = socket.PipeType,
-                        SocketTags = socketTags,
-                        IntegrityBonus = socket.IntegrityBonus,
-                        BreachFace = socket.BreachFace,
-                        X = socket.X,
-                        Y = socket.Y,
-                        Z = socket.Z,
-                        Rotation = socket.Rotation,
-                    };
+                    var taggedSocket = CloneBuildSocket(socket);
+                    if (taggedSocket.SocketTags.Count == 0)
+                        taggedSocket.SocketTags.Add(new FoxWatchManifestSocketTag());
+                    taggedSocket.SocketTags[0].Tag = visibilityTag;
+                    return taggedSocket;
                 }),
             ];
         }
@@ -4129,6 +4118,9 @@ public partial class FoxWatchManifestAssetExtractor
                 ComponentType = value.ComponentType,
                 PipeType = value.PipeType,
                 SocketTags = value.SocketTags.Select(CloneSocketTag).ToList(),
+                MaxRotationDeg = value.MaxRotationDeg,
+                MaxZRotationDeg = value.MaxZRotationDeg,
+                SlopeRotationMode = value.SlopeRotationMode,
                 IntegrityBonus = value.IntegrityBonus,
                 BreachFace = value.BreachFace,
                 X = value.X,
@@ -7589,6 +7581,66 @@ public partial class FoxWatchManifestAssetExtractor
                 range.Overlap?.ToString("0.###", CultureInfo.InvariantCulture) ?? string.Empty);
         }
 
+        private List<FoxWatchManifestBuildSocket>? ExtractBuildGhostSockets(
+            object? ghostClass, IEnumerable<dynamic> objects, UBlueprintGeneratedClass blueprint,
+            IReadOnlyList<FoxWatchManifestBuildSocket> structureSockets)
+        {
+            // Names containing "Socket" can also identify template roots and scene components.
+            // A native socket without tags may still carry an explicit slope rotation mode.
+            static bool IsSocket(FoxWatchManifestBuildSocket socket) =>
+                socket.ComponentType?.Contains("SocketComponent", StringComparison.OrdinalIgnoreCase) == true;
+
+            var sockets = new List<FoxWatchManifestBuildSocket>();
+            var path = ResolveReferencedPackagePath(ghostClass);
+            if (path != null && path.StartsWith(BlueprintPackagePrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                var exports = LoadPackageExports(path);
+                var ghost = FindBlueprintGeneratedClass(exports);
+                if (ghost != null && ResolveBlueprintDefaultObject(exports, ghost) is { } defaultObject)
+                {
+                    var candidates = ExtractBuildSockets(exports, ghost, defaultObject);
+                    sockets.AddRange(CollapseLogicalBuildSocketDuplicates(candidates.Where(IsSocket).ToList(), null));
+                    ApplyInheritedSocketRotation(sockets, exports, ghost);
+                }
+            }
+
+            // A structure may instead embed a template restricted to the BuildGhost actor.
+            // Reuse its composed coordinates without altering the existing structure socket list.
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var scope in EnumerateBlueprintComponentScopes(objects, blueprint))
+            foreach (object component in scope.Objects)
+            {
+                if (!GetObjectTypeName(component).Contains("TemplateComponent", StringComparison.OrdinalIgnoreCase)
+                    || !IsObjectOwnedByBlueprintScope(component, scope.BlueprintName, scope.DefaultObjectName)) continue;
+                var name = NormalizeTemplateComponentName(GetObjectName(component));
+                var onlyOn = GetNamedValue(component, "OnlyIncludeOn");
+                if (onlyOn == null || !seen.Add(name)
+                    || NormalizeComponentReferenceName(GetObjectName(onlyOn)) != "BuildGhost") continue;
+                sockets.AddRange(structureSockets.Where(socket => IsSocket(socket)
+                    && socket.Name?.StartsWith(name + ":", StringComparison.OrdinalIgnoreCase) == true).Select(CloneBuildSocket));
+            }
+            return sockets.Count == 0 ? null : sockets;
+        }
+
+        private static void ApplySocketRotation(FoxWatchManifestBuildSocket socket, object component)
+        {
+            socket.MaxRotationDeg ??= ExtractDouble(GetNamedValue(component, "MaxRotation"));
+            socket.MaxZRotationDeg ??= ExtractDouble(GetNamedValue(component, "MaxZRotation"));
+            socket.SlopeRotationMode ??= NullIfWhiteSpace(NormalizeEnumValue(GetNamedValue(component, "SlopeRotationMode")));
+        }
+
+        private void ApplyInheritedSocketRotation(
+            IEnumerable<FoxWatchManifestBuildSocket> sockets, IEnumerable<dynamic> objects, UBlueprintGeneratedClass blueprint)
+        {
+            // Synthesized endpoints and direct exports can lack inspected component data.
+            // Match the full template path, since sibling templates can both own a BackSocket.
+            var byName = sockets.ToLookup(socket => NormalizeTemplateComponentName(socket.Name), StringComparer.OrdinalIgnoreCase);
+            if (byName.Count == 0) return;
+            foreach (var (name, component) in SurfaceComponents(objects, blueprint, new(StringComparer.OrdinalIgnoreCase)))
+            foreach (var socket in byName[name])
+                ApplySocketRotation(socket, component);
+        }
+
         private List<FoxWatchManifestBuildSocket> ExtractBuildSockets(
             IEnumerable<dynamic> objects,
             UBlueprintGeneratedClass blueprint,
@@ -7688,6 +7740,9 @@ public partial class FoxWatchManifestAssetExtractor
                 Name = componentName,
                 ComponentType = componentType,
                 PipeType = pipeType,
+                MaxRotationDeg = componentReference.MaxRotationDeg,
+                MaxZRotationDeg = componentReference.MaxZRotationDeg,
+                SlopeRotationMode = componentReference.SlopeRotationMode,
                 SocketTags =
                 [
                     .. componentReference.SocketTags.Select(tag => new FoxWatchManifestSocketTag
@@ -12128,6 +12183,7 @@ public partial class FoxWatchManifestAssetExtractor
                 }
 
                 var sockets = ExtractBuildSockets(exports, blueprint, exports[0]);
+                ApplyInheritedSocketRotation(sockets, exports, blueprint);
                 var boxes = ExtractBuildFootprintBoxes(exports, blueprint, exports[0]);
                 return new FoxWatchManifestModificationOverlay
                 {
@@ -12165,6 +12221,9 @@ public partial class FoxWatchManifestAssetExtractor
                 Name = componentName,
                 ComponentType = componentType,
                 PipeType = pipeType,
+                MaxRotationDeg = componentReference.MaxRotationDeg,
+                MaxZRotationDeg = componentReference.MaxZRotationDeg,
+                SlopeRotationMode = componentReference.SlopeRotationMode,
                 SocketTags =
                 [
                     .. componentReference.SocketTags.Select(tag => new FoxWatchManifestSocketTag
@@ -12361,6 +12420,9 @@ public partial class FoxWatchManifestAssetExtractor
                 Name = socket.Name,
                 ComponentType = socket.ComponentType,
                 PipeType = socket.PipeType,
+                MaxRotationDeg = socket.MaxRotationDeg,
+                MaxZRotationDeg = socket.MaxZRotationDeg,
+                SlopeRotationMode = socket.SlopeRotationMode,
                 SocketTags = socket.SocketTags
                     .Select(tag => new FoxWatchManifestSocketTag
                     {
@@ -12500,6 +12562,7 @@ public partial class FoxWatchManifestAssetExtractor
                 Z = transform.Z,
                 Rotation = transform.YawDegrees,
             };
+            ApplySocketRotation(socket, component);
             EnsureFacilityLiquidPipeSocketTags(socket);
             return socket;
         }

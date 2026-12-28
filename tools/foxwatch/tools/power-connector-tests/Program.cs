@@ -1,5 +1,9 @@
 using System.Reflection;
 using System.Text.Json;
+using CUE4Parse.UE4.Assets.Exports;
+using CUE4Parse.UE4.Assets.Objects;
+using CUE4Parse.UE4.Assets.Objects.Properties;
+using CUE4Parse.UE4.Objects.UObject;
 using FoxWatchService;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -73,6 +77,52 @@ Check(!(bool)socketCandidate.Invoke(null, ["BuildSocketComponent", "PowerSocket"
 Check((bool)socketCandidate.Invoke(null, ["BuildSocketComponent", "PowerSocket", true, null])!, "Tagged modification socket was suppressed");
 Check((bool)socketCandidate.Invoke(null, ["BuildSocketComponent", "FrontFortSocket", false, null])!, "Unrelated fort socket was suppressed");
 Console.WriteLine("PASS unconfigured power placeholders are excluded without dropping configured sockets");
+
+// A child can explicitly disable a mode and set a zero limit while inheriting the other limit.
+var child = new UObject();
+child.Properties.Add(new FPropertyTag { Name = new FName("MaxRotation"), Tag = new FloatProperty(0) });
+child.Properties.Add(new FPropertyTag { Name = new FName("SlopeRotationMode"), Tag = new EnumProperty(new FName("ESlopeRotationMode::None")) });
+var parent = new UObject();
+parent.Properties.Add(new FPropertyTag { Name = new FName("MaxRotation"), Tag = new FloatProperty(15) });
+parent.Properties.Add(new FPropertyTag { Name = new FName("MaxZRotation"), Tag = new FloatProperty(150) });
+parent.Properties.Add(new FPropertyTag { Name = new FName("SlopeRotationMode"), Tag = new EnumProperty(new FName("ESlopeRotationMode::ManualControl")) });
+var reference = new FoxWatchBlueprintComponentReference { ComponentName = "TestSocket" };
+var inspect = typeof(FoxWatchAssetMeshExporter).GetMethod("ApplyBuildSocketMetadata", BindingFlags.Static | BindingFlags.NonPublic)!;
+inspect.Invoke(null, [reference, child]);
+Check(reference.MaxZRotationDeg == null, "Absent rotation limit was defaulted");
+inspect.Invoke(null, [reference, parent]);
+Check(reference is { MaxRotationDeg: 0, MaxZRotationDeg: 150, SlopeRotationMode: "None" }, "Socket rotation overrides were lost");
+var raw = new FoxWatchManifestBuildSocket();
+var apply = typeof(FoxWatchManifestAssetExtractor).GetMethod("ApplySocketRotation", BindingFlags.Static | BindingFlags.NonPublic)!;
+apply.Invoke(null, [raw, Newtonsoft.Json.Linq.JObject.Parse("""{"Properties":{"MaxRotation":0,"SlopeRotationMode":"ESlopeRotationMode::None"}}""")]);
+apply.Invoke(null, [raw, parent]);
+Check(raw is { MaxRotationDeg: 0, MaxZRotationDeg: 150, SlopeRotationMode: "None" }, "Decoded and native rotation data disagree");
+
+var inspectionFile = Path.GetTempFileName();
+var previousSnapshot = Environment.GetEnvironmentVariable("FOXWATCH_DECODED_INSPECTION_SNAPSHOT");
+try {
+    Environment.SetEnvironmentVariable("FOXWATCH_DECODED_INSPECTION_SNAPSHOT", inspectionFile);
+    const string packagePath = "War/Socket.uasset";
+    var snapshot = new Dictionary<string, object> {
+        ["PakFingerprint"] = Environment.GetEnvironmentVariable("FOXWATCH_DECODED_PACKAGE_PAK_FINGERPRINT") ?? "",
+        ["PackagePaths"] = new[] { packagePath },
+        ["BlueprintComponents"] = new Dictionary<string, object> { [packagePath] = new[] { reference } },
+    };
+    var field = typeof(FoxWatchAssetMeshExporter).GetField("_blueprintComponentReferencesByPackagePath", BindingFlags.NonPublic | BindingFlags.Instance)!;
+    foreach (var version in new[] { 0, 6, 7 }) {
+        if (version != 0) snapshot["SchemaVersion"] = version;
+        File.WriteAllText(inspectionFile, JsonSerializer.Serialize(snapshot));
+        var cached = new FoxWatchAssetMeshExporter(NullLogger<FoxWatchAssetMeshExporter>.Instance, Options.Create(new FoxWatchOptions()));
+        var entries = (System.Collections.IDictionary)field.GetValue(cached)!;
+        if (version < 7) Check(entries.Count == 0, $"Accepted inspection schema {version} without rotation support");
+        else Check((await cached.InspectBlueprintComponentsAsync(packagePath)).Single() is { MaxRotationDeg: 0, MaxZRotationDeg: 150, SlopeRotationMode: "None" }, "Inspection cache lost socket metadata");
+    }
+} finally {
+    Environment.SetEnvironmentVariable("FOXWATCH_DECODED_INSPECTION_SNAPSHOT", previousSnapshot);
+    File.Delete(inspectionFile);
+}
+Console.WriteLine("PASS native, decoded and cached socket rotation metadata agree and old snapshots are rejected");
+
 if (args.Length > 0) {
     var temp = Path.Combine(Path.GetTempPath(), "foxwatch-engine-socket-" + Guid.NewGuid().ToString("N"));
     Directory.CreateDirectory(temp);

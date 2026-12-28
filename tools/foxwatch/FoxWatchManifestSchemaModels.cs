@@ -348,6 +348,10 @@ public sealed class FoxWatchManifestStructure
 
     public List<FoxWatchManifestBuildSocket> BuildSockets { get; set; } = [];
 
+    // Preview data is distinct from the structure's attachment targets.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<FoxWatchManifestBuildSocket>? BuildGhostSockets { get; set; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<FoxWatchManifestStructureRenderLayer>? RenderLayers { get; set; }
 
@@ -719,6 +723,16 @@ public sealed class FoxWatchManifestBuildSocket
     public string? PipeType { get; set; }
 
     public List<FoxWatchManifestSocketTag> SocketTags { get; set; } = [];
+
+    // Preserve the two authored limits independently. Neither is the socket transform.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? MaxRotationDeg { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? MaxZRotationDeg { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SlopeRotationMode { get; set; }
 
     /// <summary>When false, socket is excluded from bunker SI / breach indicators (legacy integrityBonus).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
