@@ -855,7 +855,7 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
         const detached = { ...spline, [nodeField]: undefined, [socketField]: undefined, [fixedField]: undefined,
             ...(attached ? { [rotationField]: attached[rotationField], [zField]: attached[zField] } : {}) };
         const slopeLimit = gesture && !placingFirstEnd && connector.componentId === 'spline-connector'
-            ? connectorSlopeLimit(spline.foxholeKey, splineAsset) : undefined;
+            ? connectorSlopeLimit(spline.foxholeKey, assets) : undefined;
         const spatial = (rail || pipeline || slopeLimit !== undefined) && gesture && !placingFirstEnd
             ? resolveFoxholeSpatialSplineAttachments(moved, detached, request.context, assets, projection) : undefined;
         const resolvedGesture = rail || pipeline ? spatial : undefined;

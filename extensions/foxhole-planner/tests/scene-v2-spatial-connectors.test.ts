@@ -15,17 +15,27 @@ import { FOXHOLE_SPATIAL_INVALID_COLOR } from '../src/scene-v2-tint.ts';
 import { connectorSlopeLimit } from '../src/connector-slope.ts';
 import { createFoxholeSceneV2SplineProductData } from '../src/scene-v2-connector-products.ts';
 import { isFoxholeReferenceRoad } from '../src/connector-behavior.ts';
-import { trenchConnectorTier } from '../src/trench-connector.ts';
+import { isTrenchConnector, isTrenchConnectorBuildSite } from '../src/trench-connector.ts';
+
+test('trench build-site slope follows the direct upgrade only when the site has no native limit', () => {
+    const key = 'trenchconnectorbuildsite', site = assets[key]!;
+    const target = site.statistics!.upgradeCodeName!.toLowerCase();
+    const built = assets[target]!;
+    const catalog = { [key]: site, [target]: { ...built, connector: { ...built.connector!, maxSlopeAngleDeg: 12 } } };
+    assert.equal(connectorSlopeLimit(key, catalog), 12);
+    assert.equal(connectorSlopeLimit(key, { [key]: site }), undefined);
+    assert.equal(connectorSlopeLimit(key, { ...catalog, [key]: { ...site, connector: { ...site.connector!, maxSlopeAngleDeg: 0 } } }), 0);
+});
 
 test('authored connector slope limits apply uphill and downhill independently of horizontal reach', () => {
     for (const [id, asset] of Object.entries(assets)) {
         if (!asset.connector?.spline || asset.isDestroyed || asset.isBreached) continue;
         if (isFoxholeReferenceRoad(id)) {
-            assert.equal(connectorSlopeLimit(id, asset), undefined);
+            assert.equal(connectorSlopeLimit(id, assets), undefined);
             continue;
         }
-        const limit = connectorSlopeLimit(id, asset);
-        if (trenchConnectorTier(id) !== null) assert.equal(limit, 15, id);
+        const limit = connectorSlopeLimit(id, assets);
+        if (isTrenchConnector(id)) assert.equal(limit, 15, id);
         else assert.equal(limit, asset.connector.maxSlopeAngleDeg, id);
         const data = createFoxholeSceneV2SplineProductData(id, asset.connector);
         const span: Entity = { entityId: 'span', revision: 1, components: [
@@ -37,7 +47,13 @@ test('authored connector slope limits apply uphill and downhill independently of
         const invalid = (rise: number) => {
             Object.assign(data, { startZ: 32, endX: run, endZ: 32 + rise });
             const plan = renderFoxholeSceneV2Entity(span, { contractVersion: 1, entities: [span] });
-            return plan.spatial?.modelMaterial?.color === FOXHOLE_SPATIAL_INVALID_COLOR;
+            const spatial = plan.spatial?.modelMaterial?.color === FOXHOLE_SPATIAL_INVALID_COLOR;
+            if (isTrenchConnectorBuildSite(id)) {
+                const mesh = plan.root.children.find(node => node.id === 'trench-dig-site');
+                assert.ok(mesh?.kind === 'mesh');
+                assert.equal(mesh.tint === 0xff4444, spatial, 'planar and spatial dig-site warnings agree');
+            }
+            return spatial;
         };
         if (limit === undefined) {
             assert.equal(invalid(run), false, id + ' has no authored slope');

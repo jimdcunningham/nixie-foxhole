@@ -1446,6 +1446,36 @@ function* catalogSplineTargets() {
     }
 }
 
+test('trench build-site slope gates second-end placement and either handle against the socket height', () => {
+    const { draft, target, height, x, y, length } = [...catalogSplineTargets()].find(t => t.id === 'trenchconnectorbuildsite')!;
+    const boundary = length * Math.tan(15 * Math.PI / 180);
+    for (const [interaction, handleId] of [['placement', 'end'], ['transform', 'start'], ['transform', 'end']] as const) {
+        const start = handleId === 'start';
+        const transform = { x: x - (start ? 0 : length), y, rotation: 0, scaleX: 1, scaleY: 1 };
+        for (const phase of ['preview', 'commit'] as const) {
+            const probe = (rise: number) => {
+                const line = withFoxholeSceneV2TransformProposal(draft, transform, 0);
+                Object.assign(line.components[1]!.data, { startZ: start ? 0 : height + rise, endZ: start ? height + rise : 0 });
+                return finalizeFoxholeSceneV2Transform({
+                    contractVersion: 1, entityId: line.entityId, interaction, transform,
+                    geometryGesture: { phase, handleId, snappingEnabled: true, worldPoint: { x, y, z: height }, hoveredEntityIds: ['host'] },
+                    context: { contractVersion: 1, entities: [line, target], settings: { 'nixie.scene.snapFeedback': true } },
+                });
+            };
+            for (const sign of [-1, 1]) {
+                const label = [interaction, handleId, phase, sign].join(' ');
+                for (const [rise, allowed] of [[boundary, true], [boundary + 1, false]] as const) {
+                    const result = probe(sign * rise);
+                    const patch = result.transaction?.operations.find(op => op.entityId === draft.entityId && op.op === 'patch');
+                    assert.equal(result.snap?.points[0]?.z, allowed ? height : undefined, label);
+                    assert.equal(patch?.op === 'patch' ? patch.set?.[handleId + 'AttachmentNodeId'] : undefined,
+                        allowed ? 'host' : undefined, label);
+                }
+            }
+        }
+    }
+});
+
 test('catalog spline placement probes the original pointer and preserves the real socket height', () => {
     for (const { id, draft, target, height, x, y, transform, connectable } of catalogSplineTargets()) {
         for (const phase of ['preview', 'commit'] as const) {

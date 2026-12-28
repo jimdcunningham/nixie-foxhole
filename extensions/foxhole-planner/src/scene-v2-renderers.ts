@@ -873,7 +873,7 @@ function renderFoxholeSceneV2EntityPlan(
         const { start, end } = foxholeSceneV2ConnectorEndpoints(resolved);
         const projection = createFoxholeSpatialProjection(context.entities);
         const spatialResolved = resolveFoxholeSpatialSplineAttachments(entity, rendered, context, assetMetadataById, projection);
-        const limit = connectorSlopeLimit(rendered.foxholeKey, splineAsset);
+        const limit = connectorSlopeLimit(rendered.foxholeKey, assetMetadataById);
         const tooSteep = limit !== undefined && !appearance.destroyed && !appearance.packaged && exceedsConnectorSlope(
             projection.toWorld(entity, [spatialResolved.startX, spatialResolved.startY, spatialResolved.startZ]),
             projection.toWorld(entity, [spatialResolved.endX, spatialResolved.endY, spatialResolved.endZ]), limit);
