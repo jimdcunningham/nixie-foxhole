@@ -21,6 +21,7 @@ const store = getFoxholeMapModStore();
 const { packs, loadError } = store;
 const disabled = computed(() => props.busy || store.saving.value || loadError.value);
 const input = ref<HTMLInputElement>();
+defineExpose({ openImport: () => input.value?.click() });
 const selected = ref<string[]>([]);
 const renaming = ref<string | null>(null);
 const tree = ref<{ startRename(id: string): void }>();
@@ -90,14 +91,14 @@ function drop(event: NxTreeDropEvent) {
     void update(list => moveMods(list, event.sourceIds, event.targetId, event.position === 'before' ? 'before' : 'after'));
 }
 
-async function remove(ids: string[]) {
+async function deleteMods(ids: string[]) {
     if (disabled.value || !ids.length) return;
     const mod = details.value.get(ids[0]!);
     if (!mod) return;
     const label = ids.length === 1 ? '“' + (mod.alias ?? modLabel(mod.name)) + '”' : ids.length + ' mods';
     if (!await requestNxConfirmDialog({
-        title: ids.length === 1 ? 'Remove Mod?' : 'Remove Mods?', message: 'Remove ' + label + ' from this device?',
-        confirmLabel: 'Remove', cancelLabel: 'Cancel', destructive: true,
+        title: ids.length === 1 ? 'Delete Mod?' : 'Delete Mods?', message: 'Delete ' + label + ' from this device?',
+        confirmLabel: 'Delete', cancelLabel: 'Cancel', destructive: true,
     })) return;
     await update(list => list.filter(m => !ids.includes(m.id)));
     selected.value = selected.value.filter(id => details.value.has(id));
@@ -116,27 +117,27 @@ const actions = computed(() => {
         if (target) void update(list => moveMods(list, [mod.id], target.id, offset < 0 ? 'before' : 'after'));
     };
     return [
-        actionMenuItem(mod.enabled ? 'Disable Mod' : 'Enable Mod', () => toggle(mod), { icon: mod.enabled ? 'ph:eye-slash' : 'ph:eye' }),
-        actionMenuItem('Rename', () => {
+        actionMenuItem('Rename Mod', () => {
             closeMenu({ restoreEditorFocus: false });
             tree.value?.startRename(mod.id);
         }, { icon: 'ph:pencil-simple', shortcut: 'F2', closeOnClick: false }),
+        actionMenuItem(mod.enabled ? 'Disable Mod' : 'Enable Mod', () => toggle(mod), { icon: mod.enabled ? 'ph:eye-slash' : 'ph:eye' }),
         separatorMenuItem(),
         actionMenuItem('Move Up', () => move(-1), { icon: 'ph:arrow-up', disabled: index === 0 }),
         actionMenuItem('Move Down', () => move(1), { icon: 'ph:arrow-down', disabled: index === packs.value.length - 1 }),
         separatorMenuItem(),
-        actionMenuItem('Remove Mod', () => remove([mod.id]), { icon: 'ph:trash', color: 'red' }),
+        actionMenuItem('Delete Mod', () => deleteMods([mod.id]), { icon: 'ph:trash', color: 'red' }),
     ];
 });
 </script>
 
 <template>
-    <div class="mod-manager" @keydown.stop @drop.stop @dragover.stop>
+    <div v-if="!importing" class="mod-manager" @keydown.stop @drop.stop @dragover.stop>
         <input ref="input" type="file" accept=".pak,.png,image/png" multiple hidden @change="importFiles">
         <NxTree
             v-if="items.length" ref="tree" v-model:selectedIds="selected" v-model:renamingId="renaming"
             :items="items" :canDrop="canDrop" ariaLabel="Installed Mods"
-            @drop="drop" @delete="remove" @contextmenu="contextMenu" @rename="rename"
+            @drop="drop" @delete="deleteMods" @contextmenu="contextMenu" @rename="rename"
         >
             <template #label="{ item }">
                 <span :class="{ muted: !details.get(item.id)?.enabled }" :title="description(details.get(item.id)!)">{{ item.label }}</span>
@@ -160,12 +161,10 @@ const actions = computed(() => {
         </NxTree>
         <NxMenu v-if="menuOpen" :items="actions" :position="menuPosition ?? undefined"
             :horizontalAlign="menuHorizontalAlign" @close="closeMenu()" />
-        <div v-if="!importing" class="nixie-sidebar-form-dense mod-controls">
+        <div v-if="loadError || !items.length || (activeMaps && !mapVisible)" class="nixie-sidebar-form-dense mod-controls">
             <span v-if="loadError" role="alert">Could not load mods on this device.</span>
-            <span v-else-if="items.length > 1">Drag to reorder. Higher mods take priority.</span>
             <span v-else-if="!items.length">Import Foxhole PAKs or map PNGs on this device.</span>
             <NxButton v-if="activeMaps && !mapVisible" size="sm" label="Show Modded Map" :disabled="disabled" @click="emit('map', true)" />
-            <NxButton size="sm" label="Import Mods" :disabled="disabled" @click="input?.click()" />
         </div>
     </div>
 </template>
@@ -175,7 +174,7 @@ const actions = computed(() => {
 .mod-manager :deep(.nx-tree-row__actions .nx-btn) { width: 20px; min-width: 20px; height: 20px; min-height: 20px; padding: 0; }
 .mod-manager :deep(.nx-tree-row__actions) { opacity: 1; }
 .mod-manager :deep(.nx-tree-row__label) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mod-controls { display: grid; gap: var(--nx-space-1); }
+.mod-controls { padding: var(--nx-space-2) var(--nx-space-3) var(--nx-space-3); display: grid; gap: var(--nx-space-1); }
 .mod-controls > span { font-size: var(--nx-text-xs); color: var(--nx-text-muted); }
 .muted { color: var(--nx-text-muted); }
 </style>

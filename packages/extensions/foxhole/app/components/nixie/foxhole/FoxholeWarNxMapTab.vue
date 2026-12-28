@@ -5,7 +5,7 @@ import { plannerRoadTourActions, plannerRoadTourOptions, plannerRoadTourStatus }
 import { foxholeWorldAssetDelivery, hasSelectedFoxholeSpatialRegion } from '#foxhole/utils/asset-delivery.ts';
 import { regionBakeAction } from '#foxhole/plugins/foxhole/nixie/map/region-bake.ts';
 import { downloadNxBlob } from '#nixie/utils/nx-download.ts';
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import NixieSidebarFormSection from '#nixie/components/nixie/NixieSidebarFormSection.vue';
 import NxButton from '#nixie/components/NxButton.vue';
 import NxIcon from '#nixie/components/NxIcon.vue';
@@ -73,6 +73,14 @@ const assetsBaseUrl = createFoxholeAssetsBaseUrl(runtimeConfig.app.baseURL);
 const mapModStore = getFoxholeMapModStore();
 const mapModSectionKey = 'foxhole-war-nx.map.custom-map-mod';
 const mapModSectionOpen = useNixieInspectorFormSectionCollapse(mapModSectionKey, true);
+const modManager = ref<InstanceType<typeof FoxholeModManager>>();
+
+async function openModImport() {
+    mapModSectionOpen.value = true;
+    await nextTick();
+    modManager.value?.openImport();
+}
+
 const mapModMenuOpen = ref(false);
 const mapModMenuTrigger = ref<HTMLElement | null>(null);
 let mapTabDisposed = false;
@@ -753,6 +761,7 @@ const mapModMenuItems = computed(() => [
 
         <NixieSidebarFormSection
             v-model="mapModSectionOpen"
+            class="foxhole-war-nx-map-tab__mods"
             title="Mod Manager"
             :sectionKey="mapModSectionKey"
             collapsible
@@ -760,6 +769,20 @@ const mapModMenuItems = computed(() => [
             :defaultOpen="true"
         >
             <template #actions>
+                <NxTooltip text="Import" position="top">
+                    <NxButton
+                        class="nixie-sidebar-row__action"
+                        size="sm"
+                        variant="bare"
+                        iconOnly
+                        aria-label="Import Mods"
+                        :disabled="mapModBusy || mapModStore.saving.value || mapModStore.loadError.value"
+                        @pointerdown.stop
+                        @click.stop="openModImport"
+                    >
+                        <NxIcon name="ph:upload-simple" size="sm" />
+                    </NxButton>
+                </NxTooltip>
                 <span ref="mapModMenuTrigger" @pointerdown.stop>
                     <NxTooltip text="Map Export Options" position="bottom">
                         <NxButton
@@ -773,7 +796,7 @@ const mapModMenuItems = computed(() => [
                             :aria-expanded="mapModMenuOpen"
                             @click.stop="mapModMenuOpen = !mapModMenuOpen"
                         >
-                            <NxIcon name="ph:export" size="sm" aria-hidden="true" />
+                            <NxIcon name="ph:dots-three" size="sm" aria-hidden="true" />
                         </NxButton>
                     </NxTooltip>
                 </span>
@@ -788,7 +811,7 @@ const mapModMenuItems = computed(() => [
                 />
             </template>
 
-            <FoxholeModManager :busy="mapModBusy" :importing="isPakImportActive" :mapVisible="mapSettings.modded" @map="showMapMods" />
+            <FoxholeModManager ref="modManager" :busy="mapModBusy" :importing="isPakImportActive" :mapVisible="mapSettings.modded" @map="showMapMods" />
             <div v-if="modProgress || regionBakePending || fullMapResult || hasCachedMapBakes" class="nixie-sidebar-form-dense foxhole-war-nx-map-tab__mod-panel">
                 <div
                     v-if="modProgress"
@@ -968,7 +991,13 @@ const mapModMenuItems = computed(() => [
     opacity: 0.45;
 }
 
+.foxhole-war-nx-map-tab__mods :deep(.nixie-sidebar-form-tree-section__body) {
+    padding: 0;
+    gap: 0;
+}
+
 .foxhole-war-nx-map-tab__mod-panel {
+    padding: var(--nx-space-2) var(--nx-space-3) var(--nx-space-3);
     display: grid;
     --foxhole-map-mod-gap: calc(var(--nx-space-1) + 1px);
     gap: var(--foxhole-map-mod-gap);
