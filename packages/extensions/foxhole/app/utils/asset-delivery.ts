@@ -1,3 +1,4 @@
+import { activateIconMods } from '../plugins/foxhole/nixie/icon-mods/store.ts';
 import {installFoxholeMapData, parseFoxholePublishedMapData} from '../plugins/foxhole/nixie/map/data.ts';
 import { shallowRef } from 'vue';
 import { NixieExtensionResourceUsage } from '#nixie/utils/nixie-extension-resource-usage.ts';
@@ -142,15 +143,16 @@ function activateLocalDelivery(delivery: NonNullable<typeof localDelivery>): voi
 const prepareGeneration = createFoxholeAssetGenerationSelector(async (generation: FoxholeAssetGeneration & { useLocal?: boolean; mirror?: CatalogMirror }) => {
     if (generation.useLocal) {
         const local: LocalFoxholeAssetDelivery = createLocalFoxholeAssetDelivery(new URL('/foxhole/assets/', window.location.href).href);
+        const document = await readFoxholeProductCatalog(generation);
         if (generation.mirror) {
-            const document = await readFoxholeProductCatalog(generation);
-            if (document.catalog.data?.modelDeliveryV1) {
+            const data = document.catalog.data;
+            if (data && typeof data === 'object' && 'modelDeliveryV1' in data && data.modelDeliveryV1) {
                 const library = createFoxholeCatalogLibrary(document.baseUrl, document.catalog, document.entries);
                 local.catalogModel = createCatalogModelLoader(library, generation.generationHash,
                     createCatalogMirror(generation.mirror, window.location.origin));
             }
         }
-        return {local} as const;
+        return {local, sharedResources: document.catalog.sharedResources} as const;
     }
     const document = await readFoxholeProductCatalog(generation);
     const library = createFoxholeCatalogLibrary(document.baseUrl, document.catalog, document.entries);
@@ -167,8 +169,10 @@ const prepareGeneration = createFoxholeAssetGenerationSelector(async (generation
     const loadIndex = library.worldIndex ? worldIndexLoader(library.worldIndex) : null;
     // Older pins only advertise available regions in their index.
     const regionIds = library.worldRegionIds ?? Object.keys((await loadIndex?.())?.regions ?? {});
-    return {library, manifest, mapData, catalogHash: document.sha256, loadIndex, regionIds};
+    return {library, manifest, mapData, catalogHash: document.sha256, loadIndex, regionIds, sharedResources: document.catalog.sharedResources};
 }, (prepared, generation) => {
+    activateIconMods(generation?.useLocal ? generation.generationHash.slice('local:'.length) : generation?.generationHash,
+        prepared?.sharedResources ?? []);
     if (prepared?.local) {
         activateLocalDelivery(prepared.local);
         return;

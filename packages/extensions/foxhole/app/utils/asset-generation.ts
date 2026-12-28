@@ -1,4 +1,4 @@
-import type { NixieExperimentalAssetPackEntryV1, NixieExperimentalProductCatalogV1 } from '@nixiejs/extension-sdk';
+import type { NixieAssetPackEntryV1, NixieProductCatalogV1 } from '@nixiejs/extension-sdk/scene-v2';
 
 /** Async preparation cannot replace the active catalog until the host accepts its state. */
 export interface FoxholeAssetGeneration {
@@ -8,15 +8,15 @@ export interface FoxholeAssetGeneration {
         baseUrl: string;
         sha256: string;
         text: string;
-        entries?: ReadonlyMap<string, Readonly<NixieExperimentalAssetPackEntryV1>>;
+        entries?: ReadonlyMap<string, Readonly<NixieAssetPackEntryV1>>;
     }>;
 }
 
 interface PreparedProductCatalog {
     baseUrl: string;
     sha256: string;
-    catalog: NixieExperimentalProductCatalogV1;
-    entries?: ReadonlyMap<string, Readonly<NixieExperimentalAssetPackEntryV1>>;
+    catalog: NixieProductCatalogV1;
+    entries?: ReadonlyMap<string, Readonly<NixieAssetPackEntryV1>>;
 }
 
 // Asset delivery and previews prepare together. Share the decode without keeping a second
@@ -28,7 +28,7 @@ export function readFoxholeProductCatalog(generation: FoxholeAssetGeneration): P
     const existing = pendingCatalogs.get(reader);
     if (existing) return existing;
     const pending = generation.readProductCatalog('foxhole.catalog').then(({baseUrl, sha256, text, entries}) => ({
-        baseUrl, sha256, catalog: JSON.parse(text) as NixieExperimentalProductCatalogV1, entries,
+        baseUrl, sha256, catalog: JSON.parse(text) as NixieProductCatalogV1, entries,
     })).finally(() => pendingCatalogs.delete(reader));
     pendingCatalogs.set(reader, pending);
     return pending;

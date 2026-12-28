@@ -1,6 +1,6 @@
 import sharp from 'sharp';
 
-const SUBTYPE_ICON_SCALE = 0.28;
+export const SUBTYPE_ICON_SCALE = 0.28;
 const defaultSubtypeComposeWebpOptions = { lossless: true, quality: 100, effort: 6 };
 
 export async function composeSubtypeIcon(baseIconContent, subTypeIconContent, webpOptions = defaultSubtypeComposeWebpOptions) {
