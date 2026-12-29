@@ -22,13 +22,19 @@ function visitKeys(value, visit) {
 function rewriteKeys(value, names, decode = false) {
     if (Array.isArray(value)) return value.map(item => rewriteKeys(item, names, decode));
     if (!record(value)) return value;
-    const entries = Object.entries(value).map(([key, item]) => [
-        names.get(key) ?? key,
-        rewriteKeys(item, names, decode),
-    ]);
-    const result = Object.fromEntries(entries);
-    if (decode && Object.keys(result).length !== entries.length) {
-        throw Error('Duplicate decoded Foxhole catalog metadata key');
+    const result = {};
+    for (const key of Object.keys(value)) {
+        const name = names.get(key) ?? key;
+        if (decode && Object.hasOwn(result, name)) {
+            throw Error('Duplicate decoded Foxhole catalog metadata key');
+        }
+        const item = rewriteKeys(value[key], names, decode);
+        // Match Object.fromEntries for literal or aliased JSON keys.
+        if (name === '__proto__') {
+            Object.defineProperty(result, name, { value: item, enumerable: true, writable: true, configurable: true });
+        } else {
+            result[name] = item;
+        }
     }
     return result;
 }
