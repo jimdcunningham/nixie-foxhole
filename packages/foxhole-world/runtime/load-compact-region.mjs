@@ -441,7 +441,8 @@ async function loadRoads(seamsReady,ctx){
     roadHit=roadMeshBlockers((cached??snapshot).chunks,frame);
     placementRevision++;
    }
-   if(!cached)await provider.writeRoadAssembly(packRoadAssembly(snapshot));
+   // Only this fresh packed copy can be transferred. The source views still back live geometry.
+   if(!cached)await provider.writeRoadAssembly(packRoadAssembly(snapshot),{transfer:true});
   };
   await completeLoadTasks([assemble(),decorations]);
   // Rail meshes are loaded alongside road decals but are physical infrastructure.

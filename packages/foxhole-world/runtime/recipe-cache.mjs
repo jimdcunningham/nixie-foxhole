@@ -11,12 +11,18 @@ export async function readCachedRoadAssembly(base,hash,{metrics,cachesApi=global
  let cache;try{cache=await openRetainedWorldCache(cacheName,{cachesApi});}catch{}const key=roadKey(base,hash),cached=await cache?.match(key).catch(()=>null);
  if(cached){try{const bytes=await new Response(cached.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();if(await digest(bytes)===cached.headers.get('X-Foxhole-Assembly-Hash')){if(metrics)metrics.roadAssemblyCacheHits=(metrics.roadAssemblyCacheHits||0)+1;return bytes;}}catch{}await cache.delete(key).catch(()=>{});}return null;
 }
-export async function writeCachedRoadAssembly(base,hash,bytes,{metrics,cachesApi=globalThis.caches,budget=defaultBudget}={}){
+export async function encodeRoadAssembly(bytes){
+ // Drain both readers before releasing the source, including on failure.
+ const results=await Promise.allSettled([new Response(boundedByteStream(bytes).pipeThrough(new CompressionStream('gzip'))).arrayBuffer(),digest(bytes)]);
+ const failed=results.find(result=>result.status==='rejected');if(failed)throw failed.reason;
+ const [compressed,outputHash]=results.map(result=>result.value);
+ return {compressed,outputHash};
+}
+export async function writeCachedRoadAssembly(base,hash,bytes,{metrics,cachesApi=globalThis.caches,budget=defaultBudget,encode=encodeRoadAssembly,signal}={}){
  let cache;try{cache=await openRetainedWorldCache(cacheName,{cachesApi});}catch{}if(!cache)return;
- try{// Drain both readers before returning ownership if either operation fails.
-  const results=await Promise.allSettled([new Response(boundedByteStream(bytes).pipeThrough(new CompressionStream('gzip'))).arrayBuffer(),digest(bytes)]);
-  const failed=results.find(result=>result.status==='rejected');if(failed)throw failed.reason;
-  const [compressed,outputHash]=results.map(result=>result.value);if(compressed.byteLength>budget)return;
+ try{
+  const result=await encode(bytes,signal);if(!result||signal?.aborted)return;
+  const {compressed,outputHash}=result;if(compressed.byteLength>budget)return;
   await (await openRetainedWorldCache(cacheName,{cachesApi,budget}))?.put(roadKey(base,hash),new Response(compressed,{headers:{'X-Foxhole-Recipe-Bytes':String(compressed.byteLength),'X-Foxhole-Assembly-Hash':outputHash}}));
  }catch{if(metrics)metrics.cacheWriteFailures=(metrics.cacheWriteFailures||0)+1;}
 }
