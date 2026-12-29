@@ -46,8 +46,11 @@ test('canonical socket frames match existing XYZ and flat projections beneath ti
     const old = [parent, child], native = old.map(canonical), before = structuredClone(native);
     const expected = createFoxholeSpatialProjection(old), actual = createFoxholeSpatialProjection(native);
     for (const point of [[0,0,0], [10,20,30], [-40,3,12]] as [number,number,number][]) {
-        assert.deepEqual(actual.toWorld(native[1]!, point), expected.toWorld(child, point));
-        const roundTrip = actual.toLocal(native[1]!, actual.toWorld(native[1]!, point));
+        Object.freeze(point);
+        const world = actual.toWorld(native[1]!, point);
+        assert.deepEqual(world, expected.toWorld(child, point));
+        Object.freeze(world);
+        const roundTrip = actual.toLocal(native[1]!, world);
         roundTrip.forEach((value, axis) => assert.ok(Math.abs(value - point[axis]!) < 1e-9));
     }
     assert.deepEqual(resolveFoxholeSceneV2WorldMatrices({ contractVersion: 1, entities: native }),

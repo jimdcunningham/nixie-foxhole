@@ -5,12 +5,12 @@ export type FoxholeSpatialPoint = [number, number, number];
 const number = (value: unknown, fallback = 0) => typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 const data = (entity: Entity, id: string) => entity.components.find(component => component.ownerId === 'nixie.core'
     && component.componentId === id && component.definitionAvailable)?.data;
-function rotate(point: FoxholeSpatialPoint, axis: number, cos: number, sin: number): FoxholeSpatialPoint {
-    if (cos === 1 && sin === 0) return point;
-    const result: FoxholeSpatialPoint = [...point], a = (axis + 1) % 3, b = (axis + 2) % 3;
-    result[a] = point[a]! * cos - point[b]! * sin;
-    result[b] = point[a]! * sin + point[b]! * cos;
-    return result;
+function rotateInPlace(point: FoxholeSpatialPoint, axis: number, cos: number, sin: number) {
+    if (cos === 1 && sin === 0) return;
+    const a = (axis + 1) % 3, b = (axis + 2) % 3;
+    const x = point[a]!, y = point[b]!;
+    point[a] = x * cos - y * sin;
+    point[b] = x * sin + y * cos;
 }
 
 function preparePose(subject: Entity) {
@@ -48,26 +48,27 @@ export function createFoxholeSpatialProjection(entities: readonly Entity[]) {
         chains.set(root, result);
         return result;
     };
-    const transform = ({ position, scale, cos, sin }: ReturnType<typeof preparePose>,
-        input: FoxholeSpatialPoint, invert: boolean): FoxholeSpatialPoint => {
-        let point = input;
+    const transformInPlace = ({ position, scale, cos, sin }: ReturnType<typeof preparePose>,
+        point: FoxholeSpatialPoint, invert: boolean) => {
         if (invert) {
-            point = point.map((value, axis) => value - position[axis]!) as FoxholeSpatialPoint;
-            for (let axis = 0; axis < 3; axis++) point = rotate(point, axis, cos[axis]!, -sin[axis]!);
-            return point.map((value, axis) => value / scale[axis]!) as FoxholeSpatialPoint;
+            for (let axis = 0; axis < 3; axis++) point[axis] = point[axis]! - position[axis]!;
+            for (let axis = 0; axis < 3; axis++) rotateInPlace(point, axis, cos[axis]!, -sin[axis]!);
+            for (let axis = 0; axis < 3; axis++) point[axis] = point[axis]! / scale[axis]!;
+        } else {
+            for (let axis = 0; axis < 3; axis++) point[axis] = point[axis]! * scale[axis]!;
+            for (let axis = 2; axis >= 0; axis--) rotateInPlace(point, axis, cos[axis]!, sin[axis]!);
+            for (let axis = 0; axis < 3; axis++) point[axis] = point[axis]! + position[axis]!;
         }
-        point = point.map((value, axis) => value * scale[axis]!) as FoxholeSpatialPoint;
-        for (let axis = 2; axis >= 0; axis--) point = rotate(point, axis, cos[axis]!, sin[axis]!);
-        return point.map((value, axis) => value + position[axis]!) as FoxholeSpatialPoint;
     };
     const project = (subject: Entity, input: FoxholeSpatialPoint, inverse: boolean): FoxholeSpatialPoint => {
         // Convert planner Y-down to the renderer's right-handed Z-up space once at each boundary.
-        let point: FoxholeSpatialPoint = [input[0], -input[1], input[2]];
+        const point: FoxholeSpatialPoint = [input[0], -input[1], input[2]];
         const ancestors = chain(subject);
         for (let index = 0; index < ancestors.length; index++) {
-            point = transform(ancestors[inverse ? ancestors.length - 1 - index : index]!, point, inverse);
+            transformInPlace(ancestors[inverse ? ancestors.length - 1 - index : index]!, point, inverse);
         }
-        return [point[0], -point[1], point[2]];
+        point[1] = -point[1];
+        return point;
     };
     return {
         entityById: (entityId: string) => byId.get(entityId),
