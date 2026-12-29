@@ -6,6 +6,8 @@ import JSZip from 'jszip';
 import * as Y from 'yjs';
 import { migrateProjectSnapshotToV3 } from '#nixie/utils/nixie-project-files.ts';
 import { NixieYjsProjectDocument } from '#nixie/utils/nixie-yjs-document.ts';
+import { clearPendingMigratedDefaultSceneOpen, peekPendingMigratedDefaultSceneOpen } from '#nixie/utils/nixie-migrated-scene-open.ts';
+import { parseNixieSceneV2DocumentV1 } from '@nixiejs/extension-sdk/scene-v2';
 import { prepareNixieImportedFileStorage } from '#nixie-server/utils/nixie-yjs-file-cutover.ts';
 
 // Fixture boundary captures heterogeneous UI/API arguments, including erased host contracts.
@@ -29,7 +31,7 @@ export const setLastOpenedProjectId = () => {};
 export const showNxToast = () => {};
 export const openLegacyPlanImportReportDialog = () => {};
 export const uploadNixieProjectImageAsset = async () => { throw new Error('No fixture images expected'); };
-export const importNixieOfflineProjectSnapshot = async () => {};
+export const importNixieOfflineProjectSnapshot = harness.saveOffline;
 export const createNixieLocalProject = () => ({ id: 'offline' });
 export const removeNixieLocalProject = () => {};
 export const touchNixieLocalProject = () => {};
@@ -43,6 +45,9 @@ stubs.add('#nixie/plugins/nixie/discovery-extensions.ts');
 stubs.add('#nixie/plugins/nixie/discovery-insert.ts');
 stubs.add('#nixie/plugins/nixie/palette-content.ts');
 const harness = {
+    saveOffline: async (projectId: string, document: unknown) => {
+        calls.push({ kind: 'offline', value: { projectId, document } });
+    },
     picker: async (value: unknown) => {
         calls.push({ kind: 'picker', value });
         return cancel ? null : { target, name: 'Selected Name', enabledExtensionIds: ['other'] };
@@ -97,6 +102,8 @@ async function fixture(): Promise<File> {
 }
 const provenance = { sourceKind: 'legacy-foxhole-blueprint' as const, sourceId: 'source', versionId: 'version', archiveSha256: 'hash', converterRevision: 'revision', credits: 'Author', sourceUrl: 'https://foxholeplanner.com/' };
 function reset(): void {
+    clearPendingMigratedDefaultSceneOpen('new-project-only');
+    clearPendingMigratedDefaultSceneOpen('offline');
     calls.length = 0;
     failPersist = false;
     failCleanup = false;
@@ -119,17 +126,23 @@ test('copy forwards the selected target and stores pinned provenance with foxhol
     delete pinned.assetManifestSha256;
     assert.deepEqual(pinned, provenance);
     assert.deepEqual(document.settings.enabledExtensionIds, ['other', 'foxhole']);
-    assert.ok(document.roots.length);
-    assert.ok(document.roots.every((root: { type: string }) => root.type === 'layer'));
-    assert.equal(document.roots[0].key, 'Base Layer');
-    assert.ok(Array.isArray(document.assets));
+    assert.deepEqual(document.roots, []);
+    assert.deepEqual(document.assets.map((asset: { assetType: string }) => asset.assetType), ['scene-v2']);
+    const sceneId = document.assets[0].id;
+    assert.equal(peekPendingMigratedDefaultSceneOpen('new-project-only'), sceneId);
+    assert.deepEqual(Object.keys(document.assetContents), [sceneId]);
+    assert.equal(document.assets[0].metadata.sceneV1SourceViewId, undefined);
     assert.equal(calls.filter(call => call.kind === 'delete').length, 0);
     // Exercise the real durable schema conversion/reload seam, rather than only the UI payload.
     const stored = migrateProjectSnapshotToV3(JSON.parse(JSON.stringify(document)), 'new-project-only', 3);
     assert.equal(stored.roots.length, 0);
-    assert.equal(stored.assets.filter(asset => asset.assetType === 'scene').length, 1);
-    const scene = Object.values(stored.assetContents)[0] as { roots: unknown[]; };
-    assert.ok(scene.roots.length);
+    assert.equal(stored.assets.some(asset => asset.assetType === 'scene'), false);
+    const scene = parseNixieSceneV2DocumentV1(stored.assetContents[sceneId]);
+    const layers = scene.entities.filter(entity => entity.components.some(c => c.ownerId === 'nixie.core' && c.componentId === 'layer'));
+    assert.ok(layers.some(layer => layer.components.some(c => c.componentId === 'identity' && c.data.name === 'Base Layer')));
+    assert.ok(scene.entities.some(entity => entity.components.some(c => c.componentId === 'hierarchy'
+        && layers.some(layer => c.data.parentId === layer.entityId))));
+    assert.ok(scene.entities.every(entity => entity.components.some(c => c.componentId === 'transform' && c.version === 2)));
     const reloaded = migrateProjectSnapshotToV3(JSON.parse(JSON.stringify(stored)), 'new-project-only', 3);
     assert.deepEqual(reloaded.assetContents, stored.assetContents);
     const projectId = 'new-project-only';
@@ -140,10 +153,8 @@ test('copy forwards the selected target and stores pinned provenance with foxhol
     t.after(() => doc.destroy());
     Y.applyUpdate(doc, Buffer.from(seeds[0]!.state, 'base64'));
     const restored = new NixieYjsProjectDocument({ projectId, doc }).getAssetContents([seeds[0]!.assetId])[seeds[0]!.assetId];
-    assert.equal(restored?.type, 'scene');
-    assert.ok(restored.roots.length);
-    assert.ok(restored.roots.every(root => root.type === 'layer' && root.key !== 'Recovered Nodes'));
-    assert.ok(restored.roots.some(root => root.children.length > 0));
+    assert.equal(seeds[0]!.assetId, sceneId);
+    assert.deepEqual(restored, scene);
 });
 test('copy supports the new-workspace target without flattening its fields', async () => {
     reset();
@@ -155,6 +166,7 @@ test('failed copy deletes only its newly created destination', async () => {
     reset();
     failPersist = true;
     await assert.rejects(importLegacyPlanFile(await fixture(), { provenance }), /snapshot failed/);
+    assert.equal(peekPendingMigratedDefaultSceneOpen('new-project-only'), null);
     assert.deepEqual(calls.filter(call => call.kind === 'delete').map(call => call.value.url), ['/api/nixie/projects/new-project-only']);
 });
 test('navigation failure preserves the successfully persisted copy', async () => {
@@ -193,6 +205,20 @@ test('cancel creates nothing and offline destination avoids cloud creation', asy
     reset();
     target = { kind: 'offline' };
     assert.equal(await importLegacyPlanFile(await fixture(), { provenance }), 'offline');
+    const { document, projectId } = calls.find(call => call.kind === 'offline')!.value;
+    const sceneId = document.assets[0].id;
+    assert.equal(peekPendingMigratedDefaultSceneOpen(projectId), sceneId);
+    assert.deepEqual(document.roots, []);
+    assert.equal(document.assets.length, 1);
+    assert.equal(document.assets[0].assetType, 'scene-v2');
+    const offline = new NixieYjsProjectDocument({ projectId });
+    try {
+        offline.replaceSnapshot(document);
+        assert.deepEqual(offline.getSceneV2Content(sceneId), document.assetContents[sceneId]);
+        assert.equal(offline.getDefaultSceneId(), null);
+    } finally {
+        offline.doc.destroy();
+    }
     assert.equal(calls.filter(call => call.kind === 'create').length, 0);
     assert.equal(calls.filter(call => call.kind === 'persist').length, 0);
 });

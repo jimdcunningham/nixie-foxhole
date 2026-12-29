@@ -1,6 +1,6 @@
 import { navigateTo, useSupabaseClient, useSupabaseUser } from '#imports';
 import { showNxToast } from '#nixie/composables/useNxToast.ts';
-import { createProjectRecord, requestNewProjectCreation } from '#nixie/plugins/nixie/project-create.ts';
+import { createProjectRecord, requestNewProjectCreation, type NixieNewProjectCreationResult } from '#nixie/plugins/nixie/project-create.ts';
 import { loadProjectSummaries } from '#nixie/plugins/nixie/project-home.ts';
 import {
     buildNixieEditorRoute,
@@ -17,7 +17,8 @@ import {
 import type { NixieProjectAssetSummary } from '#nixie/utils/nixie-project-assets.ts';
 import type { LegacyBlueprintProvenance } from '#nixie/utils/legacy-blueprints.ts';
 import type { BoardNodeSnapshot } from '#nixie/plugins/nixie/board/types/node.ts';
-import type { NixieYjsBoardNodeSnapshot } from '#nixie/utils/nixie-yjs-document.ts';
+import { createNixieSceneV2Asset } from '#nixie/utils/nixie-project-files.ts';
+import { notePendingMigratedDefaultSceneOpen } from '#nixie/utils/nixie-migrated-scene-open.ts';
 import type { NixieCommandContext } from '#nixie/plugins/nixie/registry/types.ts';
 import { captureDiscoveryInsertTarget, commitDiscoveryInsertion } from '#nixie/plugins/nixie/discovery-insert.ts';
 import { confirmDiscoveryExtensions } from '#nixie/plugins/nixie/discovery-extensions.ts';
@@ -33,6 +34,7 @@ import { mapLegacyPlanIdentitySettings } from '#foxhole/plugins/foxhole/legacy/p
 import { mapLegacyPlanProjectSettings } from '#foxhole/plugins/foxhole/legacy/plan-project-settings.ts';
 import { LegacyPlanImporter } from '#foxhole/plugins/foxhole/legacy/plan-importer.ts';
 import { buildLegacyPlanLayerRoots } from '#foxhole/plugins/foxhole/legacy/plan-layer-roots.ts';
+import { convertLegacyPlanScene } from './plan-scene-v2.ts';
 import { getFoxholeManifest } from '#foxhole/plugins/foxhole/nixie/manifest.ts';
 
 type LegacyPlanImportResult = import('#foxhole/plugins/foxhole/legacy/plan-importer.ts').LegacyPlanImportResult;
@@ -169,6 +171,8 @@ async function writeLegacyPlanRoots(options: {
     projectSettings?: Record<string, unknown>;
     provenance?: LegacyBlueprintProvenance;
     enabledExtensionIds: string[];
+    extensionReleases?: NixieNewProjectCreationResult['extensionReleases'];
+    report: LegacyPlanImportResult['report'];
     roots: BoardNodeSnapshot[];
     assets: NixieProjectAssetSummary[];
     offline: boolean;
@@ -189,35 +193,39 @@ async function writeLegacyPlanRoots(options: {
     }
     Object.assign(settings, options.projectSettings);
     Object.assign(settings, { enabledExtensionIds: options.enabledExtensionIds });
+    if (options.extensionReleases) {
+        settings.extensionReleases = options.extensionReleases;
+    }
     if (options.provenance) {
         settings.legacyBlueprintSource = JSON.stringify(options.provenance);
     }
 
+    const scene = createNixieSceneV2Asset({ projectId: options.projectId, createdAt: updatedAt });
+    const { content, report } = convertLegacyPlanScene(options.roots);
+    for (const issue of report.issues) {
+        options.report.upgradeWarnings.push({ code: issue.code, message: `${issue.nodeId} · ${issue.message}` });
+    }
+    // Top-level roots would trigger schema migration and create a second, legacy file.
     const document = {
         settings,
-        roots: options.roots.map(function toWireRoot(root): NixieYjsBoardNodeSnapshot {
-            return { ...root, id: String(root.id), children: root.children.map(toWireRoot) };
-        }),
+        roots: [],
         folders: [],
-        assets: options.assets,
+        assets: [...options.assets, scene],
+        assetContents: { [scene.id]: content },
         updatedAt,
     };
 
     if (options.offline) {
-        await importNixieOfflineProjectSnapshot(options.projectId, {
-            ...document,
-            folders: [],
-            assets: options.assets,
-        });
+        await importNixieOfflineProjectSnapshot(options.projectId, document);
         touchNixieLocalProject(options.projectId, { name: options.name });
-        return;
+    } else {
+        await $fetch(`/api/nixie/projects/${encodeURIComponent(options.projectId)}/import-document`, {
+            method: 'POST',
+            headers: { 'x-nixie-project-import': options.importToken },
+            body: { document },
+        });
     }
-
-    await $fetch(`/api/nixie/projects/${encodeURIComponent(options.projectId)}/import-document`, {
-        method: 'POST',
-        headers: { 'x-nixie-project-import': options.importToken },
-        body: { document },
-    });
+    notePendingMigratedDefaultSceneOpen(options.projectId, scene.id);
 }
 
 export async function isLegacyPlanImportCandidate(file: File): Promise<boolean> {
@@ -336,6 +344,7 @@ export async function importLegacyPlanFile(
                 name,
                 target,
                 enabledExtensionIds: [...new Set([...creation.enabledExtensionIds, 'foxhole'])],
+                extensionReleases: creation.extensionReleases,
             }, token => { importToken = token; });
             if (!importToken) {
                 throw new Error('Unable to prepare the project import.');
@@ -364,6 +373,8 @@ export async function importLegacyPlanFile(
             projectSettings,
             provenance: options.provenance ? await pinLegacyBlueprintConversion(options.provenance) : undefined,
             enabledExtensionIds: [...new Set([...creation.enabledExtensionIds, 'foxhole'])],
+            extensionReleases: creation.extensionReleases,
+            report: result.report,
             roots: buildLegacyPlanLayerRoots(result.upgradedSave, [
                 ...result.boardSnapshots,
                 ...materializedImages.snapshots,
