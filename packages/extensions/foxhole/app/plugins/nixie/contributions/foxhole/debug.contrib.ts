@@ -91,9 +91,6 @@ const CAP_MODES: readonly FoxholeTacticalLineCap[] = ['none', 'arrow', 'flag', '
 const STROKE_STYLES: readonly FoxholeTacticalLineStrokeStyle[] = ['solid', 'dashed'];
 const CURVE_MODES: readonly FoxholeTacticalLineCurveMode[] = ['polyline', 'smooth'];
 const FOXHOLE_ASSET_BASE_URL = createFoxholeAssetsBaseUrl('/');
-const FOXHOLE_STRUCTURE_CATALOG = getFoxholeStructureCatalog(FOXHOLE_ASSET_BASE_URL);
-const FOXHOLE_ITEM_CATALOG = getFoxholeItemCatalog(FOXHOLE_ASSET_BASE_URL);
-const FOXHOLE_PRODUCTION_INDEX = getFoxholeProductionIndex(FOXHOLE_ASSET_BASE_URL);
 const foxholeWarDebugPreset = getFoxholeWarDebugPresetRef();
 
 function areAllStructureVolumesEnabled(): boolean {
@@ -340,7 +337,8 @@ function pickRandom<TValue>(random: () => number, values: readonly TValue[]): TV
 }
 
 function buildSplineConnectorGallerySnapshots(context: NixieCommandContext): BoardNodeSnapshot<FoxholeSplineConnectorState>[] {
-    const entries = getSplineConnectorCatalogEntries(FOXHOLE_STRUCTURE_CATALOG);
+    const structureCatalog = getFoxholeStructureCatalog(FOXHOLE_ASSET_BASE_URL);
+    const entries = getSplineConnectorCatalogEntries(structureCatalog);
     if (!entries.length) {
         return [];
     }
@@ -391,15 +389,16 @@ function buildSocketAssetFixture(context: NixieCommandContext): {
     snapshots: BoardNodeSnapshot[];
     bounds: WorldBounds[];
 } {
-    const baseEntries = FOXHOLE_STRUCTURE_CATALOG.assets
+    const structureCatalog = getFoxholeStructureCatalog(FOXHOLE_ASSET_BASE_URL);
+    const baseEntries = structureCatalog.assets
         .map(asset => ({
             asset,
-            structure: FOXHOLE_STRUCTURE_CATALOG.structureByKey[asset.foxholeKey],
+            structure: structureCatalog.structureByKey[asset.foxholeKey],
             label: asset.name,
         }))
         .filter((entry): entry is SocketAssetFixtureEntry => (entry.structure?.buildSockets.length ?? 0) > 0);
-    const modificationEntries = FOXHOLE_STRUCTURE_CATALOG.assets.flatMap(asset => {
-        const structure = FOXHOLE_STRUCTURE_CATALOG.structureByKey[asset.foxholeKey];
+    const modificationEntries = structureCatalog.assets.flatMap(asset => {
+        const structure = structureCatalog.structureByKey[asset.foxholeKey];
         if (!structure) {
             return [];
         }
@@ -433,7 +432,7 @@ function buildSocketAssetFixture(context: NixieCommandContext): {
         }
 
         const parentAsset = entry.asset.parentStructureId
-            ? FOXHOLE_STRUCTURE_CATALOG.assetByKey[entry.asset.parentStructureId] ?? null
+            ? structureCatalog.assetByKey[entry.asset.parentStructureId] ?? null
             : null;
         snapshots.push(createFoxholeStructureAssetSnapshot({
             asset: entry.asset,
@@ -462,20 +461,23 @@ function buildProductionCargoAssetFixture(context: NixieCommandContext): {
     snapshots: BoardNodeSnapshot[];
     bounds: WorldBounds[];
 } {
+    const structureCatalog = getFoxholeStructureCatalog(FOXHOLE_ASSET_BASE_URL);
+    const itemCatalog = getFoxholeItemCatalog(FOXHOLE_ASSET_BASE_URL);
+    const productionIndex = getFoxholeProductionIndex(FOXHOLE_ASSET_BASE_URL);
     const entries: Array<{ snapshot: BoardNodeSnapshot<FoxholeStructureState>; width: number; height: number; }> = [];
-    for (const asset of FOXHOLE_STRUCTURE_CATALOG.assets) {
-        const structure = FOXHOLE_STRUCTURE_CATALOG.structureByKey[asset.foxholeKey];
+    for (const asset of structureCatalog.assets) {
+        const structure = structureCatalog.structureByKey[asset.foxholeKey];
         if (!structure || asset.isDestroyed || asset.intactStructureId || asset.hideInList) {
             continue;
         }
         const parentAsset = asset.parentStructureId
-            ? FOXHOLE_STRUCTURE_CATALOG.assetByKey[asset.parentStructureId] ?? null
+            ? structureCatalog.assetByKey[asset.parentStructureId] ?? null
             : null;
         const variants = [
             { label: asset.name, modificationVariantIds: undefined },
             ...asset.modificationSlots.flatMap(slot => slot.variants.flatMap(variant => {
                 const recipeKey = createFoxholeProductionSlotVariantKey(structure.id, slot.id, variant.id);
-                if (!FOXHOLE_PRODUCTION_INDEX.modificationRecipeIdsBySlotVariantKey[recipeKey]?.length) {
+                if (!productionIndex.modificationRecipeIdsBySlotVariantKey[recipeKey]?.length) {
                     return [];
                 }
                 return [{
@@ -501,9 +503,9 @@ function buildProductionCargoAssetFixture(context: NixieCommandContext): {
             const selection = resolveFoxholeDebugProductionCargoSelection({
                 foxholeKey: state.foxholeKey,
                 modificationVariantIds: state.modificationVariantIds,
-                structureCatalog: FOXHOLE_STRUCTURE_CATALOG,
-                itemCatalog: FOXHOLE_ITEM_CATALOG,
-                productionIndex: FOXHOLE_PRODUCTION_INDEX,
+                structureCatalog,
+                itemCatalog,
+                productionIndex,
             });
             if (!selection || (variant.modificationVariantIds
                 && !selection.productionOrders[0]?.recipeId.startsWith('modification:'))) {
@@ -511,7 +513,7 @@ function buildProductionCargoAssetFixture(context: NixieCommandContext): {
             }
             state.markedItemCodenames = selection.markedItemCodenames;
             state.productionOrders = selection.productionOrders;
-            const placedAsset = FOXHOLE_STRUCTURE_CATALOG.assetByKey[state.foxholeKey] ?? asset;
+            const placedAsset = structureCatalog.assetByKey[state.foxholeKey] ?? asset;
             entries.push({
                 snapshot: snapshot as BoardNodeSnapshot<FoxholeStructureState>,
                 width: Math.max(PRODUCTION_CARGO_SNAPSHOT_MIN_CELL_WIDTH,
@@ -551,9 +553,10 @@ function buildHitboxAssetFixture(context: NixieCommandContext): {
     snapshots: BoardNodeSnapshot[];
     bounds: WorldBounds[];
 } {
-    const entries = FOXHOLE_STRUCTURE_CATALOG.assets
+    const structureCatalog = getFoxholeStructureCatalog(FOXHOLE_ASSET_BASE_URL);
+    const entries = structureCatalog.assets
         .flatMap(asset => {
-            const structure = FOXHOLE_STRUCTURE_CATALOG.structureByKey[asset.foxholeKey];
+            const structure = structureCatalog.structureByKey[asset.foxholeKey];
             if (!structure) {
                 return [];
             }
@@ -593,7 +596,7 @@ function buildHitboxAssetFixture(context: NixieCommandContext): {
         }
 
         const parentAsset = entry.asset.parentStructureId
-            ? FOXHOLE_STRUCTURE_CATALOG.assetByKey[entry.asset.parentStructureId] ?? null
+            ? structureCatalog.assetByKey[entry.asset.parentStructureId] ?? null
             : null;
         snapshots.push(createFoxholeStructureAssetSnapshot({
             asset: entry.asset,
