@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test, { after, afterEach, beforeEach } from 'node:test';
 import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -19,6 +20,7 @@ let failPersist = false;
 let failCleanup = false;
 let failNavigate = false;
 let cancel = false;
+let whileChoosing: (() => void) | undefined;
 const stubUrl = `data:text/javascript,${encodeURIComponent(`
 const harness = globalThis.__blueprintCopyHarness;
 export const useSupabaseUser = () => ({ value: { id: 'actor' } });
@@ -65,6 +67,7 @@ const harness = {
     },
     picker: async (value: unknown) => {
         calls.push({ kind: 'picker', value });
+        whileChoosing?.();
         return cancel ? null : { target, name: 'Selected Name', enabledExtensionIds: ['other'] };
     },
     create: async (value: unknown, onImportToken?: (token: string) => void) => {
@@ -117,6 +120,7 @@ async function fixture(): Promise<File> {
 }
 const provenance = { sourceKind: 'legacy-foxhole-blueprint' as const, sourceId: 'source', versionId: 'version', archiveSha256: 'hash', converterRevision: 'revision', credits: 'Author', sourceUrl: 'https://foxholeplanner.com/' };
 function reset(): void {
+    whileChoosing = undefined;
     clearPendingMigratedDefaultSceneOpen('new-project-only');
     clearPendingMigratedDefaultSceneOpen('local-offline');
     calls.length = 0;
@@ -173,6 +177,33 @@ test('copy forwards the selected target and stores pinned provenance with foxhol
     assert.equal(seeds[0]!.assetId, sceneId);
     assert.deepEqual(restored, scene);
 });
+test('a copy pins the manifest used to read the plan even if the catalog changes while choosing a project', async () => {
+    const { getFoxholeManifest, installFoxholeManifest } = await import('../../app/plugins/foxhole/nixie/manifest.ts');
+    const { getFoxholeStructureCatalog } = await import('../../app/plugins/foxhole/nixie/catalog.ts');
+    const replacement = JSON.parse(readFileSync(new URL('../../public/foxhole/assets/manifest.v1.json', import.meta.url), 'utf8'));
+    replacement.localizationIndex = { availableLocales: ['en', 'fr'], files: { fr: 'localizations/copy-test.json' } };
+    const copy = async () => {
+        getFoxholeStructureCatalog('/foxhole/assets/');
+        const manifest = getFoxholeManifest('/foxhole/assets/');
+        const expected = createHash('sha256').update(JSON.stringify(manifest)).digest('hex');
+        await importLegacyPlanFile(await fixture(), { provenance });
+        const request = calls.find(call => call.kind === 'persist')!.value;
+        assert.equal(JSON.parse(request.body.document.settings.legacyBlueprintSource).assetManifestSha256, expected);
+        return expected;
+    };
+    reset();
+    try {
+        whileChoosing = () => installFoxholeManifest(replacement);
+        const first = await copy();
+        reset();
+        const second = await copy();
+        assert.notEqual(first, second);
+    } finally {
+        reset();
+        installFoxholeManifest(null);
+    }
+});
+
 test('copy supports the new-workspace target without flattening its fields', async () => {
     reset();
     target = { kind: 'new-workspace', workspaceName: 'Blueprint Workspace', setAsDefault: false };

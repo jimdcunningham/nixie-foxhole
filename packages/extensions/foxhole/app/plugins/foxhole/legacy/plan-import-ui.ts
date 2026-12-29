@@ -39,11 +39,16 @@ import { getFoxholeManifest } from '#foxhole/plugins/foxhole/nixie/manifest.ts';
 
 type LegacyPlanImportResult = import('#foxhole/plugins/foxhole/legacy/plan-importer.ts').LegacyPlanImportResult;
 
-let manifestDigest: Promise<string> | null = null;
-async function pinLegacyBlueprintConversion(source: LegacyBlueprintProvenance): Promise<LegacyBlueprintProvenance> {
-    manifestDigest ??= crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(getFoxholeManifest('/foxhole/assets/'))))
-        .then(bytes => [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join(''));
-    return { ...source, assetManifestSha256: await manifestDigest };
+type PlanManifest = ReturnType<typeof getFoxholeManifest>;
+const manifestDigests = new WeakMap<PlanManifest, Promise<string>>();
+async function pinLegacyBlueprintConversion(source: LegacyBlueprintProvenance, manifest: PlanManifest): Promise<LegacyBlueprintProvenance> {
+    let digest = manifestDigests.get(manifest);
+    if (!digest) {
+        digest = crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(manifest)))
+            .then(bytes => [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join(''));
+        manifestDigests.set(manifest, digest);
+    }
+    return { ...source, assetManifestSha256: await digest };
 }
 
 function normalizeString(value: unknown): string {
@@ -243,6 +248,7 @@ export async function isLegacyPlanImportCandidate(file: File): Promise<boolean> 
 
 /** Prepare a portable template without editing a project or prompting during Palette warmup. */
 export async function prepareLegacyBlueprintFile(file: File, source: LegacyBlueprintProvenance) {
+    const manifest = getFoxholeManifest('/foxhole/assets/');
     const result = await new LegacyPlanImporter({ fixtureName: file.name, boundedArchive: true }).importArchive(await file.arrayBuffer());
     if (result.report.unresolvedBuildingKeys.length || result.report.unresolvedSocketIds.length) {
         throw new Error('This Blueprint contains unresolved structures or socket references. View the source in Foxhole Planner.');
@@ -259,7 +265,7 @@ export async function prepareLegacyBlueprintFile(file: File, source: LegacyBluep
         roots.push(snapshot);
     }
     if (!roots.length) throw new Error('This Blueprint has no insertable content.');
-    return { roots, provenance: { ...await pinLegacyBlueprintConversion(source) },
+    return { roots, provenance: { ...await pinLegacyBlueprintConversion(source, manifest) },
         onCommit: result.report.hasReportableFindings ? () => openLegacyPlanImportReportDialog(result.report) : undefined };
 }
 
@@ -267,12 +273,13 @@ export async function insertLegacyBlueprintFile(file: File, source: LegacyBluepr
     let target = captureDiscoveryInsertTarget(context);
     await context.finalizeSelectionPlacement();
     target.assertCurrent();
+    const manifest = getFoxholeManifest('/foxhole/assets/');
     const result = await new LegacyPlanImporter({ fixtureName: file.name, boundedArchive: true }).importArchive(await file.arrayBuffer());
     if (result.report.unresolvedBuildingKeys.length || result.report.unresolvedSocketIds.length) {
         throw new Error('This Blueprint contains unresolved structures or socket references. View the source in Foxhole Planner.');
     }
     target.assertCurrent();
-    const provenance = await pinLegacyBlueprintConversion(source);
+    const provenance = await pinLegacyBlueprintConversion(source, manifest);
     if (!result.boardSnapshots.length && !result.pendingImages.length) {
         throw new Error('This Blueprint has no insertable content.');
     }
@@ -302,6 +309,8 @@ export async function importLegacyPlanFile(
     options: NixieImportProjectArchiveOptions & { provenance?: LegacyBlueprintProvenance; } = {},
 ): Promise<string | null> {
     const bytes = await planFile.arrayBuffer();
+    // The selected catalog can change while the destination picker is open.
+    const manifest = options.provenance && getFoxholeManifest('/foxhole/assets/');
     const result = await new LegacyPlanImporter({
         fixtureName: planFile.name,
         boundedArchive: Boolean(options.provenance),
@@ -373,7 +382,7 @@ export async function importLegacyPlanFile(
             name,
             ...identity,
             projectSettings,
-            provenance: options.provenance ? await pinLegacyBlueprintConversion(options.provenance) : undefined,
+            provenance: options.provenance && manifest ? await pinLegacyBlueprintConversion(options.provenance, manifest) : undefined,
             enabledExtensionIds: [...new Set([...creation.enabledExtensionIds, 'foxhole'])],
             extensionReleases: creation.extensionReleases,
             report: result.report,
