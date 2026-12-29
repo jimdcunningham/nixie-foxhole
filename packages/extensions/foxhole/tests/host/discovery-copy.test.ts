@@ -10,11 +10,18 @@ import { NixieProjectArchive } from '../../../../nixie/app/plugins/nixie/project
 import { checkDiscoveryNodeTree, checkNativeDiscoveryZip } from '../../../../nixie/app/utils/discovery-archive.ts';
 
 function loadCopy(dependencies: Record<string, unknown>, functionName = 'importArchiveIntoCloudProject',
-    path = hostSourceUrl('../../../../nixie/app/plugins/nixie/project-archive-import.ts', import.meta.url)) {
+    path = hostSourceUrl(functionName === 'importNixieProjectArchive'
+        ? '../../../../nixie/app/plugins/nixie/project-archive-import.ts'
+        : '../../../../nixie/app/plugins/nixie/project-archive-transfer.ts', import.meta.url)) {
     const source = ts.createSourceFile('source.ts', readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true);
     const node = source.statements.find(statement => ts.isFunctionDeclaration(statement) && statement.name?.text === functionName)!;
     const body = node.getText(source).replace(/^export /, '').replaceAll('import.meta.dev', 'false');
-    return new Function(...Object.keys(dependencies), `${ts.transpile(body, { target: ts.ScriptTarget.ES2022 })}; return ${functionName};`)(...Object.values(dependencies));
+    const code = ts.transpile(body, { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS });
+    const load = (name: string) => {
+        assert.equal(name, './project-archive-transfer.ts');
+        return dependencies;
+    };
+    return new Function('require', ...Object.keys(dependencies), `${code}; return ${functionName};`)(load, ...Object.values(dependencies));
 }
 
 test('signed-out native Discovery copies select a local destination and retain required extensions', async () => {
@@ -75,10 +82,13 @@ test('local native copies persist content, extensions and source provenance befo
 
 test('signed-out legacy Blueprint copies persist locally with credits and pinned provenance', async () => {
     const provenance = { credits: 'Author', sourceId: 'blueprint' };
+    const importManifest = { generation: 1 };
+    let currentManifest = importManifest;
     let written: Record<string, unknown> | undefined;
     const result = { boardSnapshots: [{ id: 'node' }], pendingImages: [], stubDocument: {}, upgradedSave: { projectSettings: {} },
         report: { unresolvedBuildingKeys: [], unresolvedSocketIds: [], hasReportableFindings: false } };
     const copy = loadCopy({
+        getFoxholeManifest: () => currentManifest,
         LegacyPlanImporter: class {
             async importArchive() {
                 return result;
@@ -88,6 +98,7 @@ test('signed-out legacy Blueprint copies persist locally with credits and pinned
         useSupabaseUser: () => ({ value: null }),
         requestNewProjectCreation: async (options: { guestOnly: boolean; }) => {
             assert.equal(options.guestOnly, true);
+            currentManifest = { generation: 2 };
             return { name: 'Plan Copy', target: { kind: 'offline' }, enabledExtensionIds: [] };
         },
         createNixieLocalProject: () => ({ id: 'local-blueprint' }),
@@ -96,7 +107,11 @@ test('signed-out legacy Blueprint copies persist locally with credits and pinned
         materializeLegacyPlanImages: async () => ({ snapshots: [], assets: [] }),
         mapLegacyPlanIdentitySettings: () => ({}),
         mapLegacyPlanProjectSettings: () => ({}),
-        pinLegacyBlueprintConversion: async (value: unknown) => value,
+        pinLegacyBlueprintConversion: async (value: unknown, manifest: unknown) => {
+            assert.equal(manifest, importManifest);
+            assert.notEqual(manifest, currentManifest);
+            return value;
+        },
         writeLegacyPlanRoots: async (options: Record<string, unknown>) => {
             written = options;
         },

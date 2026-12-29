@@ -5,6 +5,14 @@ import { resolveConnectorBehavior, usesBiarcRailPath } from './connector-behavio
 
 const PIXELS_PER_CENTIMETER = 32 / 100;
 export const FOXHOLE_POWERLINE_PREVIEW_LENGTH = 96;
+
+// A placed spline owns its endpoints, socket names, curvature and connections.
+// Its asset reference supplies these constraints in both new plans and products.
+export const FOXHOLE_SPLINE_CATALOG_PROPERTIES = {
+    foxholeKey: 'catalog', minLength: 'catalog', maxLength: 'catalog', minRadius: 'catalog',
+    maxRadius: 'catalog', maxBuffer: 'catalog', maxTargetAngleDeg: 'catalog', maxArcAngleDeg: 'catalog',
+} as const;
+
 function pixels(value: number | undefined, fallback: number): number {
     return (typeof value === 'number' && Number.isFinite(value) ? value : fallback) * PIXELS_PER_CENTIMETER;
 }

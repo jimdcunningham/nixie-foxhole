@@ -9,7 +9,7 @@ import type { NixieModelTexturePool } from '#nixie-internal/app/plugins/nixie/sc
 import { createFoxholeCatalogLibrary, type CatalogReceipt, type FoxholeCatalogLibrary } from '#foxhole-planner-assets/catalog-library.mjs';
 import { configureWorldAssetLocations } from '@nixiejs/foxhole-world/asset-locations';
 import { installFoxholeAssetLocations } from '../plugins/foxhole/nixie/asset-locations.ts';
-import { installFoxholeManifest, foxholeManifestSchema } from '../plugins/foxhole/nixie/manifest.ts';
+import { installFoxholeManifest, prepareFoxholeManifest } from '../plugins/foxhole/nixie/manifest.ts';
 import { createLocalFoxholeAssetDelivery } from './local-asset-delivery.ts';
 import { createFoxholeAssetGenerationSelector, readFoxholeProductCatalog, type FoxholeAssetGeneration } from './asset-generation.ts';
 type WorldAssetLocations = NonNullable<Parameters<typeof configureWorldAssetLocations>[0]>;
@@ -164,12 +164,12 @@ const prepareGeneration = createFoxholeAssetGenerationSelector(async (generation
         read<unknown>({url: location.url, ...location.entry}),
         read({url: mapLocation.url, ...mapLocation.entry}),
     ]);
-    foxholeManifestSchema.parse(manifest);
+    const activateManifest = prepareFoxholeManifest(manifest);
     const mapData = parseFoxholePublishedMapData(mapSource);
     const loadIndex = library.worldIndex ? worldIndexLoader(library.worldIndex) : null;
     // Older pins only advertise available regions in their index.
     const regionIds = library.worldRegionIds ?? Object.keys((await loadIndex?.())?.regions ?? {});
-    return {library, manifest, mapData, catalogHash: document.sha256, loadIndex, regionIds, sharedResources: document.catalog.sharedResources};
+    return {library, activateManifest, mapData, catalogHash: document.sha256, loadIndex, regionIds, sharedResources: document.catalog.sharedResources};
 }, (prepared, generation) => {
     activateIconMods(generation?.useLocal ? generation.generationHash.slice('local:'.length) : generation?.generationHash,
         prepared?.sharedResources ?? []);
@@ -184,7 +184,8 @@ const prepareGeneration = createFoxholeAssetGenerationSelector(async (generation
     selectedSpatialRegions.value = new Set(prepared?.regionIds ?? []);
     const library = prepared?.library;
     installFoxholeAssetLocations(library ? path => library.resolve(path) : null);
-    installFoxholeManifest(prepared?.manifest ?? null);
+    if (prepared) prepared.activateManifest();
+    else installFoxholeManifest(null);
     if (!library || !generation) configureWorldAssetLocations(null);
     else {
         const byUrl = new Map([...library.files.values()].map(location => [location.url, location]));

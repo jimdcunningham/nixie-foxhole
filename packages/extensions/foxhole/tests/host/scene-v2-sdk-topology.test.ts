@@ -8,6 +8,7 @@ import { projectNixieInspectorSubjectV1, validateNixieInspectorResultV1 } from '
 import { NixieYjsProjectSession } from '../../../../nixie/app/utils/nixie-yjs-session.ts';
 import { resolveNixieSceneV2Transforms } from '../../../../nixie/desktop-extensions/scene-v2-transforms.ts';
 import { NixieSceneV2ViewSession } from '../../../../nixie/app/utils/nixie-scene-v2-view-session.ts';
+import { registerNixieInternalSceneV2Adapter } from '../../../../nixie/desktop-extensions/internal-scene-v2-adapters.ts';
 import type { NixieSceneV2ObjectDragGesture } from '../../../../nixie/app/utils/nixie-scene-v2-editor-runtime.ts';
 
 import { registerNixieSceneV2StateAdapter } from '../../../../nixie/app/utils/nixie-scene-v2-state-adapter-registry.ts';
@@ -18,6 +19,7 @@ import { listFoxholeSceneV2Products } from '../../../../../extensions/foxhole-pl
 import { inspectFoxholeSceneV2Structure } from '../../../../../extensions/foxhole-planner/src/scene-v2-inspector.ts';
 import { finalizeFoxholeSceneV2Transform } from '../../../../../extensions/foxhole-planner/src/scene-v2-transform-finalizer.ts';
 import { finalizeFoxholeSurfacePlacement } from '../../../../../extensions/foxhole-planner/src/surface-placement.ts';
+import { foxholePlacementCandidateFilter } from '../../../../../extensions/foxhole-planner/src/placement-preview-filter.ts';
 import { resolveFoxholeEntityStructureSockets } from '../../../../../extensions/foxhole-planner/src/effective-structure-sockets.ts';
 import { sampleFoxholeSceneV2Connector } from '../../../../../extensions/foxhole-planner/src/scene-v2-connector-path.ts';
 import type { FoxholeSceneV2SplineConnectorData } from '../../../../../extensions/foxhole-planner/src/scene-v2-spline-connectors.ts';
@@ -141,6 +143,73 @@ function fixture(context: TestContext, snapping = true) {
             finalizersEnabled = false;
         }, writes: () => writes };
 }
+
+function filteredPlacement(context: TestContext) {
+    const f = fixture(context);
+    const metadata = new Map(Object.entries(assets));
+    const discarded = new Set<string>();
+    context.after(registerNixieInternalSceneV2Adapter({ ownerId, productCapabilities: () => [],
+        placementCandidateFilter(system, id, pose, request, options) {
+            const keep = foxholePlacementCandidateFilter(system, id, pose, request, metadata, options);
+            return keep && (candidate => {
+                const retained = keep(candidate);
+                if (!retained && candidate.entityId === 'unrelated') discarded.add(system);
+                return retained;
+            });
+        },
+    }));
+    f.create('fortt3', 'unrelated');
+    assert.ok(f.controller.updateEntityComponent('unrelated', { ownerId: 'nixie.core', componentId: 'transform',
+        set: { x: 2500, y: 0 } }).ok);
+    f.changed();
+    return { ...f, discarded };
+}
+
+test('point stamps keep reciprocal links through subsequent placements, undo, redo and reload', async context => {
+    const f = filteredPlacement(context);
+    f.create('fortt3', 'base');
+    assert.ok(f.controller.updateEntityComponent('base', { ownerId: 'nixie.core', componentId: 'transform', set: { x: 0, y: 0 } }).ok);
+    f.changed();
+    for (const [id, target, x] of [['first', 'base', 160], ['second', 'first', 320]] as const) {
+        assert.ok(f.controller.beginProductPlacement(product('fortt3'), ownerId, id, () => id, () => true));
+        const point = { x: x + 3, y: 0 };
+        const before = f.writes();
+        const preview = await f.controller.previewProductPlacement(point);
+        assert.equal(f.writes(), before);
+        assert.ok(preview);
+        assert.equal(preview.components.find(c => c.componentId === 'transform')!.data.x, x);
+        f.discarded.clear();
+        await f.atomic(() => f.controller.commitProductPlacement(point, true));
+        assert.deepEqual(f.discarded, new Set(['transforms.socket-snapping', 'transforms.surface-placement']));
+        assert.equal(f.data(id, 'transform').x, x);
+        const links = (node: string) => f.data(node, 'socket-attachments').attachments;
+        const hasLink = (from: string, to: string) => {
+            const list = links(from);
+            return Array.isArray(list) && list.some(link => link && typeof link === 'object' && !Array.isArray(link)
+                && link.targetEntityId === to);
+        };
+        assert.ok(hasLink(id, target) && hasLink(target, id));
+        assert.ok(hasLink('base', 'first'));
+        assert.deepEqual(links('unrelated'), []);
+    }
+});
+
+test('spline placement commits retain the first endpoint when finishing with snapping disabled', async context => {
+    const f = filteredPlacement(context);
+    f.create('powerbox', 'switch');
+    assert.ok(f.controller.updateEntityComponent('switch', { ownerId: 'nixie.core', componentId: 'transform', set: { x: 0, y: 0 } }).ok);
+    f.changed();
+    assert.ok(f.controller.beginProductPlacement(product('powerline'), ownerId, 'Line', () => 'line', () => true));
+    await f.controller.commitProductPlacement({ x: 38.4, y: 0.0128 });
+    f.setSnapping(false);
+    f.discarded.clear();
+    await f.atomic(() => f.controller.commitProductPlacement({ x: 600, y: 0.0128 }, true));
+    assert.deepEqual(f.discarded, new Set(['transforms.spline-socket-snapping', 'transforms.surface-placement']));
+    assert.equal(f.data('line', 'spline-connector').startAttachmentNodeId, 'switch');
+    assert.equal(f.data('line', 'spline-connector').endAttachmentNodeId, undefined);
+    assert.deepEqual(f.data('switch', 'socket-attachments').attachments,
+        [{ localSocketName: 'PowerSocket', targetEntityId: 'line', targetSocketName: 'BackSocket' }]);
+});
 
 test('isolated power-line creation, dependent movement and deletion commit reciprocal topology with real history', async context => {
     const f = fixture(context);
@@ -416,7 +485,6 @@ test('isolated SDK connector exchange keeps authored geometry and reciprocal end
 test('isolated Planner catalog grids and core icons use SDK products with atomic history and no native factories', async context => {
     const f = fixture(context);
     const { replaceNixieSceneV2ExtensionCatalog } = await import('../../../../nixie/desktop-extensions/scene-v2-extension-catalog.ts');
-    const { registerNixieInternalSceneV2Adapter } = await import('../../../../nixie/desktop-extensions/internal-scene-v2-adapters.ts');
     const { placeNixieSceneV2CatalogGrid } = await import('../../../../nixie/app/utils/nixie-scene-v2-catalog-grid.ts');
     const { createNixieSceneV2CatalogIconProduct } = await import('../../../../nixie/app/utils/nixie-scene-v2-catalog-icon.ts');
     const provider = manifest.contributes.productProviders![0]!;

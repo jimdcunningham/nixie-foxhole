@@ -37,6 +37,13 @@ export class LegacyPlanSocketMapper {
         const links: LegacySocketLink[] = [];
         const findings: LegacySocketAttachmentFinding[] = [];
         const seen = new Set<string>();
+        const peersById = new Map<number, (typeof options.entities)[number]>();
+        for (const entity of options.entities) {
+            // Preserve the first strict-equality match even for malformed saves.
+            if (!Number.isNaN(entity.legacyId) && !peersById.has(entity.legacyId)) {
+                peersById.set(entity.legacyId, entity);
+            }
+        }
 
         for (const entity of options.entities) {
             if (!entity.foxholeKey || !entity.connections) {
@@ -68,7 +75,7 @@ export class LegacyPlanSocketMapper {
                 }
                 for (const [peerEntityId, peerSocketId] of Object.entries(peers)) {
                     const peerLegacyId = Number(peerEntityId);
-                    const peer = options.entities.find(entry => entry.legacyId === peerLegacyId);
+                    const peer = peersById.get(peerLegacyId);
                     if (!peer?.foxholeKey) {
                         findings.push({
                             entityId: entity.legacyId,

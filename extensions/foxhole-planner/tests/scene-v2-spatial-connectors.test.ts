@@ -113,6 +113,30 @@ function product(id: string, x = 0, y = 0): Entity {
         data: structuredClone(component.data) })), { ownerId: 'nixie.core', componentId: 'transform', version: 1, definitionAvailable: true,
         data: { x, y, rotation: 0, scaleX: 1, scaleY: 1 } }] };
 }
+test('catalog power spans keep their gauge and scale the wind response with reach', () => {
+    const cables = Object.entries(assets).filter(([, asset]) => asset.connector?.behavior?.powerline);
+    assert.ok(cables.length);
+    for (const [id] of cables) {
+        const cable = product(id);
+        const data = cable.components.find(component => component.componentId === 'spline-connector')!.data;
+        const preview = (length: number) => {
+            data.endX = length;
+            const plan = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(cable));
+            const tube = plan.spatial?.nodes[0];
+            assert.ok(tube?.kind === 'tube' && tube.motion?.kind === 'spring-sway', id);
+            assert.equal(tube.radius * 2 / 32, 0.05, 'BPPowerLine.Cable_GEN_VARIABLE.CableWidth is 5 cm');
+            assert.ok(tube.motion.amplitude > 0 && tube.motion.amplitude / 32 <= 0.4);
+            return tube.motion.amplitude;
+        };
+        const initial = preview(Number(data.endX));
+        const short = preview(Number(data.minLength));
+        const long = preview(Number(data.maxLength));
+        assert.ok(long / 32 >= 0.3, 'long spans have room to move in a strong crosswind');
+        assert.ok(short < initial && initial < long, id);
+        assert.equal(preview(Number(data.maxLength) + 1), long, 'an invalid preview cannot inflate the cable');
+    }
+});
+
 test('power cable follows real pole and facility sockets, retains heights and regenerates after moving the facility', () => {
     const pole = product('powerpole'), facility = product('facilitypowerdiesel', 500, 160), cable = product('powerline');
     const spline = cable.components.find(component => component.componentId === 'spline-connector')!.data;
@@ -125,7 +149,7 @@ test('power cable follows real pole and facility sockets, retains heights and re
     assert.equal(node.kind, 'tube');
     assert.equal(node.color, 0x191919, 'the two attached hosts do not invalidate their own cable');
     assert.equal(node.motion?.kind, 'spring-sway');
-    assert.ok((node.motion?.amplitude ?? 0) >= 2 && (node.motion?.amplitude ?? 0) <= 12);
+    assert.ok(node.motion);
     assert.deepEqual(node.points.slice(0, 3), [start.x, start.y, start.z]);
     assert.deepEqual(node.points.slice(-3), [500 + end.x, 160 + end.y, end.z]);
     assert.deepEqual(node.endpointBindings, {
@@ -135,7 +159,12 @@ test('power cable follows real pole and facility sockets, retains heights and re
     assert.ok(node.points[50]! < (start.z! + end.z!) / 2, 'the midpoint sags below the endpoint interpolation');
     assert.deepEqual(entities, before, 'the render plan never persists derived or physics state');
     facility.components.find(component => component.componentId === 'transform')!.data.x = 700;
-    assert.equal(render().points.at(-3), 700 + end.x);
+    const moved = render();
+    assert.equal(moved.kind, 'tube');
+    assert.equal(moved.points.at(-3), 700 + end.x);
+    assert.equal(moved.radius, node.radius);
+    assert.equal(moved.motion?.phase, node.motion.phase);
+    assert.ok(moved.motion && moved.motion.amplitude >= node.motion.amplitude && moved.motion.amplitude / 32 <= 0.4);
     facility.components.find(component => component.componentId === 'transform')!.data.x = 500;
     const obstacle = product('facilitypowerdiesel', (start.x + 500 + end.x) / 2, (start.y + 160 + end.y) / 2);
     obstacle.entityId = 'obstacle';

@@ -1,6 +1,6 @@
 import { navigateTo, useSupabaseClient, useSupabaseUser } from '#imports';
 import { showNxToast } from '#nixie/composables/useNxToast.ts';
-import { createProjectRecord, requestNewProjectCreation } from '#nixie/plugins/nixie/project-create.ts';
+import { createProjectRecord, requestNewProjectCreation, type NixieNewProjectCreationResult } from '#nixie/plugins/nixie/project-create.ts';
 import { loadProjectSummaries } from '#nixie/plugins/nixie/project-home.ts';
 import {
     buildNixieEditorRoute,
@@ -17,7 +17,8 @@ import {
 import type { NixieProjectAssetSummary } from '#nixie/utils/nixie-project-assets.ts';
 import type { LegacyBlueprintProvenance } from '#nixie/utils/legacy-blueprints.ts';
 import type { BoardNodeSnapshot } from '#nixie/plugins/nixie/board/types/node.ts';
-import type { NixieYjsBoardNodeSnapshot } from '#nixie/utils/nixie-yjs-document.ts';
+import { createNixieSceneV2Asset } from '#nixie/utils/nixie-project-files.ts';
+import { notePendingMigratedDefaultSceneOpen } from '#nixie/utils/nixie-migrated-scene-open.ts';
 import type { NixieCommandContext } from '#nixie/plugins/nixie/registry/types.ts';
 import { captureDiscoveryInsertTarget, commitDiscoveryInsertion } from '#nixie/plugins/nixie/discovery-insert.ts';
 import { confirmDiscoveryExtensions } from '#nixie/plugins/nixie/discovery-extensions.ts';
@@ -33,47 +34,46 @@ import { mapLegacyPlanIdentitySettings } from '#foxhole/plugins/foxhole/legacy/p
 import { mapLegacyPlanProjectSettings } from '#foxhole/plugins/foxhole/legacy/plan-project-settings.ts';
 import { LegacyPlanImporter } from '#foxhole/plugins/foxhole/legacy/plan-importer.ts';
 import { buildLegacyPlanLayerRoots } from '#foxhole/plugins/foxhole/legacy/plan-layer-roots.ts';
+import { convertLegacyPlanScene } from './plan-scene-v2.ts';
 import { getFoxholeManifest } from '#foxhole/plugins/foxhole/nixie/manifest.ts';
 
 type LegacyPlanImportResult = import('#foxhole/plugins/foxhole/legacy/plan-importer.ts').LegacyPlanImportResult;
 
-let manifestDigest: Promise<string> | null = null;
-async function pinLegacyBlueprintConversion(source: LegacyBlueprintProvenance): Promise<LegacyBlueprintProvenance> {
-    manifestDigest ??= crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(getFoxholeManifest('/foxhole/assets/'))))
-        .then(bytes => [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join(''));
-    return { ...source, assetManifestSha256: await manifestDigest };
+type PlanManifest = ReturnType<typeof getFoxholeManifest>;
+const manifestDigests = new WeakMap<PlanManifest, Promise<string>>();
+async function pinLegacyBlueprintConversion(source: LegacyBlueprintProvenance, manifest: PlanManifest): Promise<LegacyBlueprintProvenance> {
+    let digest = manifestDigests.get(manifest);
+    if (!digest) {
+        digest = crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(manifest)))
+            .then(bytes => [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join(''));
+        manifestDigests.set(manifest, digest);
+    }
+    return { ...source, assetManifestSha256: await digest };
 }
 
 function normalizeString(value: unknown): string {
     return typeof value === 'string' ? value.trim() : '';
 }
 
-function countImportedShapes(result: LegacyPlanImportResult): number {
-    return Object.values(result.report.importedShapeCounts).reduce((sum, count) => sum + count, 0);
-}
-
-function buildImportToastMessage(result: LegacyPlanImportResult, imageCount: number): string {
-    const structureCount = result.boardSnapshots.length - countImportedShapes(result);
-    const shapeCount = countImportedShapes(result);
-    const issueCount = result.report.issueCount;
-    const parts: string[] = [];
-
-    if (structureCount > 0 && shapeCount > 0) {
-        parts.push(
-            `Imported ${structureCount} structure${structureCount === 1 ? '' : 's'} and ${shapeCount} shape${shapeCount === 1 ? '' : 's'}.`,
-        );
-    } else if (shapeCount > 0) {
-        parts.push(`Imported ${shapeCount} shape${shapeCount === 1 ? '' : 's'}.`);
-    } else {
-        parts.push(`Imported ${structureCount} structure${structureCount === 1 ? '' : 's'}.`);
+function buildImportToastMessage({ report, boardSnapshots, pendingImages }: LegacyPlanImportResult): string {
+    // Images join the report after upload and are separate from boardSnapshots.
+    const { image = 0, ...shapes } = report.importedShapeCounts;
+    const shapeCount = Object.values(shapes).reduce((sum, count) => sum + count, 0);
+    const structureCount = boardSnapshots.length - shapeCount;
+    const quantity = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+    const imported: string[] = [];
+    if (structureCount) imported.push(quantity(structureCount, 'structure'));
+    if (shapeCount) imported.push(quantity(shapeCount, 'shape'));
+    if (image) imported.push(quantity(image, 'image'));
+    const parts = [`Imported ${new Intl.ListFormat('en').format(imported)}.`];
+    const missing = pendingImages.length - image;
+    if (missing) {
+        parts.push(`${quantity(missing, 'image')} could not be imported. Check the original plan for missing image data.`);
     }
-
-    if (imageCount > 0) {
-        parts.push(`${imageCount} image${imageCount === 1 ? '' : 's'}.`);
-    }
-
-    if (issueCount > 0) {
-        parts.push(`${issueCount} issue${issueCount === 1 ? '' : 's'}.`);
+    // The report counts each missing file once, even if the plan placed it twice.
+    const otherIssues = report.issueCount - report.unresolvedImageKeys.length;
+    if (otherIssues > 0) {
+        parts.push(`${quantity(otherIssues, missing ? 'other issue' : 'issue')}.`);
     }
     return parts.join(' ');
 }
@@ -98,7 +98,7 @@ async function materializeLegacyPlanImages(options: {
     }
 
     const supabase = useSupabaseClient();
-    const assetsByTextureKey = new Map<string, NixieProjectAssetSummary>();
+    const assetsByArchiveFilename = new Map<string, NixieProjectAssetSummary>();
     const assets: NixieProjectAssetSummary[] = [];
     const snapshots: BoardNodeSnapshot[] = [];
     const unresolved: string[] = [];
@@ -118,9 +118,9 @@ async function materializeLegacyPlanImages(options: {
             continue;
         }
 
-        const cacheKey = pending.textureFile
-            || `inline:${pending.legacyId}`;
-        let asset = assetsByTextureKey.get(cacheKey) ?? null;
+        // Inline fallbacks can share a missing filename. The uploader deduplicates them by content.
+        const archiveFilename = resolved.source === 'archive' ? resolved.file.name : null;
+        let asset = archiveFilename ? assetsByArchiveFilename.get(archiveFilename) : undefined;
         if (!asset) {
             const uploadOutcome = await uploadNixieProjectImageAsset({
                 supabase,
@@ -134,7 +134,9 @@ async function materializeLegacyPlanImages(options: {
                 options.recordCompletedUpload?.();
             }
             asset = uploadOutcome.asset;
-            assetsByTextureKey.set(cacheKey, asset);
+            if (archiveFilename) {
+                assetsByArchiveFilename.set(archiveFilename, asset);
+            }
             if (!assets.some(entry => entry.id === asset!.id)) {
                 assets.push(asset);
             }
@@ -169,6 +171,8 @@ async function writeLegacyPlanRoots(options: {
     projectSettings?: Record<string, unknown>;
     provenance?: LegacyBlueprintProvenance;
     enabledExtensionIds: string[];
+    extensionReleases?: NixieNewProjectCreationResult['extensionReleases'];
+    report: LegacyPlanImportResult['report'];
     roots: BoardNodeSnapshot[];
     assets: NixieProjectAssetSummary[];
     offline: boolean;
@@ -189,35 +193,46 @@ async function writeLegacyPlanRoots(options: {
     }
     Object.assign(settings, options.projectSettings);
     Object.assign(settings, { enabledExtensionIds: options.enabledExtensionIds });
+    if (options.extensionReleases) {
+        settings.extensionReleases = options.extensionReleases;
+    }
     if (options.provenance) {
         settings.legacyBlueprintSource = JSON.stringify(options.provenance);
     }
 
+    const scene = createNixieSceneV2Asset({ projectId: options.projectId, createdAt: updatedAt });
+    const { content, issues } = convertLegacyPlanScene(options.roots);
+    for (const issue of issues) {
+        // Upgrade messages normally refer to the saved V1 copy. A new plan has none.
+        const message = issue.message
+            .replace('was retained as legacy source data.', 'is only available in the original plan.')
+            .replace('in legacy source data', 'in the original plan');
+        options.report.upgradeWarnings.push({
+            code: issue.code,
+            message: `${issue.nodeId} · ${message}`,
+        });
+    }
+    // Top-level roots would trigger schema migration and create a second, legacy file.
     const document = {
         settings,
-        roots: options.roots.map(function toWireRoot(root): NixieYjsBoardNodeSnapshot {
-            return { ...root, id: String(root.id), children: root.children.map(toWireRoot) };
-        }),
+        roots: [],
         folders: [],
-        assets: options.assets,
+        assets: [...options.assets, scene],
+        assetContents: { [scene.id]: content },
         updatedAt,
     };
 
     if (options.offline) {
-        await importNixieOfflineProjectSnapshot(options.projectId, {
-            ...document,
-            folders: [],
-            assets: options.assets,
-        });
+        await importNixieOfflineProjectSnapshot(options.projectId, document);
         touchNixieLocalProject(options.projectId, { name: options.name });
-        return;
+    } else {
+        await $fetch(`/api/nixie/projects/${encodeURIComponent(options.projectId)}/import-document`, {
+            method: 'POST',
+            headers: { 'x-nixie-project-import': options.importToken },
+            body: { document },
+        });
     }
-
-    await $fetch(`/api/nixie/projects/${encodeURIComponent(options.projectId)}/import-document`, {
-        method: 'POST',
-        headers: { 'x-nixie-project-import': options.importToken },
-        body: { document },
-    });
+    notePendingMigratedDefaultSceneOpen(options.projectId, scene.id);
 }
 
 export async function isLegacyPlanImportCandidate(file: File): Promise<boolean> {
@@ -233,6 +248,7 @@ export async function isLegacyPlanImportCandidate(file: File): Promise<boolean> 
 
 /** Prepare a portable template without editing a project or prompting during Palette warmup. */
 export async function prepareLegacyBlueprintFile(file: File, source: LegacyBlueprintProvenance) {
+    const manifest = getFoxholeManifest('/foxhole/assets/');
     const result = await new LegacyPlanImporter({ fixtureName: file.name, boundedArchive: true }).importArchive(await file.arrayBuffer());
     if (result.report.unresolvedBuildingKeys.length || result.report.unresolvedSocketIds.length) {
         throw new Error('This Blueprint contains unresolved structures or socket references. View the source in Foxhole Planner.');
@@ -249,7 +265,7 @@ export async function prepareLegacyBlueprintFile(file: File, source: LegacyBluep
         roots.push(snapshot);
     }
     if (!roots.length) throw new Error('This Blueprint has no insertable content.');
-    return { roots, provenance: { ...await pinLegacyBlueprintConversion(source) },
+    return { roots, provenance: { ...await pinLegacyBlueprintConversion(source, manifest) },
         onCommit: result.report.hasReportableFindings ? () => openLegacyPlanImportReportDialog(result.report) : undefined };
 }
 
@@ -257,12 +273,13 @@ export async function insertLegacyBlueprintFile(file: File, source: LegacyBluepr
     let target = captureDiscoveryInsertTarget(context);
     await context.finalizeSelectionPlacement();
     target.assertCurrent();
+    const manifest = getFoxholeManifest('/foxhole/assets/');
     const result = await new LegacyPlanImporter({ fixtureName: file.name, boundedArchive: true }).importArchive(await file.arrayBuffer());
     if (result.report.unresolvedBuildingKeys.length || result.report.unresolvedSocketIds.length) {
         throw new Error('This Blueprint contains unresolved structures or socket references. View the source in Foxhole Planner.');
     }
     target.assertCurrent();
-    const provenance = await pinLegacyBlueprintConversion(source);
+    const provenance = await pinLegacyBlueprintConversion(source, manifest);
     if (!result.boardSnapshots.length && !result.pendingImages.length) {
         throw new Error('This Blueprint has no insertable content.');
     }
@@ -292,6 +309,8 @@ export async function importLegacyPlanFile(
     options: NixieImportProjectArchiveOptions & { provenance?: LegacyBlueprintProvenance; } = {},
 ): Promise<string | null> {
     const bytes = await planFile.arrayBuffer();
+    // The selected catalog can change while the destination picker is open.
+    const manifest = options.provenance && getFoxholeManifest('/foxhole/assets/');
     const result = await new LegacyPlanImporter({
         fixtureName: planFile.name,
         boundedArchive: Boolean(options.provenance),
@@ -336,6 +355,7 @@ export async function importLegacyPlanFile(
                 name,
                 target,
                 enabledExtensionIds: [...new Set([...creation.enabledExtensionIds, 'foxhole'])],
+                extensionReleases: creation.extensionReleases,
             }, token => { importToken = token; });
             if (!importToken) {
                 throw new Error('Unable to prepare the project import.');
@@ -362,8 +382,10 @@ export async function importLegacyPlanFile(
             name,
             ...identity,
             projectSettings,
-            provenance: options.provenance ? await pinLegacyBlueprintConversion(options.provenance) : undefined,
+            provenance: options.provenance && manifest ? await pinLegacyBlueprintConversion(options.provenance, manifest) : undefined,
             enabledExtensionIds: [...new Set([...creation.enabledExtensionIds, 'foxhole'])],
+            extensionReleases: creation.extensionReleases,
+            report: result.report,
             roots: buildLegacyPlanLayerRoots(result.upgradedSave, [
                 ...result.boardSnapshots,
                 ...materializedImages.snapshots,
@@ -383,7 +405,7 @@ export async function importLegacyPlanFile(
         showNxToast({
             kind: shouldOpenReport ? 'warning' : 'success',
             title: 'Legacy Plan Imported',
-            message: buildImportToastMessage(result, materializedImages.snapshots.length),
+            message: buildImportToastMessage(result),
             actionLabel: 'View Report',
             onClick: () => {
                 openLegacyPlanImportReportDialog(result.report);

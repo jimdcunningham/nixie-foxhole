@@ -1,10 +1,14 @@
+import type { NixieComponentJsonObjectV1 } from '@nixiejs/extension-sdk/scene-v2';
 import { foxholeLegacyEditingCapabilities } from '../../../utils/legacy-scene-editing.ts';
 import { isFoxholeMaintenanceTunnel, normalizeFoxholeMaintenanceFilters, supportsFoxholeMaintenanceFilters } from './maintenance-supply.ts';
 import modelBundle from '../../../../public/foxhole/assets/models/manifest.v1.json' with { type: 'json' };
 import { getFoxholeSceneV2ModelComponentData, isFoxholeSceneV2ModelAllowed } from '../../../../../../../extensions/foxhole-planner/src/scene-v2-models.ts';
+import { FOXHOLE_SPLINE_CATALOG_PROPERTIES } from '../../../../../../../extensions/foxhole-planner/src/scene-v2-connector-products.ts';
 import { createFoxholeAssetIdentityResolver } from '../../../../../../../extensions/foxhole-planner/src/catalog-identity.ts';
 import type {
     NixieSceneV1ConversionIssue,
+    NixieSceneV1NodeConversionContext,
+    NixieSceneV1NodeConversionResult,
     NixieSceneV1NodeConverter,
 } from '#nixie/utils/nixie-scene-v2-conversion.ts';
 import {
@@ -35,6 +39,7 @@ import {
     resolveFoxholeTriangulationFit,
 } from './triangulation.ts';
 import { getFoxholeManifest } from './manifest.ts';
+import type { FoxholeManifest, FoxholeManifestStructure } from './manifest.ts';
 import { canContributeFoxholeProductionStats } from './production/index.ts';
 import { resolveFoxholeStockpileSelectionGroups, stockpileSelectionsToEntries } from './stockpile-groups.ts';
 import { resolveConnectorEndpointSocketNames } from './connector-behavior.ts';
@@ -74,7 +79,7 @@ function convertedModelData(assetId: string) {
     rigidModelAssets ??= new Map(getFoxholeManifest('/foxhole/assets/').assets
         .filter(asset => !isFoxholeSplineConnectorStructure(asset))
         .map(asset => [asset.id, asset]));
-    const model = (modelBundle.assets as Record<string, typeof modelBundle.assets.factory>)[assetId];
+    const model = (modelBundle.assets as Record<string, ReturnType<typeof getFoxholeSceneV2ModelComponentData>>)[assetId];
     return model && isFoxholeSceneV2ModelAllowed(assetId)
         && model.resourceId === `foxhole.model.${assetId}`
         && ['width', 'height', 'depth'].every(key => Number.isFinite(model[key as 'width']) && model[key as 'width'] > 0)
@@ -335,11 +340,11 @@ function unsupportedStateIssue(message: string): Omit<NixieSceneV1ConversionIssu
     return { code: 'unsupported-state', message };
 }
 
-interface FoxholeSceneV2SocketAttachment {
+type FoxholeSceneV2SocketAttachment = {
     localSocketName: string;
     targetEntityId: string;
     targetSocketName: string;
-}
+};
 
 function convertSocketAttachments(
     value: unknown,
@@ -403,7 +408,7 @@ function convertSocketAttachments(
 }
 
 function convertTacticalLineState(state: Record<string, unknown>): {
-    data: Record<string, unknown> | null;
+    data: NixieComponentJsonObjectV1 | null;
     issues: Array<Omit<NixieSceneV1ConversionIssue, 'nodeId' | 'nodePath' | 'nodeType'>>;
 } {
     const issues: Array<Omit<NixieSceneV1ConversionIssue, 'nodeId' | 'nodePath' | 'nodeType'>> = [];
@@ -502,7 +507,7 @@ function convertConnectorState(
     state: Record<string, unknown>,
     resolveEntityId: (sourceNodeId: string) => string | null,
 ): {
-    data: Record<string, unknown> | null;
+    data: NixieComponentJsonObjectV1 | null;
     issues: Array<Omit<NixieSceneV1ConversionIssue, 'nodeId' | 'nodePath' | 'nodeType'>>;
 } {
     const issues: Array<Omit<NixieSceneV1ConversionIssue, 'nodeId' | 'nodePath' | 'nodeType'>> = [];
@@ -581,7 +586,7 @@ function convertSplineConnectorState(
     state: Record<string, unknown>,
     resolveEntityId: (sourceNodeId: string) => string | null,
 ): {
-    data: Record<string, unknown> | null;
+    data: NixieComponentJsonObjectV1 | null;
     modifications: Array<{ slotId: string; variantId: string; }>;
     socketAttachments: FoxholeSceneV2SocketAttachment[];
     issues: Array<Omit<NixieSceneV1ConversionIssue, 'nodeId' | 'nodePath' | 'nodeType'>>;
@@ -789,7 +794,7 @@ function convertSplineConnectorState(
 }
 
 function convertRangeState(state: Record<string, unknown>): {
-    data: Record<string, unknown> | null;
+    data: NixieComponentJsonObjectV1 | null;
     issues: Array<Omit<NixieSceneV1ConversionIssue, 'nodeId' | 'nodePath' | 'nodeType'>>;
 } {
     const issues: Array<Omit<NixieSceneV1ConversionIssue, 'nodeId' | 'nodePath' | 'nodeType'>> = [];
@@ -872,7 +877,7 @@ function convertRangeState(state: Record<string, unknown>): {
 }
 
 function convertBinocularLineState(state: Record<string, unknown>): {
-    data: Record<string, unknown> | null;
+    data: NixieComponentJsonObjectV1 | null;
     issues: Array<Omit<NixieSceneV1ConversionIssue, 'nodeId' | 'nodePath' | 'nodeType'>>;
 } {
     const issues: Array<Omit<NixieSceneV1ConversionIssue, 'nodeId' | 'nodePath' | 'nodeType'>> = [];
@@ -964,7 +969,7 @@ function convertBinocularLineState(state: Record<string, unknown>): {
 }
 
 function convertTriangulationState(state: Record<string, unknown>): {
-    data: Record<string, unknown> | null;
+    data: NixieComponentJsonObjectV1 | null;
     issues: Array<Omit<NixieSceneV1ConversionIssue, 'nodeId' | 'nodePath' | 'nodeType'>>;
 } {
     const issues: Array<Omit<NixieSceneV1ConversionIssue, 'nodeId' | 'nodePath' | 'nodeType'>> = [];
@@ -1062,7 +1067,23 @@ function convertTriangulationState(state: Record<string, unknown>): {
     };
 }
 
-const convertNode: NixieSceneV1NodeConverter = ({ entityId, node, resolveEntityId }) => {
+const planStructures = new WeakMap<FoxholeManifest, Map<string, FoxholeManifestStructure>>();
+
+function planStructure(id: string) {
+    const manifest = getFoxholeManifest('/foxhole/assets/');
+    let structures = planStructures.get(manifest);
+    if (!structures) {
+        // Items only contribute an icon to the catalog. A placed item still needs its model.
+        structures = new Map(manifest.assets.filter(asset => !asset.isItem).map(asset => [asset.id, asset]));
+        planStructures.set(manifest, structures);
+    }
+    return structures.get(id);
+}
+
+type ConversionSource = 'scene' | 'plan';
+
+function convertNode({ entityId, node, resolveEntityId }: NixieSceneV1NodeConversionContext,
+    source: ConversionSource): NixieSceneV1NodeConversionResult | null {
     const iconAssetId = node.type === 'nixieIcon'
         ? resolveFoxholeIconAssetId(node.state.textureUrl)
         : null;
@@ -1147,7 +1168,10 @@ const convertNode: NixieSceneV1NodeConverter = ({ entityId, node, resolveEntityI
     }
     if (node.type === FOXHOLE_SPLINE_CONNECTOR_NODE_TYPE) {
         const converted = convertSplineConnectorState(node.state, resolveEntityId);
-        const modelData = convertedModelData(String(converted.data?.foxholeKey ?? ''));
+        const assetId = String(converted.data?.foxholeKey ?? '');
+        const structure = source === 'plan' ? planStructure(assetId) : undefined;
+        const modelData = structure ? null : convertedModelData(assetId);
+        const catalogSpline = structure?.connector && isFoxholeSplineConnectorStructure(structure);
         return {
             supported: converted.data !== null,
             // Older imports copied this flag onto connectors, which contribute no production or power.
@@ -1165,13 +1189,14 @@ const convertNode: NixieSceneV1NodeConverter = ({ entityId, node, resolveEntityI
             issues: converted.issues,
             components: converted.data
                 ? [{ ownerId: FOXHOLE_SCENE_V2_OWNER_ID, componentId: 'asset', version: 1,
-                    data: { catalogId: 'foxhole.structures', assetId: String(converted.data.foxholeKey) } },
+                    data: { catalogId: 'foxhole.structures', assetId } },
                 ...(modelData ? [{ ownerId: FOXHOLE_SCENE_V2_OWNER_ID, componentId: 'model', version: 1,
                     data: modelData }] : []), {
                     ownerId: FOXHOLE_SCENE_V2_OWNER_ID,
                     componentId: 'spline-connector',
                     version: 1,
-                    data: converted.data,
+                    data: catalogSpline ? Object.fromEntries(Object.entries(converted.data)
+                        .filter(([key]) => !Object.hasOwn(FOXHOLE_SPLINE_CATALOG_PROPERTIES, key))) : converted.data,
                 }, ...(converted.modifications.length > 0
                     ? [{
                         ownerId: FOXHOLE_SCENE_V2_OWNER_ID,
@@ -1354,6 +1379,10 @@ const convertNode: NixieSceneV1NodeConverter = ({ entityId, node, resolveEntityI
         ));
         return false;
     });
+    // FoxWatch publishes cargo for holds, including those without a numeric limit.
+    // Keep editable arrays, any legacy selections and the existing scene conversion intact.
+    const includeCargo = source === 'scene' || !structure || !!structure.holdProfile
+        || stockpileGroups.length > 0 || supportedCargo.length > 0;
 
     const socketAttachments = convertSocketAttachments(state.socketAttachments, resolveEntityId);
     issues.push(...socketAttachments.issues);
@@ -1364,7 +1393,7 @@ const convertNode: NixieSceneV1NodeConverter = ({ entityId, node, resolveEntityI
             severity: 'warning',
         });
     }
-    if (hasEntries(state.baseUpgrades)) {
+    if (source === 'scene' && hasEntries(state.baseUpgrades)) {
         issues.push({
             ...unsupportedStateIssue('Foxhole legacy base upgrades are not represented by Scene V2 yet and remain in legacy source data.'),
             severity: 'warning',
@@ -1376,7 +1405,7 @@ const convertNode: NixieSceneV1NodeConverter = ({ entityId, node, resolveEntityI
         issues.push(unsupportedStateIssue(`Foxhole asset ${assetId} has no Scene V2 product renderer yet.`));
     }
 
-    const modelData = convertedModelData(assetId);
+    const modelData = source === 'plan' && planStructure(assetId) ? null : convertedModelData(assetId);
 
     return {
         supported: renderable,
@@ -1402,7 +1431,7 @@ const convertNode: NixieSceneV1NodeConverter = ({ entityId, node, resolveEntityI
             componentId: 'modification',
             version: 1,
             data: { selections },
-        }, {
+        }, ...(includeCargo ? [{
             ownerId: FOXHOLE_SCENE_V2_OWNER_ID,
             componentId: 'cargo',
             version: 1,
@@ -1413,7 +1442,7 @@ const convertNode: NixieSceneV1NodeConverter = ({ entityId, node, resolveEntityI
                         state.markedStockpileItems, state.markedItemCodenames,
                     ) } : {}),
             },
-        }, ...(getFoxholeSceneV2SocketAssetIds().has(assetId)
+        }] : []), ...(getFoxholeSceneV2SocketAssetIds().has(assetId)
             ? [{
                 ownerId: FOXHOLE_SCENE_V2_OWNER_ID,
                 componentId: 'socket-attachments',
@@ -1430,10 +1459,15 @@ const convertNode: NixieSceneV1NodeConverter = ({ entityId, node, resolveEntityI
             },
         }] : [])],
     };
-};
+}
 
-export const convertFoxholeSceneV1NodeToV2: NixieSceneV1NodeConverter = (context) => {
-    const result = convertNode(context);
+function convertWithCapabilities(context: NixieSceneV1NodeConversionContext, source: ConversionSource) {
+    const result = convertNode(context, source);
     if (!result?.supported) return result;
     return { ...result, legacyCapabilities: foxholeLegacyEditingCapabilities(context.node.type, result.components ?? []) };
-};
+}
+
+export const convertFoxholeSceneV1NodeToV2: NixieSceneV1NodeConverter = context => convertWithCapabilities(context, 'scene');
+
+/** New plans store native references before the destination project's catalog is active. */
+export const convertFoxholePlanNodeToV2: NixieSceneV1NodeConverter = context => convertWithCapabilities(context, 'plan');

@@ -296,7 +296,12 @@ function mapPolyline(entity: LegacyPlanEntity, kind: 'line' | 'stroke'): LegacyS
  * Nixie graphics lines cannot express arrows / distance / azimuth — map to binocular nodes.
  */
 function mapLine(entity: LegacyPlanEntity): LegacyShapeMappingResult {
-    const points = flattenLocalPoints(entity, entity.points);
+    // Planner 1.0.4 stored a two-point line as its local width. The loader
+    // rebuilt the handles on the x-axis and rotated the object once.
+    const width = entity.width;
+    const widthOnly = entity.points === undefined && !entity.mode
+        && typeof width === 'number' && Number.isFinite(width) && width > 0;
+    const points = flattenLocalPoints(entity, widthOnly ? [0, 0, width, 0] : entity.points);
     if (!points) {
         return { snapshot: null, consumedFields: [], reason: 'invalid_line_points' };
     }
@@ -345,7 +350,7 @@ function mapLine(entity: LegacyPlanEntity): LegacyShapeMappingResult {
     applyPose(snapshot, entity, { preserveOrigin: true });
     return {
         snapshot,
-        consumedFields: ['points', 'shapeStyle', 'key'],
+        consumedFields: [widthOnly ? 'width' : 'points', 'shapeStyle', 'key'],
     };
 }
 

@@ -19,6 +19,25 @@ const menus = runInNewContext(transformSync(`const menus = ${declaration}; menus
     submenu,
 });
 
+test('registering debug commands leaves the catalogs cold and each gallery reads the current generation', () => {
+    const declarations = source.slice(source.indexOf('type PointTuple'), source.indexOf('function buildSocketAssetFixture'));
+    let reads = 0;
+    const seen: number[] = [];
+    const buildGallery = runInNewContext(transformSync(`${declarations}\nbuildSplineConnectorGallerySnapshots;`, { loader: 'ts' }).code, {
+        createFoxholeAssetsBaseUrl: () => '/foxhole/assets/',
+        getFoxholeWarDebugPresetRef: () => ({}),
+        getFoxholeStructureCatalog: () => ++reads,
+        getSplineConnectorCatalogEntries: (catalog: number) => {
+            seen.push(catalog);
+            return [];
+        },
+    });
+    assert.equal(reads, 0);
+    buildGallery({});
+    buildGallery({});
+    assert.deepEqual(seen, [1, 2]);
+});
+
 interface BadgeMenuItem {
     type?: string;
     label?: string;

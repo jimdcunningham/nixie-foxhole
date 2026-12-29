@@ -216,6 +216,49 @@ test('confirmed line defaults map to binocular node with both caps', () => {
     assert.equal(state.endpointRadius, 0);
 });
 
+test('width-only lines keep their original position, local endpoints and rotation', async () => {
+    const importer = new LegacyPlanImporter({ structureCatalog, itemCatalog });
+    const result = await importer.importSave({
+        version: '1.0.4',
+        name: 'Line annotations',
+        entities: [
+            { id: 5, type: 'line', x: -75, y: 120, width: 192.5, height: 8, rotation: 90, locked: true },
+            { id: 6, type: 'line', x: 20, y: -10, width: 64, rotation: -45, key: 'binoline' },
+        ],
+    });
+    assert.equal(result.report.importedShapeCounts.line, 2);
+    assert.deepEqual(result.report.skippedEntityTypes, {});
+    const [line, binoculars] = result.boardSnapshots;
+    assert.equal(line?.type, 'foxholeBinocularLine');
+    assert.deepEqual([line.state.x, line.state.y, line.state.rotation, line.state.locked], [-75, 120, Math.PI / 2, true]);
+    assert.deepEqual(line.state.points, [0, 0, 192.5, 0]);
+    assert.equal(binoculars?.type, 'foxholeBinocularLine');
+    assert.deepEqual([binoculars.state.x, binoculars.state.y, binoculars.state.rotation], [20, -10, -Math.PI / 4]);
+    assert.deepEqual(binoculars.state.points, [0, 0, 64, 0]);
+    assert.equal(binoculars.state.showDistance, true);
+});
+
+test('a legacy width cannot replace explicit points or create degenerate lines', () => {
+    const input = { id: 1, type: 'line', width: 123 };
+    const mapped = mapLegacyPlanShapeEntity({ ...input, points: [{ x: 0, y: 0 }, { x: 42, y: 33 }] });
+    assert.deepEqual(mapped.snapshot?.state.points, [0, 0, 42, 33]);
+    assert.ok(mapLegacyPlanShapeEntity(input).consumedFields.includes('width'));
+    for (const invalid of [{ points: [] }, { points: [{ x: 0, y: 0 }] }, { width: 0 }, { width: Infinity }, { mode: 'other' }]) {
+        assert.equal(mapLegacyPlanShapeEntity({ ...input, ...invalid }).snapshot, null);
+    }
+});
+
+test('unusable line points appear in the skipped-entity report', async () => {
+    const importer = new LegacyPlanImporter({ structureCatalog, itemCatalog });
+    const result = await importer.importSave({
+        version: '1.0.5',
+        name: 'Broken line',
+        entities: [{ id: 1, type: 'line', points: [] }],
+    });
+    assert.deepEqual(result.report.skippedEntityTypes, { line: 1 });
+    assert.equal(result.report.hasReportableFindings, true);
+});
+
 test('confirmed binoline key maps binocular defaults', () => {
     const mapped = mapLegacyPlanShapeEntity({
         id: 8,

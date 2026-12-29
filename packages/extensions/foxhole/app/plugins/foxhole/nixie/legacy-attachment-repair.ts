@@ -1,4 +1,5 @@
 import type { NixieComponentEntitySnapshotV1 as Entity, NixieComponentJsonObjectV1 as Data } from '@nixiejs/extension-sdk/scene-v2';
+import type { BoardNodeSnapshot } from '#nixie/plugins/nixie/board/types/node.ts';
 import type { NixieInternalAttachmentRepair as Repair } from '#nixie-internal/desktop-extensions/internal-scene-v2-adapters.ts';
 import { readSceneV2LegacySnapshot } from '#nixie-internal/desktop-extensions/scene-v2-large-text.ts';
 import type { FoxholeSceneV2AssetMetadata as Asset } from '../../../../../../../extensions/foxhole-planner/src/scene-v2-asset-metadata.ts';
@@ -22,6 +23,7 @@ const reversed = new Set(REVERSED_LEGACY_CAP_KEYS.filter(key => {
 type Point = { x: number; y: number };
 type Link = Data & { localSocketName: string; targetEntityId: string; targetSocketName: string };
 type Source = { id: string; type: string; version?: number; state: Data };
+type PlanNodes = ReadonlyMap<string, BoardNodeSnapshot>;
 type Node = { entity: Entity; asset: Asset; spline?: Data; links: Link[]; swap: boolean };
 
 function data(entity: Entity, id: string, ownerId = owner) {
@@ -32,13 +34,18 @@ function record(value: unknown): value is Data {
     return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-function sourceOf(entity: Entity): Source | undefined {
-    const legacy = data(entity, 'legacy-source', core);
-    if (!legacy || !['foxholeSplineConnector', 'foxholeAsset', 'foxholeStructure'].includes(String(legacy.nodeType))) return;
+function readStoredNode(entity: Entity) {
+    const raw = readSceneV2LegacySnapshot(entity.components);
+    return raw && JSON.parse(raw);
+}
+
+function sourceOf(entity: Entity, input?: PlanNodes): Source | undefined {
+    const original = input?.get(entity.entityId);
+    const type = input ? original?.type : data(entity, 'legacy-source', core)?.nodeType;
+    if (!['foxholeSplineConnector', 'foxholeAsset', 'foxholeStructure'].includes(String(type))) return;
     try {
-        const raw = readSceneV2LegacySnapshot(entity.components);
-        const node = raw && JSON.parse(raw);
-        if (node?.type === legacy.nodeType && typeof node.id === 'string' && /^legacy-\d+$/.test(node.id)
+        const node = input ? original : readStoredNode(entity);
+        if (node?.type === type && typeof node.id === 'string' && /^legacy-\d+$/.test(node.id)
             && record(node.state)) return node;
     } catch {
         // Malformed preservation data is never evidence for a rewrite.
@@ -52,24 +59,26 @@ function unchangedTransform(entity: Entity, state: Data) {
         && t.scale.x === (state.scaleX ?? 1) && t.scale.y === (state.scaleY ?? 1) && t.scale.z === 1;
 }
 
-function originalPlacement(entity: Entity, state: Data, entities: Map<string, Entity>, allowOriginalLayerLock = false) {
+function layerSource(entity: Entity, input?: PlanNodes) {
+    return (input ? input.get(entity.entityId)?.type : data(entity, 'legacy-source', core)?.nodeType) === 'layer';
+}
+
+function originalPlacement(entity: Entity, state: Data, entities: Map<string, Entity>, allowOriginalLayerLock = false, input?: PlanNodes) {
     if (data(entity, 'locking', core)?.locked || !unchangedTransform(entity, state)) return false;
     const parentId = data(entity, 'hierarchy', core)?.parentId;
     if (!parentId) return true;
     // Plan imports are flat or children of an identity layer. Never infer through a user group.
     const layer = typeof parentId === 'string' && entities.get(parentId);
-    if (!layer) return false;
+    if (!layer || !layerSource(layer, input)) return false;
     if (allowOriginalLayerLock && layer.revision !== 0) return false;
     if (data(layer, 'locking', core)?.locked) {
         if (!allowOriginalLayerLock) return false;
         try {
-            const raw = readSceneV2LegacySnapshot(layer.components);
-            const node = raw && JSON.parse(raw);
+            const node = input ? input.get(layer.entityId) : readStoredNode(layer);
             if (node?.type !== 'layer' || !/^legacy-layer-\d+$/.test(node.id) || node.state?.locked !== true) return false;
         } catch { return false; }
     }
-    return !data(layer, 'hierarchy', core)?.parentId
-        && data(layer, 'legacy-source', core)?.nodeType === 'layer' && unchangedTransform(layer, { x: 0, y: 0 });
+    return !data(layer, 'hierarchy', core)?.parentId && unchangedTransform(layer, { x: 0, y: 0 });
 }
 
 // An old plan's z is draw order. Only restore a physical height when the
@@ -79,12 +88,17 @@ export function recoverLegacyElevations(entities: readonly Entity[], assets: Rea
         && data(entity, 'legacy-source', core) && !data(entity, 'spline-connector')
         && foxholeFoundationSupportPoseRole(entity, assets) === 'subject'
         && readFoxholeSceneV2CoreTransform(entity)?.position.z === 0)) return [];
+    return resolveFoxholePlanElevations(entities, assets);
+}
+
+/** A fresh import has the original placements in hand, even for a locked source layer. */
+export function resolveFoxholePlanElevations(entities: readonly Entity[], assets: ReadonlyMap<string, Asset>, input?: PlanNodes) {
     const byId = new Map(entities.map(entity => [entity.entityId, entity]));
     const sources = new Map<Entity, Source>();
     const ids = new Set<string>();
     const duplicates = new Set<string>();
     for (const entity of entities) {
-        const source = sourceOf(entity);
+        const source = sourceOf(entity, input);
         if (!source) continue;
         if (ids.has(source.id)) duplicates.add(source.id);
         ids.add(source.id);
@@ -97,7 +111,7 @@ export function recoverLegacyElevations(entities: readonly Entity[], assets: Rea
         const id = source.state.foxholeKey;
         if (source.type === 'foxholeSplineConnector' || typeof id !== 'string' || duplicates.has(source.id)
             || entity.revision !== 0 || data(entity, 'asset')?.assetId !== id
-            || data(entity, 'spline-connector') || !originalPlacement(entity, source.state, byId, true)) continue;
+            || data(entity, 'spline-connector') || !originalPlacement(entity, source.state, byId, true, input)) continue;
         const role = foxholeFoundationSupportPoseRole(entity, assets);
         if (role === 'subject') subjects.add(entity);
         if (role !== 'neighbor') continue;
@@ -105,8 +119,7 @@ export function recoverLegacyElevations(entities: readonly Entity[], assets: Rea
         for (const surface of foxholeFoundationBuildSurfaces(assets.get(id)!)) levels.add(surface.elevation);
     }
     if (!subjects.size || !decks.size) return [];
-    const base = entities.filter(entity => decks.has(entity) || subjects.has(entity)
-        || data(entity, 'legacy-source', core)?.nodeType === 'layer');
+    const base = entities.filter(entity => decks.has(entity) || subjects.has(entity) || layerSource(entity, input));
     const heights = new Map<string, number>();
     const ambiguous = new Set<string>();
     const prepare = createFoxholePlacementSnapshotCache();

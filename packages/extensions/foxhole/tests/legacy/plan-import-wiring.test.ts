@@ -543,6 +543,31 @@ test('importer maps legacy faction players to their assembled catalog assets', a
     assert.deepEqual(result.report.unresolvedBuildingKeys, []);
 });
 
+test('socket mapper keeps the first peer per ID and reports missing peers in connection order', () => {
+    const { links, findings } = new LegacyPlanSocketMapper().mapConnections({
+        entities: [
+            { legacyId: 1, foxholeKey: 'fortt1', connections: { 0: { 2: 2, 3: 2, 4: 2, invalid: 2 } } },
+            { legacyId: 2, foxholeKey: 'fortt1' },
+            { legacyId: 2, foxholeKey: null },
+            { legacyId: 3, foxholeKey: null },
+            { legacyId: 3, foxholeKey: 'fortt1' },
+            { legacyId: NaN, foxholeKey: 'fortt1' },
+        ],
+    });
+
+    assert.deepEqual(links, [{
+        fromLegacyId: 1,
+        fromSocketName: 'LeftFortSocket',
+        toLegacyId: 2,
+        toSocketName: 'RightFortSocket',
+    }]);
+    assert.deepEqual(findings.map(entry => [entry.peerEntityId, entry.reason]), [
+        ['3', 'missing_peer_entity'],
+        ['4', 'missing_peer_entity'],
+        ['invalid', 'missing_peer_entity'],
+    ]);
+});
+
 test('socket mapper builds reciprocal named attachments', () => {
     const mapper = new LegacyPlanSocketMapper();
     const { links, findings } = mapper.mapConnections({

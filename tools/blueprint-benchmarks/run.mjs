@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { digest, readPlan } from './download.mjs';
+import { createSceneBenchmark, registerStudioSdk } from './scene.mjs';
 
 const { values } = parseArgs({ options: {
     corpus: { type: 'string' }, out: { type: 'string' }, studio: { type: 'string' }, planner: { type: 'string' },
@@ -20,6 +21,7 @@ const lookup = new Map(entries.map(row => [row.id, row]));
 if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length || ids.some(id => !lookup.has(id))) throw new Error('Invalid blueprint selection');
 const revision = dir => execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 const config = {
+    sceneFormat: values['import-only'] ? null : 'direct-scene-v2',
     manifest: digest(manifest), studio: revision(studio), planner: revision(planner),
     node: process.version, renderCheck: !!values['render-check'], traceEdits: !!values['trace-edits'], importOnly: !!values['import-only'], selection: digest(JSON.stringify(ids)),
 };
@@ -34,11 +36,12 @@ if (existsSync(out)) {
     writeFileSync(meta, JSON.stringify({ config, started: new Date().toISOString() }, null, 2));
 }
 process.env.NIXIE_HOST_ROOT = studio;
+if (!config.importOnly) await registerStudioSdk(studio);
 const foxhole = join(planner, 'packages/extensions/foxhole');
 await import(pathToFileURL(join(foxhole, 'tools/legacy-plans/register-nixie-imports.mjs')).href);
 const { LegacyPlanImporter } = await import(pathToFileURL(join(foxhole, 'app/plugins/foxhole/legacy/plan-importer.ts')).href);
 const importer = new LegacyPlanImporter();
-const scene = config.importOnly ? null : await (await import('./scene.mjs')).createSceneBenchmark({ studio, planner, traceEdits: config.traceEdits, renderCheck: config.renderCheck });
+const scene = config.importOnly ? null : await createSceneBenchmark({ studio, planner, traceEdits: config.traceEdits, renderCheck: config.renderCheck });
 
 async function measure(entry) {
     const row = { id: entry.id, version: entry.version, bytes: entry.bytes, sha256: entry.sha256 };

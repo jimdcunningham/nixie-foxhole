@@ -7,6 +7,7 @@ import { foxholePlanarBrightness } from '../../../../../extensions/foxhole-plann
 import { type FoxholePlacementPreview, bunkerSplineDependencyKey, createFoxholePlacementSnapshotCache, collectFoxholeRoadCrossings, foxholeCrossingSubject, foxholeRoadCrossingAttachments, collectFoxholeInvalidPlacements, FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID, FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
     foxholeFoundationSupportPoseRole, foxholeTerrainSubject, prepareFoxholeFoundationSupportNeighbors } from '../../../../../extensions/foxhole-planner/src/structure-placement.ts';
 import { readFoxholePreviewAssetsVersion, readPreviewRailEndpoint } from './scene-v2-preview-assets.ts';
+import { canReuseFoxholeGroupTranslation, foxholePlacementCandidateFilter } from '../../../../../extensions/foxhole-planner/src/placement-preview-filter.ts';
 import { registerNixieInternalSceneV2Adapter } from '#nixie-internal/desktop-extensions/internal-scene-v2-adapters.ts';
 import type { NixieInternalSceneV2Adapter } from '#nixie-internal/desktop-extensions/internal-scene-v2-adapters.ts';
 import { regionIdForKey } from '../../../../foxhole-world/runtime/region-id.mjs';
@@ -14,6 +15,7 @@ import { regionIdForKey } from '../../../../foxhole-world/runtime/region-id.mjs'
 import { FOXHOLE_SCENE_FACTION_SETTING_ID, normalizeFoxholeSceneFaction } from './scene-faction.ts';
 
 const OWNER_ID = 'nixie.foxhole-planner';
+const warningAssets = new WeakMap<ReadonlySet<string>, ReturnType<typeof readFoxholePreviewAssetsVersion>>();
 const preparePlacementSnapshot = createFoxholePlacementSnapshotCache(readPreviewRailEndpoint);
 const foundationCandidateProjection = { stationaryComponentIds: ['asset', 'appearance'], retainReferencedComponentId: 'spline-connector' };
 export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
@@ -28,6 +30,7 @@ export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
     recoverLegacyElevations: entities => recoverLegacyElevations(entities, readFoxholePreviewAssetsVersion()),
     repairLegacyAttachments: entities => repairLegacyAttachments(entities, readFoxholePreviewAssetsVersion()),
     rail: foxholeRailPresentation,
+    cableMotion: 'scene-wind',
     sceneIssues({ entity, settings, placementDiagnostic }) {
         if (settings[FOXHOLE_PLACEMENT_WARNING_SETTING_ID] !== true) return [];
         const failure = placementDiagnostic();
@@ -42,9 +45,16 @@ export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
         crossingSubject: foxholeCrossingSubject,
         roadCrossingAttachments: foxholeRoadCrossingAttachments,
         roadCrossings: (entities, intersects) => collectFoxholeRoadCrossings(entities, readFoxholePreviewAssetsVersion(), intersects, preparePlacementSnapshot),
-        invalidEntities(entities, blocksPlacement, preview?: FoxholePlacementPreview) {
+        invalidEntities(entities, blocksPlacement, preview?: FoxholePlacementPreview, previous?: Omit<FoxholePlacementPreview, 'entityId'>) {
             const assets = readFoxholePreviewAssetsVersion();
-            return assets.size ? collectFoxholeInvalidPlacements(entities, assets, blocksPlacement, blocksPlacement?.sites, preparePlacementSnapshot, preview) : undefined;
+            if (!assets.size) {
+                return;
+            }
+            const saved = previous && warningAssets.get(previous.invalid) === assets ? previous : undefined;
+            const invalid = collectFoxholeInvalidPlacements(entities, assets, blocksPlacement, blocksPlacement?.sites,
+                preparePlacementSnapshot, preview, saved);
+            warningAssets.set(invalid, assets);
+            return invalid;
         },
     },
     rendererNeighbors: {
@@ -54,6 +64,14 @@ export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
         dependencyKey: (subject, neighbor) => bunkerSplineDependencyKey(subject, neighbor, readFoxholePreviewAssetsVersion()),
         poseRole: entity => foxholeFoundationSupportPoseRole(entity, readFoxholePreviewAssetsVersion()),
     },
+    placementCandidateFilter(systemId, entityId, transform, context, options) {
+        return foxholePlacementCandidateFilter(systemId, entityId, transform, context, readFoxholePreviewAssetsVersion(), options);
+    },
+    groupPlacementCandidateFilter(systemId, entityId, transform, context, moving, snappingDisabled) {
+        return foxholePlacementCandidateFilter(systemId, entityId, transform, context, readFoxholePreviewAssetsVersion(),
+            { endpoint: false, snappingDisabled, moving });
+    },
+    groupTranslationInvariant: context => canReuseFoxholeGroupTranslation(context, readFoxholePreviewAssetsVersion()),
     inspectorSpatialCandidateProjection(finalizerId, systemId) {
         if (finalizerId === 'align-to-foundation' && systemId === 'transforms.align-to-foundation') return foundationCandidateProjection;
     },

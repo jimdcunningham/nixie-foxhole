@@ -81,6 +81,46 @@ test('report keeps missing timings separate from zero and omits untrusted error 
     assert.match(html, /<td>2<\/td><td>6<\/td>/);
 });
 
+test('report distinguishes the direct seed from earlier separate write and save measurements', t => {
+    const dir = folder(t), input = join(dir, 'rows.ndjson'), output = join(dir, 'report.html');
+    const generate = () => {
+        execFileSync(process.execPath, [fileURLToPath(new URL('./report.mjs', import.meta.url)), input, output]);
+        return readFileSync(output, 'utf8');
+    };
+    writeFileSync(input, JSON.stringify({ ...row(1), sourceEntities: 2, firstWriteMs: 7, saveMs: 4 }));
+    const previous = generate();
+    assert.match(previous, />First write</);
+    assert.doesNotMatch(previous, />Initial save</);
+    writeFileSync(input, JSON.stringify({ ...row(1), sourceEntities: 2, seedMs: 8 }));
+    assert.match(generate(), />Initial save</);
+    writeFileSync(input + '.json', JSON.stringify({ config: { sceneFormat: 'direct-scene-v2' } }));
+    const current = generate();
+    assert.match(current, />Initial save</);
+    assert.doesNotMatch(current, />First write</);
+});
+
+test('diagnostics require matching scene formats and replay hashes', t => {
+    const dir = folder(t), input = join(dir, 'results.ndjson'), output = join(dir, 'report.html');
+    const browser = join(dir, 'browser.ndjson'), audit = join(dir, 'audit.ndjson');
+    const original = { ...row(1), sourceEntities: 7, seedMs: 1, nativeHash: 'scene', positionHash: 'positions' };
+    const meta = JSON.stringify({ config: { sceneFormat: 'direct-scene-v2' } });
+    const generate = () => execFileSync(process.execPath, [
+        fileURLToPath(new URL('./report.mjs', import.meta.url)), input, output, browser, audit,
+    ], { stdio: 'pipe' });
+    writeFileSync(browser, '');
+    writeFileSync(input, JSON.stringify(original));
+    writeFileSync(input + '.json', meta);
+    writeFileSync(audit + '.json', meta);
+    for (const key of ['nativeHash', 'positionHash']) {
+        writeFileSync(audit, JSON.stringify({ ...original, [key]: 'changed' }));
+        assert.throws(generate, /Diagnostic scene mismatch/);
+    }
+    writeFileSync(audit, JSON.stringify({ ...original, renderChecked: 1, renderErrors: 0 }));
+    generate();
+    writeFileSync(audit + '.json', JSON.stringify({ config: {} }));
+    assert.throws(generate, /same snapshot and builds/);
+});
+
 test('report refuses browser timings from a different version', t => {
     const dir = folder(t), input = join(dir, 'input.ndjson'), browser = join(dir, 'browser.ndjson');
     writeFileSync(input, JSON.stringify(row(1)));
