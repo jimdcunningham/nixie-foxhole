@@ -28,6 +28,7 @@ export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
     recoverLegacyElevations: entities => recoverLegacyElevations(entities, readFoxholePreviewAssetsVersion()),
     repairLegacyAttachments: entities => repairLegacyAttachments(entities, readFoxholePreviewAssetsVersion()),
     rail: foxholeRailPresentation,
+    cableMotion: 'scene-wind',
     placementWarnings: {
         settingId: FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
         terrainSubject: entity => foxholeTerrainSubject(entity, readFoxholePreviewAssetsVersion()),
