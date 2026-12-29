@@ -170,7 +170,29 @@ test('single previews clear old overlaps, flag new ones and skip distant terrain
         assert.ok(queries < baselineQueries / 100, 'unrelated map checks should be reused');
         assert.deepEqual(result, collectFoxholeInvalidPlacements(sample, assets, blocks), String(x));
     }
+    const added = [...others, entity('moving', key, 1024), entity('new', key, 4096)];
+    queries = 0;
+    const updated = collectFoxholeInvalidPlacements(added, assets, blocks, undefined, prepare, undefined, { entities, invalid });
+    assert.ok(queries < baselineQueries / 100, 'saved additions must reuse distant map checks');
+    assert.deepEqual(updated, collectFoxholeInvalidPlacements(added, assets, blocks));
     assert.deepEqual(invalid, new Set(['fixed-0', 'moving', 'fixed-999']));
+});
+
+test('saved additions agree with a full warning pass across the generated structure catalog', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const prepare = createFoxholePlacementSnapshotCache();
+    const baseline = [entity('existing', 'fortt3'), entity('distant', 'fortt3', 8192)];
+    const invalid = collectFoxholeInvalidPlacements(baseline, assets, undefined, undefined, prepare);
+    let checked = 0;
+    for (const [key, asset] of assets) {
+        if (asset.isVehicle || asset.isItem || !asset.footprintPolygons?.length) continue;
+        const next = [...baseline, entity('placed', key, 32, 32, Math.PI / 8)];
+        const updated = collectFoxholeInvalidPlacements(next, assets, undefined, undefined, prepare, undefined,
+            { entities: baseline, invalid });
+        assert.deepEqual(updated, collectFoxholeInvalidPlacements(next, assets), key);
+        checked++;
+    }
+    assert.ok(checked > 0);
 });
 
 test('foundation requirements accept full support across adjacent foundations and reject overhang', () => {
@@ -669,6 +691,28 @@ test('host placement queries reuse geometry only for the same snapshot and asset
     assert.notEqual(prepare(snapshot, new Map(assets)), scene);
 });
 
+test('stationary bunker geometry follows ancestors and catalog replacements across host snapshots', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const prepare = createFoxholePlacementSnapshotCache();
+    const a = entity('a', 'fortt3'), b = entity('b', 'fortt3', 160);
+    b.components.push({ ownerId: 'nixie.core', componentId: 'hierarchy', version: 1,
+        definitionAvailable: true, data: { parentId: 'root' } });
+    attach(a, b, 'FrontFortSocket_GEN_VARIABLE', 'BackFortSocket');
+    const scene = (x: number, catalog = assets) => prepare([a, b, entity('root', 'unknown', x)], catalog);
+    const initial = scene(0), repeated = scene(0);
+    assert.ok(initial.connected.get('a')?.has('b'));
+    assert.equal(repeated.entries.get('b')!.cellKeys, initial.entries.get('b')!.cellKeys);
+    assert.notEqual(repeated.entries.get('b'), initial.entries.get('b'));
+    const shifted = scene(-160);
+    assert.ok(!shifted.connected.get('a')?.has('b'));
+    assert.deepEqual(shifted.state(shifted.entries.get('a')!).overlapEntityIds, ['b']);
+    assert.ok(scene(0).connected.get('a')?.has('b'));
+    const replaced = new Map(assets);
+    replaced.set('fortt3', { ...assets.get('fortt3')!, buildSockets: [] });
+    assert.ok(!scene(0, replaced).connected.get('a')?.has('b'));
+    assert.ok(scene(0).connected.get('a')?.has('b'));
+});
+
 test('a rotated fortress keeps both roof panels and tolerates rounded seams but still rejects overlaps', () => {
     const angle = Math.PI / 4;
     const at = (x: number, y: number) => entity(x + ',' + y, x || y ? 'fortt3' : 'fortgarrisonstation',
@@ -724,6 +768,10 @@ test('3x3 support follows every live neighbor pose for the foundation and its en
         const saved = invalid();
         assert.deepEqual(collectFoxholeInvalidPlacements([center], assets), new Set(['center']), key);
         for (const piece of ring) {
+            const missing = entities.filter(item => item !== piece);
+            const previous = { entities: missing, invalid: collectFoxholeInvalidPlacements(missing, assets) };
+            assert.deepEqual(collectFoxholeInvalidPlacements(entities, assets, undefined, undefined, undefined, undefined, previous),
+                saved, key + ' saved ' + piece.entityId);
             const moved = entities.map(item => item === piece ? entity(piece.entityId, 'fortt3', 1200) : item);
             assert.deepEqual(collectFoxholeInvalidPlacements(moved, assets, undefined, undefined, undefined,
                 { entityId: piece.entityId, entities, invalid: saved }), new Set(['center']), key + ' preview ' + piece.entityId);
