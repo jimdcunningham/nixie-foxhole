@@ -128,6 +128,9 @@ test('the spatial bed swaps actual meshes after an elevation change and retains 
     const ballast = (bed.root.children[0]!.children[0] as Mesh3D).geometry.bounds3D;
     assert.ok(ballast.max.y > 0, 'the ballast stays continuous across the switch');
     const retained = bed.root.children[0]!;
+    assert.equal(bed.sync(pose.getGlobalTransform(), 1, noTerrain, false, neighbors), false);
+    assert.equal(bed.root.children[0], retained, 'a floor shift within the same clearance band retains the clipped bed');
+    assert.equal(bed.sync(pose.getGlobalTransform(), 1, noTerrain, true, neighbors), false);
     const ballastGeometry = (retained.children[0] as Mesh3D).geometry;
     const savedPositions = ballastGeometry.positions!.slice();
     bed.retarget({ ...node, points: [0, 0, 0, 48, -25, 0, 96, -30, 0] });
@@ -169,5 +172,25 @@ test('an angled junction cuts the main wall at the physical intersection as the 
     const overpass = createFoxholeRailJunctionCutout([{ points: [[0, 8, 60], [96, 18, 60]], halfWidth: 6 }],
         pose.getGlobalTransform(), zero, zero, true)!;
     assert.equal(overpass(vertices(), indices, weight => [weight * 96, 0, 0], 0).indices.length, indices.length);
+    pose.destroy();
+});
+
+test('rail clipping keeps distant faces and clips the final partial block after a buried run', () => {
+    const pose = new Container3D();
+    const cutout = createFoxholeRailJunctionCutout([{ points: [[0, -4, 0], [0, 4, 0]], halfWidth: 2 }],
+        pose.getGlobalTransform(), zero, zero, false)!;
+    const wall = (x: number) => [[x, 0], [x + 1, 0], [x + 1, -1]]
+        .map(([u, z]) => [u!, 0, z!, 0, 1, 0, u!, 0, 1, 0, 0, 1, u! / 100]);
+    const vertices = [...Array.from({ length: 64 }, (_, i) => wall(i + 20)).flat(),
+        ...Array.from({ length: 64 }, () => wall(0)).flat(), ...wall(1.5)];
+    const result = cutout(vertices, Uint32Array.from(vertices, (_, i) => i), t => [t * 100, 0, 0], 0);
+    assert.deepEqual(result.vertices.slice(0, 192), vertices.slice(0, 192));
+    assert.equal(result.indices.length, (64 + 2) * 3);
+    const crossing = result.vertices.slice(192);
+    assert.deepEqual(crossing.map(v => v[0]).sort(), [2, 2, 2.5, 2.5]);
+    for (const v of crossing) {
+        assert.equal(v[6], v[0], 'UV interpolates through the cut');
+        assert.equal(v[12], v[0]! / 100, 'arc weight interpolates through the cut');
+    }
     pose.destroy();
 });

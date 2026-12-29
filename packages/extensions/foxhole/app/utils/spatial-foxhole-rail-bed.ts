@@ -135,6 +135,7 @@ export class NixieFoxholeRailBed {
     start: readonly number[] = zero;
     end: readonly number[] = zero;
     #sampleKey = '';
+    #sampleFloor = 0;
     #sectionKey = 'flat';
     #previewKey = '';
     #meshPoints: readonly number[];
@@ -180,10 +181,13 @@ export class NixieFoxholeRailBed {
 
     sync(matrix: Matrix4, floor: number, elevationAt: (x: number, y: number) => number | null, refreshTerrain: boolean,
         neighbors: readonly SpatialRailDeck[]): boolean {
-        const key = JSON.stringify([this.node.points, Array.from(matrix.elements), this.start, this.end, floor, neighbors]);
-        if (key === this.#sampleKey && !refreshTerrain) return false;
+        // The fallback floor affects the selected sections, never the cut geometry
+        // itself. A changed floor must resample but can leave the meshes intact.
+        const key = JSON.stringify([this.node.points, Array.from(matrix.elements), this.start, this.end, neighbors]);
+        if (key === this.#sampleKey && floor === this.#sampleFloor && !refreshTerrain) return false;
         this.#previewKey = '';
         this.#sampleKey = key;
+        this.#sampleFloor = floor;
         const world = new Vector3();
         const { length, sections } = resolveFoxholeRailBedSections(this.node.points, this.profile, this.start, this.end, point => {
             world.set(...point).applyAffineMatrix4(matrix);
