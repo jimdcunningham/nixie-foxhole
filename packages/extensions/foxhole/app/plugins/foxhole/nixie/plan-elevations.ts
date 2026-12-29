@@ -4,10 +4,14 @@ import manifest from '../../../../public/foxhole/assets/manifest.v1.json' with {
 import { createFoxholeSceneV2AssetMetadata } from '../../../../../../../extensions/foxhole-planner/src/scene-v2-asset-metadata.ts';
 import type { PublishedFoxholeManifestForSceneV2 } from '../../../../../../../extensions/foxhole-planner/src/scene-v2-asset-metadata.ts';
 import { foxholeFoundationBuildSurfaces } from '../../../../../../../extensions/foxhole-planner/src/foundation-build-surfaces.ts';
-import { recoverLegacyElevations } from './legacy-attachment-repair.ts';
+import type { BoardNodeSnapshot } from '#nixie/plugins/nixie/board/types/node.ts';
+import { resolveFoxholePlanElevations } from './legacy-attachment-repair.ts';
 
-/** Run the ordinary deck support check before a new plan discards its conversion evidence. */
-export function applyFoxholePlanElevations(content: NixieSceneV2DocumentV1): NixieSceneV2DocumentV1 {
+/** Use the original input for the ordinary deck support check without a recovery snapshot. */
+export function applyFoxholePlanElevations(
+    content: NixieSceneV2DocumentV1,
+    input: ReadonlyMap<string, BoardNodeSnapshot>,
+): NixieSceneV2DocumentV1 {
     const ids = new Set<string>();
     for (const entity of content.entities) {
         for (const component of entity.components) {
@@ -28,7 +32,7 @@ export function applyFoxholePlanElevations(content: NixieSceneV2DocumentV1): Nix
             definitionAvailable: component.ownerId === 'nixie.core' || component.ownerId === 'nixie.foxhole-planner',
         })),
     }));
-    const repairs = recoverLegacyElevations(snapshots, new Map(Object.entries(assets)));
+    const repairs = resolveFoxholePlanElevations(snapshots, new Map(Object.entries(assets)), input);
     if (!repairs.length) return content;
     const byId = new Map(repairs.map(repair => [repair.entityId, repair]));
     return { ...content, entities: content.entities.map((entity, index) => {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readNixieCoreTransformV2 } from '@nixiejs/extension-sdk/scene-v2';
 import type { NixieSceneV2DocumentV1 } from '@nixiejs/extension-sdk/scene-v2';
+import type { BoardNodeSnapshot } from '#nixie/plugins/nixie/board/types/node.ts';
 import { convertNixieSceneV1ToV2 } from '#nixie-internal/desktop-extensions/scene-v2-conversion.ts';
 import { assets } from '../../../../../extensions/foxhole-planner/build/catalog-node.ts';
 import { foxholeFoundationSupportPoseRole } from '../../../../../extensions/foxhole-planner/src/structure-placement.ts';
@@ -22,7 +23,7 @@ test('the first native plan write already has the foundation-supported height', 
         { id: 2, key: 'diesel_power_plant', x: 160, y: 160, rotation: 0 },
     ] });
     const roots = buildLegacyPlanLayerRoots(upgradedSave, boardSnapshots);
-    const legacy = await convert(['foundation_2x2', 'diesel_power_plant']);
+    const { legacy } = await convert(['foundation_2x2', 'diesel_power_plant']);
     const [expected] = recoverLegacyElevations(snapshots(legacy), catalog);
     assert.ok(expected);
     const { content } = convertLegacyPlanScene(roots);
@@ -38,7 +39,11 @@ async function convert(keys: string[], version = '1.0.5') {
         id: index + 1, key, x: 160, y: 160, rotation: 0,
     })) });
     const roots = buildLegacyPlanLayerRoots(upgradedSave, boardSnapshots);
-    return convertNixieSceneV1ToV2(roots, { transformVersion: 2, nodeConverters: [convertFoxholePlanNodeToV2] }).content;
+    const options = { transformVersion: 2, nodeConverters: [convertFoxholePlanNodeToV2] } as const;
+    const nodesByEntityId = new Map<string, BoardNodeSnapshot>();
+    const legacy = convertNixieSceneV1ToV2(roots, options).content;
+    const { content } = convertNixieSceneV1ToV2(roots, { ...options, legacySource: { mode: 'external', nodesByEntityId } });
+    return { content, legacy, nodesByEntityId };
 }
 
 function snapshots(content: NixieSceneV2DocumentV1) {
@@ -60,28 +65,28 @@ test('direct imports match the pinned catalog for every mapped support surface a
     assert.ok(subjects.length && decks.length);
     let supported = 0;
     for (const deck of decks) {
-        const content = await convert([deck, ...subjects]);
+        const { legacy, content, nodesByEntityId } = await convert([deck, ...subjects]);
         const original = structuredClone(content);
-        const expected = new Map(recoverLegacyElevations(snapshots(content), catalog).map(row => [row.entityId, row.elevation]));
+        const expected = new Map(recoverLegacyElevations(snapshots(legacy), catalog).map(row => [row.entityId, row.elevation]));
         supported += expected.size;
-        const elevated = applyFoxholePlanElevations(content);
+        const elevated = applyFoxholePlanElevations(content, nodesByEntityId);
         for (const entity of snapshots(elevated)) {
             assert.equal(readNixieCoreTransformV2(entity)?.position.z, expected.get(entity.entityId) ?? 0, deck);
         }
         assert.deepEqual(content, original);
-        assert.equal(applyFoxholePlanElevations(elevated), elevated);
+        assert.equal(applyFoxholePlanElevations(elevated, nodesByEntityId), elevated);
     }
     assert.ok(supported > 0);
 });
 
 test('a facility without a deck stays on the ground and prior edits remain untouched', async () => {
     const lone = await convert(['diesel_power_plant'], '1.0.4');
-    assert.equal(applyFoxholePlanElevations(lone), lone);
-    const pair = await convert(['foundation_2x2', 'diesel_power_plant'], '1.0.4');
-    const [expected] = recoverLegacyElevations(snapshots(pair), catalog);
+    assert.equal(applyFoxholePlanElevations(lone.content, lone.nodesByEntityId), lone.content);
+    const { legacy, content: pair, nodesByEntityId } = await convert(['foundation_2x2', 'diesel_power_plant'], '1.0.4');
+    const [expected] = recoverLegacyElevations(snapshots(legacy), catalog);
     assert.ok(expected);
-    const lifted = snapshots(applyFoxholePlanElevations(pair)).find(entity => entity.entityId === expected.entityId)!;
+    const lifted = snapshots(applyFoxholePlanElevations(pair, nodesByEntityId)).find(entity => entity.entityId === expected.entityId)!;
     assert.equal(readNixieCoreTransformV2(lifted)?.position.z, expected.elevation);
     pair.entities.find(entity => entity.entityId === expected.entityId)!.revision++;
-    assert.equal(applyFoxholePlanElevations(pair), pair);
+    assert.equal(applyFoxholePlanElevations(pair, nodesByEntityId), pair);
 });
