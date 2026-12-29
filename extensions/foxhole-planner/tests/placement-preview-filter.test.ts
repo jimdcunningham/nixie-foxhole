@@ -5,7 +5,9 @@ import { createFoxholeSceneV2SplineProductData } from '../src/scene-v2-connector
 import { resolveFoxholeEntityAttachmentSockets } from '../src/scene-v2-attachment-sockets.ts';
 import { socketCompatibility } from '../src/socket-compatibility.ts';
 import assets from '#foxhole-scene-v2-assets';
-import { foxholePlacementCandidateFilter } from '../src/placement-preview-filter.ts';
+import { canReuseFoxholeGroupTranslation, foxholePlacementCandidateFilter } from '../src/placement-preview-filter.ts';
+import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
+import { FOXHOLE_PLACEMENT_WARNING_SETTING_ID } from '../src/structure-placement.ts';
 import { finalizeFoxholeSceneV2Transform } from '../src/scene-v2-transform-finalizer.ts';
 import { finalizeFoxholeSurfacePlacement } from '../src/surface-placement.ts';
 import { foxholeFoundationBuildSurfaces, foxholeFoundationSurfaceAt } from '../src/foundation-build-surfaces.ts';
@@ -34,6 +36,77 @@ function pathEntity(id: string, key: string, x = 0) {
     entity.components.push({ ownerId, componentId: 'spline-connector', definitionAvailable: true, version: 1, data });
     return entity;
 }
+
+test('group pruning preserves secondary sockets, occupied links, paths, and full deck results', () => {
+    const peer = structure('peer', 'fortt3', 800);
+    const moving = new Set([subject.entityId, peer.entityId]);
+    const reverse = structure('reverse', 'fortt3', -3200);
+    reverse.components[2]!.data.attachments = [{ localSocketName: 'a', targetSocketName: 'b', targetEntityId: 'peer' }];
+    const path = pathEntity('pipe', 'facilitypipe', -3200);
+    path.components.at(-1)!.data.startAttachmentNodeId = 'anchor';
+    const anchor = structure('anchor', 'fortt3', -3100);
+    const floor = structure('floor', 'foundation012x2t1', 800);
+    const layer = structure('layer', 'fortt3');
+    layer.components.splice(1);
+    const parent = { ownerId: 'nixie.core', componentId: 'hierarchy', definitionAvailable: true, version: 1, data: { parentId: 'layer' } };
+    const far = structure('far', 'fortt3', 3500);
+    far.components.push(parent);
+    const port = resolveFoxholeEntityStructureSockets(peer, assets.fortt3!).find(socket =>
+        socket.x > 0 && socketCompatibility(socket, socket) > 0)!;
+    const target = structure('target', 'fortt3', 800 + 2 * port.x + 3, 2 * port.y, Math.PI);
+    target.components.push(parent);
+    const entities = [subject, peer, layer, target, reverse, path, anchor, floor, far];
+    for (const interaction of ['placement', 'planar-translation'] as const) {
+        for (const snappingDisabled of [false, true]) {
+            const request: Request = { contractVersion: 1, entityId: subject.entityId, transform, interaction,
+                movingEntityIds: [...moving], snappingEnabled: !snappingDisabled, groundElevation: -50,
+                context: { contractVersion: 1, entities, settings: { 'nixie.scene.snapFeedback': true } } };
+            for (const system of [socket, surface]) {
+                const keep = foxholePlacementCandidateFilter(system, subject.entityId, transform, request.context,
+                    catalog, { moving, endpoint: false, snappingDisabled })!;
+                const reduced = entities.filter(e => moving.has(e.entityId) || e === layer || keep(e));
+                assert.ok(!reduced.includes(far));
+                const narrowed = { ...request, context: { ...request.context, entities: reduced } };
+                if (system === surface) {
+                    assert.ok(reduced.includes(floor));
+                    assert.deepEqual(finalizeFoxholeSurfacePlacement(narrowed), finalizeFoxholeSurfacePlacement(request));
+                } else {
+                    assert.ok([reverse, path, anchor].every(e => reduced.includes(e)));
+                    const full = finalizeFoxholeSceneV2Transform(request);
+                    const result = finalizeFoxholeSceneV2Transform(narrowed);
+                    assert.equal(!!full.snap, !snappingDisabled);
+                    assert.deepEqual({ ...result, transaction: result.transaction?.operations },
+                        { ...full, transaction: full.transaction?.operations });
+                }
+            }
+        }
+    }
+    const context: Request['context'] = { contractVersion: 1, entities };
+    const filter = () => foxholePlacementCandidateFilter(socket, subject.entityId, transform, context,
+        catalog, { moving, endpoint: false, snappingDisabled: false });
+    layer.components[0]!.data.scaleX = 2;
+    assert.ok(filter()!(far), 'a transformed layer cannot be compared using local distances');
+    moving.add(path.entityId);
+    assert.equal(filter(), undefined);
+});
+
+test('eligible static structures have identical render plans after translation across the catalog', () => {
+    let checked = 0;
+    for (const [id] of catalog) {
+        const entity = structure('moving', id);
+        const context: Request['context'] = { contractVersion: 1, entities: [entity, subject],
+            settings: { [FOXHOLE_PLACEMENT_WARNING_SETTING_ID]: true, 'nixie.scene.invalidPlacement': false } };
+        if (!canReuseFoxholeGroupTranslation(context, catalog)) continue;
+        const translated = structure('moving', id, -127, 365);
+        assert.deepEqual(renderFoxholeSceneV2Entity(translated, { ...context, entities: [translated, subject] }),
+            renderFoxholeSceneV2Entity(entity, context), id);
+        checked++;
+    }
+    assert.ok(checked);
+    assert.equal(canReuseFoxholeGroupTranslation({ contractVersion: 1, entities: [subject, pathEntity('path', 'facilitypipe')] }, catalog), false);
+    assert.equal(canReuseFoxholeGroupTranslation({ contractVersion: 1, entities: [subject],
+        settings: { [FOXHOLE_PLACEMENT_WARNING_SETTING_ID]: true } }, catalog), false);
+});
 
 test('point placements preserve the full socket and deck solutions across the pinned catalog', () => {
     const rail = pathEntity('rail', 'railtrackspline', 1900);
