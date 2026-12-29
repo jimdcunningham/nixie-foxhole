@@ -31,6 +31,9 @@ test('prepared generations validate once and isolate input, rebased URLs, locali
         localizations: [{ locale: 'en', strings: { example: 'Original' } }],
     };
     const revision = getFoxholeManifestRevision();
+    // Some host Zod versions bind parse on first access. Node's mock tracker
+    // inspects the descriptor directly and cannot wrap the unbound getter.
+    assert.equal(typeof foxholeManifestSchema.parse, 'function');
     const parse = t.mock.method(foxholeManifestSchema, 'parse');
     try {
         const activate = prepareFoxholeManifest(selected);
