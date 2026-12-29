@@ -914,9 +914,9 @@ export interface FoxholePlacementPreview {
 
 type PlacementScene = ReturnType<typeof prepareCatalogScene>;
 
-function affectedPlacements(before: PlacementScene, after: PlacementScene, movingId: string, centers: ReadonlySet<string>) {
+function affectedPlacements(before: PlacementScene, after: PlacementScene, movingId: string | undefined, centers: ReadonlySet<string>) {
     // Finalizing a single pose can also change socket partners and attached spans.
-    const changed = new Set([movingId]);
+    const changed = new Set(movingId ? [movingId] : []);
     for (const [id, entry] of after.entries) {
         const previous = before.entries.get(id);
         // Transform ancestors and resolved endpoints can move an unchanged snapshot.
@@ -966,7 +966,8 @@ function affectedPlacements(before: PlacementScene, after: PlacementScene, movin
 export function collectFoxholeInvalidPlacements(entities: readonly NixieComponentEntitySnapshotV1[],
     assets: ReadonlyMap<string, FoxholeSceneV2AssetMetadata>,
     blocksPlacement?: (polygon: Readonly<PlacementPolygon>, subjectKind?: string) => boolean,
-    mapSites?: () => readonly HarvestSite[], prepare = prepareCatalogScene, preview?: FoxholePlacementPreview): ReadonlySet<string> {
+    mapSites?: () => readonly HarvestSite[], prepare = prepareCatalogScene, preview?: FoxholePlacementPreview,
+    previous?: Omit<FoxholePlacementPreview, 'entityId'>): ReadonlySet<string> {
     const scene = prepare(entities, assets);
     const { entries, state, connectedSpans, nearby, terrainRailEnds } = scene;
     // Only this full-scene pass can prove a diagonal neighbor is missing.
@@ -974,8 +975,11 @@ export function collectFoxholeInvalidPlacements(entities: readonly NixieComponen
     const foundation = assets.get('fortempt3');
     const centers = new Set(foundation ? [foundation.codeName, ...foundation.conversionStructureIds ?? []] : []);
     let projection: ReturnType<typeof createFoxholeSpatialProjection> | undefined;
-    const invalid = new Set(preview?.invalid);
-    const affected = preview && affectedPlacements(prepare(preview.entities, assets), scene, preview.entityId, centers);
+    // Saved insertions can update several connected entities. Compare both
+    // snapshots, including changed socket partners, instead of assuming one mover.
+    const base = preview ?? previous;
+    const invalid = new Set(base?.invalid);
+    const affected = base && affectedPlacements(prepare(base.entities, assets), scene, preview?.entityId, centers);
     for (const id of affected ?? []) invalid.delete(id);
     const sites: HarvestSite[] = [];
     const harvesters: Harvester[] = [];

@@ -15,6 +15,7 @@ import { regionIdForKey } from '../../../../foxhole-world/runtime/region-id.mjs'
 import { FOXHOLE_SCENE_FACTION_SETTING_ID, normalizeFoxholeSceneFaction } from './scene-faction.ts';
 
 const OWNER_ID = 'nixie.foxhole-planner';
+const warningAssets = new WeakMap<ReadonlySet<string>, ReturnType<typeof readFoxholePreviewAssetsVersion>>();
 const preparePlacementSnapshot = createFoxholePlacementSnapshotCache(readPreviewRailEndpoint);
 const foundationCandidateProjection = { stationaryComponentIds: ['asset', 'appearance'], retainReferencedComponentId: 'spline-connector' };
 export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
@@ -35,9 +36,16 @@ export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
         crossingSubject: foxholeCrossingSubject,
         roadCrossingAttachments: foxholeRoadCrossingAttachments,
         roadCrossings: (entities, intersects) => collectFoxholeRoadCrossings(entities, readFoxholePreviewAssetsVersion(), intersects, preparePlacementSnapshot),
-        invalidEntities(entities, blocksPlacement, preview?: FoxholePlacementPreview) {
+        invalidEntities(entities, blocksPlacement, preview?: FoxholePlacementPreview, previous?: Omit<FoxholePlacementPreview, 'entityId'>) {
             const assets = readFoxholePreviewAssetsVersion();
-            return assets.size ? collectFoxholeInvalidPlacements(entities, assets, blocksPlacement, blocksPlacement?.sites, preparePlacementSnapshot, preview) : undefined;
+            if (!assets.size) {
+                return;
+            }
+            const saved = previous && warningAssets.get(previous.invalid) === assets ? previous : undefined;
+            const invalid = collectFoxholeInvalidPlacements(entities, assets, blocksPlacement, blocksPlacement?.sites,
+                preparePlacementSnapshot, preview, saved);
+            warningAssets.set(invalid, assets);
+            return invalid;
         },
     },
     rendererNeighbors: {
