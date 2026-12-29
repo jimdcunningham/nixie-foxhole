@@ -51,6 +51,36 @@ test('legacy production overlays follow the active recipes and structure power a
     }
 });
 
+test('the bundled import manifest owns its validated data across bases and later fallback loads', () => {
+    installFoxholeAssetLocations(null);
+    installFoxholeManifest(null);
+    const base = '/foxhole/assets/';
+    const objects = new WeakSet<object>();
+    const visit = (value: unknown, check: (object: object) => void) => {
+        if (value === null || typeof value !== 'object') return;
+        check(value);
+        for (const child of Object.values(value)) visit(child, check);
+    };
+    try {
+        const original = foxholeManifestSchema.parse(rawManifest);
+        visit(rawManifest, value => objects.add(value));
+        visit(original, value => objects.add(value));
+        const first = getFoxholeManifest(base);
+        assert.equal(getFoxholeManifest(base), first);
+        assert.deepEqual(first, original);
+        visit(first, value => assert.equal(objects.has(value), false));
+        first.assets[0]!.name.fallback = 'Edited';
+        first.localizations[0]!.strings.example = 'Edited';
+        const alternate = getFoxholeManifest('/custom/assets/');
+        assert.deepEqual(alternate.assets[0]!.name, original.assets[0]!.name);
+        assert.deepEqual(alternate.localizations, original.localizations);
+        installFoxholeManifest(null);
+        assert.deepEqual(getFoxholeManifest(base), original);
+    } finally {
+        installFoxholeManifest(null);
+    }
+});
+
 test('prepared generations validate once and isolate input, rebased URLs, localization and reactivation', t => {
     const base = '/foxhole/assets/';
     const alternate = '/custom/assets/';

@@ -1,4 +1,4 @@
-import { resolveFoxholeAssetUrl } from './asset-locations.ts';
+import { hasFoxholeAssetLocations, resolveFoxholeAssetUrl } from './asset-locations.ts';
 import {shallowRef} from 'vue';
 import publishedFoxholeManifest from '../../../../public/foxhole/assets/manifest.v1.json' with { type: 'json' };
 import { z } from 'zod';
@@ -47,13 +47,20 @@ export function getFoxholeManifest(baseAssetsUrl: string): FoxholeManifest {
         return existing;
     }
 
-    // The bundled manifest is only used until a generation is selected.
-    selectedManifest ??= foxholeManifestSchema.parse(publishedFoxholeManifest);
-    const manifest = rebaseFoxholeManifestAssetUrls(
-        selectedManifest,
-        DEFAULT_PUBLISHED_FOXHOLE_ASSETS_BASE_URL,
-        cacheKey,
-    );
+    // A legacy import before extension startup needs only the bundled base.
+    // Give that cache its own parsed copy. A later URL remap must start from
+    // the original source, never from potentially edited caller data.
+    let manifest: FoxholeManifest;
+    if (!selectedManifest && cacheKey === DEFAULT_PUBLISHED_FOXHOLE_ASSETS_BASE_URL && !hasFoxholeAssetLocations()) {
+        manifest = foxholeManifestSchema.parse(publishedFoxholeManifest);
+    } else {
+        selectedManifest ??= foxholeManifestSchema.parse(publishedFoxholeManifest);
+        manifest = rebaseFoxholeManifestAssetUrls(
+            selectedManifest,
+            DEFAULT_PUBLISHED_FOXHOLE_ASSETS_BASE_URL,
+            cacheKey,
+        );
+    }
     manifestCache.set(cacheKey, manifest);
     seedLocalizationBundleCache(cacheKey, manifest);
     return manifest;
