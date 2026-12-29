@@ -1,3 +1,4 @@
+import type { NixieComponentJsonObjectV1 } from '@nixiejs/extension-sdk/scene-v2';
 import { foxholeLegacyEditingCapabilities } from '../../../utils/legacy-scene-editing.ts';
 import { isFoxholeMaintenanceTunnel, normalizeFoxholeMaintenanceFilters, supportsFoxholeMaintenanceFilters } from './maintenance-supply.ts';
 import modelBundle from '../../../../public/foxhole/assets/models/manifest.v1.json' with { type: 'json' };
@@ -72,7 +73,7 @@ let foxholeSceneV2CargoSupportByAsset: ReadonlyMap<string, { limit: number | nul
 let foxholeSceneV2ItemIdsByCodeName: ReadonlyMap<string, string> | undefined;
 let foxholeSceneV2SocketAssetIds: ReadonlySet<string> | undefined;
 function convertedModelData(assetId: string) {
-    const model = (modelBundle.assets as Record<string, typeof modelBundle.assets.factory>)[assetId];
+    const model = (modelBundle.assets as Record<string, ReturnType<typeof getFoxholeSceneV2ModelComponentData>>)[assetId];
     return model && isFoxholeSceneV2ModelAllowed(assetId)
         && model.resourceId === `foxhole.model.${assetId}`
         && ['width', 'height', 'depth'].every(key => Number.isFinite(model[key as 'width']) && model[key as 'width'] > 0)
@@ -334,11 +335,11 @@ function unsupportedStateIssue(message: string): Omit<NixieSceneV1ConversionIssu
     return { code: 'unsupported-state', message };
 }
 
-interface FoxholeSceneV2SocketAttachment {
+type FoxholeSceneV2SocketAttachment = {
     localSocketName: string;
     targetEntityId: string;
     targetSocketName: string;
-}
+};
 
 function convertSocketAttachments(
     value: unknown,
@@ -402,7 +403,7 @@ function convertSocketAttachments(
 }
 
 function convertTacticalLineState(state: Record<string, unknown>): {
-    data: Record<string, unknown> | null;
+    data: NixieComponentJsonObjectV1 | null;
     issues: Array<Omit<NixieSceneV1ConversionIssue, 'nodeId' | 'nodePath' | 'nodeType'>>;
 } {
     const issues: Array<Omit<NixieSceneV1ConversionIssue, 'nodeId' | 'nodePath' | 'nodeType'>> = [];
@@ -501,7 +502,7 @@ function convertConnectorState(
     state: Record<string, unknown>,
     resolveEntityId: (sourceNodeId: string) => string | null,
 ): {
-    data: Record<string, unknown> | null;
+    data: NixieComponentJsonObjectV1 | null;
     issues: Array<Omit<NixieSceneV1ConversionIssue, 'nodeId' | 'nodePath' | 'nodeType'>>;
 } {
     const issues: Array<Omit<NixieSceneV1ConversionIssue, 'nodeId' | 'nodePath' | 'nodeType'>> = [];
@@ -580,7 +581,7 @@ function convertSplineConnectorState(
     state: Record<string, unknown>,
     resolveEntityId: (sourceNodeId: string) => string | null,
 ): {
-    data: Record<string, unknown> | null;
+    data: NixieComponentJsonObjectV1 | null;
     modifications: Array<{ slotId: string; variantId: string; }>;
     socketAttachments: FoxholeSceneV2SocketAttachment[];
     issues: Array<Omit<NixieSceneV1ConversionIssue, 'nodeId' | 'nodePath' | 'nodeType'>>;
@@ -788,7 +789,7 @@ function convertSplineConnectorState(
 }
 
 function convertRangeState(state: Record<string, unknown>): {
-    data: Record<string, unknown> | null;
+    data: NixieComponentJsonObjectV1 | null;
     issues: Array<Omit<NixieSceneV1ConversionIssue, 'nodeId' | 'nodePath' | 'nodeType'>>;
 } {
     const issues: Array<Omit<NixieSceneV1ConversionIssue, 'nodeId' | 'nodePath' | 'nodeType'>> = [];
@@ -871,7 +872,7 @@ function convertRangeState(state: Record<string, unknown>): {
 }
 
 function convertBinocularLineState(state: Record<string, unknown>): {
-    data: Record<string, unknown> | null;
+    data: NixieComponentJsonObjectV1 | null;
     issues: Array<Omit<NixieSceneV1ConversionIssue, 'nodeId' | 'nodePath' | 'nodeType'>>;
 } {
     const issues: Array<Omit<NixieSceneV1ConversionIssue, 'nodeId' | 'nodePath' | 'nodeType'>> = [];
@@ -963,7 +964,7 @@ function convertBinocularLineState(state: Record<string, unknown>): {
 }
 
 function convertTriangulationState(state: Record<string, unknown>): {
-    data: Record<string, unknown> | null;
+    data: NixieComponentJsonObjectV1 | null;
     issues: Array<Omit<NixieSceneV1ConversionIssue, 'nodeId' | 'nodePath' | 'nodeType'>>;
 } {
     const issues: Array<Omit<NixieSceneV1ConversionIssue, 'nodeId' | 'nodePath' | 'nodeType'>> = [];
