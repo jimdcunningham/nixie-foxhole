@@ -12,7 +12,44 @@ import {
 import { getFoxholeProductionIndex } from '../app/plugins/foxhole/nixie/production/index.ts';
 import { LegacyPlanImporter } from '../app/plugins/foxhole/legacy/plan-importer.ts';
 import { installFoxholeAssetLocations } from '../app/plugins/foxhole/nixie/asset-locations.ts';
-import { getFoxholeLegacyStructureCatalog, resolveFoxholeLegacyOverlayIcon } from '../app/plugins/foxhole/nixie/legacy-asset-catalog.ts';
+import { getFoxholeLegacyStructureCatalog, resolveFoxholeLegacyOverlayIcon, resolveFoxholeLegacyProductionOutputs } from '../app/plugins/foxhole/nixie/legacy-asset-catalog.ts';
+import { resolveFoxholeProductionOverlayOutputs } from '../app/plugins/foxhole/nixie/production/overlay-outputs.ts';
+
+test('legacy production overlays follow the active recipes and structure power across generations', () => {
+    const sources = rawManifest.assets.filter(asset => (asset.powerGridInfo?.powerDelta ?? 0) > 0
+        && asset.conversionEntries?.length);
+    assert.ok(sources.length);
+    let checked = 0;
+    try {
+        const index = getFoxholeProductionIndex('/foxhole/assets/');
+        const power = Object.fromEntries(Object.values(getFoxholeLegacyStructureCatalog().structureByKey)
+            .map(asset => [asset.id, asset.powerGridInfo?.powerDelta]));
+        for (const [id, recipe] of Object.entries(index.recipeById)) {
+            assert.deepEqual(resolveFoxholeLegacyProductionOutputs(id),
+                resolveFoxholeProductionOverlayOutputs(recipe, power[recipe.sourceStructureId]), id);
+            checked++;
+        }
+        assert.ok(checked > 0);
+        let inherited = 0;
+        for (const source of sources) {
+            installFoxholeManifest({ ...rawManifest, assets: [source] });
+            const recipes = Object.entries(getFoxholeProductionIndex('/foxhole/assets/').recipeById)
+                .filter(([id, recipe]) => recipe.sourceType === 'structure'
+                    && resolveFoxholeLegacyProductionOutputs(id).some(entry => entry.channel === 'power'));
+            installFoxholeManifest({ ...rawManifest, assets: [{ ...source, powerGridInfo: { ...source.powerGridInfo, powerDelta: 0 } }] });
+            for (const [id, recipe] of recipes) {
+                // Only inherited power disappears. An explicit recipe override still applies.
+                assert.deepEqual(resolveFoxholeLegacyProductionOutputs(id), resolveFoxholeProductionOverlayOutputs(recipe, 0), id);
+                if (!recipe.powerDelta) inherited++;
+            }
+            installFoxholeManifest({ ...rawManifest, assets: [{ ...source, conversionEntries: [] }] });
+            for (const [id] of recipes) assert.deepEqual(resolveFoxholeLegacyProductionOutputs(id), [], id);
+        }
+        assert.ok(inherited > 0);
+    } finally {
+        installFoxholeManifest(null);
+    }
+});
 
 test('prepared generations validate once and isolate input, rebased URLs, localization and reactivation', t => {
     const base = '/foxhole/assets/';

@@ -1,7 +1,7 @@
 import { defineAsyncComponent } from 'vue';
 import { getNixieEditorDocumentSessionBridge } from '#nixie/utils/nixie-editor-document-session-bridge.ts';
 import { buildFoxholeSceneV2SelectionTierUpdates } from '#foxhole/plugins/foxhole/nixie/scene-v2-tier-commands.ts';
-import { getFoxholeLegacyItemCatalog, getFoxholeLegacyStructureCatalog, resolveFoxholeLegacyOverlayIcon } from '#foxhole/plugins/foxhole/nixie/legacy-asset-catalog.ts';
+import { getFoxholeLegacyItemCatalog, getFoxholeLegacyStructureCatalog, resolveFoxholeLegacyOverlayIcon, resolveFoxholeLegacyProductionOutputs } from '#foxhole/plugins/foxhole/nixie/legacy-asset-catalog.ts';
 import { getFoxholeManifestRevision } from '#foxhole/plugins/foxhole/nixie/manifest.ts';
 
 import { createFoxholeAssetsBaseUrl, resolveFoxholeSharedPackagedPalletFromCatalog, resolveFoxholeTextureUrl } from '#foxhole/plugins/foxhole/nixie/catalog.ts';
@@ -11,9 +11,6 @@ import {
     foxholeRangeDebugUserSettings,
     foxholeRangeUserSettings,
 } from '#foxhole/plugins/foxhole/nixie/range-settings.ts';
-import { getFoxholeProductionIndex } from '#foxhole/plugins/foxhole/nixie/production/index.ts';
-import { resolveFoxholeProductionOverlayOutputs } from '#foxhole/plugins/foxhole/nixie/production/overlay-outputs.ts';
-import type { FoxholeProductionOverlayOutput } from '#foxhole/plugins/foxhole/nixie/production/overlay-outputs.ts';
 import { foxholeStructureDebugSettings } from '#foxhole/plugins/foxhole/nixie/structure-debug-settings.ts';
 
 import {
@@ -52,13 +49,6 @@ const FoxholeStructureInspectorCard = defineAsyncComponent(() => import('#foxhol
 const FOXHOLE_ASSET_BASE_URL = createFoxholeAssetsBaseUrl('/');
 const getStructureCatalog = getFoxholeLegacyStructureCatalog;
 const getItemCatalog = getFoxholeLegacyItemCatalog;
-const FOXHOLE_PRODUCTION_INDEX = getFoxholeProductionIndex(FOXHOLE_ASSET_BASE_URL);
-const FOXHOLE_STRUCTURE_POWER_DELTA_BY_ID = Object.fromEntries(
-    Object.values(getStructureCatalog().structureByKey).map(structure => [
-        structure.id,
-        structure.powerGridInfo?.powerDelta ?? null,
-    ]),
-);
 const FOXWATCH_RENDER_PIXELS_PER_METER = 64;
 const FOXHOLE_BOARD_PIXELS_PER_METER = 32;
 const CENTIMETERS_PER_METER = 100;
@@ -102,17 +92,6 @@ function resolveFoxholeOverlayItemHoverEntry(codename: string): NixieResolvedAss
     }
     overlayHoverEntries.set(key, entry);
     return entry;
-}
-
-function resolveFoxholeStructureProductionOverlayOutputs(recipeId: string): FoxholeProductionOverlayOutput[] {
-    const recipe = FOXHOLE_PRODUCTION_INDEX.recipeById[String(recipeId ?? '').trim()];
-    if (!recipe) {
-        return [];
-    }
-    return resolveFoxholeProductionOverlayOutputs(
-        recipe,
-        FOXHOLE_STRUCTURE_POWER_DELTA_BY_ID[recipe.sourceStructureId],
-    );
 }
 
 interface FoxholeSelectionTierMutationEntry {
@@ -793,7 +772,7 @@ export default defineContribution({
                         textureUrlResolver: textureKey => resolveFoxholeTextureUrl(textureKey, FOXHOLE_ASSET_BASE_URL),
                         itemIconUrlResolver: resolveFoxholeOverlayItemIconUrl,
                         itemHoverEntryResolver: resolveFoxholeOverlayItemHoverEntry,
-                        productionOutputsResolver: resolveFoxholeStructureProductionOverlayOutputs,
+                        productionOutputsResolver: resolveFoxholeLegacyProductionOutputs,
                     },
                 });
             },
