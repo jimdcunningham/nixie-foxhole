@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseNixieExtensionRenderPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
+import { assets } from '../build/catalog-node.ts';
+import { collectFoxholeInvalidPlacements } from '../src/structure-placement.ts';
 import { listFoxholeSceneV2Products } from '../src/scene-v2-products.ts';
 import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
 import { finalizeFoxholeSceneV2Transform } from '../src/scene-v2-transform-finalizer.ts';
@@ -17,6 +19,17 @@ function placedTrench(key: string) {
 }
 
 for (const key of ['trenchconnectort1', 'trenchconnectort2', 'trenchconnectort3', 'trenchconnectorbuildsite']) {
+    test(`${key} reports grade, length and shape together and respects road crossings`, () => {
+        const { entity, connector } = placedTrench(key);
+        Object.assign(connector.data, { startX: 0, startY: 0, startZ: 0, endX: 320, endY: 0, endZ: 160,
+            startRotation: 0, endRotation: Math.PI / 2 });
+        const result = collectFoxholeInvalidPlacements([entity], new Map(Object.entries(assets)));
+        const reason = result.diagnosticFor(key);
+        assert.equal(reason?.key, 'TooSteep');
+        assert.deepEqual(reason.additional?.map(row => row.key), ['ConnectorTooLong', 'ConnectorConfigurationInvalid']);
+        assert.deepEqual(result.diagnosticFor(key, true)?.additional?.map(row => row.key), ['ConnectorConfigurationInvalid']);
+    });
+
     test(`Scene V2 catalog places ${key} with independent end rotations`, () => {
         const { entity, connector } = placedTrench(key);
         assert.equal(connector.data.minLength, 80);

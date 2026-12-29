@@ -20,16 +20,16 @@ export function outsideRailClearance(point: { lowest: number; highest: number },
 }
 
 export function railTerrainBlocked(points: readonly { x: number; y: number }[], ground: (x: number, y: number) => number | null) {
-    return !!railTerrainFailure(points, ground);
+    return !railTerrainFailures(points, ground).next().done;
 }
 
-export function railTerrainFailure(points: readonly { x: number; y: number }[], ground: (x: number, y: number) => number | null) {
+export function* railTerrainFailures(points: readonly { x: number; y: number }[], ground: (x: number, y: number) => number | null) {
     for (const point of points) {
         const height = ground(point.x, point.y);
         if (height != null && 'lowest' in point && typeof point.lowest === 'number'
             && 'highest' in point && typeof point.highest === 'number'
             && outsideRailClearance({ lowest: point.lowest, highest: point.highest }, height)) {
-            return height < point.lowest ? 'PlacementIsFloating' : 'StructureUnderLandscape';
+            yield height < point.lowest ? 'PlacementIsFloating' : 'StructureUnderLandscape';
         }
     }
 }

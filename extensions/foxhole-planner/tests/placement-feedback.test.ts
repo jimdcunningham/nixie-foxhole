@@ -157,3 +157,21 @@ test('dig site and trench contact uses exported model bounds and requires terrai
     }
     assert.ok(tested >= 11);
 });
+
+test('overlap does not hide trench slope details or terrain, and repeated hits produce one row', () => {
+    for (const id of ['trenchbuildsite', 'trencht1', 'trencht2', 'trencht3']) {
+        const subjects = ['a', 'b', 'c'].map(name => place(id, { id: name, pitch: 16 }));
+        const warning = validate(subjects, catalog, terrain(() => -10 * metre)).diagnosticFor('a');
+        assert.equal(warning?.key, 'PlacementObstructed', id);
+        assert.deepEqual(warning.additional?.map(row => row.key), ['TooSteep', 'PlacementIsFloating'], id);
+        assert.match(warning.additional![0]!.detail!, /16.00 deg/, id);
+    }
+});
+
+test('a gate may float at one post and intersect terrain at the other', () => {
+    for (const id of ['gatet1', 'gatet2', 'gatet3']) {
+        const warning = validate([place(id)], catalog, terrain(x => x > 0 ? 5 * metre : -5 * metre)).diagnosticFor(id);
+        assert.equal(warning?.key, 'StructureUnderLandscape', id);
+        assert.equal(warning.additional?.filter(row => row.key === 'PlacementIsFloating').length, 1, id);
+    }
+});

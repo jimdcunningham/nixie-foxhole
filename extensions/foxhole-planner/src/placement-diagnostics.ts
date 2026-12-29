@@ -7,6 +7,8 @@ export interface FoxholePlacementDiagnostic {
     readonly key: FoxholePlacementKey;
     readonly message: string;
     readonly detail?: string;
+    /** Other distinct failures for the active object, in validation order. */
+    readonly additional?: readonly FoxholePlacementDiagnostic[];
 }
 
 export function placementDiagnostic(key: FoxholePlacementKey, detail?: string): FoxholePlacementDiagnostic {

@@ -76,11 +76,11 @@ export function hasLandscapeClearance(asset?: Asset): boolean {
  * as a conservative contact estimate. Replace with native dig-site probes
  * when available. Connector tolerances belong to a different kind of piece.
  */
-export function entrenchmentClearanceFailure(asset: Asset,
+export function* entrenchmentClearanceFailures(asset: Asset,
     polygons: readonly (readonly { x: number; y: number }[])[],
     pitched: boolean, toWorld: (local: FoxholeSpatialPoint) => readonly [number, number, number],
     ground: (x: number, y: number) => number | null | undefined,
-): 'PlacementIsFloating' | 'TooFarFromLandscape' | undefined {
+): Generator<'PlacementIsFloating' | 'TooFarFromLandscape'> {
     const model = asset.model;
     if (!asset.isBunker || asset.connector || asset.isDestroyed || asset.isBreached || asset.isItem || asset.isVehicle
         || asset.isWorldStructure || asset.requiresFoundation || asset.landscapeProbes || hasLandscapeClearance(asset)
@@ -95,27 +95,30 @@ export function entrenchmentClearanceFailure(asset: Asset,
         const height = ground(u, v);
         return height != null && Number.isFinite(height) ? h - height : undefined;
     };
-    let buried = false;
+    let floating = false, buried = false;
     for (const polygon of polygons) {
         for (const { x, y } of polygon) {
             const low = clearance(x, y, bottom);
             if (low === undefined) continue;
             const high = clearance(x, y, top);
             if (high === undefined) continue;
-            if (Math.min(low, high) > epsilon) return 'PlacementIsFloating';
+            if (!floating && Math.min(low, high) > epsilon) {
+                floating = true;
+                yield 'PlacementIsFloating';
+            }
             if (Math.max(low, high) < -epsilon) buried = true;
         }
     }
-    if (buried) return 'TooFarFromLandscape';
+    if (buried) yield 'TooFarFromLandscape';
 }
 
 // All input and output coordinates use Planner board units. Only query solid
 // terrain. Missing elevation data is unknown, including holes in a loaded map.
-export function landscapeClearanceFailure(asset: Asset,
+export function* landscapeClearanceFailures(asset: Asset,
     toWorld: (local: FoxholeSpatialPoint) => readonly [number, number, number],
     ground: (x: number, y: number) => number | null | undefined,
     touchesDeck?: (point: FoxholeSpatialPoint) => boolean,
-): 'StructureUnderLandscape' | 'PlacementIsFloating' | 'TooFarFromLandscape' | undefined {
+): Generator<'StructureUnderLandscape' | 'PlacementIsFloating' | 'TooFarFromLandscape'> {
     const rule = ruleFor(asset);
     if (!rule) return;
     const offset = ([x, y, z]: readonly [number, number, number]) => {
@@ -127,18 +130,26 @@ export function landscapeClearanceFailure(asset: Asset,
     // depth. The native failure order for simultaneous checks is unknown.
     for (const point of rule.boxFloors) {
         const distance = offset(toWorld(point));
-        if (distance != null && distance < -epsilon) return 'StructureUnderLandscape';
+        if (distance != null && distance < -epsilon) {
+            yield 'StructureUnderLandscape';
+            break;
+        }
     }
-    let buried = false;
+    let floating = false, buried = false;
     for (const { point, above, below } of rule.probes) {
         const world = toWorld(point);
         const distance = offset(world);
         if (distance == null) continue;
         // A supported end can be high above the landscape. The other end still needs support.
-        if (distance > above + epsilon && !(asset.bIsBuiltOnFoundation && touchesDeck?.([...world]))) {
-            return 'PlacementIsFloating';
+        if (!floating && distance > above + epsilon && !(asset.bIsBuiltOnFoundation && touchesDeck?.([...world]))) {
+            floating = true;
+            yield 'PlacementIsFloating';
         }
         if (distance < -below - epsilon) buried = true;
     }
-    if (buried) return 'TooFarFromLandscape';
+    if (buried) yield 'TooFarFromLandscape';
+}
+
+export function landscapeClearanceFailure(...args: Parameters<typeof landscapeClearanceFailures>) {
+    return landscapeClearanceFailures(...args).next().value;
 }

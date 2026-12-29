@@ -95,37 +95,44 @@ export function isFoxholeRailEndBehindStart(data: FoxholeSceneV2SplineConnectorD
 
 export function isFoxholeRailCurveInvalid(data: FoxholeSceneV2SplineConnectorData, asset: FoxholeSceneV2AssetMetadata | undefined,
     path: ConnectorSplinePathSample): boolean {
-    return !!railCurveFailure(data, asset, path);
+    return !railCurveFailures(data, asset, path).next().done;
 }
 
-function railCurveFailure(data: FoxholeSceneV2SplineConnectorData, asset: FoxholeSceneV2AssetMetadata | undefined,
+function* railCurveFailures(data: FoxholeSceneV2SplineConnectorData, asset: FoxholeSceneV2AssetMetadata | undefined,
     path: ConnectorSplinePathSample) {
-    if (isFoxholeRailEndBehindStart(data)) return 'ConnectorConfigurationInvalid';
+    if (isFoxholeRailEndBehindStart(data)) yield 'ConnectorConfigurationInvalid';
     const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
     const constraints = foxholeSceneV2ConnectorConstraints(data, asset);
     // MaxArcAngle from the native connector has not been verified as a chord-relative angle.
     // A semicircle naturally leaves the first socket at 90 degrees to its chord.
     if (!isSplinePathViable(start, end, { ...constraints, maxArcAngleDeg: undefined }, path,
-        { enforceLengthLimits: false, socketFacingEndRotation: false })) return 'ConnectorConfigurationInvalid';
+        { enforceLengthLimits: false, socketFacingEndRotation: false })) yield 'ConnectorConfigurationInvalid';
     if (path.points.length >= 2) {
         const next = path.points[1]!;
-        if ((next.x - start.x) * Math.cos(start.rotation) + (next.y - start.y) * Math.sin(start.rotation) < -1e-6) return 'ConnectorConfigurationInvalid';
+        if ((next.x - start.x) * Math.cos(start.rotation) + (next.y - start.y) * Math.sin(start.rotation) < -1e-6) yield 'ConnectorConfigurationInvalid';
     }
 
     const minimumRadius = minimumFoxholeRailPathRadius(path);
-    if (minimumRadius === 0) return 'ConnectorConfigurationInvalid';
-    if (minimumRadius + LENGTH_EPSILON < foxholeRailMinimumRadius(data, asset)) return 'ConnectorRadiusInvalid';
+    if (minimumRadius === 0) yield 'ConnectorConfigurationInvalid';
+    else if (minimumRadius + LENGTH_EPSILON < foxholeRailMinimumRadius(data, asset)) yield 'ConnectorRadiusInvalid';
 }
 
 /** The same length, shape and radius verdict drives snapping, renderer tint and placement feedback. */
-export function foxholeSplineConnectorFailure(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata) {
+export function foxholeSplineConnectorFailure(...args: Parameters<typeof foxholeSplineConnectorFailures>) {
+    return foxholeSplineConnectorFailures(...args).next().value;
+}
+
+export function* foxholeSplineConnectorFailures(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata) {
     const key = data.foxholeKey.toLowerCase();
     if (isFoxholeReferenceRoad(key)) return;
     const length = foxholeConnectorLengthFailure(data, asset);
-    if (length) return length;
+    if (length) yield length;
     const behavior = resolveConnectorBehavior(key, asset?.connector);
     if (behavior.undergroundPipe) return;
-    if (behavior.railTrack) return railCurveFailure(data, asset, sampleFoxholeSceneV2Connector(data, asset));
+    if (behavior.railTrack) {
+        yield* railCurveFailures(data, asset, sampleFoxholeSceneV2Connector(data, asset));
+        return;
+    }
     const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
     const constraints = foxholeSceneV2ConnectorConstraints(data, asset);
     const style = asset?.connector?.pathStyle;
@@ -141,11 +148,11 @@ export function foxholeSplineConnectorFailure(data: FoxholeSceneV2SplineConnecto
         }
     }
     if (style === 'spline' && behavior.pipeExtension && !isExtensionPipeGeometryViable(start, end, constraints,
-        key === 'facilitypipe' ? foxholePipelineMinBuffer(asset) : undefined)) return 'ConnectorConfigurationInvalid';
-    const [violation] = evaluateSplinePathViolations(start, end, constraints, sampleFoxholeSceneV2Connector(data, asset),
+        key === 'facilitypipe' ? foxholePipelineMinBuffer(asset) : undefined)) yield 'ConnectorConfigurationInvalid';
+    const violations = evaluateSplinePathViolations(start, end, constraints, sampleFoxholeSceneV2Connector(data, asset),
         { enforceLengthLimits: false, enforceMinRadius: key !== 'facilitypipe' && asset?.connector?.enforceSplineModeCornerRadius === true,
             socketFacingEndRotation });
-    if (violation) return violation === 'radius-below-min' ? 'ConnectorRadiusInvalid' : 'ConnectorConfigurationInvalid';
+    for (const violation of violations) yield violation === 'radius-below-min' ? 'ConnectorRadiusInvalid' : 'ConnectorConfigurationInvalid';
 }
 
 function foxholeRailMinimumRadius(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata): number {

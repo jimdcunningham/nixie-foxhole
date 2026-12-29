@@ -179,19 +179,27 @@ test('single previews clear old overlaps, flag new ones and skip distant terrain
     assert.deepEqual(invalid, new Set(['fixed-0', 'moving', 'fixed-999']));
 });
 
-test('overlap takes precedence over missing support, and separating the pieces restores the foundation reason', () => {
+test('overlap and missing support appear together and clear independently', () => {
     const assets = new Map([['building', metadata('facility', square, true)]]);
     const left = entity('left', 'building');
     const together = [left, entity('right', 'building')];
     const invalid = collectFoxholeInvalidPlacements(together, assets);
     assert.equal(invalid.diagnosticFor('left')?.key, 'PlacementObstructed');
     assert.equal(invalid.diagnosticFor('right')?.key, 'PlacementObstructed');
+    for (const id of ['left', 'right']) {
+        assert.deepEqual(invalid.diagnosticFor(id)?.additional,
+            [{ key: 'TooFarFromFoundation', message: 'Must be built on foundation' }]);
+    }
     const apart = collectFoxholeInvalidPlacements([left, entity('right', 'building', 200)], assets, undefined,
         undefined, undefined, { entityId: 'right', entities: together, invalid });
     assert.deepEqual(apart.diagnosticFor('left'), { key: 'TooFarFromFoundation', message: 'Must be built on foundation' });
     assert.equal(apart.diagnosticFor('right')?.key, 'TooFarFromFoundation');
     assert.equal(apart.diagnosticFor('missing'), undefined);
-    assert.equal(invalid.diagnosticFor('left')?.key, 'PlacementObstructed', 'the committed snapshot is unchanged');
+    assert.equal(invalid.diagnosticFor('left')?.additional?.[0]?.key, 'TooFarFromFoundation', 'the committed snapshot is unchanged');
+    const deck = entity('deck', 'foundation');
+    const supported = collectFoxholeInvalidPlacements([...together, deck],
+        new Map([...assets, ['foundation', metadata('foundation', square)]]));
+    assert.deepEqual(supported.diagnosticFor('left'), { key: 'PlacementObstructed', message: 'Area obstructed' });
 });
 
 test('foundation requirements accept full support across adjacent foundations and reject overhang', () => {
@@ -876,7 +884,7 @@ test('stationary harvesters use the required field, live poses and three slots p
         { id: 'test-harvester', sprite: { width: 32, height: 32 }, codeName: 'TestHarvester', requiredResourceFieldCodeName: 'SalvageField' },
     ] }).assets['test-harvester']!;
     assert.equal(fixture.requiredResourceFieldCodeName, 'SalvageField');
-    assets.set('test-harvester', fixture);
+    assets.set('test-harvester', { ...fixture, ...metadata('facility', square) });
     pairs.push(['test-harvester', fixture]);
     for (const [key, asset] of pairs) {
         const kind = asset.requiredResourceFieldCodeName!;
@@ -902,6 +910,11 @@ test('stationary harvesters use the required field, live poses and three slots p
         const entities = [field, ...three, fourth];
         const saved = invalid(...entities);
         assert.equal(saved.diagnosticFor('d')?.key, 'TooManyNearResourceField', key);
+        if (key === 'test-harvester') {
+            const crowded = invalid(field, ...three, mine('d', 20)).diagnosticFor('d');
+            assert.equal(crowded?.key, 'PlacementObstructed', key);
+            assert.equal(crowded.additional?.at(-1)?.key, 'TooManyNearResourceField', key);
+        }
         for (const replacement of [mine('a', 100), entity('field', kind.toLowerCase(), 5000)]) {
             const sample = entities.map(item => item.entityId === replacement.entityId ? replacement : item);
             const preview = collectFoxholeInvalidPlacements(sample, assets, undefined, undefined, undefined,
