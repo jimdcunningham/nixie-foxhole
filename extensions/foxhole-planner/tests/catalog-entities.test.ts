@@ -15,21 +15,27 @@ import { finalizeFoxholeSceneV2Transform } from '../src/scene-v2-transform-final
 const authored = parseNixieExtensionManifestV1(JSON.parse(await readFile(new URL('../nixie.extension.json', import.meta.url), 'utf8')));
 const definitions = createFoxholeCatalogEntities(catalog);
 
-test('only bunker pieces and Storage Box opt out of automatic surface tilt in the published catalog', () => {
-    const upright = new Set<string>();
+test('rigid construction stays level except for the longitudinal trench families in the pinned catalog', () => {
+    const pitch = new Set<string>();
     for (const definition of definitions) {
         const id = definition.assetId, asset = assets[id]!;
         const model = definition.components.find(c => c.componentId === 'model');
-        if (model?.data.surfaceAlignment === 'upright') upright.add(id);
-        // Independently identify the trench families by their own socket tags.
-        const trench = asset.buildSockets.some(socket => socket.socketTags?.some(tag =>
-            [2, 64, 34359738368, 1026].includes(tag.category)));
-        const bunker = asset.category === 'bunker' && asset.profileType !== 'FieldStructure' && !trench;
-        assert.equal(upright.has(id), bunker || id === 'storagebox', id);
+        if (!model) continue;
+        const mode = model.data.surfaceAlignment;
+        if (asset.isVehicle || asset.isWorldStructure || definition.components.some(c => c.componentId === 'spline-connector')) {
+            assert.equal(mode, undefined, id);
+            continue;
+        }
+        // Check against the published attachment categories, independently of
+        // the build ghost and max-rotation metadata used by placement.
+        const tags = asset.buildSockets.flatMap(socket => socket.socketTags?.map(tag => tag.category) ?? []);
+        const trench = tags.includes(2) && !asset.isDestroyed && !asset.isBreached;
+        if (trench) pitch.add(id);
+        if (trench || asset.canBlueprint || tags.includes(4) || tags.includes(34359738368)) {
+            assert.equal(mode, trench ? 'longitudinal' : 'upright', id);
+        }
     }
-    for (const id of ['fortbuildsite', 'fortcornerbuildsite', 'storagebox', 'fortt1', 'fortt2', 'fortt3', 'fortcornert3', 'rifleait2']) {
-        assert.ok(upright.has(id), id);
-    }
+    assert.ok(pitch.size >= 8, 'both build sites and all three tiers');
 });
 
 test('Planner customization is ordinary instance state, including appearance choices', () => {

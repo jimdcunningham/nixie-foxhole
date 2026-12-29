@@ -1,0 +1,42 @@
+{
+  "trenchbuildsite": {
+    "startX": -160,
+    "endX": 160,
+    "limitDeg": 15
+  },
+  "trenchempbuildsite": {
+    "startX": -160,
+    "endX": 160,
+    "limitDeg": 15
+  },
+  "trenchempt1": {
+    "startX": -160,
+    "endX": 160,
+    "limitDeg": 15
+  },
+  "trenchempt2": {
+    "startX": -160,
+    "endX": 160,
+    "limitDeg": 15
+  },
+  "trenchempt3": {
+    "startX": -160,
+    "endX": 160,
+    "limitDeg": 15
+  },
+  "trencht1": {
+    "startX": -160,
+    "endX": 160,
+    "limitDeg": 15
+  },
+  "trencht2": {
+    "startX": -160,
+    "endX": 160,
+    "limitDeg": 15
+  },
+  "trencht3": {
+    "startX": -160,
+    "endX": 160,
+    "limitDeg": 15
+  }
+}
