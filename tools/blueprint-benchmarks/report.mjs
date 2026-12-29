@@ -40,7 +40,7 @@ for (const plan of sessions.values()) {
 const checks = audit ? readResults(audit) : results;
 if (audit && existsSync(audit + '.json')) {
     const other = JSON.parse(readFileSync(audit + '.json', 'utf8')).config;
-    if (config && ['manifest', 'studio', 'planner'].some(k => config[k] !== other[k])) {
+    if (config && ['manifest', 'studio', 'planner', 'sceneFormat'].some(k => config[k] !== other[k])) {
         throw new Error('The diagnostic pass must use the same snapshot and builds');
     }
 }
@@ -48,6 +48,9 @@ for (const row of checks.values()) {
     const original = results.get(row.id);
     if (!original || row.sha256 !== original.sha256 || row.version !== original.version) {
         throw new Error('Diagnostic result does not match this corpus snapshot');
+    }
+    if (audit && ['nativeHash', 'positionHash'].some(key => original[key] && row[key] && original[key] !== row[key])) {
+        throw new Error(`Diagnostic scene mismatch for ${row.id}`);
     }
     for (const key of ['placementMs', 'placementWarnings', 'unsupported', 'overlapping', 'renderErrors', 'renderChecked', 'moveLoadCalls', 'undoLoadCalls']) {
         if (Number.isFinite(row[key])) original[key] = row[key];
@@ -88,11 +91,17 @@ function diagnostics() {
         </section>`;
 }
 
+const directScene = config?.sceneFormat === 'direct-scene-v2'
+    || (!config?.sceneFormat && [...results.values()].some(row => Number.isFinite(row.seedMs)));
 const nodeMetrics = {
     importMs: ['Import', 'Decode the archive and build legacy board snapshots'],
     conversionMs: ['Convert', 'Build Scene V2 layers and entities and compact catalog data'],
-    firstWriteMs: ['First write', 'Create the converted scene in the project'],
-    saveMs: ['Save', 'Encode the full scene project as a Yjs update'],
+    ...(directScene ? {
+        seedMs: ['Initial save', 'Create the native scene file and encode the initial Yjs update'],
+    } : {
+        firstWriteMs: ['First write', 'Create the converted scene in the project'],
+        saveMs: ['Save', 'Encode the full scene project as a Yjs update'],
+    }),
     reloadMs: ['Reload', 'Restore the Yjs document and project session from the update'],
     readyMs: ['Open', 'Prepare the editable scene with transforms and catalog data'],
     selectMs: ['Select', 'Select one movable entity'],
@@ -236,7 +245,7 @@ function enhance() {
             toolbar.append(wrap);
             return select;
         };
-        const y = axis('Time in ms', ['Open', 'Undo', 'Move', 'Import', 'Convert', 'First write', 'Reload', 'Save']);
+        const y = axis('Time in ms', ['Open', 'Undo', 'Move', 'Import', 'Convert', 'Initial save', 'First write', 'Reload', 'Save']);
         const x = axis('Group by', ['Source', 'Building types', 'Connection entries', 'ZIP KiB', 'Save KiB']);
         const hint = document.createElement('output');
         toolbar.append(hint);

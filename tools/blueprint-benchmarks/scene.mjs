@@ -1,11 +1,33 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { registerHooks } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const load = (root, path) => import(pathToFileURL(join(root, path)).href);
 const projectId = 'offline-blueprint-benchmark';
 const sceneId = 'scene';
+const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+// A worktree can share node_modules with a checkout at a different revision.
+// Resolve the importer, renderer and Studio against the same SDK before loading any of them.
+export async function registerStudioSdk(studio) {
+    const root = join(studio, 'packages/extension-sdk');
+    const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+    const aliases = new Map();
+    for (const [key, entry] of Object.entries(pkg.exports)) {
+        if (typeof entry.import === 'string') {
+            aliases.set(pkg.name + key.slice(1), pathToFileURL(join(root, entry.import)).href);
+        }
+    }
+    return registerHooks({
+        resolve(specifier, context, nextResolve) {
+            const url = aliases.get(specifier);
+            return url ? { shortCircuit: true, url } : nextResolve(specifier, context);
+        },
+    });
+}
 
 async function loadCatalog(studio, planner) {
     const root = join(planner, 'extensions/foxhole-planner');
@@ -36,13 +58,14 @@ export async function createSceneBenchmark({ studio, planner, traceEdits = false
     const { NixieYjsProjectSession } = await internal('app/utils/nixie-yjs-session.ts');
     const { NixieSceneV2ViewSession } = await internal('app/utils/nixie-scene-v2-view-session.ts');
     const { upgradeNixieSceneV2TransformsWithCheckpoint } = await internal('app/utils/nixie-scene-v2-transform-checkpoints.ts');
-    const { convertNixieSceneV1ToV2 } = await internal('desktop-extensions/scene-v2-conversion.ts');
+    const { createNixieSceneV2Asset } = await internal('app/utils/nixie-project-files.ts');
+    const { NixieYjsProjectDocument } = await internal('app/utils/nixie-yjs-document.ts');
     const { readNixieSceneV2UnifiedTransform } = await internal('desktop-extensions/scene-v2-transform-data.ts');
     const { hasNixieSceneV2TransformCapability } = await internal('desktop-extensions/scene-v2-capabilities.ts');
     const { isNixieSceneV2EntityEffectivelyLocked, isNixieSceneV2EntityHiddenByAncestor, isNixieSceneV2LayerRoot,
         readNixieSceneV2Visible } = await internal('desktop-extensions/scene-v2-editing.ts');
     const { buildLegacyPlanLayerRoots } = await foxhole('legacy/plan-layer-roots.ts');
-    const { convertFoxholeSceneV1NodeToV2 } = await foxhole('nixie/scene-v2-conversion.ts');
+    const { convertLegacyPlanScene } = await foxhole('legacy/plan-scene-v2.ts');
     const Y = await load(studio, 'node_modules/yjs/dist/yjs.mjs');
     const catalog = await loadCatalog(studio, planner);
     const check = renderCheck && await (await import('./render.mjs')).createRenderCheck({ studio, planner, catalog });
@@ -51,26 +74,29 @@ export async function createSceneBenchmark({ studio, planner, traceEdits = false
 
     function createUpdate(roots, metrics) {
         const start = performance.now();
-        const { content, report } = convertNixieSceneV1ToV2(roots, {
-            transformVersion: 2, catalog, nodeConverters: [convertFoxholeSceneV1NodeToV2],
-        });
+        const { content, issues } = convertLegacyPlanScene(roots);
         metrics.conversionMs += performance.now() - start;
         metrics.entities = content.entities.length;
-        metrics.conversionIssues = report.issues.length;
+        metrics.conversionIssues = issues.length;
         metrics.catalogAssets = content.entities.filter(isAsset).length;
-        const source = new NixieYjsProjectSession({ projectId, settings: { 'nixie.sceneV2.transformVersion': 2 } });
+        metrics.recoveryComponents = content.entities.reduce((sum, entity) => sum + entity.components.filter(component =>
+            component.ownerId === 'nixie.core' && component.componentId.startsWith('legacy-source')).length, 0);
+        assert.equal(metrics.recoveryComponents, 0, 'Unexpected legacy recovery component in a new plan');
+        metrics.nativeHash = fingerprint(content.entities);
+        const source = new NixieYjsProjectDocument({ projectId });
         try {
             const write = performance.now();
-            assert.ok(source.createSceneV2View({ id: sceneId, content }));
-            metrics.firstWriteMs = performance.now() - write;
-            const save = performance.now();
-            const update = source.document.encodeStateAsUpdate();
-            metrics.saveMs = performance.now() - save;
+            const scene = createNixieSceneV2Asset({ id: sceneId, projectId });
+            const update = source.createInitialSnapshotUpdate({
+                id: projectId, settings: { enabledExtensionIds: ['foxhole'] }, roots: [], folders: [],
+                assets: [scene], assetContents: { [sceneId]: content }, updatedAt: scene.updatedAt,
+            });
+            metrics.seedMs = performance.now() - write;
+            assert.ok(update, 'Missing initial Scene V2 update');
             metrics.savedBytes = update.byteLength;
             return update;
         } finally {
-            source.destroy();
-            source.document.doc.destroy();
+            source.doc.destroy();
         }
     }
 
@@ -135,9 +161,15 @@ export async function createSceneBenchmark({ studio, planner, traceEdits = false
         const doc = new Y.Doc();
         let project, view;
         try {
+            // Match local project startup. The session observes hydration without duplicating asset bodies.
+            project = new NixieYjsProjectSession({ projectId, doc, cacheSceneContents: false, cacheSpreadsheetContents: false });
             Y.applyUpdate(doc, update);
-            project = new NixieYjsProjectSession({ projectId, doc });
             metrics.reloadMs = performance.now() - reload;
+            assert.deepEqual(project.assets.value.map(asset => asset.assetType), ['scene-v2']);
+            assert.equal(project.document.getDefaultSceneId(), null);
+            assert.equal(project.assets.value[0].metadata?.sceneV1SourceViewId, undefined);
+            assert.equal(project.settings.value['nixie.sceneV2.transformVersion'], 2);
+            assert.equal(fingerprint(project.getSceneV2Content(sceneId).entities), metrics.nativeHash, 'Scene changed on replay');
             const ready = performance.now();
             view = new NixieSceneV2ViewSession();
             view.open({
@@ -157,7 +189,12 @@ export async function createSceneBenchmark({ studio, planner, traceEdits = false
             assert.ok(view.controller.persistenceAvailable);
             assert.equal(view.controller.entities.length, metrics.entities);
             assert.equal(view.controller.entities.filter(isAsset).length, metrics.catalogAssets);
+            const positions = () => fingerprint(view.controller.entities.map(entity => [
+                entity.entityId, readNixieSceneV2UnifiedTransform(entity),
+            ]));
+            metrics.positionHash = positions();
             await edit(project, view, metrics);
+            assert.equal(positions(), metrics.positionHash, 'Undo changed scene transforms');
             if (check) Object.assign(metrics, await check(view.controller.entities));
             return metrics;
         } finally {
