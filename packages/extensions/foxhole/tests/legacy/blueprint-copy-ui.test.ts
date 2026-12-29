@@ -13,6 +13,7 @@ import { prepareNixieImportedFileStorage } from '#nixie-server/utils/nixie-yjs-f
 // Fixture boundary captures heterogeneous UI/API arguments, including erased host contracts.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const calls: { kind: string; value: any; }[] = [];
+const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 let target: { kind: string; workspaceId?: string; workspaceName?: string; setAsDefault?: boolean; } = { kind: 'workspace', workspaceId: 'destination' };
 let failPersist = false;
 let failCleanup = false;
@@ -28,11 +29,11 @@ export const createProjectRecord = harness.create;
 export const loadProjectSummaries = async () => {};
 export const buildNixieEditorRoute = id => '/app/' + id;
 export const setLastOpenedProjectId = () => {};
-export const showNxToast = () => {};
-export const openLegacyPlanImportReportDialog = () => {};
-export const uploadNixieProjectImageAsset = async () => { throw new Error('No fixture images expected'); };
+export const showNxToast = harness.toast;
+export const openLegacyPlanImportReportDialog = report => harness.report(report.toJSON());
+export const uploadNixieProjectImageAsset = harness.upload;
 export const importNixieOfflineProjectSnapshot = harness.saveOffline;
-export const createNixieLocalProject = () => ({ id: 'offline' });
+export const createNixieLocalProject = () => ({ id: 'local-offline' });
 export const removeNixieLocalProject = () => {};
 export const touchNixieLocalProject = () => {};
 export const confirmDiscoveryExtensions = async () => true;
@@ -45,6 +46,20 @@ stubs.add('#nixie/plugins/nixie/discovery-extensions.ts');
 stubs.add('#nixie/plugins/nixie/discovery-insert.ts');
 stubs.add('#nixie/plugins/nixie/palette-content.ts');
 const harness = {
+    toast: (value: unknown) => calls.push({ kind: 'toast', value }),
+    report: (value: unknown) => calls.push({ kind: 'report', value }),
+    upload: async ({ projectId, file }: { projectId: string; file: File; }) => {
+        assert.equal(file.type, 'image/gif');
+        assert.deepEqual(Buffer.from(await file.arrayBuffer()), gif);
+        calls.push({ kind: 'upload', value: { projectId, name: file.name } });
+        return { outcome: 'uploaded', asset: {
+            projectId, id: 'uploaded-image', assetType: 'image', usageType: 'attachment', folderId: null,
+            originalFilename: file.name, displayName: file.name, fileExt: 'gif', mimeType: file.type,
+            sizeBytes: file.size, width: 1, height: 1, status: 'ready', bucket: 'fixture', storagePath: file.name,
+            contentHash: null, scanStatus: 'skipped', moderationStatus: 'skipped', metadata: {},
+            uploadedAt: null, readyAt: null, createdAt: null, updatedAt: null,
+        } };
+    },
     saveOffline: async (projectId: string, document: unknown) => {
         calls.push({ kind: 'offline', value: { projectId, document } });
     },
@@ -103,7 +118,7 @@ async function fixture(): Promise<File> {
 const provenance = { sourceKind: 'legacy-foxhole-blueprint' as const, sourceId: 'source', versionId: 'version', archiveSha256: 'hash', converterRevision: 'revision', credits: 'Author', sourceUrl: 'https://foxholeplanner.com/' };
 function reset(): void {
     clearPendingMigratedDefaultSceneOpen('new-project-only');
-    clearPendingMigratedDefaultSceneOpen('offline');
+    clearPendingMigratedDefaultSceneOpen('local-offline');
     calls.length = 0;
     failPersist = false;
     failCleanup = false;
@@ -190,6 +205,98 @@ test('cleanup failure identifies only the new failed project and preserves the o
     assert.deepEqual(calls.filter(call => call.kind === 'delete').map(call => call.value.url), ['/api/nixie/projects/new-project-only']);
 });
 
+async function imagePlan(entities: unknown[], includeImage = false) {
+    const archive = new JSZip();
+    archive.file('project.json', JSON.stringify({ version: '1.0.5', entities }));
+    if (includeImage) archive.file('assets/fixture.gif', gif);
+    return new File([await archive.generateAsync({ type: 'uint8array' })], 'images.plan');
+}
+
+for (const offline of [false, true]) {
+    test(`a ${offline ? 'local' : 'cloud'} plan stores image placements in the native scene and counts them once`, async t => {
+        reset();
+        if (offline) target = { kind: 'offline' };
+        const image = { id: 1, type: 'image', textureFile: 'fixture.gif', x: 10, y: 20, width: 228, height: 221,
+            rotation: 90, shapeStyle: { alpha: 0.5 } };
+        const file = await imagePlan(offline ? [image] : [image, { ...image, id: 2, x: 510 },
+            { id: 3, key: 'trencht1', x: 60, y: 20, rotation: 0 },
+            { id: 4, type: 'rectangle', x: 60, y: 10, width: 10, height: 20 },
+        ], true);
+        const projectId = await importLegacyPlanFile(file);
+        assert.ok(projectId);
+        assert.deepEqual(calls.filter(call => call.kind === 'upload').map(call => call.value), [{ projectId, name: 'fixture.gif' }]);
+        const document = offline ? calls.find(call => call.kind === 'offline')!.value.document
+            : calls.find(call => call.kind === 'persist')!.value.body.document;
+        assert.deepEqual(document.assets.map((asset: { assetType: string }) => asset.assetType), ['image', 'scene-v2']);
+        assert.deepEqual(document.roots, []);
+        const sceneId = document.assets[1].id;
+        assert.deepEqual(Object.keys(document.assetContents), [sceneId]);
+        const doc = new Y.Doc();
+        t.after(() => doc.destroy());
+        if (offline) {
+            new NixieYjsProjectDocument({ projectId, doc }).replaceSnapshot(document);
+        } else {
+            const snapshot = normalizeNixieYjsSnapshotDocument(document, 'Selected Name', projectId);
+            const { seeds } = prepareNixieImportedFileStorage(snapshot, projectId, snapshot.updatedAt);
+            assert.deepEqual(seeds.map(seed => seed.assetId), [sceneId]);
+            Y.applyUpdate(doc, Buffer.from(seeds[0]!.state, 'base64'));
+        }
+        const scene = parseNixieSceneV2DocumentV1(new NixieYjsProjectDocument({ projectId, doc }).getSceneV2Content(sceneId));
+        const components = scene.entities.flatMap(entity => entity.components);
+        assert.ok(!components.some(c => c.componentId.startsWith('legacy-source')));
+        const placements = scene.entities.filter(entity => entity.components.some(c => c.ownerId === 'nixie.core' && c.componentId === 'project-image'));
+        assert.equal(placements.length, offline ? 1 : 2);
+        for (const [index, entity] of placements.entries()) {
+            const { data } = entity.components.find(c => c.componentId === 'project-image')!;
+            assert.equal(data.assetId, document.assets[0].id);
+            assert.equal(data.sourceProjectId, projectId);
+            assert.equal(data.width, image.width);
+            assert.equal(data.height, image.height);
+            assert.equal(data.alpha, image.shapeStyle.alpha);
+            const transform = entity.components.find(c => c.componentId === 'transform')!;
+            assert.equal(transform.version, 2);
+            assert.deepEqual(transform.data.position, { x: index === 0 ? 10 : 510, y: 20, z: 0 });
+            assert.deepEqual(transform.data.rotation, { x: 0, y: 0, z: Math.PI / 2 });
+        }
+        const toast = calls.find(call => call.kind === 'toast')!.value;
+        assert.equal(toast.message, offline ? 'Imported 1 image.' : 'Imported 1 structure, 1 shape, and 2 images.');
+        assert.equal(toast.kind, 'success');
+        assert.equal(calls.some(call => call.kind === 'report'), false);
+    });
+}
+
+test('two placements of one missing image give one report entry and no duplicate issue count', async () => {
+    reset();
+    const image = { type: 'image', textureFile: 'wall', x: 0, y: 0, width: 20, height: 20 };
+    await importLegacyPlanFile(await imagePlan([
+        { id: 1, key: 'trencht1', x: 0, y: 0, rotation: 0 },
+        { ...image, id: 2 }, { ...image, id: 3 },
+    ]));
+    assert.deepEqual(calls.find(call => call.kind === 'report')!.value.unresolvedImageKeys, ['wall']);
+    const toast = calls.find(call => call.kind === 'toast')!.value;
+    assert.equal(toast.kind, 'warning');
+    assert.equal(toast.message, 'Imported 1 structure. 2 images could not be imported. Check the original plan for missing image data.');
+});
+
+test('a missing image stays in the report without hiding another warning or reviving the base upgrade notice', async () => {
+    reset();
+    await importLegacyPlanFile(await imagePlan([
+        { id: 612, key: 'ammunition_factory', x: 0, y: 0, rotation: 0, baseUpgrades: { upgrade: 'legacy' },
+            maintenanceFilters: { categories: ['defenses'] } },
+        { id: 1628, type: 'image', textureFile: 'wall', x: 0, y: 0, width: 20, height: 20 },
+    ]));
+    assert.equal(calls.some(call => call.kind === 'upload'), false);
+    const report = calls.find(call => call.kind === 'report')!.value;
+    assert.deepEqual(report.unresolvedImageKeys, ['wall']);
+    assert.equal(report.upgradeWarnings.length, 1);
+    assert.match(report.upgradeWarnings[0].message, /legacy-612.*maintenance filters.*original plan/i);
+    assert.doesNotMatch(report.upgradeWarnings[0].message, /legacy source data/i);
+    const toast = calls.find(call => call.kind === 'toast')!.value;
+    assert.equal(toast.kind, 'warning');
+    assert.match(toast.message, /^Imported 1 structure\. 1 image could not be imported\./);
+    assert.match(toast.message, /1 other issue/);
+});
+
 test('missing image bytes cannot persist a partial Blueprint copy', async () => {
     reset();
     const archive = new JSZip();
@@ -206,7 +313,7 @@ test('cancel creates nothing and offline destination avoids cloud creation', asy
     assert.equal(calls.filter(call => call.kind === 'create').length, 0);
     reset();
     target = { kind: 'offline' };
-    assert.equal(await importLegacyPlanFile(await fixture(), { provenance }), 'offline');
+    assert.equal(await importLegacyPlanFile(await fixture(), { provenance }), 'local-offline');
     const { document, projectId } = calls.find(call => call.kind === 'offline')!.value;
     const sceneId = document.assets[0].id;
     assert.equal(peekPendingMigratedDefaultSceneOpen(projectId), sceneId);

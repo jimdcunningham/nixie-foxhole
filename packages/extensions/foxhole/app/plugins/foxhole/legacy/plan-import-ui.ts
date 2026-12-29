@@ -50,32 +50,25 @@ function normalizeString(value: unknown): string {
     return typeof value === 'string' ? value.trim() : '';
 }
 
-function countImportedShapes(result: LegacyPlanImportResult): number {
-    return Object.values(result.report.importedShapeCounts).reduce((sum, count) => sum + count, 0);
-}
-
-function buildImportToastMessage(result: LegacyPlanImportResult, imageCount: number): string {
-    const structureCount = result.boardSnapshots.length - countImportedShapes(result);
-    const shapeCount = countImportedShapes(result);
-    const issueCount = result.report.issueCount;
-    const parts: string[] = [];
-
-    if (structureCount > 0 && shapeCount > 0) {
-        parts.push(
-            `Imported ${structureCount} structure${structureCount === 1 ? '' : 's'} and ${shapeCount} shape${shapeCount === 1 ? '' : 's'}.`,
-        );
-    } else if (shapeCount > 0) {
-        parts.push(`Imported ${shapeCount} shape${shapeCount === 1 ? '' : 's'}.`);
-    } else {
-        parts.push(`Imported ${structureCount} structure${structureCount === 1 ? '' : 's'}.`);
+function buildImportToastMessage({ report, boardSnapshots, pendingImages }: LegacyPlanImportResult): string {
+    // Images join the report after upload and are separate from boardSnapshots.
+    const { image = 0, ...shapes } = report.importedShapeCounts;
+    const shapeCount = Object.values(shapes).reduce((sum, count) => sum + count, 0);
+    const structureCount = boardSnapshots.length - shapeCount;
+    const quantity = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+    const imported: string[] = [];
+    if (structureCount) imported.push(quantity(structureCount, 'structure'));
+    if (shapeCount) imported.push(quantity(shapeCount, 'shape'));
+    if (image) imported.push(quantity(image, 'image'));
+    const parts = [`Imported ${new Intl.ListFormat('en').format(imported)}.`];
+    const missing = pendingImages.length - image;
+    if (missing) {
+        parts.push(`${quantity(missing, 'image')} could not be imported. Check the original plan for missing image data.`);
     }
-
-    if (imageCount > 0) {
-        parts.push(`${imageCount} image${imageCount === 1 ? '' : 's'}.`);
-    }
-
-    if (issueCount > 0) {
-        parts.push(`${issueCount} issue${issueCount === 1 ? '' : 's'}.`);
+    // The report counts each missing file once, even if the plan placed it twice.
+    const otherIssues = report.issueCount - report.unresolvedImageKeys.length;
+    if (otherIssues > 0) {
+        parts.push(`${quantity(otherIssues, missing ? 'other issue' : 'issue')}.`);
     }
     return parts.join(' ');
 }
@@ -203,9 +196,13 @@ async function writeLegacyPlanRoots(options: {
     const scene = createNixieSceneV2Asset({ projectId: options.projectId, createdAt: updatedAt });
     const { content, issues } = convertLegacyPlanScene(options.roots);
     for (const issue of issues) {
+        // Upgrade messages normally refer to the saved V1 copy. A new plan has none.
+        const message = issue.message
+            .replace('was retained as legacy source data.', 'is only available in the original plan.')
+            .replace('in legacy source data', 'in the original plan');
         options.report.upgradeWarnings.push({
             code: issue.code,
-            message: `${issue.nodeId} · ${issue.message} Legacy source data stays in the original plan.`,
+            message: `${issue.nodeId} · ${message}`,
         });
     }
     // Top-level roots would trigger schema migration and create a second, legacy file.
@@ -397,7 +394,7 @@ export async function importLegacyPlanFile(
         showNxToast({
             kind: shouldOpenReport ? 'warning' : 'success',
             title: 'Legacy Plan Imported',
-            message: buildImportToastMessage(result, materializedImages.snapshots.length),
+            message: buildImportToastMessage(result),
             actionLabel: 'View Report',
             onClick: () => {
                 openLegacyPlanImportReportDialog(result.report);
