@@ -33,7 +33,8 @@ export function renderFoxholeSpatialConnector(entity: NixieComponentEntitySnapsh
         // Presentation budget at full crosswind, independent of the cable's local scale.
         // BPPowerLine defines gravity and stiffness but no ambient oscillation. This is
         // visual tuning only, to be replaced if a native wind response becomes available.
-        const amplitude = Math.max(0.001, Math.min(3.2, distance * 0.006));
+        // Allow up to 2.3% of the span, capped at 40 cm even during an overlong preview.
+        const amplitude = Math.max(0.001, Math.min(12.8, distance * 0.023));
         const phase = [...entity.entityId].reduce((value, character) => (value * 31 + character.charCodeAt(0)) % 6283, 0) / 1000;
         const points = Array.from({ length: count + 1 }, (_, i) => {
             if (i === 0) return [data.startX, data.startY, startZ];
