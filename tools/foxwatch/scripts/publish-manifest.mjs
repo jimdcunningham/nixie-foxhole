@@ -881,6 +881,7 @@ function compactSocketTag(value) {
 
     return compactObject({
         m: compactJsonValue(value.mask),
+        maxZOffsetCm: compactJsonValue(value.maxZOffsetCm),
         c: compactJsonValue(value.category),
         g: value.tag,
     }, {
@@ -933,6 +934,9 @@ function compactBuildSocket(value) {
         c: compactComponentType(value.componentType),
         p: value.pipeType,
         t: compactArray(value.socketTags, compactSocketTag),
+        maxRotationDeg: value.maxRotationDeg ?? undefined,
+        maxZRotationDeg: value.maxZRotationDeg ?? undefined,
+        slopeRotationMode: value.slopeRotationMode ?? undefined,
         ib: value.integrityBonus === false ? false : null,
         bf: value.breachFace === true ? true : null,
         x: compactJsonValue(value.x),
@@ -1254,6 +1258,7 @@ function compactConnectorMeshConfig(value) {
         interval: compactJsonValue(value.interval),
         start: compactJsonValue(value.startOffset),
         end: compactJsonValue(value.endOffset),
+        orientation: compactJsonValue(value.orientation),
         fillRemainder: compactJsonValue(value.fillRemainder),
         extendToMinLength: compactJsonValue(value.extendSplineToMinLength),
         splineStart: compactJsonValue(value.splineStartOffset),
@@ -1849,6 +1854,7 @@ function compactStructure(value) {
         tier: null,
         techId: null,
         buildSockets: [],
+        buildGhostSockets: [],
         footprintPolygons: [],
         lineOfSightPolygons: [],
         selectionPolygons: [],
@@ -1911,6 +1917,7 @@ function compactStructure(value) {
         renderLayers: entryValue => compactArray(entryValue, compactStructureRenderLayer),
         colors: entryValue => compactArray(entryValue, compactJsonValue),
         buildSockets: entryValue => compactArray(entryValue, compactBuildSocket),
+        buildGhostSockets: entryValue => compactArray(entryValue, compactBuildSocket),
         footprintPolygons: entryValue => compactArray(entryValue, compactHitPolygon),
         lineOfSightPolygons: entryValue => compactArray(entryValue, compactHitPolygon),
         selectionPolygons: entryValue => compactArray(entryValue, compactHitPolygon),

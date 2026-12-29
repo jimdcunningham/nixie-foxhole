@@ -5,7 +5,11 @@ import { join } from 'node:path';
 import vm from 'node:vm';
 import test from 'node:test';
 import { foxholeManifestSchema } from '@nixiejs/foxhole-schema';
+import { foxholeManifestSchema as plannerManifestSchema } from '../../../packages/extensions/foxhole/app/plugins/foxhole/nixie/manifest-schema.ts';
+import { resolveFoxholeEntityStructureSockets } from '../../../extensions/foxhole-planner/src/effective-structure-sockets.ts';
+import { refreshPlacement } from './partial-publication.mjs';
 import { createFoxholeSceneV2AssetMetadata } from '../catalog/product-metadata.ts';
+import { encodeFoxholeCatalogKeys, decodeFoxholeCatalogMetadata } from '../../../extensions/foxhole-planner/src/catalog-keys.mjs';
 import { createSyntheticManifest } from './synthetic-manifest-fixture.mjs';
 
 const source=await readFile(new URL('./publish-manifest.mjs',import.meta.url),'utf8');
@@ -17,7 +21,8 @@ function productionFunction(name) {
 }
 const names=['isPlainObject','isJsonEqual','hasOwn','compactJsonValue','compactObject','compactArray',
     'compactStructureRenderLayer','getTextureSidecarPath','readRenderSidecar','applyTextureMetadata',
-    'compactEnumToken','compactConnectorMeshMode','compactSplineMeshAxis','compactConnectorMeshConfig',
+    'compactEnumToken','compactConnectorMeshMode','compactSplineMeshAxis','compactConnectorMeshConfig','compactSocketTag',
+    'compactComponentType','compactBuildSocket',
     'compactNullableObject','isEmptyPlainObject','compactConnectorBehavior','compactSplineComponentConfig','compactConnector'];
 const context=vm.createContext({readFile,readImageDimensions:()=>{throw Error('native metadata lost');}});
 vm.runInContext(names.map(productionFunction).join('\n'),context);
@@ -74,4 +79,87 @@ test('connector publication keeps slope degrees separate from centimetre clearan
             assert.deepEqual(result.footprints, footprints);
         }
     }
+});
+
+test('spline orientation survives publication per mesh, including fixed zero pitch and absent settings', () => {
+    const surfaceChecks = {
+        bLinearAttachment: true, bLinearAttachmentPitch: false,
+        bWorldSpaceArcTangents: true, bAltMouseWheelControlsPitch: false, bMouseWheelControlsHeight: false,
+        sockets: { BackSocket: { SlopeRotationMode: 'ManualControl' }, FrontSocket: { SlopeRotationMode: 'None' } },
+    };
+    const orientation = {
+        fixedPitchEnabled: true, fixedPitchDeg: 0, applySlopeOffset: false, linearPlacement: false,
+        isEndCap: true, endCapReactsToSockets: false, reactToSurface: false, maxSnapToLandscapeOffsetCm: 0,
+    };
+    const connector = context.compactConnector({ surfaceChecks, meshConfigs: [
+        { mode: 'Interval', orientation },
+        { mode: 'Interval', orientation: { fixedPitchEnabled: false, applySlopeOffset: true, reactToSurface: true, maxSnapToLandscapeOffsetCm: 60 },
+            relativeLocation: [0, 0, 250] },
+        { mode: 'Interval' },
+    ] });
+    const tags = [0, 50, undefined].map(maxZOffsetCm => context.compactSocketTag({ mask: 2, category: 4, maxZOffsetCm }));
+    const fixture = createSyntheticManifest([JSON.parse(JSON.stringify({
+        id: 'span', sprite: { width: 1, height: 1 }, connector, buildSockets: [{ n: 'Front', t: tags }],
+    }))]);
+    const parsed = foxholeManifestSchema.parse(fixture).assets[0];
+    const metadata = createFoxholeSceneV2AssetMetadata(fixture).assets.span;
+    const catalog = encodeFoxholeCatalogKeys({ products: [{ id: 'span', data: metadata }] });
+    const product = decodeFoxholeCatalogMetadata(JSON.parse(JSON.stringify(catalog))).products[0].data;
+    for (const result of [parsed, product]) {
+        assert.deepEqual(result.connector.surfaceChecks, surfaceChecks);
+        assert.deepEqual(result.connector.meshConfigs[0].orientation, orientation);
+        assert.equal(result.connector.meshConfigs[1].orientation.fixedPitchEnabled, false);
+        assert.equal(result.connector.meshConfigs[1].orientation.maxSnapToLandscapeOffsetCm, 60);
+        assert.deepEqual(result.connector.meshConfigs[1].relativeLocation, [0, 0, 250]);
+        assert.equal(result.connector.meshConfigs[1].orientation.fixedPitchDeg, undefined);
+        assert.equal(result.connector.meshConfigs[2].orientation, undefined);
+        assert.deepEqual(result.buildSockets[0].socketTags.map(tag => tag.maxZOffsetCm), [0, 50, undefined]);
+    }
+});
+
+test('socket rotation limits and preview-only sockets survive placement refresh and catalog encoding separately', () => {
+    const fixture = createSyntheticManifest(['sample', 'legacy'].map(id => ({
+        id, sprite: { width: 1, height: 1 }, buildSockets: [{ n: 'Original' }],
+    })));
+    const source = { assets: [{
+        id: 'sample', footprintPolygons: [],
+        buildSockets: [{ name: 'Joint', maxRotationDeg: 0, maxZRotationDeg: 12.5, slopeRotationMode: 'None',
+            socketTags: [{ mask: 2, category: 4, maxZOffsetCm: 0 }] }],
+        buildGhostSockets: [{ name: 'Preview', x: 100, y: -25, z: 50, rotation: 90,
+            maxRotationDeg: 40, maxZRotationDeg: 0, slopeRotationMode: 'ManualControl',
+            socketTags: [{ mask: 2, category: 4, maxZOffsetCm: 50 }] }],
+    }] };
+    const published = JSON.parse(JSON.stringify(refreshPlacement(fixture, source, new Set(['sample']), {
+        socket: context.compactBuildSocket, connector: context.compactConnector, polygon: value => value,
+    })));
+    const metadata = createFoxholeSceneV2AssetMetadata(published).assets;
+    const catalog = encodeFoxholeCatalogKeys({ products: Object.entries(metadata).map(([id, data]) => ({ id, data })) });
+    const products = decodeFoxholeCatalogMetadata(JSON.parse(JSON.stringify(catalog))).products.map(product => product.data);
+    for (const [asset, legacy] of [foxholeManifestSchema.parse(published).assets, plannerManifestSchema.parse(published).assets, products]) {
+        assert.equal(legacy.buildGhostSockets, undefined);
+        assert.equal(legacy.buildSockets[0].maxRotationDeg, undefined);
+        assert.equal(legacy.buildSockets[0].maxZRotationDeg, undefined);
+        assert.equal(legacy.buildSockets[0].slopeRotationMode, undefined);
+        assert.deepEqual(asset.buildSockets.map(socket => socket.name), ['Joint']);
+        assert.deepEqual(asset.buildGhostSockets.map(socket => socket.name), ['Preview']);
+        const joint = asset.buildSockets[0], preview = asset.buildGhostSockets[0];
+        assert.equal(joint.maxRotationDeg, 0);
+        assert.equal(joint.maxZRotationDeg, 12.5);
+        assert.equal(joint.slopeRotationMode, 'None');
+        assert.equal(joint.socketTags[0].maxZOffsetCm, 0);
+        assert.equal(preview.maxRotationDeg, 40);
+        assert.equal(preview.maxZRotationDeg, 0);
+        assert.equal(preview.slopeRotationMode, 'ManualControl');
+        assert.equal(preview.socketTags[0].maxZOffsetCm, 50);
+    }
+    const [product] = products;
+    const { x, y, z, rotation } = product.buildGhostSockets[0];
+    assert.deepEqual([x, y, z, rotation], [32, -8, 16, Math.PI / 2]);
+    for (const sockets of [product.overlaySockets, product.bunker.sockets]) {
+        assert.deepEqual(sockets.map(socket => socket.name), ['Joint']);
+        assert.equal(sockets[0].maxRotationDeg, 0);
+        assert.equal(sockets[0].slopeRotationMode, 'None');
+    }
+    const effective = resolveFoxholeEntityStructureSockets({ components: [] }, product);
+    assert.deepEqual(effective.map(socket => socket.name), ['Joint']);
 });

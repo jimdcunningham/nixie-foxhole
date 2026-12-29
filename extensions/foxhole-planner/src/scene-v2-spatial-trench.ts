@@ -5,6 +5,9 @@ import { trenchFloorPolygon } from './trench-connector-pieces.ts';
 import { sceneV2TrenchLayers, sceneV2TrenchPieces, trenchConnectedEnds } from './scene-v2-trench-pieces.ts';
 import type { TrenchPiece, TrenchPieceFrame } from './trench-connector-pieces.ts';
 
+// Remove once the oldest supported FoxWatch profile includes rope geometry.
+import legacyRopes from './trench-ropes.json' with { type: 'json' };
+
 /** The native dig-site GLB has two rigid end frames and two axial ropes. */
 export function renderSpatialTrenchDigSite(data: FoxholeSceneV2SplineConnectorData & {
     startZ?: number;
@@ -32,16 +35,14 @@ export function renderSpatialTrenchDigSite(data: FoxholeSceneV2SplineConnectorDa
     const points = [start.x, start.y, start.z, end.x, end.y, end.z];
     const nodes: NixieSpatialNodeV1[] = [
         { ...common, id: 'dig-site-start', meshIndex: parts?.start?.meshIndex ?? 1,
-            points, ...bindings,
+            points, ...bindings, instanceAlignment: 'upright',
             sourceOrigin: [back, 0, 0],
             instances: [{ distance: 0, rotation: relativeAngle(start.rotation, heading) }] },
         { ...common, id: 'dig-site-end', meshIndex: parts?.end?.meshIndex ?? 0,
-            points, ...bindings,
+            points, ...bindings, instanceAlignment: 'upright',
             sourceOrigin: [front, 0, 0],
             instances: [{ distance: length, rotation: relativeAngle(end.rotation, heading) }] },
     ];
-    // TrenchBuildsite02SideRope01 extends 1.625 m either side of its origin.
-    const ropeHalfLength = 1.625 * common.unitsPerMetre;
     const corner = (endpoint: typeof start, beyond: number, side: number) => ({
         x: endpoint.x + Math.cos(endpoint.rotation) * beyond - Math.sin(endpoint.rotation) * side,
         y: endpoint.y + Math.sin(endpoint.rotation) * beyond + Math.cos(endpoint.rotation) * side,
@@ -49,17 +50,36 @@ export function renderSpatialTrenchDigSite(data: FoxholeSceneV2SplineConnectorDa
     for (const [index, role] of ['leftRope', 'rightRope'].entries()) {
         const part = parts?.[role];
         const side = part?.origin[1] ?? (index === 0 ? -64 : 64);
-        const first = corner(start, -ropeHalfLength - back, side), last = corner(end, ropeHalfLength - front, side);
+        const { halfLength, height } = part?.rope ?? legacyRopes[index]!;
+        const first = corner(start, -halfLength - back, side), last = corner(end, halfLength - front, side);
         const ropeX = last.x - first.x, ropeY = last.y - first.y;
-        const ropeLength = Math.hypot(ropeX, ropeY);
-        if (ropeLength < 1e-6) continue;
-        // The sweep is centered on the chord while the source rope carries
-        // its native lateral offset. Move the chord so the mesh meets the posts.
-        const offsetX = ropeY * side / ropeLength, offsetY = -ropeX * side / ropeLength;
+        const rise = end.z - start.z;
+        if (Math.hypot(ropeX, ropeY, rise) < 1e-6) continue;
+        const offset = ropePathOffset(ropeX, ropeY, rise, side, height + model.offsetZ);
         nodes.push({ ...common, id: `dig-site-rope-${index + 1}`, meshIndex: part?.meshIndex ?? index + 2,
-            points: [first.x + offsetX, first.y + offsetY, start.z, last.x + offsetX, last.y + offsetY, end.z] });
+            points: [first.x + offset.x, first.y + offset.y, start.z + offset.z,
+                last.x + offset.x, last.y + offset.y, end.z + offset.z] });
     }
     return { contractVersion: 1, nodes };
+}
+
+// A sweep pitches the GLB's lateral and vertical offsets with the path. Subtract
+// those offsets and restore the tie height vertically against the upright posts.
+function ropePathOffset(dx: number, dy: number, dz: number, side: number, height: number) {
+    const length = Math.hypot(dx, dy, dz);
+    const x = dx / length, y = -dy / length, z = dz / length;
+    // Match Studio's initial sweep basis, including its alternate up vector
+    // for near-vertical previews. Studio's scene Y is reversed from Planner Y.
+    const vertical = Math.abs(z) >= 0.9;
+    const width = vertical ? Math.hypot(z, x) : Math.hypot(x, y);
+    const sx = (vertical ? -z : y) / width;
+    const sy = vertical ? 0 : -x / width;
+    const sz = vertical ? x / width : 0;
+    return {
+        x: -side * sx - height * (sy * z - sz * y),
+        y: side * sy + height * (sz * x - sx * z),
+        z: height - side * sz - height * (sx * y - sy * x),
+    };
 }
 
 function relativeAngle(angle: number, heading: number): number {

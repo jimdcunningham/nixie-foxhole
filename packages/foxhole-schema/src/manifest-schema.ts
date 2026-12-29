@@ -559,6 +559,9 @@ function hydrateStructurePayloadInput(value: unknown): Record<string, unknown> |
         buildSockets: Array.isArray(source.buildSockets)
             ? source.buildSockets.filter(socket => !isLandscapeCheckSocketInput(socket)).map(hydrateBuildSocketInput)
             : source.buildSockets,
+        buildGhostSockets: Array.isArray(source.buildGhostSockets)
+            ? source.buildGhostSockets.map(hydrateBuildSocketInput)
+            : source.buildGhostSockets,
         railCouplers: Array.isArray(source.railCouplers) ? source.railCouplers.map(hydrateRailCouplerInput) : source.railCouplers,
         selectionPolygons: source.selectionPolygons,
         lineOfSightPolygons: source.lineOfSightPolygons,
@@ -938,6 +941,16 @@ const connectorMeshConfigSchema = z.object({
     interval: optionalNumberSchema,
     startOffset: optionalNumberSchema,
     endOffset: optionalNumberSchema,
+    orientation: z.object({
+        fixedPitchEnabled: optionalBooleanSchema,
+        fixedPitchDeg: optionalNumberSchema,
+        applySlopeOffset: optionalBooleanSchema,
+        linearPlacement: optionalBooleanSchema,
+        isEndCap: optionalBooleanSchema,
+        endCapReactsToSockets: optionalBooleanSchema,
+        reactToSurface: optionalBooleanSchema,
+        maxSnapToLandscapeOffsetCm: optionalNumberSchema,
+    }).optional(),
     fillRemainder: optionalBooleanSchema,
     extendSplineToMinLength: optionalBooleanSchema,
     splineStartOffset: z.array(z.number()).nullish().transform(value => value ?? undefined),
@@ -1014,6 +1027,11 @@ const connectorSchema = z.object({
         bCheckBuildFootprintsAgainstIgnoredActors: z.boolean().optional(),
         bBuildFootprintIgnoresConnectedActors: z.boolean().optional(),
         bCanDeployBelowSurface: z.boolean().optional(),
+        bLinearAttachment: z.boolean().optional(),
+        bLinearAttachmentPitch: z.boolean().optional(),
+        bWorldSpaceArcTangents: z.boolean().optional(),
+        bAltMouseWheelControlsPitch: z.boolean().optional(),
+        bMouseWheelControlsHeight: z.boolean().optional(),
         GroundedPipeLength: z.number().optional(),
         SurfaceSampleResolution: z.number().optional(),
         SurfaceSampleRadiusOverride: z.number().optional(),
@@ -1077,6 +1095,7 @@ const structureRangeSchema = z.object({
 });
 
 const socketTagSchema = z.object({
+    maxZOffsetCm: optionalNumberSchema,
     mask: optionalNumberSchema,
     category: optionalNumberSchema,
     tag: optionalStringSchema,
@@ -1086,6 +1105,9 @@ const buildSocketSchema = z.object({
     name: optionalStringSchema,
     componentType: optionalStringSchema,
     pipeType: optionalStringSchema,
+    maxRotationDeg: optionalNumberSchema,
+    maxZRotationDeg: optionalNumberSchema,
+    slopeRotationMode: optionalStringSchema,
     socketTags: z.array(socketTagSchema).default([]),
     integrityBonus: optionalBooleanSchema,
     breachFace: optionalBooleanSchema,
@@ -1584,6 +1606,7 @@ const structureManifestSchema = z.preprocess(value => {
     powerGridInfo: powerGridInfoSchema.nullish().transform(value => value ?? undefined),
     connector: connectorSchema.nullish().transform(value => value ?? undefined),
     buildSockets: z.array(buildSocketSchema).default([]),
+    buildGhostSockets: z.array(buildSocketSchema).optional(),
     footprintPolygons: z.array(hitPolygonSchema).default([]),
     selectionPolygons: z.array(hitPolygonSchema).default([]),
     lineOfSightPolygons: z.array(hitPolygonSchema).default([]),

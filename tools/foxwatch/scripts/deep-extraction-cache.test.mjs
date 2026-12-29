@@ -65,19 +65,18 @@ describe('FoxWatch deep extraction cache identity', () => {
         );
     });
 
-    it('rebuilds pre-inheritance visibility inspections without discarding decoded meshes or textures', () => {
+    it('rebuilds inspections missing inherited visibility or socket rotation without discarding meshes or textures', () => {
         const expected = createDeepExtractionCacheIdentity({
             pakInventory: { fingerprint: 'current-pak' },
-            extractorFingerprint: 'visibility-aware-extractor',
+            extractorFingerprint: 'current-extractor',
             assetOutputRoot: 'assets',
             iconOutputRoot: 'icons',
         });
-        const cachedBeforeVisibilityInheritance = {
-            ...expected,
-            assetContractVersions: { ...expected.assetContractVersions, inspections: 2 },
-        };
-        assert.equal(deepExtractionCacheMatches(cachedBeforeVisibilityInheritance, expected), false);
-        assert.deepEqual(resolveInvalidatedDecodedAssetSections(cachedBeforeVisibilityInheritance, expected), ['inspections']);
+        for (const inspections of [2, 8]) {
+            const cached = { ...expected, assetContractVersions: { ...expected.assetContractVersions, inspections } };
+            assert.equal(deepExtractionCacheMatches(cached, expected), false);
+            assert.deepEqual(resolveInvalidatedDecodedAssetSections(cached, expected), ['inspections']);
+        }
     });
 
     it('keys raw manifest reuse to both the PAK and complete extractor implementation', () => {

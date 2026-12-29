@@ -77,7 +77,7 @@ export function createFoxholeInspectorRelationships(assets: AssetCatalog) {
                     patches.push({ componentId: 'spline-connector', set: { foxholeKey: targetId } });
                 }
                 if (target.model) {
-                    const next = getFoxholeSceneV2ModelComponentData(target.model);
+                    const next = getFoxholeSceneV2ModelComponentData(target.model, target);
                     const current = data('model');
                     const set = Object.fromEntries(Object.entries(next).filter(([, value]) => value !== undefined));
                     const unset = Object.keys(current ?? {}).filter(key => !Object.hasOwn(set, key));

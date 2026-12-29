@@ -15,6 +15,23 @@ import { finalizeFoxholeSceneV2Transform } from '../src/scene-v2-transform-final
 const authored = parseNixieExtensionManifestV1(JSON.parse(await readFile(new URL('../nixie.extension.json', import.meta.url), 'utf8')));
 const definitions = createFoxholeCatalogEntities(catalog);
 
+test('only bunker pieces and Storage Box opt out of automatic surface tilt in the published catalog', () => {
+    const upright = new Set<string>();
+    for (const definition of definitions) {
+        const id = definition.assetId, asset = assets[id]!;
+        const model = definition.components.find(c => c.componentId === 'model');
+        if (model?.data.surfaceAlignment === 'upright') upright.add(id);
+        // Independently identify the trench families by their own socket tags.
+        const trench = asset.buildSockets.some(socket => socket.socketTags?.some(tag =>
+            [2, 64, 34359738368, 1026].includes(tag.category)));
+        const bunker = asset.category === 'bunker' && asset.profileType !== 'FieldStructure' && !trench;
+        assert.equal(upright.has(id), bunker || id === 'storagebox', id);
+    }
+    for (const id of ['fortbuildsite', 'fortcornerbuildsite', 'storagebox', 'fortt1', 'fortt2', 'fortt3', 'fortcornert3', 'rifleait2']) {
+        assert.ok(upright.has(id), id);
+    }
+});
+
 test('Planner customization is ordinary instance state, including appearance choices', () => {
     const components = definitions.flatMap(definition => definition.components);
     assert.ok(components.some(c => c.componentId === 'appearance'));

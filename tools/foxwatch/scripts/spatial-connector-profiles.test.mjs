@@ -2,6 +2,23 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { orientSpatialStandaloneSpline, spatialConnectorProfile, prepareSpatialConnectorScene } from './spatial-connector-profiles.mjs';
 
+test('dig-site rope profiles measure each baked mesh independently of role order and ground pivots', () => {
+    const names = ['TrenchBuildsite02SideRope01', 'TrenchBuildsite02Side01', 'TrenchBuildsite02Side01', 'TrenchBuildsite02SideRope01'];
+    const document = {
+        nodes: names.map((name, mesh) => ({ name: name + '.' + mesh, mesh })),
+        meshes: names.map((name, index) => ({ name, primitives: [{ attributes: { POSITION: index } }] })),
+        accessors: [0.75, 0, 0, 0.875].map(y => ({ min: [-1.5, y - 0.05, 0], max: [1.5, y + 0.05, 0] })),
+    };
+    const origins = [[0, 64, 0], [38, 0, 0], [-38, 0, 0], [0, -64, 0]];
+    const exported = { meshParts: document.nodes.map(({ name, mesh }) => ({ name, origin: origins[mesh] })) };
+    const { parts } = spatialConnectorProfile('trenchconnectorbuildsite', document, exported);
+    assert.deepEqual(parts.leftRope.rope, { height: 28, halfLength: 48 });
+    assert.deepEqual(parts.rightRope.rope, { height: 24, halfLength: 48 });
+    assert.equal(parts.start.rope, undefined);
+    document.accessors[0].max[0] = -1.5;
+    assert.throws(() => spatialConnectorProfile('trenchconnectorbuildsite', document, exported), /Invalid trench rope bounds/);
+});
+
 test('overhead roles follow exported geometry identities even when Blender reorders them', () => {
     const document = { meshes: [{ name: 'Pipelineoverhead.001' }, { name: 'Pipelineoverhead.002' }, { name: 'PipelineoverheadConnect.001' }],
         nodes: [{ name: 'back', mesh: 0 }, { name: 'front', mesh: 1 }, { name: 'span', mesh: 2 }] };

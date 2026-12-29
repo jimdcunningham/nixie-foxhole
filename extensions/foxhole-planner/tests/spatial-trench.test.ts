@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseNixieSpatialPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
+import { readFoxholeGeneratedModel } from './generated-models.ts';
+import { readModelArtifact } from '../build/model-artifact-bounds.ts';
 import assets from '../src/scene-v2-assets-node.ts';
 import { renderSpatialTrench, renderSpatialTrenchDigSite } from '../src/scene-v2-spatial-trench.ts';
 import { structuralModelClips, triangulateStructureRegion } from '../src/scene-v2-structural-clips.ts';
@@ -87,17 +89,61 @@ test('tier two decking stays anchored at midspan and fills both angled ends', ()
     }
 });
 
-test('dig-site posts and ropes sit inside the span at both build sockets', () => {
-    const asset = assets.trenchconnectorbuildsite!;
-    for (const length of [160, 425]) {
-        const plan = renderSpatialTrenchDigSite({ ...data('trenchconnectorbuildsite'), startX: 0, startY: 0,
-            endX: length, endY: 0, startRotation: 0, endRotation: 0 }, asset)!;
+test('dig-site posts stay upright and both swept ropes meet the rotated ties across grades', () => {
+    const asset = assets.trenchconnectorbuildsite!, model = asset.model!;
+    const { document } = readModelArtifact(readFoxholeGeneratedModel('trenchconnectorbuildsite'));
+    for (const length of [80, 160, 256, 425]) for (const rise of [-38, 0, 38]) {
+        const input = { ...data('trenchconnectorbuildsite'), startX: 0, startY: 0, startZ: 5, endX: length, endY: 0,
+            endZ: 5 + rise, startRotation: rise ? -0.2 : 0, endRotation: rise ? 0.35 : 0 };
+        const plan = renderSpatialTrenchDigSite(input, asset)!;
+        parseNixieSpatialPlanV1(plan);
         const [start, end, ...ropes] = plan.nodes;
         assert.ok(start?.kind === 'model-path' && start.sourceOrigin?.[0] === -57.6);
         assert.ok(end?.kind === 'model-path' && end.sourceOrigin?.[0] === 57.6);
+        assert.equal(start.instanceAlignment, 'upright');
+        assert.equal(end.instanceAlignment, 'upright');
+        assert.equal(start.instances?.[0]?.distance, 0);
+        assert.ok(Math.abs(start.instances![0]!.rotation! - input.startRotation) < 1e-8);
+        assert.equal(end.instances?.[0]?.distance, Math.hypot(length, rise));
+        assert.ok(Math.abs(end.instances![0]!.rotation! - input.endRotation) < 1e-8);
+        assert.equal(ropes.length, 2);
         for (const rope of ropes) {
-            assert.ok(Math.abs(rope.points[0]! - 5.6) < 1e-5);
-            assert.ok(Math.abs(rope.points[3]! - (length - 5.6)) < 1e-5);
+            assert.ok(rope.kind === 'model-path' && !rope.instances);
+            const primitive = document.meshes[rope.meshIndex].primitives[0];
+            const { min, max } = document.accessors[primitive.attributes.POSITION];
+            const height = (min[1] + max[1]) * 16 + model.offsetZ;
+            const side = (min[2] + max[2]) * 16 + model.offsetY;
+            const [x, y, z, u, v, w] = rope.points as [number, number, number, number, number, number];
+            const heading = Math.atan2(v - y, u - x), pitch = Math.atan2(w - z, Math.hypot(u - x, v - y));
+            // Project the exported rope centre back into Planner space, independently
+            // of the path offset. Allow for the packed mesh's sub-millimetre rounding.
+            for (const first of [true, false]) {
+                const yaw = first ? input.startRotation : input.endRotation;
+                const inset = first ? 5.6 : -5.6;
+                const tieX = (first ? 0 : length) + inset * Math.cos(yaw) - side * Math.sin(yaw);
+                const tieY = inset * Math.sin(yaw) + side * Math.cos(yaw);
+                const along = height * Math.sin(pitch);
+                assert.ok(Math.abs((first ? x : u) - side * Math.sin(heading) - along * Math.cos(heading) - tieX) < 0.04);
+                assert.ok(Math.abs((first ? y : v) + side * Math.cos(heading) - along * Math.sin(heading) - tieY) < 0.04);
+                assert.ok(Math.abs((first ? z : w) + height * Math.cos(pitch) - (first ? input.startZ : input.endZ) - height) < 1e-5);
+            }
         }
+    }
+});
+
+test('near-vertical dig-site previews use the catalog rope dimensions and retain both sides', () => {
+    const asset = structuredClone(assets.trenchconnectorbuildsite!);
+    const model = asset.model!;
+    for (const role of ['leftRope', 'rightRope']) {
+        model.pathProfile!.parts[role]!.rope = { height: 20 - model.offsetZ, halfLength: 50 };
+    }
+    const plan = renderSpatialTrenchDigSite({ ...data('trenchconnectorbuildsite'), startX: 0, startY: 0,
+        endX: 80, endY: 0, startRotation: 0, endRotation: 0, startZ: 0, endZ: 220 }, asset)!;
+    const pitch = Math.atan2(220, 80 - 2 * 7.6);
+    for (const [i, side] of [-64, 64].entries()) {
+        const rope = plan.nodes[i + 2]!;
+        assert.ok(Math.abs(rope.points[0]! - side * Math.sin(pitch) - 7.6) < 1e-5);
+        assert.ok(Math.abs(rope.points[1]! - side - 20) < 1e-5);
+        assert.ok(Math.abs(rope.points[2]! + side * Math.cos(pitch) - 20) < 1e-5);
     }
 });

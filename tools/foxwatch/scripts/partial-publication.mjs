@@ -26,6 +26,8 @@ export function refreshPlacement(original, source, ids, {socket, polygon, volume
             throw Error('Missing native placement data for ' + id);
         }
         target.buildSockets = input.buildSockets.map(socket);
+        if (input.buildGhostSockets?.length) target.buildGhostSockets = input.buildGhostSockets.map(socket);
+        else delete target.buildGhostSockets;
         target.footprintPolygons = input.footprintPolygons.map(polygon);
         // Volume indices address this exact polygon list. Never pair it with a previous extraction.
         target.structureVolumes = input.structureVolumes?.map(volume);

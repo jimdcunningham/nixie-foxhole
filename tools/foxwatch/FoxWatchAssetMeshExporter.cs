@@ -104,6 +104,7 @@ public sealed partial class FoxWatchAssetMeshExporter
         EnsurePackageIndex();
         var snapshot = new FoxWatchPackageInspectionSnapshot
         {
+            SchemaVersion = FoxWatchPackageInspectionSnapshot.CurrentSchemaVersion,
             PakFingerprint = Environment.GetEnvironmentVariable("FOXWATCH_DECODED_PACKAGE_PAK_FINGERPRINT") ?? string.Empty,
             PackagePaths = _mountedPackagePaths.ToList(),
             BlueprintComponents = _blueprintComponentReferencesByPackagePath.ToDictionary(
@@ -2256,6 +2257,10 @@ public sealed partial class FoxWatchAssetMeshExporter
     {
         targetReference.ContributesToIslandIntegrityBonus ??=
             export.GetOrDefault<bool?>("bContributeToIslandIntegrityBonus");
+        targetReference.MaxRotationDeg ??= export.GetOrDefault<float?>("MaxRotation");
+        targetReference.MaxZRotationDeg ??= export.GetOrDefault<float?>("MaxZRotation");
+        if (targetReference.SlopeRotationMode == null && export.TryGetValue<FName>(out var mode, "SlopeRotationMode"))
+            targetReference.SlopeRotationMode = mode.Text.Split("::")[^1];
 
         if (targetReference.SocketTagsCleared || targetReference.SocketTags.Count > 0)
         {
@@ -2275,6 +2280,7 @@ public sealed partial class FoxWatchAssetMeshExporter
                 {
                     Mask = tag.GetOrDefault<long?>("SocketTypeMask"),
                     Category = tag.GetOrDefault<long?>("SocketTypeCategory"),
+                    MaxZOffsetCm = tag.GetOrDefault<float?>("MaxZOffset"),
                     Tag = NormalizeOptionalNameTag(
                         tag.GetOrDefault<string>("Tag")
                         ?? tag.GetOrDefault<FName>("Tag").Text),
@@ -2437,6 +2443,15 @@ public sealed partial class FoxWatchAssetMeshExporter
             StartOffset = fallback.GetOrDefault<float>("StartOffset"),
             EndOffset = fallback.GetOrDefault<float>("EndOffset"),
             FillRemainder = fallback.GetOrDefault<bool?>("bFillRemainder"),
+            Orientation = new FoxWatchSplineMeshOrientation(
+                fallback.GetOrDefault<bool?>("bFixedPitch"),
+                fallback.GetOrDefault<float?>("FixedPitch"),
+                fallback.GetOrDefault<bool?>("bApplySlopeOffset"),
+                fallback.GetOrDefault<bool?>("bLinearPlacement"),
+                fallback.GetOrDefault<bool?>("bIsEndCap"),
+                fallback.GetOrDefault<bool?>("bEndCapReactsToSockets"),
+                fallback.GetOrDefault<bool?>("bReactToSurface"),
+                fallback.GetOrDefault<float?>("MaxSnapToLandscapeOffset")),
             ExtendSplineToMinLength = fallback.GetOrDefault<bool?>("bExtendSplineToMinLength"),
             SplineStartOffset = TryReadVector2(fallback, "SplineStartOffset"),
             SplineEndOffset = TryReadVector2(fallback, "SplineEndOffset"),
@@ -3268,11 +3283,15 @@ public sealed partial class FoxWatchAssetMeshExporter
             ComponentTags = [.. reference.ComponentTags],
             BoxExtent = reference.BoxExtent,
             ContributesToIslandIntegrityBonus = reference.ContributesToIslandIntegrityBonus,
+            MaxRotationDeg = reference.MaxRotationDeg,
+            MaxZRotationDeg = reference.MaxZRotationDeg,
+            SlopeRotationMode = reference.SlopeRotationMode,
             SocketTagsCleared = reference.SocketTagsCleared,
             SocketTags = [.. reference.SocketTags.Select(tag => new FoxWatchBlueprintSocketTagReference
             {
                 Mask = tag.Mask,
                 Category = tag.Category,
+                MaxZOffsetCm = tag.MaxZOffsetCm,
             })],
             SplineDefaultTargetUnrealLocationCentimeters = reference.SplineDefaultTargetUnrealLocationCentimeters == null
                 ? null
@@ -3306,6 +3325,7 @@ public sealed partial class FoxWatchAssetMeshExporter
                 StartOffset = config.StartOffset,
                 EndOffset = config.EndOffset,
                 FillRemainder = config.FillRemainder,
+                Orientation = config.Orientation,
                 ExtendSplineToMinLength = config.ExtendSplineToMinLength,
                 SplineStartOffset = config.SplineStartOffset == null ? null : [.. config.SplineStartOffset],
                 SplineEndOffset = config.SplineEndOffset == null ? null : [.. config.SplineEndOffset],
@@ -3420,6 +3440,7 @@ public sealed partial class FoxWatchAssetMeshExporter
                 {
                     Mask = tag.Mask,
                     Category = tag.Category,
+                    MaxZOffsetCm = tag.MaxZOffsetCm,
                     Tag = tag.Tag,
                 })
             ];
@@ -3427,6 +3448,9 @@ public sealed partial class FoxWatchAssetMeshExporter
 
         targetReference.ContributesToIslandIntegrityBonus ??=
             fallbackReference.ContributesToIslandIntegrityBonus;
+        targetReference.MaxRotationDeg ??= fallbackReference.MaxRotationDeg;
+        targetReference.MaxZRotationDeg ??= fallbackReference.MaxZRotationDeg;
+        targetReference.SlopeRotationMode ??= fallbackReference.SlopeRotationMode;
 
         if (targetReference.SplineDefaultTargetUnrealLocationCentimeters == null &&
             fallbackReference.SplineDefaultTargetUnrealLocationCentimeters != null)
@@ -3485,6 +3509,7 @@ public sealed partial class FoxWatchAssetMeshExporter
                     StartOffset = config.StartOffset,
                     EndOffset = config.EndOffset,
                     FillRemainder = config.FillRemainder,
+                    Orientation = config.Orientation,
                     ExtendSplineToMinLength = config.ExtendSplineToMinLength,
                     SplineStartOffset = config.SplineStartOffset == null ? null : [.. config.SplineStartOffset],
                     SplineEndOffset = config.SplineEndOffset == null ? null : [.. config.SplineEndOffset],
@@ -4007,9 +4032,9 @@ public sealed partial class FoxWatchAssetMeshExporter
 
     private sealed class FoxWatchPackageInspectionSnapshot
     {
-        public const int CurrentSchemaVersion = 5;
+        public const int CurrentSchemaVersion = 7;
 
-        public int SchemaVersion { get; set; } = CurrentSchemaVersion;
+        public int SchemaVersion { get; set; }
 
         public string PakFingerprint { get; set; } = string.Empty;
 
@@ -4109,6 +4134,9 @@ public sealed class FoxWatchBlueprintComponentReference
     public string AbsoluteRotation { get; set; } = string.Empty;
     public string AbsoluteScale { get; set; } = string.Empty;
     public bool? ContributesToIslandIntegrityBonus { get; set; }
+    public double? MaxRotationDeg { get; set; }
+    public double? MaxZRotationDeg { get; set; }
+    public string? SlopeRotationMode { get; set; }
     // An explicitly empty UE array disables the socket, even when its class supplies tags.
     [System.Text.Json.Serialization.JsonIgnore]
     public bool SocketTagsCleared { get; set; }
@@ -4151,6 +4179,8 @@ public sealed class FoxWatchMaterialOverrideReference
 
 public sealed class FoxWatchBlueprintSocketTagReference
 {
+    public double? MaxZOffsetCm { get; set; }
+
     public long? Mask { get; set; }
 
     public long? Category { get; set; }
@@ -4176,6 +4206,7 @@ public sealed class FoxWatchSplineConnectorMeshConfigReference
     public double StartOffset { get; set; }
     public double EndOffset { get; set; }
     public bool? FillRemainder { get; set; }
+    public FoxWatchSplineMeshOrientation? Orientation { get; set; }
     public bool? ExtendSplineToMinLength { get; set; }
     public List<double>? SplineStartOffset { get; set; }
     public List<double>? SplineEndOffset { get; set; }

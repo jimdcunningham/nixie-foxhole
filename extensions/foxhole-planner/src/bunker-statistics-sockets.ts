@@ -1,7 +1,13 @@
-export interface FoxholeBunkerStatisticsSocket {
+export interface FoxholeBuildSocketOrientation {
+    maxRotationDeg?: number;
+    maxZRotationDeg?: number;
+    slopeRotationMode?: string;
+}
+
+export interface FoxholeBunkerStatisticsSocket extends FoxholeBuildSocketOrientation {
     name: string; x?: number | null; y?: number | null; z?: number | null; rotation?: number | null;
     componentType?: string | null; pipeType?: string | null; integrityBonus?: boolean | null; breachFace?: boolean | null;
-    socketTags: Array<{ mask: number; category: number; tag?: string; }>;
+    socketTags: Array<{ mask: number; category: number; tag?: string; maxZOffsetCm?: number; }>;
 }
 export type FoxholeBunkerStatisticsAttachmentMap = Record<string, { nodeId: string; socketName: string; }>;
 type FoxholeManifestBuildSocket = FoxholeBunkerStatisticsSocket;

@@ -348,6 +348,10 @@ public sealed class FoxWatchManifestStructure
 
     public List<FoxWatchManifestBuildSocket> BuildSockets { get; set; } = [];
 
+    // Preview data is distinct from the structure's attachment targets.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<FoxWatchManifestBuildSocket>? BuildGhostSockets { get; set; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<FoxWatchManifestStructureRenderLayer>? RenderLayers { get; set; }
 
@@ -526,6 +530,17 @@ public sealed class FoxWatchManifestSplineComponentConfig
     public List<double>? RelativeRotation { get; set; }
 }
 
+// Per mesh, independent of socket slope mode and placement limits.
+public sealed record FoxWatchSplineMeshOrientation(
+    bool? FixedPitchEnabled,
+    double? FixedPitchDeg,
+    bool? ApplySlopeOffset,
+    bool? LinearPlacement,
+    bool? IsEndCap,
+    bool? EndCapReactsToSockets,
+    bool? ReactToSurface,
+    double? MaxSnapToLandscapeOffsetCm);
+
 public sealed class FoxWatchManifestConnectorMeshConfig
 {
     public string? Mode { get; set; }
@@ -543,6 +558,8 @@ public sealed class FoxWatchManifestConnectorMeshConfig
     public double? EndOffset { get; set; }
 
     public bool? FillRemainder { get; set; }
+
+    public FoxWatchSplineMeshOrientation? Orientation { get; set; }
 
     public bool? ExtendSplineToMinLength { get; set; }
 
@@ -707,6 +724,16 @@ public sealed class FoxWatchManifestBuildSocket
 
     public List<FoxWatchManifestSocketTag> SocketTags { get; set; } = [];
 
+    // Preserve the two authored limits independently. Neither is the socket transform.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? MaxRotationDeg { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? MaxZRotationDeg { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SlopeRotationMode { get; set; }
+
     /// <summary>When false, socket is excluded from bunker SI / breach indicators (legacy integrityBonus).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? IntegrityBonus { get; set; }
@@ -844,6 +871,8 @@ public sealed class FoxWatchManifestRailCoupler
 
 public sealed class FoxWatchManifestSocketTag
 {
+    public double? MaxZOffsetCm { get; set; }
+
     public long? Mask { get; set; }
 
     public long? Category { get; set; }

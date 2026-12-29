@@ -16,6 +16,7 @@ import { getFoxholeManifest } from '../app/plugins/foxhole/nixie/manifest.ts';
 import { readNixieSceneV2EditableSpline } from '../../../nixie/desktop-extensions/scene-v2-spline-editing.ts';
 import { LegacyPlanImporter } from '../app/plugins/foxhole/legacy/plan-importer.ts';
 import { buildFoxholeItemCatalog, buildFoxholeStructureCatalog } from '../app/plugins/foxhole/nixie/catalog.ts';
+import { catalog } from '../../../../extensions/foxhole-planner/build/catalog-node.ts';
 
 registerFoxholeSceneV2HostPolicy();
 const manifest = parseNixieExtensionManifestV1(JSON.parse(readFileSync(new URL('../../../../extensions/foxhole-planner/nixie.extension.json', import.meta.url), 'utf8')));
@@ -982,6 +983,40 @@ test('invalid socket topology still blocks insertion rather than claiming parity
         assert.ok(result.report.issues.some(issue => issue.code === 'unsupported-state' && expected.test(issue.message)
             && issue.severity !== 'warning'));
         assert.deepEqual(source, original);
+    }
+});
+
+test('converted model bindings retain upright bunker and box placement without restricting trenches', () => {
+    for (const key of ['fortbuildsite', 'fortcornert1', 'fortt3', 'storagebox', 'trenchbuildsite', 'trencht2']) {
+        const node = { id: key, type: 'foxholeAsset', state: { foxholeKey: key, x: 12, y: 24 }, children: [] };
+        const converted = convertNixieSceneV1ToV2([node], { nodeConverters: [convertFoxholeSceneV1NodeToV2] });
+        const binding = converted.content.entities[0]!.components.find(component => component.componentId === 'model');
+        assert.ok(binding, key);
+        assert.equal(binding.data.surfaceAlignment, key === 'trenchbuildsite' || key === 'trencht2' ? undefined : 'upright', key);
+    }
+});
+
+test('legacy conversion matches placement alignment for every model in the pinned product catalog', () => {
+    const structures = new Map(getFoxholeManifest('/foxhole/assets/').assets.map(asset => [asset.id, asset]));
+    const models = createFoxholeCatalogEntities(catalog).flatMap(({ assetId, components }) => {
+        const model = components.find(component => component.componentId === 'model');
+        if (!model) return [];
+        const spline = components.some(component => component.componentId === 'spline-connector');
+        const snapshot = spline
+            ? createFoxholeSplineConnectorSnapshot({ id: assetId, foxholeKey: assetId, structure: structures.get(assetId) })
+            : { id: assetId, type: 'foxholeAsset', state: { foxholeKey: assetId, x: 12, y: 24 }, children: [] };
+        return [{ assetId, snapshot, alignment: model.data.surfaceAlignment, spline }];
+    });
+    assert.ok(models.some(model => model.spline), 'include the editable spline products');
+    const converted = convertNixieSceneV1ToV2(models.map(model => model.snapshot), { nodeConverters: [convertFoxholeSceneV1NodeToV2] });
+    const bindings = new Map(converted.content.entities.map(({ components }) => [
+        components.find(component => component.componentId === 'asset')?.data.assetId,
+        components.find(component => component.componentId === 'model'),
+    ]));
+    for (const { assetId, alignment } of models) {
+        const binding = bindings.get(assetId);
+        assert.ok(binding, assetId);
+        assert.equal(binding.data.surfaceAlignment, alignment, assetId);
     }
 });
 

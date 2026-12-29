@@ -10,6 +10,7 @@ export function readFoxholeSpatialPathProfile(value: unknown): FoxholeSpatialPat
     if (!profile || profile.version !== 1 || !profile.parts || Array.isArray(profile.parts)
         || Object.keys(profile.parts).length > 128 || !Object.values(profile.parts).every(part => part && Number.isInteger(part.meshIndex)
             && part.meshIndex >= 0 && part.meshIndex <= 1023 && validPoint(part.origin)
+            && (part.rope === undefined || part.rope && Number.isFinite(part.rope.height) && Number.isFinite(part.rope.halfLength) && part.rope.halfLength > 0)
             && (part.meshIndices === undefined || Array.isArray(part.meshIndices) && part.meshIndices.length > 0 && part.meshIndices.length <= 32 && part.meshIndices.every(index => Number.isInteger(index) && index >= 0 && index <= 1023)))
         || profile.endOrigin !== undefined && !validPoint(profile.endOrigin)) throw new Error('Invalid Foxhole spatial profile');
     return structuredClone(profile);
@@ -23,7 +24,7 @@ export function isFoxholeSceneV2ModelAllowed(assetId: string): boolean {
 
 export interface FoxholeSpatialPathProfile {
     version: 1;
-    parts: Record<string, { meshIndex: number; meshIndices?: number[]; origin: [number, number, number]; }>;
+    parts: Record<string, { meshIndex: number; meshIndices?: number[]; origin: [number, number, number]; rope?: { halfLength: number; height: number; }; }>;
     endOrigin?: [number, number, number];
 }
 
@@ -182,8 +183,22 @@ export function selectFoxholeSceneV2ModelBuild(
     return [...selectedModels, ...models.filter(model => model.sharedPart && dependencies.has(model.id))];
 }
 
-/** Export recipes belong to runtime metadata, never persisted model components. */
-export function getFoxholeSceneV2ModelComponentData(model: FoxholeSceneV2ModelMetadata) {
+type PlacementAsset = {
+    codeName: string;
+    buildSockets: readonly { socketTags?: readonly { category?: number }[] }[];
+};
+
+// FoxWatch's Fort socket category covers bunker sites, corners, tiers and
+// upgrades without including trenches. StorageBox was observed level in game.
+// Replace these placement observations if native alignment data becomes available.
+function usesUprightPlacement(asset: PlacementAsset) {
+    return asset.codeName === 'StorageBox'
+        || asset.buildSockets.some(socket => socket.socketTags?.some(tag => tag.category === 4));
+}
+
+/** Only component bindings carry placement settings. Render plans use the bare model. */
+export function getFoxholeSceneV2ModelComponentData(model: FoxholeSceneV2ModelMetadata, asset?: PlacementAsset) {
     return { resourceId: model.resourceId, width: model.width, height: model.height, depth: model.depth,
-        offsetX: model.offsetX, offsetY: model.offsetY, offsetZ: model.offsetZ };
+        offsetX: model.offsetX, offsetY: model.offsetY, offsetZ: model.offsetZ,
+        ...(asset && usesUprightPlacement(asset) ? { surfaceAlignment: 'upright' as const } : {}) };
 }

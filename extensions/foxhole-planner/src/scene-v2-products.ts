@@ -287,7 +287,7 @@ export function listFoxholeSceneV2Products(query: CatalogQuery): CatalogResult {
                         version: 1,
                         data: { catalogId: 'foxhole.structures', assetId },
                     }, ...(metadata.model
-                        ? [{ ownerId: 'nixie.foxhole-planner', componentId: 'model', version: 1, data: getFoxholeSceneV2ModelComponentData(metadata.model) }]
+                        ? [{ ownerId: 'nixie.foxhole-planner', componentId: 'model', version: 1, data: getFoxholeSceneV2ModelComponentData(metadata.model, metadata) }]
                         : []), ...(spline
                         ? [{ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1,
                             data: createFoxholeSceneV2SplineProductData(assetId, connector) }]

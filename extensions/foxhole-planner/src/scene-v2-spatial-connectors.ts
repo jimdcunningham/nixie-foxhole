@@ -29,8 +29,12 @@ export function renderFoxholeSpatialConnector(entity: NixieComponentEntitySnapsh
         const distance = Math.hypot(end[0] - start[0], end[1] - start[1]);
         const invalid = data.powerlineObstructed === true || isFoxholeConnectorLengthInvalid(data);
         // Sag follows world gravity and height, independently of the cable's rebased local origin.
-        // Only the render plan changes; authored endpoints and attachment records remain exact.
         const sag = Math.max(0, Math.min(distance * 0.04, Math.min(start[2], end[2]) * 0.4));
+        // Presentation budget at full crosswind, independent of the cable's local scale.
+        // BPPowerLine defines gravity and stiffness but no ambient oscillation. This is
+        // visual tuning only, to be replaced if a native wind response becomes available.
+        // Allow up to 2.3% of the span, capped at 40 cm even during an overlong preview.
+        const amplitude = Math.max(0.001, Math.min(12.8, distance * 0.023));
         const phase = [...entity.entityId].reduce((value, character) => (value * 31 + character.charCodeAt(0)) % 6283, 0) / 1000;
         const points = Array.from({ length: count + 1 }, (_, i) => {
             if (i === 0) return [data.startX, data.startY, startZ];
@@ -42,7 +46,7 @@ export function renderFoxholeSpatialConnector(entity: NixieComponentEntitySnapsh
         if (distance < 1e-8) return undefined;
         return { contractVersion: 1, nodes: [{ id: 'power-cable', kind: 'tube', points, radius: 0.8,
             color: invalid ? FOXHOLE_SPATIAL_INVALID_COLOR : data.blueprint ? FOXHOLE_SPATIAL_BLUEPRINT_COLOR : data.tint ?? 0x191919, radialSegments: 12,
-            motion: { kind: 'spring-sway', amplitude: Math.max(2, Math.min(12, distance * 0.025)), frequency: 0.42, phase },
+            motion: { kind: 'spring-sway', amplitude, frequency: 0.42, phase },
             ...(data.endpointBindings && Object.keys(data.endpointBindings).length ? { endpointBindings: data.endpointBindings } : {}) }] };
     }
     if (data.foxholeKey === 'facilitypipeunderground' && asset?.model) {

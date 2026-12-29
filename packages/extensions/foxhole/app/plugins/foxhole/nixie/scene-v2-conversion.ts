@@ -72,14 +72,19 @@ let foxholeSceneV2AppearanceSupportByAsset: ReadonlyMap<string, {
 let foxholeSceneV2CargoSupportByAsset: ReadonlyMap<string, { limit: number | null; }> | undefined;
 let foxholeSceneV2ItemIdsByCodeName: ReadonlyMap<string, string> | undefined;
 let foxholeSceneV2SocketAssetIds: ReadonlySet<string> | undefined;
+let rigidModelAssets: ReadonlyMap<string, ReturnType<typeof getFoxholeManifest>['assets'][number]> | undefined;
 function convertedModelData(assetId: string) {
+    // The legacy manifest predates the catalog's derived connector.spline flag.
+    // Splines keep their model binding, but their endpoints control alignment.
+    rigidModelAssets ??= new Map(getFoxholeManifest('/foxhole/assets/').assets
+        .filter(asset => !isFoxholeSplineConnectorStructure(asset))
+        .map(asset => [asset.id, asset]));
     const model = (modelBundle.assets as Record<string, ReturnType<typeof getFoxholeSceneV2ModelComponentData>>)[assetId];
     return model && isFoxholeSceneV2ModelAllowed(assetId)
         && model.resourceId === `foxhole.model.${assetId}`
         && ['width', 'height', 'depth'].every(key => Number.isFinite(model[key as 'width']) && model[key as 'width'] > 0)
         && ['offsetX', 'offsetY', 'offsetZ'].every(key => Number.isFinite(model[key as 'offsetX']))
-        ? getFoxholeSceneV2ModelComponentData(model) : null;
-
+        ? getFoxholeSceneV2ModelComponentData(model, rigidModelAssets.get(assetId)) : null;
 }
 
 const FOXHOLE_STATE_KEYS = [
