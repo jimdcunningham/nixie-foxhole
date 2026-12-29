@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { NixieComponentEntitySnapshotV1 as Entity } from '@nixiejs/extension-sdk/scene-v2';
 import { findFoxholePowerlineObstructions } from '../src/powerline-clearance.ts';
+import { collectFoxholeInvalidPlacements } from '../src/structure-placement.ts';
 import type { FoxholeSceneV2AssetMetadata } from '../src/scene-v2-asset-metadata.ts';
 import type { FoxholeSceneV2SplineConnectorData } from '../src/scene-v2-spline-connectors.ts';
 
@@ -12,9 +13,9 @@ const structure = (entityId: string, x: number, y: number, rotation = 0): Entity
     transform(x, y, rotation),
 ] });
 const cable: Entity = { entityId: 'cable', revision: 1, components: [transform()] };
-const data: FoxholeSceneV2SplineConnectorData = { foxholeKey: 'powerline', startX: 0, startY: 0, startRotation: 0,
+const data = { foxholeKey: 'powerline', startX: 0, startY: 0, startRotation: 0,
     endX: 100, endY: 0, endRotation: 0, minLength: 3.2, maxLength: 800, minRadius: 16, maxRadius: 800,
-    maxBuffer: 3.2, curveT: 0, blueprint: false };
+    maxBuffer: 3.2, curveT: 0, blueprint: false } satisfies FoxholeSceneV2SplineConnectorData;
 const metadata: Record<string, FoxholeSceneV2AssetMetadata> = {
     building: { footprintPolygons: [{ shape: [-1, -1, 1, -1, 1, 1, -1, 1] }] } as FoxholeSceneV2AssetMetadata,
 };
@@ -24,6 +25,12 @@ test('power-line clearance uses the authored footprint and ten-centimetre connec
     const clear = structure('clear', 50, 35.3);
     const context = { contractVersion: 1 as const, entities: [cable, touching, clear] };
     assert.deepEqual(findFoxholePowerlineObstructions(cable, data, context, metadata), ['touching']);
+    const subject = { ...cable, components: [...cable.components, { ownerId: 'nixie.foxhole-planner',
+        componentId: 'spline-connector', version: 1, definitionAvailable: true, data: { ...data } }] };
+    const diagnostic = (other: Entity) => collectFoxholeInvalidPlacements([subject, other],
+        new Map(Object.entries(metadata))).diagnosticFor('cable');
+    assert.equal(diagnostic(touching)?.key, 'PlacementObstructed');
+    assert.equal(diagnostic(clear), undefined);
 });
 
 test('power-line clearance exempts only its explicitly attached building hosts', () => {

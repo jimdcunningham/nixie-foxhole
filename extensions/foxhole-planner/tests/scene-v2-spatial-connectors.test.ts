@@ -13,6 +13,7 @@ import type { FoxholeSceneV2SplineConnectorData } from '../src/scene-v2-spline-c
 import { FOXHOLE_POWERLINE_INVALID_COLOR } from '../src/powerline-stroke.ts';
 import { FOXHOLE_SPATIAL_INVALID_COLOR } from '../src/scene-v2-tint.ts';
 import { connectorSlopeLimit } from '../src/connector-slope.ts';
+import { collectFoxholeInvalidPlacements } from '../src/structure-placement.ts';
 import { createFoxholeSceneV2SplineProductData } from '../src/scene-v2-connector-products.ts';
 import { isFoxholeReferenceRoad } from '../src/connector-behavior.ts';
 import { isTrenchConnector, isTrenchConnectorBuildSite } from '../src/trench-connector.ts';
@@ -28,6 +29,7 @@ test('trench build-site slope follows the direct upgrade only when the site has 
 });
 
 test('authored connector slope limits apply uphill and downhill independently of horizontal reach', () => {
+    const catalog = new Map(Object.entries(assets));
     for (const [id, asset] of Object.entries(assets)) {
         if (!asset.connector?.spline || asset.isDestroyed || asset.isBreached) continue;
         if (isFoxholeReferenceRoad(id)) {
@@ -48,6 +50,9 @@ test('authored connector slope limits apply uphill and downhill independently of
             Object.assign(data, { startZ: 32, endX: run, endZ: 32 + rise });
             const plan = renderFoxholeSceneV2Entity(span, { contractVersion: 1, entities: [span] });
             const spatial = plan.spatial?.modelMaterial?.color === FOXHOLE_SPATIAL_INVALID_COLOR;
+            const diagnostic = collectFoxholeInvalidPlacements([span], catalog).diagnosticFor('span');
+            assert.equal(diagnostic?.key === 'TooSteep', spatial, id + ' active-only slope warning agrees with tint');
+            if (spatial) assert.ok(diagnostic?.detail?.includes('for this structure is ' + limit + ' deg.'), id);
             if (isTrenchConnectorBuildSite(id)) {
                 const mesh = plan.root.children.find(node => node.id === 'trench-dig-site');
                 assert.ok(mesh?.kind === 'mesh');
@@ -65,6 +70,41 @@ test('authored connector slope limits apply uphill and downhill independently of
             assert.equal(invalid(sign * (boundary + 1)), true, id + ' over limit');
         }
     }
+});
+
+test('one active trench reports geometry, road crossing reach and slope without a committed invalid ID', () => {
+    const catalog = new Map(Object.entries(assets));
+    const key = 'trenchconnectorbuildsite';
+    const data = createFoxholeSceneV2SplineProductData(key, assets[key]!.connector!);
+    const span: Entity = { entityId: 'preview', revision: 1, components: [
+        { ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector', version: 1, definitionAvailable: true, data },
+        { ownerId: 'nixie.core', componentId: 'transform', version: 1, definitionAvailable: true,
+            data: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 } },
+    ] };
+    const placed = collectFoxholeInvalidPlacements([], catalog);
+    const preview = (x: number, endRotation = 0, z = 0) => {
+        Object.assign(data, { startX: 0, startY: 0, startZ: 0, startRotation: 0, endX: x, endY: 0, endZ: z, endRotation });
+        const result = collectFoxholeInvalidPlacements([span], catalog, undefined, undefined, undefined,
+            { entityId: span.entityId, entities: [], invalid: placed });
+        assert.equal(result.size, 0, 'geometry alone does not change ordinary overlap membership');
+        return result;
+    };
+    assert.equal(preview(79).diagnosticFor('preview')?.key, 'ConnectorTooShort');
+    assert.equal(preview(80).diagnosticFor('preview'), undefined);
+    assert.equal(preview(128, Math.PI).diagnosticFor('preview')?.key, 'ConnectorConfigurationInvalid');
+    const long = preview(300);
+    assert.equal(long.diagnosticFor('preview')?.key, 'ConnectorTooLong');
+    assert.equal(long.diagnosticFor('preview', true), undefined);
+    assert.equal(preview(641).diagnosticFor('preview', true)?.key, 'ConnectorTooLong');
+    assert.equal(preview(128, 0, 128).diagnosticFor('preview')?.detail,
+        'Slope is 45.00 deg. (Max allowed for this structure is 15 deg.)');
+    data.startAttachmentNodeId = 'snap';
+    assert.equal(preview(128, 0, -128).diagnosticFor('preview')?.detail,
+        'Slope is 45.00 deg. (Max allowed for this connection is 15 deg.)');
+    delete data.startAttachmentNodeId;
+    assert.equal(preview(128).diagnosticFor('preview'), undefined);
+    delete data.foxholeKey;
+    assert.equal(preview(128).diagnosticFor('preview'), undefined, 'ignore incomplete components');
 });
 
 function product(id: string, x = 0, y = 0): Entity {

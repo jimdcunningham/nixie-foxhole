@@ -51,6 +51,10 @@ export function trenchConnectorCorners(start: TrenchEndpoint, end: TrenchEndpoin
 }
 
 export function isTrenchConnectorViable(start: TrenchEndpoint, end: TrenchEndpoint, underground = false): boolean {
+    return !trenchConnectorFailure(start, end, underground);
+}
+
+export function trenchConnectorFailure(start: TrenchEndpoint, end: TrenchEndpoint, underground = false) {
     const length = Math.hypot(end.x - start.x, end.y - start.y);
     const angle = Math.atan2(end.y - start.y, end.x - start.x);
     const difference = (rotation: number) => Math.abs(Math.atan2(Math.sin(rotation - angle), Math.cos(rotation - angle)));
@@ -58,9 +62,10 @@ export function isTrenchConnectorViable(start: TrenchEndpoint, end: TrenchEndpoi
     // https://foxhole.wiki.gg/wiki/Trench_Connector documents 20 m for
     // underground spans. Replace when the native crossing limit is exported.
     const maximum = underground ? 20 * 32 : 256;
-    return length >= 80 - 1e-8 && length <= maximum + 1e-8
-        && difference(start.rotation) <= Math.PI / 4 + 1e-8
-        && difference(end.rotation) <= Math.PI / 4 + 1e-8;
+    if (length < 80 - 1e-8) return 'ConnectorTooShort';
+    if (length > maximum + 1e-8) return 'ConnectorTooLong';
+    if (!Number.isFinite(length) || !(difference(start.rotation) <= Math.PI / 4 + 1e-8
+        && difference(end.rotation) <= Math.PI / 4 + 1e-8)) return 'ConnectorConfigurationInvalid';
 }
 
 /**

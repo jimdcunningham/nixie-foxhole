@@ -160,6 +160,8 @@ test('single previews clear old overlaps, flag new ones and skip distant terrain
     };
     const invalid = collectFoxholeInvalidPlacements(entities, assets, blocks, undefined, prepare);
     assert.deepEqual(invalid, new Set(['fixed-0', 'moving', 'fixed-999']));
+    assert.deepEqual(invalid.diagnosticFor('moving'), { key: 'PlacementObstructed', message: 'Area obstructed' });
+    assert.equal(invalid.diagnosticFor('fixed-999')?.key, 'PlacementObstructed');
     const baselineQueries = queries;
     assert.ok(baselineQueries >= 998);
     for (const x of [1024, -2048, 1024 * 4.5]) {
@@ -168,9 +170,28 @@ test('single previews clear old overlaps, flag new ones and skip distant terrain
         const result = collectFoxholeInvalidPlacements(sample, assets, blocks, undefined, prepare,
             { entityId: 'moving', entities, invalid });
         assert.ok(queries < baselineQueries / 100, 'unrelated map checks should be reused');
-        assert.deepEqual(result, collectFoxholeInvalidPlacements(sample, assets, blocks), String(x));
+        const full = collectFoxholeInvalidPlacements(sample, assets, blocks);
+        assert.deepEqual(result, full, String(x));
+        assert.deepEqual(result.diagnostics, full.diagnostics, String(x));
+        assert.equal(result.diagnosticFor('fixed-999'), invalid.diagnosticFor('fixed-999'), 'reuse a distant reason');
+        assert.equal(result.diagnosticFor('fixed-0'), undefined, 'clear a previous overlap');
     }
     assert.deepEqual(invalid, new Set(['fixed-0', 'moving', 'fixed-999']));
+});
+
+test('overlap takes precedence over missing support, and separating the pieces restores the foundation reason', () => {
+    const assets = new Map([['building', metadata('facility', square, true)]]);
+    const left = entity('left', 'building');
+    const together = [left, entity('right', 'building')];
+    const invalid = collectFoxholeInvalidPlacements(together, assets);
+    assert.equal(invalid.diagnosticFor('left')?.key, 'PlacementObstructed');
+    assert.equal(invalid.diagnosticFor('right')?.key, 'PlacementObstructed');
+    const apart = collectFoxholeInvalidPlacements([left, entity('right', 'building', 200)], assets, undefined,
+        undefined, undefined, { entityId: 'right', entities: together, invalid });
+    assert.deepEqual(apart.diagnosticFor('left'), { key: 'TooFarFromFoundation', message: 'Must be built on foundation' });
+    assert.equal(apart.diagnosticFor('right')?.key, 'TooFarFromFoundation');
+    assert.equal(apart.diagnosticFor('missing'), undefined);
+    assert.equal(invalid.diagnosticFor('left')?.key, 'PlacementObstructed', 'the committed snapshot is unchanged');
 });
 
 test('foundation requirements accept full support across adjacent foundations and reject overhang', () => {
@@ -722,7 +743,10 @@ test('3x3 support follows every live neighbor pose for the foundation and its en
         const invalid = () => collectFoxholeInvalidPlacements([center, ...ring], assets);
         const entities = [center, ...ring];
         const saved = invalid();
-        assert.deepEqual(collectFoxholeInvalidPlacements([center], assets), new Set(['center']), key);
+        const incomplete = collectFoxholeInvalidPlacements([center], assets);
+        assert.deepEqual(incomplete, new Set(['center']), key);
+        assert.equal(incomplete.diagnosticFor('center')?.key, 'BunkersRequiredForUpgrade3x3', key);
+        assert.equal(saved.diagnosticFor('center'), undefined, key);
         for (const piece of ring) {
             const moved = entities.map(item => item === piece ? entity(piece.entityId, 'fortt3', 1200) : item);
             assert.deepEqual(collectFoxholeInvalidPlacements(moved, assets, undefined, undefined, undefined,
@@ -863,10 +887,13 @@ test('stationary harvesters use the required field, live poses and three slots p
         assert.ok(foxholeTerrainSubject(first, assets));
         assert.ok(foxholeTerrainSubject(field, assets));
         const invalid = (...entities: Entity[]) => collectFoxholeInvalidPlacements(entities, assets);
-        assert.ok(invalid(first).has('a'));
+        assert.equal(invalid(first).diagnosticFor('a')?.key, 'TooFarFromResourceField', key);
         assert.ok(invalid(entity('wrong', kind === 'CoalField' ? 'salvagefield' : 'coalfield'), first).has('a'));
         for (const distance of [14.99, 15, 27, 27.01]) {
-            assert.equal(invalid(field, mine('a', distance)).has('a'), distance < 15 || distance > 27, key);
+            const result = invalid(field, mine('a', distance));
+            assert.equal(result.has('a'), distance < 15 || distance > 27, key);
+            assert.equal(result.diagnosticFor('a')?.key, distance < 15 ? 'PlacementTooCloseToResourceField'
+                : distance > 27 ? 'TooFarFromResourceField' : undefined, key);
         }
         const three = [first, mine('b', -20), mine('c', 0, 20)];
         const fourth = mine('d', 0, -20);
@@ -874,10 +901,14 @@ test('stationary harvesters use the required field, live poses and three slots p
         assert.deepEqual(invalid(field, ...three, fourth), new Set(['d']), key);
         const entities = [field, ...three, fourth];
         const saved = invalid(...entities);
+        assert.equal(saved.diagnosticFor('d')?.key, 'TooManyNearResourceField', key);
         for (const replacement of [mine('a', 100), entity('field', kind.toLowerCase(), 5000)]) {
             const sample = entities.map(item => item.entityId === replacement.entityId ? replacement : item);
-            assert.deepEqual(collectFoxholeInvalidPlacements(sample, assets, undefined, undefined, undefined,
-                { entityId: replacement.entityId, entities, invalid: saved }), invalid(...sample), key);
+            const preview = collectFoxholeInvalidPlacements(sample, assets, undefined, undefined, undefined,
+                { entityId: replacement.entityId, entities, invalid: saved });
+            const full = invalid(...sample);
+            assert.deepEqual(preview, full, key);
+            assert.deepEqual(preview.diagnostics, full.diagnostics, key);
         }
         const map = () => [{ kind, x: 0, y: 0 }];
         assert.deepEqual(collectFoxholeInvalidPlacements([...three, fourth], assets, undefined, map), new Set(['d']));
