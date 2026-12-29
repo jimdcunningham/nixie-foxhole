@@ -93,7 +93,7 @@ async function materializeLegacyPlanImages(options: {
     }
 
     const supabase = useSupabaseClient();
-    const assetsByTextureKey = new Map<string, NixieProjectAssetSummary>();
+    const assetsByArchiveFilename = new Map<string, NixieProjectAssetSummary>();
     const assets: NixieProjectAssetSummary[] = [];
     const snapshots: BoardNodeSnapshot[] = [];
     const unresolved: string[] = [];
@@ -113,9 +113,9 @@ async function materializeLegacyPlanImages(options: {
             continue;
         }
 
-        const cacheKey = pending.textureFile
-            || `inline:${pending.legacyId}`;
-        let asset = assetsByTextureKey.get(cacheKey) ?? null;
+        // Inline fallbacks can share a missing filename. The uploader deduplicates them by content.
+        const archiveFilename = resolved.source === 'archive' ? resolved.file.name : null;
+        let asset = archiveFilename ? assetsByArchiveFilename.get(archiveFilename) : undefined;
         if (!asset) {
             const uploadOutcome = await uploadNixieProjectImageAsset({
                 supabase,
@@ -129,7 +129,9 @@ async function materializeLegacyPlanImages(options: {
                 options.recordCompletedUpload?.();
             }
             asset = uploadOutcome.asset;
-            assetsByTextureKey.set(cacheKey, asset);
+            if (archiveFilename) {
+                assetsByArchiveFilename.set(archiveFilename, asset);
+            }
             if (!assets.some(entry => entry.id === asset!.id)) {
                 assets.push(asset);
             }

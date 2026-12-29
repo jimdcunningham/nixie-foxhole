@@ -49,11 +49,11 @@ const harness = {
     toast: (value: unknown) => calls.push({ kind: 'toast', value }),
     report: (value: unknown) => calls.push({ kind: 'report', value }),
     upload: async ({ projectId, file }: { projectId: string; file: File; }) => {
-        assert.equal(file.type, 'image/gif');
-        assert.deepEqual(Buffer.from(await file.arrayBuffer()), gif);
-        calls.push({ kind: 'upload', value: { projectId, name: file.name } });
+        const bytes = Buffer.from(await file.arrayBuffer());
+        const id = `uploaded-image-${calls.filter(call => call.kind === 'upload').length}`;
+        calls.push({ kind: 'upload', value: { projectId, name: file.name, type: file.type, bytes } });
         return { outcome: 'uploaded', asset: {
-            projectId, id: 'uploaded-image', assetType: 'image', usageType: 'attachment', folderId: null,
+            projectId, id, assetType: 'image', usageType: 'attachment', folderId: null,
             originalFilename: file.name, displayName: file.name, fileExt: 'gif', mimeType: file.type,
             sizeBytes: file.size, width: 1, height: 1, status: 'ready', bucket: 'fixture', storagePath: file.name,
             contentHash: null, scanStatus: 'skipped', moderationStatus: 'skipped', metadata: {},
@@ -205,10 +205,10 @@ test('cleanup failure identifies only the new failed project and preserves the o
     assert.deepEqual(calls.filter(call => call.kind === 'delete').map(call => call.value.url), ['/api/nixie/projects/new-project-only']);
 });
 
-async function imagePlan(entities: unknown[], includeImage = false) {
+async function imagePlan(entities: unknown[], archiveImage?: string) {
     const archive = new JSZip();
     archive.file('project.json', JSON.stringify({ version: '1.0.5', entities }));
-    if (includeImage) archive.file('assets/fixture.gif', gif);
+    if (archiveImage) archive.file(`assets/${archiveImage}`, gif);
     return new File([await archive.generateAsync({ type: 'uint8array' })], 'images.plan');
 }
 
@@ -221,10 +221,12 @@ for (const offline of [false, true]) {
         const file = await imagePlan(offline ? [image] : [image, { ...image, id: 2, x: 510 },
             { id: 3, key: 'trencht1', x: 60, y: 20, rotation: 0 },
             { id: 4, type: 'rectangle', x: 60, y: 10, width: 10, height: 20 },
-        ], true);
+        ], 'fixture.gif');
         const projectId = await importLegacyPlanFile(file);
         assert.ok(projectId);
-        assert.deepEqual(calls.filter(call => call.kind === 'upload').map(call => call.value), [{ projectId, name: 'fixture.gif' }]);
+        assert.deepEqual(calls.filter(call => call.kind === 'upload').map(call => call.value), [
+            { projectId, name: 'fixture.gif', type: 'image/gif', bytes: gif },
+        ]);
         const document = offline ? calls.find(call => call.kind === 'offline')!.value.document
             : calls.find(call => call.kind === 'persist')!.value.body.document;
         assert.deepEqual(document.assets.map((asset: { assetType: string }) => asset.assetType), ['image', 'scene-v2']);
@@ -262,6 +264,25 @@ for (const offline of [false, true]) {
         assert.equal(toast.message, offline ? 'Imported 1 image.' : 'Imported 1 structure, 1 shape, and 2 images.');
         assert.equal(toast.kind, 'success');
         assert.equal(calls.some(call => call.kind === 'report'), false);
+    });
+}
+
+for (const archiveName of [undefined, 'inline:1']) {
+    test(archiveName ? 'an archive filename cannot alias an inline image' : 'missing filenames do not alias distinct inline images', async () => {
+        reset();
+        const blueGif = Buffer.from(gif);
+        blueGif[15] = 255; // Change the first GIF palette entry from black to blue.
+        const image = { type: 'image', x: 0, y: 0, width: 20, height: 20 };
+        const file = await imagePlan([
+            { ...image, id: 1, textureFile: archiveName ? undefined : 'missing.gif', textureData: `data:image/gif;base64,${blueGif.toString('base64')}` },
+            { ...image, id: 2, textureFile: archiveName ?? 'missing.gif', textureData: archiveName ? undefined : `data:image/gif;base64,${gif.toString('base64')}` },
+        ], archiveName);
+        await importLegacyPlanFile(file);
+        assert.deepEqual(calls.filter(call => call.kind === 'upload').map(call => call.value.bytes), [blueGif, gif]);
+        const document = calls.find(call => call.kind === 'persist')!.value.body.document;
+        const scene = parseNixieSceneV2DocumentV1(document.assetContents[document.assets.at(-1).id]);
+        const placements = scene.entities.flatMap(entity => entity.components.filter(c => c.componentId === 'project-image'));
+        assert.deepEqual(placements.map(c => c.data.assetId), ['uploaded-image-0', 'uploaded-image-1']);
     });
 }
 
