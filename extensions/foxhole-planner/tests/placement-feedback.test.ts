@@ -20,6 +20,51 @@ function place(assetId: string, { id = assetId, x = 0, y = 0, z = 0, tiltX = 0, 
 }
 const terrain = (terrainElevation: (x: number, y: number) => number | null) => Object.assign(() => false, { terrainElevation });
 
+test('cached bunker seams follow elevation, tilt and missing ancestors for generated sockets', () => {
+    function parented(entity: Entity, parentId: string) {
+        entity.components.push({ ownerId: 'nixie.core', componentId: 'hierarchy', definitionAvailable: true,
+            version: 1, data: { parentId, order: 0 } });
+        return entity;
+    }
+    let tested = 0;
+    for (const [id, asset] of catalog) {
+        const socket = asset.buildSockets?.[0];
+        if (!asset.isBunker || !socket) continue;
+        tested++;
+        const prepare = createFoxholePlacementSnapshotCache();
+        const x = 100 + Math.abs(socket.x);
+        const left = place(id, { id: 'left', x });
+        const right = parented(place(id, { id: 'right', x }), 'group');
+        left.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'socket-attachments',
+            version: 1, definitionAvailable: true, data: { attachments: [{
+                localSocketName: socket.name, targetSocketName: socket.name, targetEntityId: right.entityId,
+            }] } });
+        const group = parented(place(id, { id: 'group' }), 'root');
+        group.components.shift();
+        function root(z: number, pitch = 0) {
+            const entity = place(id, { id: 'root', z, pitch });
+            entity.components.shift();
+            return entity;
+        }
+        const flat = root(0);
+        const check = (ancestor: Entity | undefined, joined: boolean) => {
+            const entities = [left, right, group, ...ancestor ? [ancestor] : []];
+            const scene = prepare(entities, catalog);
+            assert.equal(scene.connected.get('left')!.has('right'), joined, id);
+            assert.deepEqual(scene.connected, createFoxholePlacementSnapshotCache()(entities, catalog).connected, id);
+            return scene;
+        };
+        const first = check(flat, true);
+        check(flat, true);
+        check(root(20), false);
+        check(undefined, true);
+        check(root(0, 30), false);
+        check(flat, true);
+        assert.ok(first.connected.get('left')!.has('right'), id);
+    }
+    assert.ok(tested > 0);
+});
+
 test('cached trench results follow crossing changes, attached hosts and ancestor elevation', () => {
     let tested = 0;
     for (const [id, asset] of catalog) {

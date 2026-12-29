@@ -173,15 +173,18 @@ function foundationSupportPoints(polygon: readonly FoxholeSceneV2Point[]) {
     return points;
 }
 
-// Only these planar values are independent of the current scene. Resolved spans,
-// height queries, connectivity and spatial query markers belong to one snapshot.
+// Footprints depend on the planar transform. World socket positions also
+// depend on the full hierarchy. Connectivity still belongs to one snapshot.
 interface ProjectedStructure {
     asset: FoxholeSceneV2AssetMetadata;
     world: FoxholeSceneV2Matrix;
     bounds?: FoxholePlacementBounds;
     cellKeys: string[];
     polygons?: FoxholeSceneV2Point[][];
-    bunkerSockets?: Map<string, FoxholeSpatialPoint>;
+    bunkerSockets?: {
+        dependencies: NixieComponentEntitySnapshotV1[];
+        positions: Map<string, FoxholeSpatialPoint>;
+    };
 }
 
 interface FoxholePlacementSceneEntry {
@@ -241,24 +244,21 @@ function onlyOpposingPipeCaps(a: FoxholePlacementSceneEntry, b: FoxholePlacement
 function bunkerSocketPosition(entry: FoxholePlacementSceneEntry, name: unknown,
     frame: ReturnType<typeof createFoxholeSpatialProjection>) {
     const key = normalizeFoxholeBuildSocketName(name).toLowerCase();
-    if (entry.projected) {
-        const projected = entry.projected;
-        if (!projected.bunkerSockets) {
-            projected.bunkerSockets = new Map();
-            for (const socket of projected.asset.buildSockets ?? []) {
-                const id = normalizeFoxholeBuildSocketName(socket.name).toLowerCase();
-                // Preserve the first matching alias just like the direct lookup.
-                if (!projected.bunkerSockets.has(id)) {
-                    // The planar cache can survive changes to ancestor elevation or tilt.
-                    projected.bunkerSockets.set(id, [socket.x, socket.y, socket.z ?? 0]);
-                }
-            }
-        }
-        const local = projected.bunkerSockets.get(key);
-        return local && frame.toWorld(entry.entity, local);
+    const projected = entry.projected;
+    let sockets = projected?.bunkerSockets;
+    // An ancestor can change elevation or tilt without changing the 2D bounds.
+    if (projected && !sockets?.dependencies.every(item => frame.entityById(item.entityId) === item)) {
+        const dependencies = placementDependencies([entry.entity], frame);
+        sockets = dependencies && { dependencies, positions: new Map() };
+        if (sockets) projected.bunkerSockets = sockets;
     }
+    const cached = sockets?.positions.get(key);
+    if (cached) return cached;
     const socket = entry.asset?.buildSockets?.find(candidate => normalizeFoxholeBuildSocketName(candidate.name).toLowerCase() === key);
-    return socket && entry.world && frame.toWorld(entry.entity, [socket.x, socket.y, socket.z ?? 0]);
+    if (!socket || !entry.world) return;
+    const point = frame.toWorld(entry.entity, [socket.x, socket.y, socket.z ?? 0]);
+    sockets?.positions.set(key, point);
+    return point;
 }
 
 // A preview can retain old links. Test the actual 3D seam, since a pitched
@@ -521,10 +521,15 @@ function trenchDependencies(entity: NixieComponentEntitySnapshotV1, path: Foxhol
     const start = projection.entityById(path.startAttachmentNodeId);
     const end = projection.entityById(path.endAttachmentNodeId);
     if (!start || !end || isSpline(start) || isSpline(end)) return;
-    const dependencies = [entity, start, end];
+    return placementDependencies([entity, start, end], projection);
+}
+
+function placementDependencies(dependencies: NixieComponentEntitySnapshotV1[],
+    projection: ReturnType<typeof createFoxholeSpatialProjection>) {
     for (const item of dependencies) {
         const parentId = componentData(item, 'nixie.core', 'hierarchy')?.parentId;
-        if (typeof parentId !== 'string') continue;
+        if (parentId == null) continue;
+        if (typeof parentId !== 'string') return;
         const parent = projection.entityById(parentId);
         if (!parent) return;
         if (!dependencies.includes(parent)) dependencies.push(parent);
