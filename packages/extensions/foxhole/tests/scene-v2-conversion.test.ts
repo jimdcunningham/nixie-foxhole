@@ -5,7 +5,10 @@ import { prepareNixieSceneV1Import, prepareNixieSceneV2Snapshots } from '../../.
 import { registerNixieSceneV1NodeConverter } from '../../../nixie/app/utils/nixie-scene-v2-converter-registry.ts';
 import { hydrateNixieSceneV2Capabilities } from '../../../nixie/desktop-extensions/scene-v2-capabilities.ts';
 import { convertNixieSceneV1ToV2 } from '../../../nixie/desktop-extensions/scene-v2-conversion.ts';
-import { convertFoxholeSceneV1NodeToV2 } from '../app/plugins/foxhole/nixie/scene-v2-conversion.ts';
+import { convertFoxholePlanNodeToV2, convertFoxholeSceneV1NodeToV2 } from '../app/plugins/foxhole/nixie/scene-v2-conversion.ts';
+import { mapLegacyPlanIconEntity } from '../app/plugins/foxhole/legacy/plan-icon-mapper.ts';
+import { createFoxholeCatalogEntities } from '../../../../extensions/foxhole-planner/build/catalog-entities.ts';
+import { loadPlannerCatalog } from '../../../../extensions/foxhole-planner/build/prepare-catalog-input.mjs';
 import { createFoxholeSplineConnectorSnapshot } from '../app/plugins/foxhole/nixie/spline-connector-snapshot.ts';
 import { readFileSync } from 'node:fs';
 import { parseNixieExtensionManifestV1 } from '@nixiejs/extension-sdk';
@@ -16,6 +19,58 @@ import { buildFoxholeItemCatalog, buildFoxholeStructureCatalog } from '../app/pl
 
 registerFoxholeSceneV2HostPolicy();
 const manifest = parseNixieExtensionManifestV1(JSON.parse(readFileSync(new URL('../../../../extensions/foxhole-planner/nixie.extension.json', import.meta.url), 'utf8')));
+
+test('direct plan conversion matches the pinned catalog for structures, splines and styled plan icons', async () => {
+    const assets = getFoxholeManifest('/foxhole/assets/');
+    const declarations = createFoxholeCatalogEntities((await loadPlannerCatalog()).catalog);
+    const catalog = [{ ownerId: manifest.id, contribution: { ...manifest.contributes.components!,
+        catalogEntitySource: 'foxhole.catalog', catalogEntities: declarations } }];
+    const roots: unknown[] = assets.assets.map(asset => ({
+        id: `structure-${asset.id}`, type: 'foxholeAsset', state: { foxholeKey: asset.id, x: 12, y: -5 }, children: [],
+    }));
+    for (const structure of assets.assets.filter(asset => asset.connector)) {
+        roots.push(createFoxholeSplineConnectorSnapshot({ id: `spline-${structure.id}`, structure,
+            foxholeKey: structure.id, start: { x: 7, y: 15, rotation: 1 }, end: { x: 176, y: -2, rotation: 2 }, curveT: 0.4 }));
+    }
+    roots.push(createFoxholeSplineConnectorSnapshot({ id: 'missing', foxholeKey: 'missing-connector' }));
+    const items = buildFoxholeItemCatalog(assets);
+    const structures = buildFoxholeStructureCatalog(assets);
+    for (const [index, source] of [items, structures].entries()) {
+        const key = Object.keys(source.assetByKey).find(id => source.assetByKey[id]?.iconUrl);
+        const { snapshot } = mapLegacyPlanIconEntity({ id: index, type: 'icon', key,
+            ...(index && { width: 87, height: 96, shapeStyle: { label: true, lineWidth: 5 } }) }, items, structures);
+        assert.ok(snapshot);
+        roots.push(snapshot);
+    }
+    const expected = convertNixieSceneV1ToV2(roots, { transformVersion: 2, catalog, nodeConverters: [convertFoxholeSceneV1NodeToV2] });
+    const actual = convertNixieSceneV1ToV2(roots, { transformVersion: 2, nodeConverters: [convertFoxholePlanNodeToV2] });
+    assert.deepEqual(actual.report, expected.report);
+    assert.equal(actual.content.entities.length, roots.length);
+    for (const [index, entity] of actual.content.entities.entries()) {
+        assert.deepEqual(entity, expected.content.entities[index], entity.entityId);
+    }
+    const components = actual.content.entities.flatMap(entity => entity.components);
+    assert.equal(components.filter(component => component.componentId === 'icon').length, 2);
+    const icons = new Set(declarations.filter(definition => definition.icon).map(definition => definition.assetId));
+    const models = components.filter(component => component.componentId === 'model');
+    assert.ok(models.length > 0);
+    assert.ok(models.every(model => icons.has(String(model.data.resourceId).slice('foxhole.model.'.length))));
+    const splines = components.filter(component => component.componentId === 'spline-connector');
+    assert.ok(splines.some(component => !Object.hasOwn(component.data, 'foxholeKey')));
+    assert.ok(splines.some(component => component.data.foxholeKey === 'missing-connector' && 'minLength' in component.data));
+});
+
+test('new plans omit only the legacy base upgrade warning and keep unrelated conversion issues', () => {
+    const node = attachmentTarget();
+    const roots = [{ ...node, state: { ...node.state, baseUpgrades: ['legacy-upgrade'],
+        maintenanceFilters: { categories: ['defenses'] }, socketAttachments: [] } }];
+    const previous = convertNixieSceneV1ToV2(roots, { nodeConverters: [convertFoxholeSceneV1NodeToV2] });
+    const next = convertNixieSceneV1ToV2(roots, { nodeConverters: [convertFoxholePlanNodeToV2] });
+    assert.ok(previous.report.issues.some(issue => issue.message.includes('legacy base upgrades')));
+    assert.ok(next.report.issues.some(issue => issue.message.includes('maintenance filters')));
+    assert.ok(next.report.issues.some(issue => issue.message.includes('socket attachments')));
+    assert.deepEqual(next.report.issues, previous.report.issues.filter(issue => !issue.message.includes('legacy base upgrades')));
+});
 
 test('production opt-outs survive import and conversion only for assets with production or power', async () => {
     const manifest = getFoxholeManifest('/foxhole/assets/');
