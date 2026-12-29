@@ -932,13 +932,13 @@ test('invalid socket topology still blocks insertion rather than claiming parity
     }
 });
 
-test('converted bunkers and boxes stay upright while straight trenches pitch along their length', () => {
+test('converted model bindings retain upright bunker and box placement without restricting trenches', () => {
     for (const key of ['fortbuildsite', 'fortcornert1', 'fortt3', 'storagebox', 'trenchbuildsite', 'trencht2']) {
         const node = { id: key, type: 'foxholeAsset', state: { foxholeKey: key, x: 12, y: 24 }, children: [] };
         const converted = convertNixieSceneV1ToV2([node], { nodeConverters: [convertFoxholeSceneV1NodeToV2] });
         const binding = converted.content.entities[0]!.components.find(component => component.componentId === 'model');
         assert.ok(binding, key);
-        assert.equal(binding.data.surfaceAlignment, key === 'trenchbuildsite' || key === 'trencht2' ? 'longitudinal' : 'upright', key);
+        assert.equal(binding.data.surfaceAlignment, key === 'trenchbuildsite' || key === 'trencht2' ? undefined : 'upright', key);
     }
 });
 
