@@ -28,6 +28,14 @@ export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
     recoverLegacyElevations: entities => recoverLegacyElevations(entities, readFoxholePreviewAssetsVersion()),
     repairLegacyAttachments: entities => repairLegacyAttachments(entities, readFoxholePreviewAssetsVersion()),
     rail: foxholeRailPresentation,
+    sceneIssues({ entity, settings, placementDiagnostic }) {
+        if (settings[FOXHOLE_PLACEMENT_WARNING_SETTING_ID] !== true) return [];
+        const failure = placementDiagnostic();
+        if (!failure) return [];
+        return [failure, ...(failure.additional ?? [])].map(({ key, icon, message, detail, compactDetail }) => ({
+            key, icon, message, detail, compactDetail, entityIds: [entity.entityId],
+        }));
+    },
     placementWarnings: {
         settingId: FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
         terrainSubject: entity => foxholeTerrainSubject(entity, readFoxholePreviewAssetsVersion()),

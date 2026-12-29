@@ -79,8 +79,9 @@ test('rigid trench grades use their own native limit in either direction and onl
             assert.equal(validate([place(id, { pitch: sign * 15 })], catalog).has(id), false, id);
             const steep = validate([place(id, { pitch: sign * 16 })], catalog);
             assert.equal(steep.has(id), true, id);
-            assert.deepEqual(steep.diagnosticFor(id), { key: 'TooSteep', message: 'Slope is too steep to build',
-                detail: 'Slope is 16.00 deg. (Max allowed for this structure is 15 deg.)' });
+            assert.deepEqual(steep.diagnosticFor(id), { key: 'TooSteep', icon: 'nx:terrain', message: 'Slope is too steep to build',
+                detail: 'Slope is 16.00 deg. (Max allowed for this structure is 15 deg.)',
+                compactDetail: '16.00° · Maximum 15°' });
         }
     }
     const a = place('trencht1', { id: 'a' });

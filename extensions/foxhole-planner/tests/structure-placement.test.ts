@@ -160,7 +160,7 @@ test('single previews clear old overlaps, flag new ones and skip distant terrain
     };
     const invalid = collectFoxholeInvalidPlacements(entities, assets, blocks, undefined, prepare);
     assert.deepEqual(invalid, new Set(['fixed-0', 'moving', 'fixed-999']));
-    assert.deepEqual(invalid.diagnosticFor('moving'), { key: 'PlacementObstructed', message: 'Area obstructed' });
+    assert.deepEqual(invalid.diagnosticFor('moving'), { key: 'PlacementObstructed', icon: 'ph:intersect-square', message: 'Area obstructed' });
     assert.equal(invalid.diagnosticFor('fixed-999')?.key, 'PlacementObstructed');
     const baselineQueries = queries;
     assert.ok(baselineQueries >= 998);
@@ -188,18 +188,18 @@ test('overlap and missing support appear together and clear independently', () =
     assert.equal(invalid.diagnosticFor('right')?.key, 'PlacementObstructed');
     for (const id of ['left', 'right']) {
         assert.deepEqual(invalid.diagnosticFor(id)?.additional,
-            [{ key: 'TooFarFromFoundation', message: 'Must be built on foundation' }]);
+            [{ key: 'TooFarFromFoundation', icon: 'nx:place-on-surface', message: 'Must be built on foundation' }]);
     }
     const apart = collectFoxholeInvalidPlacements([left, entity('right', 'building', 200)], assets, undefined,
         undefined, undefined, { entityId: 'right', entities: together, invalid });
-    assert.deepEqual(apart.diagnosticFor('left'), { key: 'TooFarFromFoundation', message: 'Must be built on foundation' });
+    assert.deepEqual(apart.diagnosticFor('left'), { key: 'TooFarFromFoundation', icon: 'nx:place-on-surface', message: 'Must be built on foundation' });
     assert.equal(apart.diagnosticFor('right')?.key, 'TooFarFromFoundation');
     assert.equal(apart.diagnosticFor('missing'), undefined);
     assert.equal(invalid.diagnosticFor('left')?.additional?.[0]?.key, 'TooFarFromFoundation', 'the committed snapshot is unchanged');
     const deck = entity('deck', 'foundation');
     const supported = collectFoxholeInvalidPlacements([...together, deck],
         new Map([...assets, ['foundation', metadata('foundation', square)]]));
-    assert.deepEqual(supported.diagnosticFor('left'), { key: 'PlacementObstructed', message: 'Area obstructed' });
+    assert.deepEqual(supported.diagnosticFor('left'), { key: 'PlacementObstructed', icon: 'ph:intersect-square', message: 'Area obstructed' });
 });
 
 test('foundation requirements accept full support across adjacent foundations and reject overhang', () => {
