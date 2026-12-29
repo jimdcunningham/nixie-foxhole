@@ -8,7 +8,7 @@ import {
 } from './scene-v2-attachments.ts';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
-import { foxholeFootprintPolygons, foxholeLineTouchesPolygon } from './scene-v2-footprints.ts';
+import { foxholeFootprintPolygons, foxholeLineBounds, foxholeLineTouchesPolygon } from './scene-v2-footprints.ts';
 
 const DEFAULT_POWERLINE_CLEARANCE = 3.2;
 
@@ -24,6 +24,7 @@ export function findFoxholePowerlineObstructions(
     context: NixieEntityRendererContextV1,
     metadata: Record<string, FoxholeSceneV2AssetMetadata>,
     worldMatrices?: ReturnType<typeof resolveFoxholeSceneV2WorldMatrices>,
+    candidates?: (bounds: ReturnType<typeof foxholeLineBounds>) => NixieComponentEntitySnapshotV1[],
 ): string[] {
     if (data.foxholeKey !== 'powerline') {
         return [];
@@ -38,7 +39,8 @@ export function findFoxholePowerlineObstructions(
     const connectorScale = Math.max(Math.hypot(connectorMatrix.a, connectorMatrix.b), Math.hypot(connectorMatrix.c, connectorMatrix.d));
     const clearance = (Number.isFinite(data.maxBuffer) && data.maxBuffer >= 0 ? data.maxBuffer : DEFAULT_POWERLINE_CLEARANCE) * connectorScale;
     const attachedHosts = new Set([data.startAttachmentNodeId, data.endAttachmentNodeId].filter((id): id is string => Boolean(id)));
-    return context.entities.flatMap(candidate => {
+    const nearby = candidates?.(foxholeLineBounds(start, end, clearance)) ?? context.entities;
+    return nearby.flatMap(candidate => {
         if (candidate.entityId === entity.entityId || attachedHosts.has(candidate.entityId)
             || componentData(candidate, 'nixie.foxhole-planner', 'spline-connector')
             || componentData(candidate, 'nixie.foxhole-planner', 'connector')) {

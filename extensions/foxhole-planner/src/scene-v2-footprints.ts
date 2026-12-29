@@ -110,6 +110,13 @@ export function foxholePointInPolygon(
     return inside;
 }
 
+/** Conservative bounds for the exact segment test below, including its boundary tolerance. */
+export function foxholeLineBounds(start: FoxholeSceneV2Point, end: FoxholeSceneV2Point, clearance: number) {
+    const pad = clearance + EPSILON;
+    return { minX: Math.min(start.x, end.x) - pad, maxX: Math.max(start.x, end.x) + pad,
+        minY: Math.min(start.y, end.y) - pad, maxY: Math.max(start.y, end.y) + pad };
+}
+
 export function foxholeLineTouchesPolygon(
     start: FoxholeSceneV2Point,
     end: FoxholeSceneV2Point,

@@ -18,7 +18,7 @@ export function resolveSpatialAttachments(entity: Entity, spline: FoxholeSceneV2
     context: Context, metadata: Record<string, FoxholeSceneV2AssetMetadata>,
     projection = createFoxholeSpatialProjection(context.entities), lookupRail?: typeof readFixedRailEndpoint,
     visited: ReadonlySet<string> = new Set()) {
-    spline = withTrenchStructureLinks(entity, spline, context.entities);
+    spline = withTrenchStructureLinks(entity, spline, projection.entityById);
     const resolving = new Set(visited).add(entity.entityId);
     const endpointBindings: NixieSpatialEndpointBindingsV1 = {};
     const result = { ...spline, startZ: spline.startZ ?? 0, endZ: spline.endZ ?? 0, endpointBindings };
@@ -54,7 +54,7 @@ export function resolveSpatialAttachments(entity: Entity, spline: FoxholeSceneV2
         if (![...point, ...direction].every(Number.isFinite)) continue;
         const facing = prefix === 'end' && !usesSocketFacingEndRotation(spline.foxholeKey, behavior) ? -1 : 1;
         Object.assign(result, { [`${prefix}X`]: point[0], [`${prefix}Y`]: point[1], [`${prefix}Z`]: point[2],
-            [`${prefix}Rotation`]: trenchEndRotationTarget(entity, prefix, context.entities)?.connector
+            [`${prefix}Rotation`]: trenchEndRotationTarget(entity, prefix, projection.entityById)?.connector
                 ? spline[`${prefix}Rotation`] : Math.atan2(facing * (direction[1] - point[1]), facing * (direction[0] - point[0])) });
         if (!rigid) endpointBindings[prefix] = { entityId: subject.entityId, point: [socket.x, socket.y, socket.z ?? 0] };
     }

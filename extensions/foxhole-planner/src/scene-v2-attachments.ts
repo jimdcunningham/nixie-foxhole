@@ -136,9 +136,13 @@ function normalizedSocketName(value: string): string {
     return (normalized.includes(':') ? normalized.slice(normalized.lastIndexOf(':') + 1) : normalized).toLowerCase();
 }
 
+type AttachmentContext = NixieEntityRendererContextV1 & {
+    entityById?: (id: string) => NixieComponentEntitySnapshotV1 | undefined;
+};
+
 function resolveSocket(
     link: Attachment | undefined,
-    context: NixieEntityRendererContextV1,
+    context: AttachmentContext,
     worldMatrices: Map<string, FoxholeSceneV2Matrix>,
     assetMetadataById: Record<string, FoxholeSceneV2AssetMetadata>,
     visited: ReadonlySet<string> = new Set(),
@@ -146,7 +150,7 @@ function resolveSocket(
     if (!link) {
         return null;
     }
-    const entity = context.entities.find(candidate => candidate.entityId === link.nodeId);
+    const entity = context.entityById ? context.entityById(link.nodeId) : context.entities.find(candidate => candidate.entityId === link.nodeId);
     const assetId = entity ? String(componentData(entity, FOXHOLE_OWNER_ID, 'asset')?.assetId
         ?? componentData(entity, FOXHOLE_OWNER_ID, 'spline-connector')?.foxholeKey ?? '') : '';
     const metadata = assetMetadataById[assetId];
@@ -219,12 +223,13 @@ export function resolveFoxholeSceneV2ConnectorAttachments(
 export function resolveFoxholeSceneV2SplineAttachments(
     entity: NixieComponentEntitySnapshotV1,
     data: FoxholeSceneV2SplineConnectorData,
-    context: NixieEntityRendererContextV1,
+    context: AttachmentContext,
     assetMetadataById: Record<string, FoxholeSceneV2AssetMetadata>,
     matrices = resolveFoxholeSceneV2WorldMatrices(context),
     visited: ReadonlySet<string> = new Set(),
 ): FoxholeSceneV2SplineConnectorData {
-    data = withTrenchStructureLinks(entity, data, context.entities);
+    const targets = context.entityById ?? context.entities;
+    data = withTrenchStructureLinks(entity, data, targets);
     const resolving = new Set(visited).add(entity.entityId);
     const inverseEntityWorld = invertFoxholeSceneV2Matrix(matrices.get(entity.entityId) ?? localMatrix(entity));
     const resolve = (prefix: 'start' | 'end') => {
@@ -236,9 +241,9 @@ export function resolveFoxholeSceneV2SplineAttachments(
     };
     const start = resolve('start');
     const end = resolve('end');
-    const startRotation = trenchEndRotationTarget(entity, 'start', context.entities)?.connector ? data.startRotation : start?.rotation;
+    const startRotation = trenchEndRotationTarget(entity, 'start', targets)?.connector ? data.startRotation : start?.rotation;
     const behavior = resolveConnectorBehavior(data.foxholeKey, assetMetadataById[data.foxholeKey]?.connector);
-    const endRotation = trenchEndRotationTarget(entity, 'end', context.entities)?.connector ? data.endRotation
+    const endRotation = trenchEndRotationTarget(entity, 'end', targets)?.connector ? data.endRotation
         : end && !usesSocketFacingEndRotation(data.foxholeKey, behavior)
             ? Math.atan2(-Math.sin(end.rotation), -Math.cos(end.rotation)) : end?.rotation;
     const occupancy = entity.components.find(component => component.ownerId === 'nixie.foxhole-planner'

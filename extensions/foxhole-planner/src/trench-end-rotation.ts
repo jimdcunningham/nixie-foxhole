@@ -4,8 +4,9 @@ import { normalizeFoxholeBuildSocketName } from './bunker-statistics-sockets.ts'
 import { isTrenchConnector } from './trench-connector.ts';
 
 type End = 'start' | 'end';
+type Targets = readonly Entity[] | ((id: string) => Entity | undefined);
 
-export function trenchEndRotationTarget(entity: Entity, end: End, entities: readonly Entity[]) {
+export function trenchEndRotationTarget(entity: Entity, end: End, entities: Targets) {
     const data = entity.components.find(component => component.ownerId === 'nixie.foxhole-planner'
         && component.componentId === 'spline-connector' && component.definitionAvailable)?.data;
     if (typeof data?.foxholeKey !== 'string' || !isTrenchConnector(data.foxholeKey)) return null;
@@ -18,7 +19,7 @@ export function trenchEndRotationTarget(entity: Entity, end: End, entities: read
     const reverseLink = reverse && typeof reverse === 'object' && !Array.isArray(reverse) ? reverse : undefined;
     const targetId = data[`${end}AttachmentNodeId`] ?? reverseLink?.targetEntityId;
     if (typeof targetId !== 'string') return null;
-    const target = entities.find(candidate => candidate.entityId === targetId);
+    const target = typeof entities === 'function' ? entities(targetId) : entities.find(candidate => candidate.entityId === targetId);
     const connector = target?.components.find(component => component.ownerId === 'nixie.foxhole-planner'
         && component.definitionAvailable && (component.componentId === 'spline-connector' || component.componentId === 'connector'));
     const targetSocket = normalizeSocket(data[`${end}AttachmentSocketName`] ?? reverseLink?.targetSocketName);
@@ -30,7 +31,7 @@ export function trenchEndRotationTarget(entity: Entity, end: End, entities: read
 // A structure snapped onto an existing connector records occupancy on the
 // connector instead of writing the spline's endpoint fields. Resolve that
 // direction too, without turning a connector-to-connector join into a cycle.
-export function withTrenchStructureLinks(entity: Entity, spline: FoxholeSceneV2SplineConnectorData, entities: readonly Entity[]) {
+export function withTrenchStructureLinks(entity: Entity, spline: FoxholeSceneV2SplineConnectorData, entities: Targets) {
     if (!isTrenchConnector(spline.foxholeKey)) return spline;
     let result = spline;
     for (const end of ['start', 'end'] as const) {

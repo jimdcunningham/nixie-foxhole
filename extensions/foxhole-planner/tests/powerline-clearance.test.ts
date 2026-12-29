@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { NixieComponentEntitySnapshotV1 as Entity } from '@nixiejs/extension-sdk/scene-v2';
 import { findFoxholePowerlineObstructions } from '../src/powerline-clearance.ts';
-import { collectFoxholeInvalidPlacements } from '../src/structure-placement.ts';
+import { collectFoxholeInvalidPlacements, createFoxholePlacementSnapshotCache } from '../src/structure-placement.ts';
 import type { FoxholeSceneV2AssetMetadata } from '../src/scene-v2-asset-metadata.ts';
 import type { FoxholeSceneV2SplineConnectorData } from '../src/scene-v2-spline-connectors.ts';
 
@@ -38,4 +38,23 @@ test('power-line clearance exempts only its explicitly attached building hosts',
     const context = { contractVersion: 1 as const, entities: [cable, host] };
     assert.deepEqual(findFoxholePowerlineObstructions(cable, data, context, metadata), ['host']);
     assert.deepEqual(findFoxholePowerlineObstructions(cable, { ...data, startAttachmentNodeId: host.entityId }, context, metadata), []);
+});
+
+test('incremental cable clearance preserves helper footprints, rotation and clearance boundaries', () => {
+    const asset = { ...metadata.building!, footprintPolygons: [
+        { shape: [-1, -1, 1, -1, 1, 1, -1, 1], source: 'helper' as const, bCheckForObstructions: false },
+    ] };
+    const catalog = new Map([['building', asset]]);
+    const subject = { ...cable, components: [...cable.components, { ownerId: 'nixie.foxhole-planner',
+        componentId: 'spline-connector', version: 1, definitionAvailable: true, data: { ...data } }] };
+    const prepare = createFoxholePlacementSnapshotCache();
+    const entities = [subject, structure('moving', 50, 1000)];
+    const invalid = collectFoxholeInvalidPlacements(entities, catalog, undefined, undefined, prepare);
+    assert.equal(invalid.diagnosticFor('cable'), undefined);
+    for (const [y, angle] of [[35.2, 0], [35.2 + 1e-8, 0], [35.3, 0], [40, Math.PI / 4], [1000, 0]]) {
+        const next = [subject, structure('moving', 50, y, angle)];
+        const expected = findFoxholePowerlineObstructions(subject, data, { contractVersion: 1, entities: next }, { building: asset });
+        const increment = collectFoxholeInvalidPlacements(next, catalog, undefined, undefined, prepare, undefined, { entities, invalid });
+        assert.equal(increment.diagnosticFor('cable')?.key, expected.length ? 'PlacementObstructed' : undefined);
+    }
 });

@@ -4,6 +4,7 @@ import type { NixieComponentEntitySnapshotV1 as Entity } from '@nixiejs/extensio
 import { assets } from '../build/catalog-node.ts';
 import { foxholeFoundationBuildSurfaces } from '../src/foundation-build-surfaces.ts';
 import { foxholePlacementPitch } from '../src/placement-orientation.ts';
+import { isTrenchConnector } from '../src/trench-connector.ts';
 import { FOXHOLE_BOARD_UNITS_PER_METRE as metre } from '../src/scene-v2-footprints.ts';
 import { collectFoxholeInvalidPlacements as validate, createFoxholePlacementSnapshotCache,
     foxholeTerrainSubject } from '../src/structure-placement.ts';
@@ -18,6 +19,51 @@ function place(assetId: string, { id = assetId, x = 0, y = 0, z = 0, tiltX = 0, 
     ] };
 }
 const terrain = (terrainElevation: (x: number, y: number) => number | null) => Object.assign(() => false, { terrainElevation });
+
+test('cached trench results follow crossing changes, attached hosts and ancestor elevation', () => {
+    let tested = 0;
+    for (const [id, asset] of catalog) {
+        if (!asset.connector?.spline || !isTrenchConnector(asset.codeName) || asset.isDestroyed || asset.isBreached) continue;
+        tested++;
+        const prepare = createFoxholePlacementSnapshotCache();
+        const span = place(id);
+        span.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'spline-connector',
+            definitionAvailable: true, version: 1, data: {
+                foxholeKey: id, startX: 0, startY: 0, endX: 480, endY: 0, startRotation: 0, endRotation: 0,
+                startAttachmentNodeId: 'left', startAttachmentSocketName: 'FrontFortSocket',
+                endAttachmentNodeId: 'right', endAttachmentSocketName: 'BackFortSocket',
+                minLength: 80, maxLength: 960, minRadius: 0, maxRadius: 0, maxBuffer: 0, curveT: 1, blueprint: false,
+            } });
+        const left = place('fortt1', { id: 'left', x: -80 });
+        function right(x: number) {
+            const host = place('fortt1', { id: 'right', x });
+            host.components.push({ ownerId: 'nixie.core', componentId: 'hierarchy', definitionAvailable: true,
+                version: 1, data: { parentId: 'layer', order: 0 } });
+            return host;
+        }
+        function layer(z: number): Entity {
+            const host = place('fortt1', { id: 'layer', z });
+            host.components.shift();
+            return host;
+        }
+        const far = right(560), near = right(210), flat = layer(0);
+        const entities = [span, left, far, flat];
+        const invalid = validate(entities, catalog, undefined, undefined, prepare);
+        assert.equal(invalid.diagnosticFor(id)?.key, 'ConnectorTooLong', id);
+        const unchanged = validate([...entities], catalog, undefined, undefined, prepare, undefined, { entities, invalid });
+        assert.equal(unchanged.diagnosticFor(id), invalid.diagnosticFor(id), id);
+        assert.equal(unchanged.diagnosticFor(id, true), undefined, id);
+        assert.equal(unchanged.diagnosticFor(id)?.key, 'ConnectorTooLong', id);
+        for (const next of [[span, left, near, flat], [span, left, near, layer(150)], [span, left, far, layer(240)]]) {
+            const increment = validate(next, catalog, undefined, undefined, prepare, undefined, { entities, invalid });
+            const full = validate(next, catalog);
+            for (const item of next) for (const crossing of [false, true]) {
+                assert.deepEqual(increment.diagnosticFor(item.entityId, crossing), full.diagnosticFor(item.entityId, crossing), id);
+            }
+        }
+    }
+    assert.ok(tested >= 4);
+});
 
 test('a level gate clears a hillside along the contour and intersects it across the grade', () => {
     const hill = terrain(x => (x - 500) * 0.15);

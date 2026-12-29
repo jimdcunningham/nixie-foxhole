@@ -193,6 +193,7 @@ interface FoxholePlacementSceneEntry {
     local?: ReturnType<typeof localFootprint>;
     projected?: ProjectedStructure;
     polygons?: FoxholeSceneV2Point[][];
+    trenchSpan?: FoxholeSceneV2SplineConnectorData;
     pipeEnds?: PipeEnd[];
     foundationHeightAt?: ReturnType<typeof foxholeFoundationSurfaceAt> | null;
     levelDecks?: FoxholeLevelFoundationDeck[];
@@ -310,6 +311,7 @@ interface FoxholePlacementBounds {
 }
 
 const localFootprintCache = new WeakMap<FoxholeSceneV2AssetMetadata, {
+    powerlineBounds?: FoxholePlacementBounds;
     polygons: FoxholeSceneV2Point[][];
     boxes: ReturnType<typeof placementBox>[];
     supportPolygons: FoxholeSceneV2Point[][];
@@ -411,7 +413,9 @@ function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
     const origin = needsSupport && !supportPolygons.length ? [{ x: 0, y: 0 }] : [];
     const points = [...polygons.flat(), ...supportPolygons.flat(), ...foundationSurfaces.flat(), ...origin];
     const bounds = pointBounds(points);
-    const result = { polygons, boxes, supportPolygons, bounds, foundationSurfaces, usesDeckFootprint: polygons === foundationSurfaces };
+    // Cables check every authored polygon, including helpers excluded from ordinary overlaps.
+    const powerlineBounds = pointBounds(foxholeFootprintPolygons(asset).flat());
+    const result = { polygons, boxes, supportPolygons, bounds, powerlineBounds, foundationSurfaces, usesDeckFootprint: polygons === foundationSurfaces };
     localFootprintCache.set(asset, result);
     return result;
 }
@@ -496,6 +500,32 @@ function footprintCells(bounds: FoxholePlacementBounds): string[] {
 
 type RailLookup = typeof readFixedRailEndpoint;
 
+interface TrenchSpan {
+    dependencies: NixieComponentEntitySnapshotV1[];
+    planar: FoxholeSceneV2SplineConnectorData;
+    data: ReturnType<typeof resolveSpatialAttachments>;
+}
+
+// Only direct trench-to-structure links have a bounded set of dependencies. A reverse
+// link, moving path socket or external rail endpoint must resolve from the current scene.
+function trenchDependencies(entity: NixieComponentEntitySnapshotV1, path: FoxholeSceneV2SplineConnectorData,
+    projection: ReturnType<typeof createFoxholeSpatialProjection>) {
+    if (!isTrenchConnector(path.foxholeKey) || !path.startAttachmentNodeId || !path.endAttachmentNodeId
+        || path.startFixedRailEnd || path.endFixedRailEnd) return;
+    const start = projection.entityById(path.startAttachmentNodeId);
+    const end = projection.entityById(path.endAttachmentNodeId);
+    if (!start || !end || isSpline(start) || isSpline(end)) return;
+    const dependencies = [entity, start, end];
+    for (const item of dependencies) {
+        const parentId = componentData(item, 'nixie.core', 'hierarchy')?.parentId;
+        if (typeof parentId !== 'string') continue;
+        const parent = projection.entityById(parentId);
+        if (!parent) return;
+        if (!dependencies.includes(parent)) dependencies.push(parent);
+    }
+    return dependencies;
+}
+
 function sameWorld(a?: FoxholeSceneV2Matrix, b?: FoxholeSceneV2Matrix) {
     return a === b || (!!a && !!b && a.tx === b.tx && a.ty === b.ty && a.a === b.a && a.b === b.b && a.c === b.c && a.d === b.d);
 }
@@ -505,6 +535,7 @@ function preparePlacementScene(
     lookup: (assetId: string) => FoxholeSceneV2AssetMetadata | undefined,
     lookupRail?: RailLookup,
     projections?: WeakMap<NixieComponentEntitySnapshotV1, ProjectedStructure>,
+    trenches?: WeakMap<NixieComponentEntitySnapshotV1, TrenchSpan>,
 ) {
     const matrices = resolveFoxholeSceneV2WorldMatrices({ contractVersion: 1, entities: [...entities] });
     const entries = new Map<string, FoxholePlacementSceneEntry>();
@@ -513,13 +544,24 @@ function preparePlacementScene(
     // Decks, connectors and landscape checks must all see the same world pose.
     let spatialProjection: ReturnType<typeof createFoxholeSpatialProjection> | undefined;
     const frameForScene = () => spatialProjection ??= createFoxholeSpatialProjection(entities);
-    let context: NixieEntityRendererContextV1 | undefined;
+    let context: Parameters<typeof resolveFoxholeSceneV2SplineAttachments>[2] | undefined;
     let catalog: Record<string, FoxholeSceneV2AssetMetadata> | undefined;
     const connectedSpans = new Set<string>();
+    const parentIds = new Set<string>();
+    const layers = new Map<FoxholeSceneV2AssetMetadata, ReturnType<typeof sceneV2TrenchLayers>>();
+    // Footprints, diagnostics and terrain probes for one immutable pose share endpoint resolution.
+    const spans = new Map<string, ReturnType<typeof resolveSpan>>();
     function resolvedSpan(entity: NixieComponentEntitySnapshotV1) {
+        const cached = spans.get(entity.entityId);
+        if (cached) return cached;
+        const result = resolveSpan(entity);
+        spans.set(entity.entityId, result);
+        return result;
+    }
+    function resolveSpan(entity: NixieComponentEntitySnapshotV1) {
         const input = componentData(entity, 'nixie.foxhole-planner', 'spline-connector') as unknown as FoxholeSceneV2SplineConnectorData;
-        context ??= { contractVersion: 1, entities: [...entities] };
         const projection = frameForScene();
+        context ??= { contractVersion: 1, entities: [...entities], entityById: projection.entityById };
         if (!catalog) {
             catalog = {};
             for (const item of entities) {
@@ -532,15 +574,21 @@ function preparePlacementScene(
         }
         const tier = componentData(entity, 'nixie.foxhole-planner', 'asset')?.assetId;
         const path = selectedFoxholeSplineTier(input, tier, catalog);
-        const planar = resolveFoxholeSceneV2SplineAttachments(entity, path, context, catalog, matrices);
+        const cached = trenches?.get(entity);
+        const reused = cached?.dependencies.every(item => projection.entityById(item.entityId) === item) ? cached : undefined;
+        const planar = reused?.planar ?? resolveFoxholeSceneV2SplineAttachments(entity, path, context, catalog, matrices);
         if (isTrenchConnectorBuildSite(planar.foxholeKey)) {
             const site = catalog[planar.foxholeKey];
             const target = site?.upgradeStructureId ?? site?.statistics?.upgradeCodeName?.toLowerCase();
             const upgrade = target && !catalog[target] && lookup(target);
             if (target && upgrade) catalog[target] = upgrade;
         }
-        return { data: resolveSpatialAttachments(entity, planar, context, catalog, projection, lookupRail), frame: projection,
-            planar, context, catalog };
+        const data = reused?.data ?? resolveSpatialAttachments(entity, planar, context, catalog, projection, lookupRail);
+        if (!reused && trenches) {
+            const dependencies = trenchDependencies(entity, path, projection);
+            if (dependencies) trenches.set(entity, { dependencies, planar, data });
+        }
+        return { data, frame: projection, planar, context, catalog };
     }
     function deckAt(point: FoxholeSpatialPoint, requireContact = true) {
         const [x, y, z] = point;
@@ -592,9 +640,12 @@ function preparePlacementScene(
             return spans.length ? spans.map(({ points, halfHeight }) =>
                 projectedBox(points, -halfHeight, halfHeight, p => frame.toWorld(entity, p))) : undefined;
         }
+        if (isTrenchConnector(data.foxholeKey) && !connectorSurfaceRule(asset)) entry.trenchSpan = data;
         const { back, front } = trenchConnectedEnds(data);
         if (back && front) connectedSpans.add(entity.entityId);
-        const polygon = trenchFloorPolygon(start, end, sceneV2TrenchLayers(asset), back, front);
+        let frames = layers.get(asset);
+        if (!frames) layers.set(asset, frames = sceneV2TrenchLayers(asset));
+        const polygon = trenchFloorPolygon(start, end, frames, back, front);
         return [polygon.map(p => {
             const [x, y] = frame.toWorld(entity, [p.x, p.y, 0]);
             return { x, y };
@@ -603,6 +654,8 @@ function preparePlacementScene(
 
     const largeFootprints: FoxholePlacementSceneEntry[] = [];
     for (const entity of entities) {
+        const parent = componentData(entity, 'nixie.core', 'hierarchy')?.parentId;
+        if (typeof parent === 'string') parentIds.add(parent);
         const asset = entityAsset(entity, lookup);
         const world = matrices.get(entity.entityId);
         const spline = isSpline(entity);
@@ -633,6 +686,23 @@ function preparePlacementScene(
             if (bucket) bucket.push(entry);
             else cells.set(key, [entry]);
         }
+    }
+    let cableObstacles: { entity: NixieComponentEntitySnapshotV1; bounds: FoxholePlacementBounds }[] | undefined;
+    function powerlineCandidates(line: FoxholePlacementBounds) {
+        if (!cableObstacles) {
+            cableObstacles = [];
+            for (const { entity, local, world } of entries.values()) {
+                if (local?.powerlineBounds && world) {
+                    cableObstacles.push({ entity, bounds: worldBounds(local.powerlineBounds, world) });
+                }
+            }
+        }
+        const candidates: NixieComponentEntitySnapshotV1[] = [];
+        for (const { entity, bounds } of cableObstacles) {
+            if (bounds.maxX < line.minX || bounds.minX > line.maxX || bounds.maxY < line.minY || bounds.minY > line.maxY) continue;
+            candidates.push(entity);
+        }
+        return candidates;
     }
     const connected = connectedStructurePairs(entities, entries, frameForScene);
     let queryId = 0;
@@ -781,7 +851,7 @@ function preparePlacementScene(
             .map(candidate => candidate.entity.entityId);
     }
     return { entries, nearby, state, matrices, connected, connectedSpans, addPavingCrossings, terrainRailEnds, resolvedSpan,
-        foundationNeighbors, frameForScene, deckAt };
+        foundationNeighbors, frameForScene, deckAt, powerlineCandidates, parentIds };
 }
 
 /** Project the foundation checks into entity-local overlay coordinates. */
@@ -812,10 +882,13 @@ const prepareCatalogScene = (entities: PlacementSnapshot, assets: PlacementCatal
 export function createFoxholePlacementSnapshotCache(lookupRail?: RailLookup): typeof prepareCatalogScene {
     const snapshots = new WeakMap<PlacementSnapshot, { assets: PlacementCatalog; scene: ReturnType<typeof prepareCatalogScene> }>();
     const projections = new WeakMap<NixieComponentEntitySnapshotV1, ProjectedStructure>();
+    const trenchesByCatalog = new WeakMap<PlacementCatalog, WeakMap<NixieComponentEntitySnapshotV1, TrenchSpan>>();
     return (entities, assets) => {
         const cached = snapshots.get(entities);
         if (cached?.assets === assets) return cached.scene;
-        const scene = preparePlacementScene(entities, id => assets.get(id), lookupRail, projections);
+        let trenches = trenchesByCatalog.get(assets);
+        if (!trenches) trenchesByCatalog.set(assets, trenches = new WeakMap());
+        const scene = preparePlacementScene(entities, id => assets.get(id), lookupRail, projections, trenches);
         snapshots.set(entities, { assets, scene });
         return scene;
     };
@@ -947,16 +1020,20 @@ function affectedPlacements(before: PlacementScene, after: PlacementScene, movin
     const changed = new Set(movingId ? [movingId] : []);
     for (const [id, entry] of after.entries) {
         const previous = before.entries.get(id);
+        if (previous && previous.entity !== entry.entity
+            && componentData(previous.entity, 'nixie.core', 'hierarchy')?.parentId !== componentData(entry.entity, 'nixie.core', 'hierarchy')?.parentId) return;
         // Transform ancestors and resolved endpoints can move an unchanged snapshot.
         if (previous?.entity !== entry.entity || !sameWorld(previous.world, entry.world)
             || (entry.spline && (previous.bounds?.minX !== entry.bounds?.minX || previous.bounds?.minY !== entry.bounds?.minY
                 || previous.bounds?.maxX !== entry.bounds?.maxX || previous.bounds?.maxY !== entry.bounds?.maxY))) changed.add(id);
     }
     for (const id of before.entries.keys()) if (!after.entries.has(id)) changed.add(id);
+    // Z and tilt changes in a parent need not move any descendant in the 2D index.
+    for (const id of changed) if (before.parentIds.has(id) || after.parentIds.has(id)) return;
     const affected = new Set(changed);
     let checkRings = false;
     let checkHarvesters = false;
-    let checkRailEnds = false;
+    let checkDecks = false;
     for (const scene of [before, after]) {
         const moved = new Set(changed);
         for (const id of changed) {
@@ -970,22 +1047,23 @@ function affectedPlacements(before: PlacementScene, after: PlacementScene, movin
             const entry = scene.entries.get(id);
             if (!entry) continue;
             checkRings ||= !!(entry.asset?.isBunker || entry.asset?.bunker);
-            checkRailEnds ||= !!entry.local?.foundationSurfaces.length;
+            checkDecks ||= !!entry.local?.foundationSurfaces.length;
             checkHarvesters ||= !!harvestRangeFor(entry.asset?.codeName);
             if (!entry.bounds) continue;
             for (const neighbor of scene.nearby(entry)) affected.add(neighbor.entity.entityId);
         }
     }
-    // Ring diagonals, rail end samples and resource capacity can reach outside a footprint.
+    // Ring diagonals, rail ends, landscape probes and resource capacity can reach outside a footprint.
     for (const id of affected) {
         if (before.entries.get(id)?.asset?.requiredResourceFieldCodeName
             || after.entries.get(id)?.asset?.requiredResourceFieldCodeName) checkHarvesters = true;
     }
-    if (checkRings || checkHarvesters || checkRailEnds) {
+    if (checkRings || checkHarvesters || checkDecks) {
         for (const [id, { asset, spline }] of after.entries) {
             if (asset && ((checkRings && centers.has(asset.codeName))
                 || (checkHarvesters && (asset.requiredResourceFieldCodeName || harvestRangeFor(asset.codeName)))
-                || (checkRailEnds && spline && connectorSurfaceRule(asset)?.kind === 'mixed-rail'))) affected.add(id);
+                || (checkDecks && (spline ? connectorSurfaceRule(asset)?.kind === 'mixed-rail'
+                    : requiresFoundationSupport(asset) || hasLandscapeClearance(asset))))) affected.add(id);
         }
     }
     return affected;
@@ -1033,7 +1111,7 @@ function* splineFailures(scene: PlacementScene, entry: FoxholePlacementSceneEntr
         }
     }
     if (planar.foxholeKey === 'powerline') {
-        if (findFoxholePowerlineObstructions(entity, planar, context, catalog, scene.matrices).length) {
+        if (findFoxholePowerlineObstructions(entity, planar, context, catalog, scene.matrices, scene.powerlineCandidates).length) {
             yield 'PlacementObstructed';
         }
         const length = foxholeConnectorLengthFailure(planar);
@@ -1111,12 +1189,26 @@ function* placementFailures({ scene, assets, centers, blocksPlacement }: Placeme
     }
 }
 
-// Keep the ordinary Set contract and never retain a previous preview or its snapshot cache.
-function withDiagnostics(invalid: Set<string>, diagnostics: ReadonlyMap<string, FoxholePlacementDiagnostic>, checks: PlacementChecks) {
+interface DiagnosticRow {
+    crossing: boolean;
+    result?: FoxholePlacementDiagnostic;
+    span?: FoxholeSceneV2SplineConnectorData;
+}
+
+// Keep only completed results, never the previous solve or its closures. Dynamic splines
+// (including power lines and rails) can depend on obstacles outside the overlap index.
+const diagnosticRows = new WeakMap<ReadonlySet<string>, Map<string, DiagnosticRow>>();
+
+function withDiagnostics(invalid: Set<string>, diagnostics: ReadonlyMap<string, FoxholePlacementDiagnostic>,
+    checks: PlacementChecks, rows: Map<string, DiagnosticRow>) {
+    diagnosticRows.set(invalid, rows);
     const diagnosticFor = (id: string, crossing = false) => {
         const primary = diagnostics.get(id);
         const entry = checks.scene.entries.get(id);
         if (!entry || (!primary && !entry.spline)) return primary;
+        const cached = rows.get(id);
+        const span = entry.trenchSpan;
+        if (cached && cached.crossing === crossing && cached.span === span) return cached.result;
         const reasons = new Map<FoxholePlacementKey, FoxholePlacementDiagnostic>();
         function add(reason: Failure) {
             const key = typeof reason === 'string' ? reason : reason.key;
@@ -1130,7 +1222,9 @@ function withDiagnostics(invalid: Set<string>, diagnostics: ReadonlyMap<string, 
         }
         if (entry.spline) for (const reason of splineFailures(checks.scene, entry, crossing)) add(reason);
         const [first, ...additional] = reasons.values();
-        return additional.length ? { ...first!, additional } : first;
+        const result = additional.length ? { ...first!, additional } : first;
+        if (!entry.spline || span) rows.set(id, { crossing, result, span });
+        return result;
     };
     return Object.defineProperties(invalid, {
         diagnostics: { value: diagnostics }, diagnosticFor: { value: diagnosticFor },
@@ -1156,9 +1250,11 @@ export function collectFoxholeInvalidPlacements(entities: readonly NixieComponen
         ? affectedPlacements(prepare(base.entities, assets), scene, preview?.entityId, centers) : undefined;
     const invalid = new Set(affected ? base?.invalid : undefined);
     const diagnostics = new Map(affected ? prior?.diagnostics : undefined);
+    const rows = new Map(affected && previous && !preview ? diagnosticRows.get(previous.invalid) : undefined);
     for (const id of affected ?? []) {
         invalid.delete(id);
         diagnostics.delete(id);
+        rows.delete(id);
     }
     function report(id: string, reason: Failure) {
         invalid.add(id);
@@ -1182,12 +1278,12 @@ export function collectFoxholeInvalidPlacements(entities: readonly NixieComponen
                 else if (asset.codeName) sites.push({ kind: asset.codeName, ...position });
             }
         }
-        // The scene tint needs one reason. Only the active item finishes every check.
+        // The scene tint needs one reason. Complete the remaining checks on demand.
         const first = placementFailures(checks, entry, true).next();
         if (!first.done) report(id, first.value);
     }
     if (harvesters.length) validateHarvesters(harvesters, [...sites, ...(mapSites?.() ?? [])], FOXHOLE_BOARD_UNITS_PER_METRE, report);
-    return withDiagnostics(invalid, diagnostics, checks);
+    return withDiagnostics(invalid, diagnostics, checks, rows);
 }
 
 /** Derive placement validity without persisting planner-only state. */
