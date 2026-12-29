@@ -84,6 +84,18 @@ export interface FoxholeSceneV2CargoMetadata {
     allowedItems?: string[];
 }
 
+/** Native component positions and clearance limits in centimetres, independent of snap targets. */
+export interface FoxholeLandscapeProbe {
+    name: string;
+    x: number;
+    y: number;
+    z: number;
+    maxHeightAboveLandscapeCm?: number;
+    maxDepthBelowLandscapeCm?: number;
+    maxSurfaceSamplePaddingCm?: number;
+    bDoLandscapeChecks?: boolean;
+}
+
 export interface FoxholeSceneV2BuildSocketMetadata extends FoxholeBuildSocketOrientation {
     name: string;
     x: number;
@@ -411,6 +423,7 @@ export interface FoxholeSceneV2AssetMetadata {
     buildSockets: FoxholeSceneV2BuildSocketMetadata[];
     /** Placement preview metadata only. These sockets are not attachment targets. */
     buildGhostSockets?: FoxholeSceneV2BuildSocketMetadata[];
+    landscapeProbes?: FoxholeLandscapeProbe[];
     /** Vehicle seat markers in Scene V2 local coordinates. */
     vehicleSeats?: Array<{ name?: string; seatType?: string; seatDirection?: string; x: number; y: number; rotation: number; }>;
     spotlights?: FoxholeAuthoredSpotlight[];
@@ -702,6 +715,7 @@ export interface PublishedFoxholeAssetForSceneV2 {
     connector?: PublishedFoxholeConnector;
     buildSockets?: PublishedFoxholeBuildSocket[];
     buildGhostSockets?: PublishedFoxholeBuildSocket[];
+    landscapeProbes?: FoxholeLandscapeProbe[];
     renderLayers?: PublishedFoxholeRenderLayer[];
     conversionEntries?: PublishedFoxholeConversionEntry[];
     modifications?: PublishedFoxholeModificationSlot[];
@@ -1376,6 +1390,7 @@ export function createFoxholeSceneV2AssetMetadata(
             ...(connector ? { connector } : {}),
             buildSockets: (asset.buildSockets ?? []).flatMap(socketMetadata),
             ...(asset.buildGhostSockets?.length ? { buildGhostSockets: asset.buildGhostSockets.flatMap(socketMetadata) } : {}),
+            ...(asset.landscapeProbes?.length ? { landscapeProbes: asset.landscapeProbes } : {}),
             vehicleSeats: (asset.vehicleSeats ?? []).slice(0, 128).flatMap(value => {
                 if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
                 const seat = value as Record<string, unknown>;

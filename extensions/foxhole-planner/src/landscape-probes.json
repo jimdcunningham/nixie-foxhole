@@ -1,0 +1,793 @@
+{
+  "catalog": "44cf6104766a154cc15de6613fd568ceac9e017e1fbd88c8bcf628a96c2a6808",
+  "probes": {
+    "atpillbox": [
+      {
+        "name": "LandscapeCheck1",
+        "x": 57.5,
+        "y": 100,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "LandscapeCheck2",
+        "x": -57.5,
+        "y": 100,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "LandscapeCheck3",
+        "x": -115,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "LandscapeCheck4",
+        "x": -57.5,
+        "y": -100,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "LandscapeCheck5",
+        "x": 57.5,
+        "y": -100,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "LandscapeCheck",
+        "x": 115,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      }
+    ],
+    "fieldhospital": [
+      {
+        "name": "Landscape Check 0",
+        "x": 300,
+        "y": -400,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "Landscape Check 1",
+        "x": 300,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "Landscape Check 2",
+        "x": 300,
+        "y": 400,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "Landscape Check 3",
+        "x": -300,
+        "y": 400,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "Landscape Check 4",
+        "x": -300,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "Landscape Check 5",
+        "x": -300,
+        "y": -400,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      }
+    ],
+    "firepitt1": [
+      {
+        "name": "LandscapeCheck1",
+        "x": 0,
+        "y": -170,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 120,
+        "maxDepthBelowLandscapeCm": 120
+      },
+      {
+        "name": "LandscapeCheck2",
+        "x": -168,
+        "y": -69,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 120,
+        "maxDepthBelowLandscapeCm": 120
+      },
+      {
+        "name": "LandscapeCheck3",
+        "x": -115,
+        "y": 151,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 120,
+        "maxDepthBelowLandscapeCm": 120
+      },
+      {
+        "name": "LandscapeCheck4",
+        "x": 143,
+        "y": 149,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 120,
+        "maxDepthBelowLandscapeCm": 120
+      },
+      {
+        "name": "LandscapeCheck",
+        "x": 174,
+        "y": -53,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 120,
+        "maxDepthBelowLandscapeCm": 120
+      }
+    ],
+    "firepitt2": [
+      {
+        "name": "LandscapeCheck1",
+        "x": 0,
+        "y": -170,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 120,
+        "maxDepthBelowLandscapeCm": 120
+      },
+      {
+        "name": "LandscapeCheck2",
+        "x": -168,
+        "y": -69,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 120,
+        "maxDepthBelowLandscapeCm": 120
+      },
+      {
+        "name": "LandscapeCheck3",
+        "x": -115,
+        "y": 151,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 120,
+        "maxDepthBelowLandscapeCm": 120
+      },
+      {
+        "name": "LandscapeCheck4",
+        "x": 143,
+        "y": 149,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 120,
+        "maxDepthBelowLandscapeCm": 120
+      },
+      {
+        "name": "LandscapeCheck",
+        "x": 174,
+        "y": -53,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 120,
+        "maxDepthBelowLandscapeCm": 120
+      }
+    ],
+    "forwardbase1": [
+      {
+        "name": "Landscape Check 0",
+        "x": 425,
+        "y": -440,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "Landscape Check 1",
+        "x": -425,
+        "y": -440,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "Landscape Check 2",
+        "x": -425,
+        "y": 440,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "Landscape Check 3",
+        "x": 425,
+        "y": 440,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      }
+    ],
+    "foundation011x2t1": [
+      {
+        "name": "BackSocket",
+        "x": -500,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "FrontSocket",
+        "x": 500,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "LeftSocket0",
+        "x": -250,
+        "y": -250,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "LeftSocket1",
+        "x": 250,
+        "y": -250,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "RightSocket0",
+        "x": 250,
+        "y": 250,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "RightSocket1",
+        "x": -250,
+        "y": 250,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      }
+    ],
+    "foundation011x2t3": [
+      {
+        "name": "BackSocket",
+        "x": -500,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "FrontSocket",
+        "x": 500,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "LeftSocket0",
+        "x": -250,
+        "y": -250,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "LeftSocket1",
+        "x": 250,
+        "y": -250,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "RightSocket0",
+        "x": 250,
+        "y": 250,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "RightSocket1",
+        "x": -250,
+        "y": 250,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      }
+    ],
+    "foundation012x2t1": [
+      {
+        "name": "BackSocket0",
+        "x": -500,
+        "y": 250,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "BackSocket1",
+        "x": -500,
+        "y": -250,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "FrontSocket0",
+        "x": 500,
+        "y": -250,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "FrontSocket1",
+        "x": 500,
+        "y": 250,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "LeftSocket0",
+        "x": -250,
+        "y": -500,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "LeftSocket1",
+        "x": 250,
+        "y": -500,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "RightSocket0",
+        "x": 250,
+        "y": 500,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "RightSocket1",
+        "x": -250,
+        "y": 500,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      }
+    ],
+    "foundation012x2t3": [
+      {
+        "name": "BackSocket0",
+        "x": -500,
+        "y": 250,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "BackSocket1",
+        "x": -500,
+        "y": -250,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "FrontSocket0",
+        "x": 500,
+        "y": -250,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "FrontSocket1",
+        "x": 500,
+        "y": 250,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "LeftSocket0",
+        "x": -250,
+        "y": -500,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "LeftSocket1",
+        "x": 250,
+        "y": -500,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "RightSocket0",
+        "x": 250,
+        "y": 500,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "RightSocket1",
+        "x": -250,
+        "y": 500,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      }
+    ],
+    "foundation01t1": [
+      {
+        "name": "BackSocket",
+        "x": -250,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "FrontSocket",
+        "x": 250,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "LeftSocket",
+        "x": 0,
+        "y": -250,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "RightSocket",
+        "x": 0,
+        "y": 250,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      }
+    ],
+    "foundation01t3": [
+      {
+        "name": "BackSocket",
+        "x": -250,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "FrontSocket",
+        "x": 250,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "LeftSocket",
+        "x": 0,
+        "y": -250,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      },
+      {
+        "name": "RightSocket",
+        "x": 0,
+        "y": 250,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 460,
+        "maxDepthBelowLandscapeCm": 460
+      }
+    ],
+    "foxhole": [
+      {
+        "name": "LandscapeCheckSocket1",
+        "x": -260,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 30
+      },
+      {
+        "name": "LandscapeCheckSocket2",
+        "x": 0,
+        "y": -200,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 30
+      },
+      {
+        "name": "LandscapeCheckSocket3",
+        "x": 0,
+        "y": 200,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 30
+      },
+      {
+        "name": "LandscapeCheckSocket4",
+        "x": 180,
+        "y": -180,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 30
+      },
+      {
+        "name": "LandscapeCheckSocket5",
+        "x": -180,
+        "y": 180,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 30
+      },
+      {
+        "name": "LandscapeCheckSocket6",
+        "x": -180,
+        "y": -180,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 30
+      },
+      {
+        "name": "LandscapeCheckSocket7",
+        "x": 180,
+        "y": 180,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 30
+      },
+      {
+        "name": "LandscapeCheckSocket",
+        "x": 260,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 30
+      }
+    ],
+    "gatet1": [
+      {
+        "name": "LeftSocket",
+        "x": -750,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 200,
+        "maxDepthBelowLandscapeCm": 200
+      },
+      {
+        "name": "RightSocket",
+        "x": 750,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 200,
+        "maxDepthBelowLandscapeCm": 200
+      }
+    ],
+    "gatet2": [
+      {
+        "name": "LeftSocket",
+        "x": -750,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 200,
+        "maxDepthBelowLandscapeCm": 200
+      },
+      {
+        "name": "RightSocket",
+        "x": 750,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 200,
+        "maxDepthBelowLandscapeCm": 200
+      }
+    ],
+    "gatet3": [
+      {
+        "name": "LeftSocket",
+        "x": -750,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 200,
+        "maxDepthBelowLandscapeCm": 200
+      },
+      {
+        "name": "RightSocket",
+        "x": 750,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 200,
+        "maxDepthBelowLandscapeCm": 200
+      }
+    ],
+    "isgpillbox": [
+      {
+        "name": "LandscapeCheck1",
+        "x": 57.5,
+        "y": 100,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "LandscapeCheck2",
+        "x": -57.5,
+        "y": 100,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "LandscapeCheck3",
+        "x": -115,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "LandscapeCheck4",
+        "x": -57.5,
+        "y": -100,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "LandscapeCheck5",
+        "x": 57.5,
+        "y": -100,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "LandscapeCheck",
+        "x": 115,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      }
+    ],
+    "mgpillbox": [
+      {
+        "name": "LandscapeCheck1",
+        "x": 75,
+        "y": 72.5,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "LandscapeCheck2",
+        "x": 5,
+        "y": 110,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "LandscapeCheck3",
+        "x": -90,
+        "y": 55,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "LandscapeCheck4",
+        "x": -90,
+        "y": -55,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "LandscapeCheck5",
+        "x": 5,
+        "y": -110,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "LandscapeCheck6",
+        "x": 75,
+        "y": -72.5,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "LandscapeCheck",
+        "x": 97.5,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      }
+    ],
+    "riflepillbox": [
+      {
+        "name": "LandscapeCheck1",
+        "x": 57.5,
+        "y": 100,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "LandscapeCheck2",
+        "x": -57.5,
+        "y": 100,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "LandscapeCheck3",
+        "x": -115,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "LandscapeCheck4",
+        "x": -57.5,
+        "y": -100,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "LandscapeCheck5",
+        "x": 57.5,
+        "y": -100,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      },
+      {
+        "name": "LandscapeCheck",
+        "x": 115,
+        "y": 0,
+        "z": 0,
+        "maxHeightAboveLandscapeCm": 110,
+        "maxDepthBelowLandscapeCm": 150
+      }
+    ]
+  }
+}

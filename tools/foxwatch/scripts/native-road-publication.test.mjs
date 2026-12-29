@@ -163,3 +163,29 @@ test('socket rotation limits and preview-only sockets survive placement refresh 
     const effective = resolveFoxholeEntityStructureSockets({ components: [] }, product);
     assert.deepEqual(effective.map(socket => socket.name), ['Joint']);
 });
+
+test('landscape probes survive placement refresh, schemas and catalog separately from snap targets', () => {
+    const probes = [
+        { name: 'Sample A', x: 0, y: -25.25, z: 0, maxHeightAboveLandscapeCm: 0, maxDepthBelowLandscapeCm: 150 },
+        { name: 'Joint', x: 750, y: 0, z: 5, maxHeightAboveLandscapeCm: 100, maxSurfaceSamplePaddingCm: -90, bDoLandscapeChecks: false },
+    ];
+    const raw = createSyntheticManifest([{ id: 'sample', footprintPolygons: [], landscapeProbes: probes, buildSockets: [
+        { name: 'Sample A', x: 0, y: -25.25, z: 0 },
+        { name: 'Joint', x: 750, y: 0, z: 5, socketTags: [{ mask: 2, category: 4 }] },
+    ] }]);
+    const output = createSyntheticManifest([{ id: 'sample', sprite: { width: 1, height: 1 } }]);
+    const publish = () => JSON.parse(JSON.stringify(refreshPlacement(output, raw, new Set(['sample']), {
+        probe: context.compactJsonValue, socket: context.compactBuildSocket, connector: context.compactConnector,
+        polygon: value => value, volume: value => value,
+    })));
+    const published = publish();
+    const metadata = createFoxholeSceneV2AssetMetadata(published).assets.sample;
+    const encoded = encodeFoxholeCatalogKeys({ products: [{ id: 'sample', data: metadata }] });
+    const product = decodeFoxholeCatalogMetadata(JSON.parse(JSON.stringify(encoded))).products[0].data;
+    for (const data of [foxholeManifestSchema.parse(raw).assets[0], plannerManifestSchema.parse(raw).assets[0], published.assets[0], product]) {
+        assert.deepEqual(JSON.parse(JSON.stringify(data.landscapeProbes)), probes);
+        assert.deepEqual(data.buildSockets.map(socket => socket.name ?? socket.n), ['Joint']);
+    }
+    delete raw.assets[0].landscapeProbes;
+    assert.equal(publish().assets[0].landscapeProbes, undefined);
+});
