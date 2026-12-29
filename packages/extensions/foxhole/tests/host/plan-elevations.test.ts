@@ -11,9 +11,25 @@ import { buildLegacyPlanLayerRoots } from '../../app/plugins/foxhole/legacy/plan
 import { convertFoxholePlanNodeToV2 } from '../../app/plugins/foxhole/nixie/scene-v2-conversion.ts';
 import { recoverLegacyElevations } from '../../app/plugins/foxhole/nixie/legacy-attachment-repair.ts';
 import { applyFoxholePlanElevations } from '../../app/plugins/foxhole/nixie/plan-elevations.ts';
+import { convertLegacyPlanScene } from '../../app/plugins/foxhole/legacy/plan-scene-v2.ts';
 
 const catalog = new Map(Object.entries(assets));
 const importer = new LegacyPlanImporter();
+
+test('the first native plan write already has the foundation-supported height', async () => {
+    const { boardSnapshots, upgradedSave } = await importer.importSave({ version: '1.0.5', entities: [
+        { id: 1, key: 'foundation_2x2', x: 160, y: 160, rotation: 0 },
+        { id: 2, key: 'diesel_power_plant', x: 160, y: 160, rotation: 0 },
+    ] });
+    const roots = buildLegacyPlanLayerRoots(upgradedSave, boardSnapshots);
+    const legacy = await convert(['foundation_2x2', 'diesel_power_plant']);
+    const [expected] = recoverLegacyElevations(snapshots(legacy), catalog);
+    assert.ok(expected);
+    const { content } = convertLegacyPlanScene(roots);
+    const facility = snapshots(content).find(entity => entity.entityId === expected.entityId);
+    assert.ok(facility);
+    assert.equal(readNixieCoreTransformV2(facility)?.position.z, expected.elevation);
+});
 
 async function convert(keys: string[], version = '1.0.5') {
     const { boardSnapshots, upgradedSave } = await importer.importSave({ version, entities: keys.map((key, index) => ({
