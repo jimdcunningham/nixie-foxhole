@@ -13,7 +13,7 @@ import { hasFoxholePlacedSplineFoundationSupport } from './spline-foundation-sup
 import { findFoxholePowerlineObstructions } from './powerline-clearance.ts';
 import { placementDiagnostic, placementSlopeDiagnostic, type FoxholePlacementDiagnostic, type FoxholePlacementKey } from './placement-diagnostics.ts';
 import { foxholePlacementSlope } from './placement-orientation.ts';
-import { hasLandscapeClearance, landscapeClearanceFailure } from './landscape-clearance.ts';
+import { entrenchmentClearanceFailure, hasLandscapeClearance, landscapeClearanceFailure } from './landscape-clearance.ts';
 import type { readFixedRailEndpoint } from './fixed-region-rails.ts';
 import crossingSurfaces from './trench-crossing-surfaces.json' with { type: 'json' };
 import { trenchFloorPolygon } from './trench-connector-pieces.ts';
@@ -225,15 +225,17 @@ function onlyOpposingPipeCaps(a: FoxholePlacementSceneEntry, b: FoxholePlacement
     return leftBody !== left && !foxholePolygonsOverlap(leftBody, right) && !foxholePolygonsOverlap(left, rightBody);
 }
 
-function bunkerSocketPosition(entry: FoxholePlacementSceneEntry, name: unknown) {
+function bunkerSocketPosition(entry: FoxholePlacementSceneEntry, name: unknown,
+    frame: ReturnType<typeof createFoxholeSpatialProjection>) {
     const key = normalizeFoxholeBuildSocketName(name).toLowerCase();
     const socket = entry.asset?.buildSockets?.find(candidate => normalizeFoxholeBuildSocketName(candidate.name).toLowerCase() === key);
-    return socket && entry.world && transformFoxholeSceneV2Point(entry.world, socket.x, socket.y);
+    return socket && entry.world && frame.toWorld(entry.entity, [socket.x, socket.y, socket.z ?? 0]);
 }
 
-// A drag preview can retain the old socket links until the transform is finalized.
-
-function connectedStructurePairs(entities: readonly NixieComponentEntitySnapshotV1[], entries: ReadonlyMap<string, FoxholePlacementSceneEntry>): Map<string, Set<string>> {
+// A preview can retain old links. Test the actual 3D seam, since a pitched
+// trench has a shorter horizontal reach even when both ends line up exactly.
+function connectedStructurePairs(entities: readonly NixieComponentEntitySnapshotV1[], entries: ReadonlyMap<string, FoxholePlacementSceneEntry>,
+    frameForScene: () => ReturnType<typeof createFoxholeSpatialProjection>): Map<string, Set<string>> {
     const connected = new Map(entities.map(entity => [entity.entityId, new Set<string>()]));
     for (const entity of entities) {
         // A placed trench span may only carry the endpoint references.
@@ -258,9 +260,10 @@ function connectedStructurePairs(entities: readonly NixieComponentEntitySnapshot
             const sourceEntry = entries.get(entity.entityId);
             const targetEntry = entries.get(link.targetEntityId);
             if (sourceEntry?.asset?.isBunker && targetEntry?.asset?.isBunker && !sourceEntry.spline && !targetEntry.spline) {
-                const a = bunkerSocketPosition(sourceEntry, link.localSocketName ?? link.socketName);
-                const b = bunkerSocketPosition(targetEntry, link.targetSocketName);
-                if (!a || !b || Math.hypot(a.x - b.x, a.y - b.y) > FOXHOLE_BOARD_UNITS_PER_METRE / 1000) continue;
+                const frame = frameForScene();
+                const a = bunkerSocketPosition(sourceEntry, link.localSocketName ?? link.socketName, frame);
+                const b = bunkerSocketPosition(targetEntry, link.targetSocketName, frame);
+                if (!a || !b || Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > bunkerSeam) continue;
             }
             connected.get(entity.entityId)!.add(link.targetEntityId);
             target.add(entity.entityId);
@@ -582,7 +585,7 @@ function preparePlacementScene(
             else cells.set(key, [entry]);
         }
     }
-    const connected = connectedStructurePairs(entities, entries);
+    const connected = connectedStructurePairs(entities, entries, frameForScene);
     let queryId = 0;
     function* nearby(subject: Pick<FoxholePlacementSceneEntry, 'cellKeys'>) {
         if (!subject.cellKeys.length) {
@@ -1085,7 +1088,9 @@ export function collectFoxholeInvalidPlacements(entities: readonly NixieComponen
         if (slope?.tooSteep) {
             report(id, placementSlopeDiagnostic(slope.angleDeg, slope.limitDeg, !!scene.connected.get(id)?.size));
         } else if (ground) {
-            const reason = landscapeClearanceFailure(asset, toWorld, ground, scene.deckAt);
+            const reason = landscapeClearanceFailure(asset, toWorld, ground, scene.deckAt)
+                ?? (asset.isBunker && entry.local
+                    ? entrenchmentClearanceFailure(asset, entry.local.polygons, !!slope, toWorld, ground) : undefined);
             if (reason) report(id, reason);
         }
     }

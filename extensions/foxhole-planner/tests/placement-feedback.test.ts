@@ -3,17 +3,18 @@ import test from 'node:test';
 import type { NixieComponentEntitySnapshotV1 as Entity } from '@nixiejs/extension-sdk/scene-v2';
 import { assets } from '../build/catalog-node.ts';
 import { foxholeFoundationBuildSurfaces } from '../src/foundation-build-surfaces.ts';
+import { foxholePlacementPitch } from '../src/placement-orientation.ts';
 import { FOXHOLE_BOARD_UNITS_PER_METRE as metre } from '../src/scene-v2-footprints.ts';
 import { collectFoxholeInvalidPlacements as validate, createFoxholePlacementSnapshotCache,
     foxholeTerrainSubject } from '../src/structure-placement.ts';
 
 const catalog = new Map(Object.entries(assets));
-function place(assetId: string, { id = assetId, x = 0, y = 0, z = 0, pitch = 0, yaw = 0, catalogId = 'foxhole.structures' } = {}): Entity {
+function place(assetId: string, { id = assetId, x = 0, y = 0, z = 0, tiltX = 0, pitch = 0, yaw = 0, catalogId = 'foxhole.structures' } = {}): Entity {
     assert.ok(catalog.has(assetId), assetId);
     return { entityId: id, revision: 1, components: [
         { ownerId: 'nixie.foxhole-planner', componentId: 'asset', definitionAvailable: true, version: 1, data: { assetId, catalogId } },
         { ownerId: 'nixie.core', componentId: 'transform', definitionAvailable: true, version: 2,
-            data: { position: { x, y, z }, scale: { x: 1, y: 1, z: 1 }, rotation: { x: 0, y: pitch * Math.PI / 180, z: yaw } } },
+            data: { position: { x, y, z }, scale: { x: 1, y: 1, z: 1 }, rotation: { x: tiltX, y: pitch * Math.PI / 180, z: yaw } } },
     ] };
 }
 const terrain = (terrainElevation: (x: number, y: number) => number | null) => Object.assign(() => false, { terrainElevation });
@@ -83,7 +84,9 @@ test('rigid trench grades use their own native limit in either direction and onl
         }
     }
     const a = place('trencht1', { id: 'a' });
-    const b = place('trencht1', { id: 'b', x: 320, pitch: -16 });
+    const span = foxholePlacementPitch(assets.trencht1!)!.endX;
+    const angle = 16 * Math.PI / 180;
+    const b = place('trencht1', { id: 'b', x: span * (1 + Math.cos(angle)), z: span * Math.sin(angle), pitch: -16 });
     b.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'socket-attachments', version: 1,
         definitionAvailable: true, data: { attachments: [{ targetEntityId: 'a', localSocketName: 'TrenchCommon:BackSocket',
             targetSocketName: 'TrenchCommon:FrontSocket' }] } });
@@ -97,4 +100,60 @@ test('rigid trench grades use their own native limit in either direction and onl
     assert.equal(clear.size, 0);
     assert.equal(clear.diagnosticFor('a'), undefined);
     assert.equal(clear.diagnosticFor('b'), undefined);
+});
+
+test('a side snap keeps its joint, but an unsupported far end still warns below the pitch limit', () => {
+    // HomeRegionC capture. Approximate the hill with the measured X grade at
+    // the host and a chord through the measured ground under the free end.
+    const x = -270144, y = 158656, z = 102.539375, hostPitch = 14.3064;
+    const hill = terrain((u, v) => z - (u - x) * Math.tan(hostPitch * Math.PI / 180)
+        - (v - y) * (z - 54.59514) / (159021.30507 - y));
+    const site = 'trenchbuildsite';
+    const host = place(site, { id: 'host', x, y, z, pitch: hostPitch });
+    const asset = assets[site]!;
+    const side = asset.buildSockets.find(socket => socket.name === 'RightSocket')!;
+    const back = asset.buildSockets.find(socket => socket.name === 'BackSocket')!;
+    const snapped = (angle: number, lift = 0) => {
+        const tiltX = angle * Math.PI / 180;
+        const branch = place(site, { id: 'branch', x, y: y + side.y - back.x * Math.cos(tiltX),
+            z: z + back.x * Math.sin(tiltX) + lift, yaw: Math.PI / 2, tiltX });
+        branch.components.push({ ownerId: 'nixie.foxhole-planner', componentId: 'socket-attachments', version: 1,
+            definitionAvailable: true, data: { attachments: [{ localSocketName: back.name, targetEntityId: 'host', targetSocketName: side.name }] } });
+        return branch;
+    };
+    const entities = [host, snapped(-7.4411833)];
+    const invalid = validate(entities, catalog, hill);
+    assert.deepEqual([...invalid], ['branch']);
+    assert.equal(invalid.diagnosticFor('branch')?.message, 'Too high above ground');
+    assert.equal(validate(entities, catalog, terrain(() => null)).size, 0);
+    for (const angle of [7.4411833, 8.58042346]) {
+        const corrected = validate([host, snapped(angle)], catalog, hill, undefined, undefined,
+            { entityId: 'branch', entities, invalid });
+        assert.equal(corrected.size, 0);
+        assert.equal(corrected.diagnosticFor('branch'), undefined);
+    }
+    // A real joint takes precedence over apparent 2D overlap. A broken one cannot.
+    assert.equal(validate([host, snapped(8.58042346, metre)], catalog, hill).diagnosticFor('branch')?.key, 'PlacementObstructed');
+});
+
+test('dig site and trench contact uses exported model bounds and requires terrain coverage', () => {
+    let tested = 0;
+    for (const [id, asset] of catalog) {
+        const site = asset.isBunker && !asset.isDestroyed && !asset.isBreached && !asset.connector
+            && !asset.canBlueprint && asset.hasHigherTierSibling && asset.buildSockets?.length;
+        if (!site && !foxholePlacementPitch(asset)) continue;
+        const subject = place(id);
+        const model = asset.model!;
+        const bottom = model.offsetZ - model.height / 2;
+        const top = model.offsetZ + model.height / 2;
+        assert.equal(validate([subject], catalog, terrain(() => bottom)).size, 0, id);
+        assert.equal(validate([subject], catalog, terrain(() => bottom - 0.1)).diagnosticFor(id)?.key, 'PlacementIsFloating', id);
+        assert.equal(validate([subject], catalog, terrain(() => top + 0.1)).diagnosticFor(id)?.key, 'TooFarFromLandscape', id);
+        assert.equal(validate([subject], catalog, terrain(() => null)).size, 0, id);
+        assert.equal(validate([subject], catalog, terrain(() => NaN)).size, 0, id);
+        const missing = new Map([[id, { ...asset, model: undefined }]]);
+        assert.equal(validate([subject], missing, terrain(() => bottom - metre)).size, 0, id);
+        tested++;
+    }
+    assert.ok(tested >= 11);
 });

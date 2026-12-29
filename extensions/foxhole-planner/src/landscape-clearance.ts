@@ -69,6 +69,46 @@ export function hasLandscapeClearance(asset?: Asset): boolean {
     return !!asset && !!ruleFor(asset);
 }
 
+/**
+ * The rigid dig-site ghosts have no exported landscape tolerances. A snapped
+ * piece can pass the pitch test while an entire end is in the air. Use the
+ * actual overlap/cutout outline and the exported model's full vertical range
+ * as a conservative contact estimate. Replace with native dig-site probes
+ * when available. Connector tolerances belong to a different kind of piece.
+ */
+export function entrenchmentClearanceFailure(asset: Asset,
+    polygons: readonly (readonly { x: number; y: number }[])[],
+    pitched: boolean, toWorld: (local: FoxholeSpatialPoint) => readonly [number, number, number],
+    ground: (x: number, y: number) => number | null | undefined,
+): 'PlacementIsFloating' | 'TooFarFromLandscape' | undefined {
+    const model = asset.model;
+    if (!asset.isBunker || asset.connector || asset.isDestroyed || asset.isBreached || asset.isItem || asset.isVehicle
+        || asset.isWorldStructure || asset.requiresFoundation || asset.landscapeProbes || hasLandscapeClearance(asset)
+        || !model || !(model.height > 0) || !Number.isFinite(model.height + model.offsetZ)) return;
+    const digSite = !asset.canBlueprint && asset.hasHigherTierSibling && asset.buildSockets?.length;
+    if (!pitched && !digSite) return;
+    const bottom = model.offsetZ - model.height / 2, top = model.offsetZ + model.height / 2;
+    if (!(bottom < 0 && top > 0)) return;
+    const clearance = (x: number, y: number, z: number) => {
+        const [u, v, h] = toWorld([x, y, z]);
+        if (![u, v, h].every(Number.isFinite)) return;
+        const height = ground(u, v);
+        return height != null && Number.isFinite(height) ? h - height : undefined;
+    };
+    let buried = false;
+    for (const polygon of polygons) {
+        for (const { x, y } of polygon) {
+            const low = clearance(x, y, bottom);
+            if (low === undefined) continue;
+            const high = clearance(x, y, top);
+            if (high === undefined) continue;
+            if (Math.min(low, high) > epsilon) return 'PlacementIsFloating';
+            if (Math.max(low, high) < -epsilon) buried = true;
+        }
+    }
+    if (buried) return 'TooFarFromLandscape';
+}
+
 // All input and output coordinates use Planner board units. Only query solid
 // terrain. Missing elevation data is unknown, including holes in a loaded map.
 export function landscapeClearanceFailure(asset: Asset,
