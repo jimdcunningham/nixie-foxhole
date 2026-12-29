@@ -53,11 +53,25 @@ function railFootprint(deck: SpatialRailDeck): JunctionVolume[] {
     });
 }
 
-function cutPolygon(polygon: number[][], planes: readonly Plane[]): number[][][] {
-    const distance = ([x, y, grade, offset]: Plane, p: number[]) => x * p[13]! + y * p[14]! + grade * p[16]! + offset;
-    if (planes.some(plane => polygon.every(point => distance(plane, point) < 0))) return [polygon];
+function distance(plane: Plane, p: number[]) {
+    return plane[0] * p[13]! + plane[1] * p[14]! + plane[2] * p[16]! + plane[3];
+}
+
+function cutPolygon(polygon: number[][], planes: readonly Plane[], outside: number[][][]): void {
+    // Most candidate faces are either entirely buried or miss a side of the deck.
+    // Preserve the original polygon on a miss, without allocating a clipped copy.
+    let contained = true;
+    for (const plane of planes) {
+        let hits = 0;
+        for (const point of polygon) if (distance(plane, point) >= 0) hits++;
+        if (!hits) {
+            outside.push(polygon);
+            return;
+        }
+        if (hits !== polygon.length) contained = false;
+    }
+    if (contained) return;
     let inside = polygon;
-    const outside: number[][][] = [];
     for (const plane of planes) {
         if (inside.length < 3) break;
         const remaining: number[][] = [], rejected: number[][] = [];
@@ -76,7 +90,6 @@ function cutPolygon(polygon: number[][], planes: readonly Plane[]): number[][][]
         if (rejected.length >= 3) outside.push(rejected);
         inside = remaining;
     }
-    return outside;
 }
 
 function faceNormal(a: number[], b: number[], c: number[]) {
@@ -85,10 +98,32 @@ function faceNormal(a: number[], b: number[], c: number[]) {
     return [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx] as const;
 }
 
-function isDeckTop(face: readonly number[][]): boolean {
-    if (!face.every(vertex => vertex[15]! >= vertex[16]! - 1)) return false;
-    const [nx, ny, nz] = faceNormal(face[0]!, face[1]!, face[2]!);
+function isDeckTop(a: number[], b: number[], c: number[]): boolean {
+    if (a[15]! < a[16]! - 1 || b[15]! < b[16]! - 1 || c[15]! < c[16]! - 1) return false;
+    const [nx, ny, nz] = faceNormal(a, b, c);
     return Math.abs(nz) > Math.hypot(nx, ny);
+}
+
+// Swept meshes are emitted in route order. Reject whole runs of triangles
+// before visiting their individual faces. Keep the original clipping order.
+const BLOCK_INDICES = 64 * 3;
+function collectCandidates(vertices: number[][], indices: ArrayLike<number>, start: number,
+    volumes: JunctionVolume[], candidates: JunctionVolume[]) {
+    const end = Math.min(start + BLOCK_INDICES, indices.length);
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (let i = start; i < end; i++) {
+        const vertex = vertices[indices[i]!]!;
+        minX = Math.min(minX, vertex[13]!);
+        minY = Math.min(minY, vertex[14]!);
+        maxX = Math.max(maxX, vertex[13]!);
+        maxY = Math.max(maxY, vertex[14]!);
+    }
+    candidates.length = 0;
+    for (const volume of volumes) {
+        const bounds = volume.bounds;
+        if (maxX < bounds[0] || maxY < bounds[1] || minX > bounds[2] || minY > bounds[3]) continue;
+        candidates.push(volume);
+    }
 }
 
 /** Remove buried walls and buttresses in the neighboring deck footprint. Keep the running surface continuous. */
@@ -120,26 +155,42 @@ export function createFoxholeRailJunctionCutout(neighbors: readonly SpatialRailD
             output.push(vertex);
             return index;
         };
+        const candidates: JunctionVolume[] = [];
+        let pieces: number[][][] = [], scratch: number[][][] = [];
         for (let i = 0; i < indices.length; i += 3) {
-            const face = [vertices[indices[i]!]!, vertices[indices[i + 1]!]!, vertices[indices[i + 2]!]!];
-            let pieces = [face];
-            if (!preserveDeck || !isDeckTop(face)) {
-                const xs = face.map(p => p[13]!), ys = face.map(p => p[14]!);
-                const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-                for (const { bounds, planes } of volumes) {
+            if (i % BLOCK_INDICES === 0) collectCandidates(vertices, indices, i, volumes, candidates);
+            const a = vertices[indices[i]!]!, b = vertices[indices[i + 1]!]!, c = vertices[indices[i + 2]!]!;
+            let face: number[][] | undefined;
+            if (candidates.length && (!preserveDeck || !isDeckTop(a, b, c))) {
+                const minX = Math.min(a[13]!, b[13]!, c[13]!), maxX = Math.max(a[13]!, b[13]!, c[13]!);
+                const minY = Math.min(a[14]!, b[14]!, c[14]!), maxY = Math.max(a[14]!, b[14]!, c[14]!);
+                for (const { bounds, planes } of candidates) {
                     if (maxX < bounds[0] || maxY < bounds[1] || minX > bounds[2] || minY > bounds[3]) continue;
-                    pieces = pieces.flatMap(piece => cutPolygon(piece, planes));
+                    if (!face) {
+                        face = [a, b, c];
+                        pieces.length = 0;
+                        pieces.push(face);
+                    }
+                    scratch.length = 0;
+                    for (const piece of pieces) cutPolygon(piece, planes, scratch);
+                    const previous = pieces;
+                    pieces = scratch;
+                    scratch = previous;
                     if (pieces.length > 2048) throw new Error('The rail junction exceeds the clipping budget.');
                     if (!pieces.length) break;
                 }
             }
-            for (const piece of pieces) {
-                const a = piece[0]!;
-                for (let j = 1; j < piece.length - 1; j++) {
-                    const b = piece[j]!, c = piece[j + 1]!;
-                    // Two neighboring footprint segments can leave a zero-width polygon on their shared edge.
-                    if (piece !== face && Math.hypot(...faceNormal(a, b, c)) < 1e-8) continue;
-                    triangles.push(indexOf(a), indexOf(b), indexOf(c));
+            if (!face) {
+                triangles.push(indexOf(a), indexOf(b), indexOf(c));
+            } else {
+                for (const piece of pieces) {
+                    const first = piece[0]!;
+                    for (let j = 1; j < piece.length - 1; j++) {
+                        const second = piece[j]!, third = piece[j + 1]!;
+                        // Two neighboring footprint segments can leave a zero-width polygon on their shared edge.
+                        if (piece !== face && Math.hypot(...faceNormal(first, second, third)) < 1e-8) continue;
+                        triangles.push(indexOf(first), indexOf(second), indexOf(third));
+                    }
                 }
             }
             if (triangles.length > 600_000 || output.length > 600_000) throw new Error('The rail junction exceeds the geometry budget.');
