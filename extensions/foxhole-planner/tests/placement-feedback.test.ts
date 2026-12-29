@@ -49,6 +49,9 @@ test('cached trench results follow crossing changes, attached hosts and ancestor
         const far = right(560), near = right(210), flat = layer(0);
         const entities = [span, left, far, flat];
         const invalid = validate(entities, catalog, undefined, undefined, prepare);
+        const floor = prepare(entities, catalog).entries.get(id)!.polygons;
+        assert.ok(floor?.length, id);
+        assert.equal(prepare([...entities], catalog).entries.get(id)!.polygons, floor, id);
         assert.equal(invalid.diagnosticFor(id)?.key, 'ConnectorTooLong', id);
         const unchanged = validate([...entities], catalog, undefined, undefined, prepare, undefined, { entities, invalid });
         assert.equal(unchanged.diagnosticFor(id), invalid.diagnosticFor(id), id);
@@ -56,6 +59,11 @@ test('cached trench results follow crossing changes, attached hosts and ancestor
         assert.equal(unchanged.diagnosticFor(id)?.key, 'ConnectorTooLong', id);
         for (const next of [[span, left, near, flat], [span, left, near, layer(150)], [span, left, far, layer(240)]]) {
             const increment = validate(next, catalog, undefined, undefined, prepare, undefined, { entities, invalid });
+            const current = prepare(next, catalog).entries.get(id)!;
+            const fresh = createFoxholePlacementSnapshotCache()(next, catalog).entries.get(id)!;
+            assert.notEqual(current.polygons, floor, id);
+            assert.deepEqual(current.polygons, fresh.polygons, id);
+            assert.deepEqual(current.cellKeys, fresh.cellKeys, id);
             const full = validate(next, catalog);
             for (const item of next) for (const crossing of [false, true]) {
                 assert.deepEqual(increment.diagnosticFor(item.entityId, crossing), full.diagnosticFor(item.entityId, crossing), id);

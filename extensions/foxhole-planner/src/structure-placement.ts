@@ -500,10 +500,16 @@ function footprintCells(bounds: FoxholePlacementBounds): string[] {
 
 type RailLookup = typeof readFixedRailEndpoint;
 
+function connectorFootprint(polygons: FoxholeSceneV2Point[][]) {
+    const bounds = pointBounds(polygons.length === 1 ? polygons[0]! : polygons.flat());
+    return { polygons, bounds, cellKeys: bounds ? footprintCells(bounds) : [] };
+}
+
 interface TrenchSpan {
     dependencies: NixieComponentEntitySnapshotV1[];
     planar: FoxholeSceneV2SplineConnectorData;
     data: ReturnType<typeof resolveSpatialAttachments>;
+    floor?: ReturnType<typeof connectorFootprint>;
 }
 
 // Only direct trench-to-structure links have a bounded set of dependencies. A reverse
@@ -584,11 +590,15 @@ function preparePlacementScene(
             if (target && upgrade) catalog[target] = upgrade;
         }
         const data = reused?.data ?? resolveSpatialAttachments(entity, planar, context, catalog, projection, lookupRail);
-        if (!reused && trenches) {
+        let trench = reused;
+        if (!trench && trenches) {
             const dependencies = trenchDependencies(entity, path, projection);
-            if (dependencies) trenches.set(entity, { dependencies, planar, data });
+            if (dependencies) {
+                trench = { dependencies, planar, data };
+                trenches.set(entity, trench);
+            }
         }
-        return { data, frame: projection, planar, context, catalog };
+        return { data, frame: projection, planar, context, catalog, trench };
     }
     function deckAt(point: FoxholeSpatialPoint, requireContact = true) {
         const [x, y, z] = point;
@@ -612,13 +622,13 @@ function preparePlacementScene(
             return deckAt(point, false) ? [] : [railEndSample(point, limits)];
         });
     }
-    function connectorPolygons(entry: FoxholePlacementSceneEntry, paving?: FoxholeSceneV2SplineFootprint) {
+    function projectConnector(entry: FoxholePlacementSceneEntry, paving?: FoxholeSceneV2SplineFootprint) {
         const { entity, asset } = entry;
         if (!asset || asset.isDestroyed || asset.isBreached) return undefined;
         const appearance = componentData(entity, 'nixie.foxhole-planner', 'appearance');
         if (appearance?.destroyed || appearance?.packaged) return undefined;
         if (!paving && !isTrenchConnector(asset.codeName) && !hasGroundSpan(asset.codeName.toLowerCase())) return undefined;
-        const { data, frame } = resolvedSpan(entity);
+        const { data, frame, trench } = resolvedSpan(entity);
         const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
         if (Math.hypot(end.x - start.x, end.y - start.y) < 1e-6) return undefined;
         if (paving || hasGroundSpan(data.foxholeKey)) {
@@ -637,19 +647,24 @@ function preparePlacementScene(
                         start: role === 'start', x, y });
                 }
             }
-            return spans.length ? spans.map(({ points, halfHeight }) =>
-                projectedBox(points, -halfHeight, halfHeight, p => frame.toWorld(entity, p))) : undefined;
+            return spans.length ? connectorFootprint(spans.map(({ points, halfHeight }) =>
+                projectedBox(points, -halfHeight, halfHeight, p => frame.toWorld(entity, p)))) : undefined;
         }
         if (isTrenchConnector(data.foxholeKey) && !connectorSurfaceRule(asset)) entry.trenchSpan = data;
         const { back, front } = trenchConnectedEnds(data);
         if (back && front) connectedSpans.add(entity.entityId);
+        // The floor shares the resolved endpoints' dependencies, including the
+        // span's own ancestors. Paving crossings still belong to this scene.
+        if (trench?.floor) return trench.floor;
         let frames = layers.get(asset);
         if (!frames) layers.set(asset, frames = sceneV2TrenchLayers(asset));
         const polygon = trenchFloorPolygon(start, end, frames, back, front);
-        return [polygon.map(p => {
+        const floor = connectorFootprint([polygon.map(p => {
             const [x, y] = frame.toWorld(entity, [p.x, p.y, 0]);
             return { x, y };
-        })];
+        })]);
+        if (trench) trench.floor = floor;
+        return floor;
     }
 
     const largeFootprints: FoxholePlacementSceneEntry[] = [];
@@ -666,12 +681,17 @@ function preparePlacementScene(
             entry.projected = cached;
             entry.bounds = cached.bounds;
             entry.cellKeys = cached.cellKeys;
+        } else if (spline && world) {
+            const connector = projectConnector(entry);
+            if (connector) {
+                entry.polygons = connector.polygons;
+                entry.bounds = connector.bounds;
+                entry.cellKeys = connector.cellKeys;
+            }
         } else {
-            const connector = spline && world ? connectorPolygons(entry) : undefined;
-            const bounds = connector ? pointBounds(connector.flat()) : local?.bounds && world ? worldBounds(local.bounds, world) : undefined;
+            const bounds = local?.bounds && world ? worldBounds(local.bounds, world) : undefined;
             entry.bounds = bounds;
             if (bounds) entry.cellKeys = footprintCells(bounds);
-            if (connector) entry.polygons = connector;
             if (projections && local && asset && world) {
                 entry.projected = { asset, world, bounds, cellKeys: entry.cellKeys };
                 projections.set(entity, entry.projected);
@@ -817,11 +837,10 @@ function preparePlacementScene(
             if (typeof key !== 'string') continue;
             const paving = pavingFootprints.get(key);
             if (!paving) continue;
-            const strips = connectorPolygons({ ...entry, asset: lookup(key) }, paving);
-            if (!strips) continue;
-            const bounds = pointBounds(strips.flat());
-            if (!bounds) continue;
-            for (const trench of nearby({ ...entry, cellKeys: footprintCells(bounds) })) {
+            const pavingSpan = projectConnector({ ...entry, asset: lookup(key) }, paving);
+            if (!pavingSpan?.bounds) continue;
+            const { polygons: strips, bounds } = pavingSpan;
+            for (const trench of nearby(pavingSpan)) {
                 const id = trench.entity.entityId;
                 if (!connectedSpans.has(id) || crossings.has(id) || !boundsOverlap(bounds, trench.bounds)) continue;
                 if (trench.polygons?.some(floor => strips.some(strip => foxholePolygonsOverlap(floor, strip)))) {
