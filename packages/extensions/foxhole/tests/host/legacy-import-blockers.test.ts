@@ -12,6 +12,7 @@ function loadFunction(path: string, name: string, dependencies: Record<string, u
 for (const blocker of ['references', 'empty', 'images'] as const) {
     test(`Legacy ${blocker} blocker prevents the extension prompt`, async () => {
         const insert = loadFunction('../../app/plugins/foxhole/legacy/plan-import-ui.ts', 'insertLegacyBlueprintFile', {
+            getFoxholeManifest: () => ({}),
             captureDiscoveryInsertTarget: () => ({ assertCurrent() {} }),
             LegacyPlanImporter: class {
                 async importArchive() {
