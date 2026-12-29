@@ -20,7 +20,8 @@ import { trenchFloorPolygon } from './trench-connector-pieces.ts';
 import { sceneV2TrenchLayers, trenchConnectedEnds } from './scene-v2-trench-pieces.ts';
 import { isTrenchConnector, isTrenchConnectorBuildSite, trenchConnectorFailures } from './trench-connector.ts';
 import { harvestRangeFor, validateHarvesters, type HarvestSite, type Harvester } from './harvest-range.ts';
-import { resolveFoxholeSceneV2SplineAttachments, resolveFoxholeSceneV2WorldMatrices, transformFoxholeSceneV2Point, type FoxholeSceneV2Matrix } from './scene-v2-attachments.ts';
+import { resolveFoxholeSceneV2SplineAttachments, resolveFoxholeSceneV2WorldMatrices, transformFoxholeSceneV2Point,
+    type FoxholeSceneV2Matrix, type FoxholeSceneV2MatrixCache } from './scene-v2-attachments.ts';
 import type { FoxholeSceneV2AssetMetadata, FoxholeSceneV2SplineFootprint } from './scene-v2-asset-metadata.ts';
 import {
     FOXHOLE_BOARD_UNITS_PER_METRE,
@@ -547,8 +548,9 @@ function preparePlacementScene(
     lookupRail?: RailLookup,
     projections?: WeakMap<NixieComponentEntitySnapshotV1, ProjectedStructure>,
     trenches?: WeakMap<NixieComponentEntitySnapshotV1, TrenchSpan>,
+    matrixCache?: FoxholeSceneV2MatrixCache,
 ) {
-    const matrices = resolveFoxholeSceneV2WorldMatrices({ contractVersion: 1, entities: [...entities] });
+    const matrices = resolveFoxholeSceneV2WorldMatrices({ contractVersion: 1, entities: [...entities] }, matrixCache);
     const entries = new Map<string, FoxholePlacementSceneEntry>();
     const cells = new Map<string, FoxholePlacementSceneEntry[]>();
     // Resolve the same local endpoints and end caps as the 3D trench renderer.
@@ -906,13 +908,14 @@ const prepareCatalogScene = (entities: PlacementSnapshot, assets: PlacementCatal
 export function createFoxholePlacementSnapshotCache(lookupRail?: RailLookup): typeof prepareCatalogScene {
     const snapshots = new WeakMap<PlacementSnapshot, { assets: PlacementCatalog; scene: ReturnType<typeof prepareCatalogScene> }>();
     const projections = new WeakMap<NixieComponentEntitySnapshotV1, ProjectedStructure>();
+    const matrixCache: FoxholeSceneV2MatrixCache = new WeakMap();
     const trenchesByCatalog = new WeakMap<PlacementCatalog, WeakMap<NixieComponentEntitySnapshotV1, TrenchSpan>>();
     return (entities, assets) => {
         const cached = snapshots.get(entities);
         if (cached?.assets === assets) return cached.scene;
         let trenches = trenchesByCatalog.get(assets);
         if (!trenches) trenchesByCatalog.set(assets, trenches = new WeakMap());
-        const scene = preparePlacementScene(entities, id => assets.get(id), lookupRail, projections, trenches);
+        const scene = preparePlacementScene(entities, id => assets.get(id), lookupRail, projections, trenches, matrixCache);
         snapshots.set(entities, { assets, scene });
         return scene;
     };

@@ -79,8 +79,16 @@ function localMatrix(entity: NixieComponentEntitySnapshotV1): FoxholeSceneV2Matr
     };
 }
 
+/** Only share projections across immutable entity snapshots. */
+export type FoxholeSceneV2MatrixCache = WeakMap<NixieComponentEntitySnapshotV1, {
+    parentId: string;
+    parent: FoxholeSceneV2Matrix;
+    world: FoxholeSceneV2Matrix;
+}>;
+
 export function resolveFoxholeSceneV2WorldMatrices(
     context: NixieEntityRendererContextV1,
+    cache?: FoxholeSceneV2MatrixCache,
 ): Map<string, FoxholeSceneV2Matrix> {
     const entities = new Map(context.entities.map(entity => [entity.entityId, entity]));
     const resolved = new Map<string, FoxholeSceneV2Matrix>();
@@ -94,11 +102,18 @@ export function resolveFoxholeSceneV2WorldMatrices(
         if (!entity || resolving.has(entityId)) {
             return IDENTITY_MATRIX;
         }
-        resolving.add(entityId);
-        const hierarchy = componentData(entity, CORE_OWNER_ID, 'hierarchy');
-        const parentId = typeof hierarchy?.parentId === 'string' ? hierarchy.parentId : '';
-        const world = multiply(parentId ? resolve(parentId) : IDENTITY_MATRIX, localMatrix(entity));
-        resolving.delete(entityId);
+        const cached = cache?.get(entity);
+        const id = cached?.parentId ?? componentData(entity, CORE_OWNER_ID, 'hierarchy')?.parentId;
+        const parentId = typeof id === 'string' ? id : '';
+        let parent = IDENTITY_MATRIX;
+        if (parentId) {
+            resolving.add(entityId);
+            parent = resolve(parentId);
+            resolving.delete(entityId);
+        }
+        // Resolve the full chain first. Replacing any ancestor gives descendants a new parent matrix.
+        const world = cached?.parent === parent ? cached.world : multiply(parent, localMatrix(entity));
+        if (cached?.world !== world) cache?.set(entity, { parentId, parent, world });
         resolved.set(entityId, world);
         return world;
     };

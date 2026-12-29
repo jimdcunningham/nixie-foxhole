@@ -20,12 +20,35 @@ function place(assetId: string, { id = assetId, x = 0, y = 0, z = 0, tiltX = 0, 
 }
 const terrain = (terrainElevation: (x: number, y: number) => number | null) => Object.assign(() => false, { terrainElevation });
 
-test('cached bunker seams follow elevation, tilt and missing ancestors for generated sockets', () => {
-    function parented(entity: Entity, parentId: string) {
-        entity.components.push({ ownerId: 'nixie.core', componentId: 'hierarchy', definitionAvailable: true,
-            version: 1, data: { parentId, order: 0 } });
-        return entity;
+function parented(entity: Entity, parentId: string) {
+    entity.components.push({ ownerId: 'nixie.core', componentId: 'hierarchy', definitionAvailable: true,
+        version: 1, data: { parentId, order: 0 } });
+    return entity;
+}
+
+test('placement matrices reuse unchanged chains and follow moved, missing and cyclic parents', () => {
+    const prepare = createFoxholePlacementSnapshotCache();
+    const child = parented(place('fortt1', { id: 'child', x: 20 }), 'group');
+    const group = parented(place('fortt1', { id: 'group', y: 30 }), 'root');
+    const root = place('fortt1', { id: 'root', x: 100 });
+    const moved = place('fortt1', { id: 'root', x: 70, yaw: Math.PI / 2 });
+    const loop = parented(place('fortt1', { id: 'root', x: 50 }), 'child');
+    function check(...entities: Entity[]) {
+        const matrices = prepare(entities, catalog).matrices;
+        assert.deepEqual(matrices, createFoxholePlacementSnapshotCache()(entities, catalog).matrices);
+        return matrices.get('child')!;
     }
+    const original = check(child, group, root);
+    assert.equal(check(root, group, child), original);
+    assert.notDeepEqual(check(child, group, moved), original);
+    assert.equal(check(child, group).tx, 20);
+    assert.deepEqual(check(child, group, root), original);
+    check(child, group, loop);
+    check(loop, group, child);
+    assert.equal(original.tx, 120);
+});
+
+test('cached bunker seams follow elevation, tilt and missing ancestors for generated sockets', () => {
     let tested = 0;
     for (const [id, asset] of catalog) {
         const socket = asset.buildSockets?.[0];
