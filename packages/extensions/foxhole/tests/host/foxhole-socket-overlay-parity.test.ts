@@ -184,7 +184,13 @@ test('SDK All Sockets status graphics and grouped labels retain Native layout, i
     }
     const labels = createFoxholeAllSocketsLabel(native.slice(0, 2), 'artilleryait1', color);
     const actual = group.children[0]!; assert.ok(actual.kind === 'group');
-    assert.deepEqual(actual.children.filter(n => n.kind === 'text').map(n => [n.text, n.x, n.y, n.anchorX, n.anchorY, n.style?.fill]),
-        (labels.children as PIXI.Text[]).map(n => [n.text, n.x, n.y, n.anchor.x, n.anchor.y, n.style.fill]));
+    const sdkLabels = actual.children.filter(n => n.kind === 'text');
+    const nativeLabels = labels.children as PIXI.Text[];
+    // All Sockets in the SDK exposes the full name for debugging. Both
+    // renderers must keep the same legacy IDs, order, placement and colors.
+    assert.deepEqual(sdkLabels.map(n => n.text), ['2 — FrontFortSocket', '0 — BackFortSocket']);
+    assert.deepEqual(nativeLabels.map(n => n.text), ['2 — Front', '0 — Back']);
+    assert.deepEqual(sdkLabels.map(n => [n.x, n.y, n.anchorX, n.anchorY, n.style?.fill]),
+        nativeLabels.map(n => [n.x, n.y, n.anchor.x, n.anchor.y, n.style.fill]));
     labels.destroy({ children: true });
 });
