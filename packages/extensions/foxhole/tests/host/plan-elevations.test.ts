@@ -34,6 +34,30 @@ test('the first native plan write already has the foundation-supported height', 
     assert.equal(readNixieCoreTransformV2(facility)?.position.z, expected.elevation);
 });
 
+test('a locked imported layer uses its original placements without serializing its recovery state', async () => {
+    const { boardSnapshots, upgradedSave } = await importer.importSave({
+        version: '1.0.5', layers: [{ id: 8, name: 'Deck', locked: true }],
+        entities: [
+            { id: 1, key: 'foundation_2x2', x: 160, y: 160, rotation: 0, layer: 8 },
+            { id: 2, key: 'diesel_power_plant', x: 160, y: 160, rotation: 0, layer: 8 },
+        ],
+    });
+    const roots = buildLegacyPlanLayerRoots(upgradedSave, boardSnapshots);
+    const legacy = convertNixieSceneV1ToV2(roots, {
+        transformVersion: 2, nodeConverters: [convertFoxholePlanNodeToV2],
+    });
+    const [expected] = recoverLegacyElevations(snapshots(legacy.content), catalog);
+    assert.ok(expected);
+    const layer = roots.find(root => root.id === 'legacy-layer-8')!;
+    assert.equal(layer.state.locked, true);
+    // Opaque input above the recovery limit must not block a native import.
+    layer.state.unused = 'x'.repeat(40_000);
+    const { content } = convertLegacyPlanScene(roots);
+    const facility = snapshots(content).find(entity => entity.entityId === expected.entityId)!;
+    assert.equal(readNixieCoreTransformV2(facility)?.position.z, expected.elevation);
+    assert.ok(content.entities.some(e => e.components.some(c => c.componentId === 'locking' && c.data.locked)));
+});
+
 async function convert(keys: string[], version = '1.0.5') {
     const { boardSnapshots, upgradedSave } = await importer.importSave({ version, entities: keys.map((key, index) => ({
         id: index + 1, key, x: 160, y: 160, rotation: 0,
