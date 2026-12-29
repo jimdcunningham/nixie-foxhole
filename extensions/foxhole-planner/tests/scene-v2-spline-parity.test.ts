@@ -6,6 +6,7 @@ import { createFoxholeSceneV2SplineProductData } from '../src/scene-v2-connector
 import { isFoxholeRailCurveInvalid, sampleFoxholeSceneV2Connector } from '../src/scene-v2-connector-path.ts';
 import { renderFoxholeSceneV2SplineConnector } from '../src/scene-v2-spline-connectors.ts';
 import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
+import { collectFoxholeInvalidPlacements } from '../src/structure-placement.ts';
 import type { FoxholeSceneV2SplineConnectorData } from '../src/scene-v2-spline-connectors.ts';
 
 const connector = (foxholeKey: string, patch: Partial<FoxholeSceneV2SplineConnectorData> = {}): FoxholeSceneV2SplineConnectorData => ({
@@ -62,13 +63,18 @@ test('single-arc rails with an invalid radius draw only red ties', () => {
         const asset = assets[key]!;
         const template = createFoxholeSceneV2SplineProductData(key, asset.connector!);
         const limit = Number(template.minRadius);
-        for (const invalid of [true, false]) {
-            const radius = limit * (invalid ? 0.65 : 1.75);
+        for (const scale of [0.65, 0.8, 1.75]) {
+            const invalid = scale < 1;
+            const radius = limit * scale;
             const handle = radius * 4 * (Math.SQRT2 - 1) / 3;
             const data = { ...template, endX: radius, endY: radius, endRotation: Math.PI / 2,
                 startHandleLength: handle, endHandleLength: handle };
             const entity = { entityId: key, revision: 1, components: [{ ownerId: 'nixie.foxhole-planner',
                 componentId: 'spline-connector', version: 1, definitionAvailable: true, data }] };
+            const diagnostic = collectFoxholeInvalidPlacements([entity], new Map(Object.entries(assets))).diagnosticFor(key);
+            // The tightest narrow-gauge arc also fails horizontal reach, checked first.
+            assert.equal(diagnostic?.key, Math.hypot(radius, radius) < Number(template.minLength) ? 'ConnectorTooShort'
+                : invalid ? 'ConnectorRadiusInvalid' : undefined, key);
             const plan = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(entity));
             assert.ok(plan.root.kind === 'group');
             assert.equal(plan.root.children.some(node => node.id === 'spline-connector-span'), !invalid, key);

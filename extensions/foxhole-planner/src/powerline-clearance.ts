@@ -23,11 +23,12 @@ export function findFoxholePowerlineObstructions(
     data: FoxholeSceneV2SplineConnectorData,
     context: NixieEntityRendererContextV1,
     metadata: Record<string, FoxholeSceneV2AssetMetadata>,
+    worldMatrices?: ReturnType<typeof resolveFoxholeSceneV2WorldMatrices>,
 ): string[] {
     if (data.foxholeKey !== 'powerline') {
         return [];
     }
-    const matrices = resolveFoxholeSceneV2WorldMatrices(context);
+    const matrices = worldMatrices ?? resolveFoxholeSceneV2WorldMatrices(context);
     const connectorMatrix = matrices.get(entity.entityId);
     if (!connectorMatrix) {
         return [];

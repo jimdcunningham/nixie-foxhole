@@ -1,11 +1,11 @@
 import { railLengthTolerance } from './rail-path-sockets.ts';
-import { buildArcLengthTable, isSplinePathViable } from '@nixiejs/extension-sdk/scene-v2';
+import { buildArcLengthTable, evaluateSplinePathViolations, isSplinePathViable } from '@nixiejs/extension-sdk/scene-v2';
 import type { SplinePathConstraints, SplinePathEndpoint } from '@nixiejs/extension-sdk/scene-v2';
 import { isTrenchConnector } from './trench-connector.ts';
-import { isFoxholeReferenceRoad, resolveConnectorBehavior, usesSocketFacingEndRotation } from './connector-behavior.ts';
+import { isFoxholeReferenceRoad, requiresStraightConnectorSocketAlignment, resolveConnectorBehavior, usesSocketFacingEndRotation } from './connector-behavior.ts';
 import { isWaterWallSpline } from './water-wall-spline.ts';
 import { isBarbedWireFence, sampleBarbedWireFencePath } from './barbed-wire-fence.ts';
-import { blendConnectorPathSamples, sampleExtensionPipePath } from './pipe-extension-path.ts';
+import { blendConnectorPathSamples, isExtensionPipeGeometryViable, sampleExtensionPipePath } from './pipe-extension-path.ts';
 import { sampleConnectorSplinePath } from './spline-ribbon-mesh.ts';
 import type { ConnectorSplinePathSample } from './spline-ribbon-mesh.ts';
 import type { FoxholeSceneV2AssetMetadata, FoxholeSceneV2ConnectorMetadata, FoxholeSceneV2VisualMetadata } from './scene-v2-asset-metadata.ts';
@@ -17,6 +17,14 @@ type ConnectorGeometryAsset = {
     connector?: Pick<FoxholeSceneV2ConnectorMetadata, 'pathStyle' | 'behavior' | 'minRadiusCm' | 'maxRadiusCm'
         | 'minBufferCm' | 'maxBufferCm' | 'minLengthCm' | 'maxLengthCm'>;
 };
+
+// Saved paths can retain their original key after a tier change. Both the
+// renderer and placement checks must use the asset selected in the inspector.
+export function selectedFoxholeSplineTier(data: FoxholeSceneV2SplineConnectorData, tier: unknown,
+    catalog: Readonly<Record<string, FoxholeSceneV2AssetMetadata>>) {
+    return typeof tier === 'string' && tier !== data.foxholeKey && catalog[tier]?.connector
+        ? { ...data, foxholeKey: tier } : data;
+}
 
 export function foxholeSceneV2ConnectorConstraints(data: FoxholeSceneV2SplineConnectorData, asset?: ConnectorGeometryAsset): SplinePathConstraints {
     const behavior = resolveConnectorBehavior(data.foxholeKey, asset?.connector);
@@ -50,13 +58,18 @@ function connectorLengthLimits(data: FoxholeSceneV2SplineConnectorData, asset?: 
 }
 
 export function isFoxholeConnectorLengthInvalid(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata): boolean {
-    if (isFoxholeReferenceRoad(data.foxholeKey.toLowerCase())) return false;
+    return !!foxholeConnectorLengthFailure(data, asset);
+}
+
+export function foxholeConnectorLengthFailure(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata) {
+    if (isFoxholeReferenceRoad(data.foxholeKey.toLowerCase())) return;
     const chord = Math.hypot(data.endX - data.startX, data.endY - data.startY);
     const { minLength, maxLength } = connectorLengthLimits(data, asset);
     const tolerance = resolveConnectorBehavior(data.foxholeKey, asset?.connector).railTrack
         ? railLengthTolerance(asset?.connector?.maxLengthCm, data)
         : LENGTH_EPSILON;
-    return chord < minLength - tolerance || chord > maxLength + tolerance;
+    if (chord < minLength - tolerance) return 'ConnectorTooShort';
+    if (chord > maxLength + tolerance) return 'ConnectorTooLong';
 }
 
 /** Keep extreme geometry editable without generating unbounded textures or repeats. */
@@ -82,20 +95,57 @@ export function isFoxholeRailEndBehindStart(data: FoxholeSceneV2SplineConnectorD
 
 export function isFoxholeRailCurveInvalid(data: FoxholeSceneV2SplineConnectorData, asset: FoxholeSceneV2AssetMetadata | undefined,
     path: ConnectorSplinePathSample): boolean {
-    if (isFoxholeRailEndBehindStart(data)) return true;
+    return !!railCurveFailure(data, asset, path);
+}
+
+function railCurveFailure(data: FoxholeSceneV2SplineConnectorData, asset: FoxholeSceneV2AssetMetadata | undefined,
+    path: ConnectorSplinePathSample) {
+    if (isFoxholeRailEndBehindStart(data)) return 'ConnectorConfigurationInvalid';
     const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
     const constraints = foxholeSceneV2ConnectorConstraints(data, asset);
     // MaxArcAngle from the native connector has not been verified as a chord-relative angle.
     // A semicircle naturally leaves the first socket at 90 degrees to its chord.
     if (!isSplinePathViable(start, end, { ...constraints, maxArcAngleDeg: undefined }, path,
-        { enforceLengthLimits: false, socketFacingEndRotation: false })) return true;
+        { enforceLengthLimits: false, socketFacingEndRotation: false })) return 'ConnectorConfigurationInvalid';
     if (path.points.length >= 2) {
         const next = path.points[1]!;
-        if ((next.x - start.x) * Math.cos(start.rotation) + (next.y - start.y) * Math.sin(start.rotation) < -1e-6) return true;
+        if ((next.x - start.x) * Math.cos(start.rotation) + (next.y - start.y) * Math.sin(start.rotation) < -1e-6) return 'ConnectorConfigurationInvalid';
     }
 
     const minimumRadius = minimumFoxholeRailPathRadius(path);
-    return minimumRadius === 0 || minimumRadius + LENGTH_EPSILON < foxholeRailMinimumRadius(data, asset);
+    if (minimumRadius === 0) return 'ConnectorConfigurationInvalid';
+    if (minimumRadius + LENGTH_EPSILON < foxholeRailMinimumRadius(data, asset)) return 'ConnectorRadiusInvalid';
+}
+
+/** The same length, shape and radius verdict drives snapping, renderer tint and placement feedback. */
+export function foxholeSplineConnectorFailure(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata) {
+    const key = data.foxholeKey.toLowerCase();
+    if (isFoxholeReferenceRoad(key)) return;
+    const length = foxholeConnectorLengthFailure(data, asset);
+    if (length) return length;
+    const behavior = resolveConnectorBehavior(key, asset?.connector);
+    if (behavior.undergroundPipe) return;
+    if (behavior.railTrack) return railCurveFailure(data, asset, sampleFoxholeSceneV2Connector(data, asset));
+    const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
+    const constraints = foxholeSceneV2ConnectorConstraints(data, asset);
+    const style = asset?.connector?.pathStyle;
+    const socketFacingEndRotation = key.includes('pipe');
+    // Free ends of rigid spans turn with the span. Only attached ends face a fixed socket.
+    if (style === 'straight-telescoping' && requiresStraightConnectorSocketAlignment(key)) {
+        const heading = Math.atan2(end.y - start.y, end.x - start.x);
+        if (!data.startAttachmentNodeId && !(data.startSocketName && data.socketAttachments?.[data.startSocketName])) {
+            start.rotation = heading;
+        }
+        if (!data.endAttachmentNodeId && !(data.endSocketName && data.socketAttachments?.[data.endSocketName])) {
+            end.rotation = heading + (socketFacingEndRotation ? Math.PI : 0);
+        }
+    }
+    if (style === 'spline' && behavior.pipeExtension && !isExtensionPipeGeometryViable(start, end, constraints,
+        key === 'facilitypipe' ? foxholePipelineMinBuffer(asset) : undefined)) return 'ConnectorConfigurationInvalid';
+    const [violation] = evaluateSplinePathViolations(start, end, constraints, sampleFoxholeSceneV2Connector(data, asset),
+        { enforceLengthLimits: false, enforceMinRadius: key !== 'facilitypipe' && asset?.connector?.enforceSplineModeCornerRadius === true,
+            socketFacingEndRotation });
+    if (violation) return violation === 'radius-below-min' ? 'ConnectorRadiusInvalid' : 'ConnectorConfigurationInvalid';
 }
 
 function foxholeRailMinimumRadius(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata): number {

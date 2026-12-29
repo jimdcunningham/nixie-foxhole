@@ -6,17 +6,16 @@ import type {
     NixieExtensionRenderNodeV1,
     NixieExtensionRenderSpriteV1,
 } from '@nixiejs/extension-sdk/scene-v2';
-import { NIXIE_EXTENSION_RENDER_PLAN_MAX_MESH_VERTICES, NIXIE_EXTENSION_RENDER_PLAN_MAX_MESH_INDICES, resolveSplineControlPoints, isSplinePathViable, SPLINE_PATH_INVALID_TINT } from '@nixiejs/extension-sdk/scene-v2';
+import { NIXIE_EXTENSION_RENDER_PLAN_MAX_MESH_VERTICES, NIXIE_EXTENSION_RENDER_PLAN_MAX_MESH_INDICES, resolveSplineControlPoints, SPLINE_PATH_INVALID_TINT } from '@nixiejs/extension-sdk/scene-v2';
 import { resolveIntervalMarkerSamples, resolveMeshConfigIntervalMarkerSamples, resolveCenteredMeshConfigIntervalBoundarySamples, resolveMineSplineMarkerSample } from './interval-connector-path.ts';
-import { isExtensionPipeGeometryViable } from './pipe-extension-path.ts';
 import type { FoxholeSceneV2AssetMetadata, FoxholeSceneV2VisualMetadata } from './scene-v2-asset-metadata.ts';
-import { isFoxholeReferenceRoad, requiresStraightConnectorSocketAlignment, resolveConnectorBehavior } from './connector-behavior.ts';
+import { resolveConnectorBehavior } from './connector-behavior.ts';
 import { resolveIntervalMarkerVariantIds } from './interval-marker-variants.ts';
 import { isBarbedWireFence, resolveBarbedWireFencePosts } from './barbed-wire-fence.ts';
 import { isWaterWallSpline, resolveWaterWallStations } from './water-wall-spline.ts';
 import { resolveFoxholePowerlineStroke } from './powerline-stroke.ts';
 import { buildSplineRibbonMeshData, resolveConnectorSplineTextureSlicing, resolveSpanTrimSocketInset, resolveTrimSocketAnchor } from './spline-ribbon-mesh.ts';
-import { foxholePipelineMinBuffer, foxholeSceneV2ConnectorConstraints, foxholeSceneV2ConnectorEndpoints, foxholeSceneV2GeometryLayer, isFoxholeConnectorLengthInvalid, isFoxholeRailCurveInvalid, sampleFoxholeSceneV2Connector, useFoxholeConnectorOverstretchPreview } from './scene-v2-connector-path.ts';
+import { foxholeSplineConnectorFailure, foxholeSceneV2ConnectorConstraints, foxholeSceneV2ConnectorEndpoints, foxholeSceneV2GeometryLayer, isFoxholeConnectorLengthInvalid, isFoxholeRailCurveInvalid, sampleFoxholeSceneV2Connector, useFoxholeConnectorOverstretchPreview } from './scene-v2-connector-path.ts';
 import { destroyedTrenchConnectorPieces } from './destroyed-trench-connector.ts';
 import { trenchConnectorTier } from './trench-connector.ts';
 import { railPathSocket, railSwitchStations } from './rail-path-sockets.ts';
@@ -286,30 +285,7 @@ function buildIntervalMarkers(data: FoxholeSceneV2SplineConnectorData, asset: Fo
 }
 
 export function isFoxholeSplineConnectorInvalid(data: FoxholeSceneV2SplineConnectorData, asset?: FoxholeSceneV2AssetMetadata): boolean {
-    const key = data.foxholeKey.toLowerCase();
-    if (isFoxholeReferenceRoad(key)) return false;
-    if (isFoxholeConnectorLengthInvalid(data, asset)) return true;
-    const { start, end } = foxholeSceneV2ConnectorEndpoints(data);
-    const constraints = foxholeSceneV2ConnectorConstraints(data, asset);
-    const behavior = resolveConnectorBehavior(data.foxholeKey, asset?.connector);
-    const style = behavior.undergroundPipe ? 'spline' : asset?.connector?.pathStyle;
-    const socketFacingEndRotation = key.includes('pipe') && !behavior.undergroundPipe;
-    // Free ends of rigid spans turn with the span. Only attached ends face a fixed socket.
-    if (style === 'straight-telescoping' && requiresStraightConnectorSocketAlignment(key)) {
-        const heading = Math.atan2(end.y - start.y, end.x - start.x);
-        if (!data.startAttachmentNodeId && !(data.startSocketName && data.socketAttachments?.[data.startSocketName])) {
-            start.rotation = heading;
-        }
-        if (!data.endAttachmentNodeId && !(data.endSocketName && data.socketAttachments?.[data.endSocketName])) {
-            end.rotation = heading + (socketFacingEndRotation ? Math.PI : 0);
-        }
-    }
-    return !(behavior.railTrack ? !isFoxholeRailCurveInvalid(data, asset, sampleFoxholeSceneV2Connector(data, asset))
-        : behavior.undergroundPipe || ((!(style === 'spline' && behavior.pipeExtension)
-            || isExtensionPipeGeometryViable(start, end, constraints, key === 'facilitypipe' ? foxholePipelineMinBuffer(asset) : undefined))
-        && isSplinePathViable(start, end, constraints, sampleFoxholeSceneV2Connector(data, asset),
-            { enforceLengthLimits: false, enforceMinRadius: key !== 'facilitypipe' && asset?.connector?.enforceSplineModeCornerRadius === true,
-                socketFacingEndRotation })));
+    return !!foxholeSplineConnectorFailure(data, asset);
 }
 
 export function renderFoxholeConnectorOverstretch(data: FoxholeSceneV2SplineConnectorData): NixieExtensionRenderGraphicsV1 {

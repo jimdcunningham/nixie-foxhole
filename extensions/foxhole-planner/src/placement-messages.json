@@ -1,0 +1,22 @@
+{
+  "source": "War/Content/Localization/Foxhole-CodeStrings/en/Foxhole-CodeStrings.locres",
+  "ns": "War",
+  "messages": {
+    "BunkersRequiredForUpgrade3x3": "Must be placed in the center of a 3x3 grid of T3 Bunkers.",
+    "ConnectorConfigurationInvalid": "Invalid structure shape",
+    "ConnectorRadiusInvalid": "Corner radius is invalid",
+    "ConnectorTooLong": "Structure is too long",
+    "ConnectorTooShort": "Structure is too short",
+    "PlacementIsFloating": "Too high above ground",
+    "PlacementObstructed": "Area obstructed",
+    "PlacementTooCloseToResourceField": "Too close to resource field",
+    "StructureUnderLandscape": "Structure is obstructed by terrain",
+    "TooFarFromFoundation": "Must be built on foundation",
+    "TooFarFromLandscape": "Terrain unsuitable for structure",
+    "TooFarFromResourceField": "Too far from required Resource Field",
+    "TooManyNearResourceField": "Can\u0027t build any more at this Resource Field",
+    "TooSteep": "Slope is too steep to build",
+    "TooSteepLandscapeReticleFormat": "Slope is {0} deg. (Max allowed for this structure is {1} deg.)",
+    "TooSteepSnappedReticleFormat": "Slope is {0} deg. (Max allowed for this connection is {1} deg.)"
+  }
+}

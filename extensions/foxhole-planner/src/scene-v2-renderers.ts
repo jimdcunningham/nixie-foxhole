@@ -22,7 +22,7 @@ import { canFoxholeSocketConnectionOpenWalls } from './socket-wall-visibility.ts
 import type { FoxholeModelLayerMetadata } from './model-layer-nodes.ts';
 import { structuralModelClips, occupiedTrenchDirtNodes } from './scene-v2-structural-clips.ts';
 import { structuralGroundCutouts } from './scene-v2-ground-cutouts.ts';
-import { foxholeSceneV2ConnectorEndpoints, useFoxholeConnectorOverstretchPreview } from './scene-v2-connector-path.ts';
+import { foxholeSceneV2ConnectorEndpoints, selectedFoxholeSplineTier, useFoxholeConnectorOverstretchPreview } from './scene-v2-connector-path.ts';
 import { renderFoxholeSpatialConnector } from './scene-v2-spatial-connectors.ts';
 import { renderPlanarTrench } from './scene-v2-planar-trench.ts';
 import { isTrenchConnector, isTrenchConnectorViable } from './trench-connector.ts';
@@ -848,12 +848,9 @@ function renderFoxholeSceneV2EntityPlan(
     ));
     if (splineConnector) {
         const spline = splineConnector.data as unknown as FoxholeSceneV2SplineConnectorData & Record<string, unknown>;
-        // Changing tiers can leave the original path key on a saved connector.
-        // The asset selected in the inspector owns its construction stage.
         const tier = entity.components.find(c => c.ownerId === 'nixie.foxhole-planner'
             && c.componentId === 'asset' && c.definitionAvailable)?.data.assetId;
-        const path = typeof tier === 'string' && tier !== spline.foxholeKey
-            && assetMetadataById[tier]?.connector ? { ...spline, foxholeKey: tier } : spline;
+        const path = selectedFoxholeSplineTier(spline, tier, assetMetadataById);
         const resolved = resolveFoxholeSceneV2SplineAttachments(entity, path, context, assetMetadataById);
         const attachments = entity.components.find(component => component.ownerId === 'nixie.foxhole-planner' && component.componentId === 'socket-attachments'
             && component.definitionAvailable)?.data.attachments;
@@ -880,7 +877,7 @@ function renderFoxholeSceneV2EntityPlan(
         const unsupportedSpline = settings[FOXHOLE_PLACEMENT_WARNING_SETTING_ID] === true
             && settings['nixie.scene.deferPlacement'] !== true && !appearance.destroyed
             && !appearance.packaged && splineAsset
-            && !hasFoxholePlacedSplineFoundationSupport(entity, spatialResolved, splineAsset, context.entities, assetMetadataById);
+            && !hasFoxholePlacedSplineFoundationSupport(entity, spatialResolved, splineAsset, context.entities, assetMetadataById, projection);
         // Check the resolved placement once so flat and spatial views agree.
         const placementBlocked = settings[FOXHOLE_PLACEMENT_WARNING_SETTING_ID] === true
             && settings['nixie.scene.invalidPlacement'] === true && !appearance.destroyed && !appearance.packaged;

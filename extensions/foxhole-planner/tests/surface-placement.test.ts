@@ -407,7 +407,14 @@ test('foundation spline warnings require both crane rails and both bridge and ov
         context: { contractVersion: 1, entities: [span, ...decks] } }).transform.elevation;
     for (const span of [pipe, bridge, crane]) {
         const decks = span === crane ? [upper, lower] : [left, right];
-        assert.equal(collectFoxholeInvalidPlacements([span, ...decks], new Map(Object.entries(assets))).has(span.entityId), false);
+        const catalog = new Map(Object.entries(assets));
+        assert.equal(collectFoxholeInvalidPlacements([span], catalog).diagnosticFor(span.entityId)?.key,
+            'TooFarFromFoundation', span.entityId);
+        assert.equal(collectFoxholeInvalidPlacements([span, decks[0]!], catalog).diagnosticFor(span.entityId)?.key,
+            'TooFarFromFoundation', span.entityId);
+        const supported = collectFoxholeInvalidPlacements([span, ...decks], catalog);
+        assert.equal(supported.has(span.entityId), false);
+        assert.equal(supported.diagnosticFor(span.entityId), undefined, span.entityId);
         span.components[2]!.data.elevation = 0;
         assert.equal(seat(span, decks), floorHeight);
         assert.equal(seat(span, decks.slice(0, 1)), undefined);
@@ -459,6 +466,16 @@ test('both gauges and path modes check each rail end on its own deck or known te
         assert.equal(invalid(-max), false);
         assert.equal(invalid(-max - 0.01), true);
         assert.equal(invalid(0.41 * metre), true);
+        const detailed = (height: number | null) => {
+            const terrainElevation = () => height;
+            const blocks = Object.assign((samples: readonly { x: number; y: number }[], kind?: string) =>
+                kind === RAIL_END_SURFACE_QUERY && railTerrainBlocked(samples, terrainElevation), { terrainElevation });
+            return collectFoxholeInvalidPlacements(context.entities, catalog, blocks).diagnostics.get('rail')?.key;
+        };
+        assert.equal(detailed(-max - 0.01), 'PlacementIsFloating');
+        assert.equal(detailed(0.41 * metre), 'StructureUnderLandscape');
+        assert.equal(detailed(-max), undefined);
+        assert.equal(detailed(null), undefined);
     }
     for (const key of ['facilitypipeunderground', 'facilitypipe', 'railtracksplinetown', 'facilityroad']) {
         assert.equal(connectorSurfaceRule(assets[key]), undefined, key);
