@@ -148,8 +148,25 @@ function edgeMidpoints(polygon: readonly FoxholeSceneV2Point[]): FoxholeSceneV2P
     });
 }
 
+function polygonBounds(polygon: readonly FoxholeSceneV2Point[]) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const { x, y } of polygon) {
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        minX = Math.min(minX, x);
+        minY = Math.min(minY, y);
+        maxX = Math.max(maxX, x);
+        maxY = Math.max(maxY, y);
+    }
+    return { minX, minY, maxX, maxY };
+}
+
 /** True only for positive-area contact; shared edges and corners remain valid. */
 export function foxholePolygonsOverlap(left: readonly FoxholeSceneV2Point[], right: readonly FoxholeSceneV2Point[]): boolean {
+    // A single structure's broad bounds can include many separated pieces.
+    // Leave close contacts and malformed polygons to the exact tests.
+    const a = polygonBounds(left), b = polygonBounds(right);
+    if (a && b && (a.maxX + EPSILON < b.minX || b.maxX + EPSILON < a.minX
+        || a.maxY + EPSILON < b.minY || b.maxY + EPSILON < a.minY)) return false;
     if (left.some((point, index) => right.some((other, otherIndex) => segmentsCross(
         point,
         left[(index + 1) % left.length]!,
