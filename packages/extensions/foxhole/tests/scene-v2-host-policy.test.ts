@@ -28,6 +28,17 @@ test('detached railway, road, and pipe previews can move without rebuilding loca
     assert.equal(canReuse({ foxholeKey: 'railtrackspline', endFixedRailEnd: { regionId: 'fixed' } }), false);
 });
 
+test('only registered Planner cables opt into scene wind', async () => {
+    const { registerFoxholeSceneV2HostPolicy } = await import('../app/utils/scene-v2-host-policy.ts');
+    const { getNixieInternalSceneV2Adapter } = await import('#nixie-internal/desktop-extensions/internal-scene-v2-adapters.ts');
+    const unregister = registerFoxholeSceneV2HostPolicy();
+    try {
+        assert.equal(getNixieInternalSceneV2Adapter('nixie.foxhole-planner')?.cableMotion, 'scene-wind');
+        assert.equal(getNixieInternalSceneV2Adapter('example.foreign')?.cableMotion, undefined);
+    } finally { unregister(); }
+    assert.equal(getNixieInternalSceneV2Adapter('nixie.foxhole-planner')?.cableMotion, undefined);
+});
+
 test('legacy lamp translation remains available outside the Scene V2 host', async () => {
     const { registerFoxholeSceneV2HostPolicy } = await import('../app/utils/scene-v2-host-policy.ts');
     const { resolveNixieInternalModelLightHints } = await import('#nixie-internal/desktop-extensions/internal-scene-v2-adapters.ts');
