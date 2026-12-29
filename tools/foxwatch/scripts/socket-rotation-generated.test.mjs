@@ -43,8 +43,10 @@ function structureBlueprints(root) {
         return result;
     }
 
-    return codeName => {
-        const blueprint = structures.get(codeName);
+    return (codeName, upgradeCodeName) => {
+        // Construction sites need not have a CodeName on their own defaults.
+        const blueprint = structures.get(codeName)
+            ?? classes.get(reference(structures.get(upgradeCodeName)?.defaults.BuildSiteClass));
         if (!blueprint) return;
         // An explicit null on the child clears an inherited ghost.
         let owner = blueprint;
@@ -120,4 +122,41 @@ test('generated socket rotations and build ghosts match decoded structure export
     }
     assert.ok(ghosts > 0, 'missing ghost coverage');
     t.diagnostic(`${assets.length} assets, ${rotations} sockets with native rotation fields, ${ghosts} ghost sockets`);
+});
+
+test('rigid landscape probes match decoded socket and template properties, including opt-outs', {
+    skip: !current && 'set FOXWATCH_SOCKET_MANIFEST and FOXWATCH_SOCKET_SNAPSHOT',
+}, t => {
+    const native = structureBlueprints(snapshot);
+    const fields = {
+        maxHeightAboveLandscapeCm: 'MaxHeightAboveLandscape',
+        maxDepthBelowLandscapeCm: 'MaxDepthBelowLandscape',
+        maxSurfaceSamplePaddingCm: 'MaxSurfaceSamplePadding',
+        bDoLandscapeChecks: 'bDoLandscapeChecks',
+    };
+    let total = 0, disabled = 0, untagged = 0;
+    const assets = read(current).assets;
+    for (const asset of assets) {
+        const expected = asset.connector || asset.bIsBuiltOnLandscape === false ? []
+            : [...(native(asset.codeName, asset.upgradeStructureCodeName)?.live ?? [])].filter(([name, props]) => {
+                // Unused foundation sockets on some bunker templates are explicitly
+                // disabled and have no live pose. Require every enabled native limit.
+                if (props.bDoLandscapeChecks === false && !asset.buildSockets.some(s => s.name === name)) return false;
+                return Object.values(fields).some(key => props[key] != null);
+            });
+        const probes = asset.landscapeProbes ?? [];
+        assert.deepEqual(probes.map(p => p.name).sort(), expected.map(([name]) => name).sort(), asset.id);
+        for (const [name, props] of expected) {
+            const probe = probes.find(p => p.name === name);
+            const label = asset.id + '/' + name;
+            const socket = asset.buildSockets.find(s => s.name === name);
+            assert.deepEqual([probe.x, probe.y, probe.z], [socket.x, socket.y, socket.z], label);
+            for (const [field, key] of Object.entries(fields)) assert.equal(probe[field], props[key], label + ' ' + key);
+            total++;
+            if (props.bDoLandscapeChecks === false) disabled++;
+            if (!props.SocketTags?.length) untagged++;
+        }
+    }
+    assert.ok(total > disabled && disabled > 0 && untagged > 0);
+    t.diagnostic(`${assets.length} assets, ${total} probes, ${disabled} disabled, ${untagged} untagged`);
 });

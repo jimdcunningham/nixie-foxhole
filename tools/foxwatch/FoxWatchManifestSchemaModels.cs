@@ -352,6 +352,11 @@ public sealed class FoxWatchManifestStructure
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<FoxWatchManifestBuildSocket>? BuildGhostSockets { get; set; }
 
+    // Rigid landscape samples have their own coordinates. Some are untagged
+    // BuildSocketComponents which must never become editor snap targets.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<FoxWatchManifestLandscapeProbe>? LandscapeProbes { get; set; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<FoxWatchManifestStructureRenderLayer>? RenderLayers { get; set; }
 
@@ -712,6 +717,18 @@ public sealed class FoxWatchManifestHoldProfile
     public Dictionary<string, int>? ItemQuantityLimits { get; set; }
 
     public bool? AllowsAnyItem { get; set; }
+}
+
+public sealed class FoxWatchManifestLandscapeProbe
+{
+    public required string Name { get; init; }
+    public required double X { get; init; }
+    public required double Y { get; init; }
+    public required double Z { get; init; }
+    public double? MaxHeightAboveLandscapeCm { get; set; }
+    public double? MaxDepthBelowLandscapeCm { get; set; }
+    public double? MaxSurfaceSamplePaddingCm { get; set; }
+    public bool? bDoLandscapeChecks { get; set; }
 }
 
 public sealed class FoxWatchManifestBuildSocket

@@ -293,13 +293,20 @@ function hydrateBuildSocketInput(value: unknown): unknown {
     };
 }
 
-function isLandscapeCheckSocketInput(value: unknown): boolean {
+export function isLandscapeCheckSocketInput(value: unknown, probes?: unknown): boolean {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
         return false;
     }
 
     const source = value as Record<string, unknown>;
     const name = String(source.name ?? source.n ?? '').trim();
+    if (Array.isArray(probes) && probes.some(probe => probe?.name === name
+        && (probe.maxHeightAboveLandscapeCm != null || probe.maxDepthBelowLandscapeCm != null))) {
+        // A tagged joint may also serve as a probe. Keep those snap targets.
+        const tags = source.socketTags ?? source.t;
+        return !Array.isArray(tags) || tags.length === 0;
+    }
+    // Legacy manifests and connector checks predate the separate probe array.
     return /^LandscapeCheck(?:Socket)?\d*$/i.test(name);
 }
 
@@ -559,7 +566,7 @@ function hydrateStructurePayloadInput(value: unknown): Record<string, unknown> |
         cost: hydrateRecipeResourceMapInput(source.cost),
         // These are terrain-validation probes rather than connectable structure sockets.
         buildSockets: Array.isArray(source.buildSockets)
-            ? source.buildSockets.filter(socket => !isLandscapeCheckSocketInput(socket)).map(hydrateBuildSocketInput)
+            ? source.buildSockets.filter(socket => !isLandscapeCheckSocketInput(socket, source.landscapeProbes)).map(hydrateBuildSocketInput)
             : source.buildSockets,
         buildGhostSockets: Array.isArray(source.buildGhostSockets)
             ? source.buildGhostSockets.map(hydrateBuildSocketInput)
@@ -1064,6 +1071,17 @@ const socketTagSchema = z.object({
     mask: optionalNumberSchema,
     category: optionalNumberSchema,
     tag: optionalStringSchema,
+});
+
+const landscapeProbeSchema = z.object({
+    name: z.string().min(1),
+    x: z.number(),
+    y: z.number(),
+    z: z.number(),
+    maxHeightAboveLandscapeCm: optionalNumberSchema,
+    maxDepthBelowLandscapeCm: optionalNumberSchema,
+    maxSurfaceSamplePaddingCm: optionalNumberSchema,
+    bDoLandscapeChecks: optionalBooleanSchema,
 });
 
 const buildSocketSchema = z.object({
@@ -1572,6 +1590,7 @@ const structureManifestSchema = z.preprocess(value => {
     connector: connectorSchema.nullish().transform(value => value ?? undefined),
     buildSockets: z.array(buildSocketSchema).default([]),
     buildGhostSockets: z.array(buildSocketSchema).optional(),
+    landscapeProbes: z.array(landscapeProbeSchema).optional(),
     footprintPolygons: z.array(hitPolygonSchema).default([]),
     selectionPolygons: z.array(hitPolygonSchema).default([]),
     lineOfSightPolygons: z.array(hitPolygonSchema).default([]),

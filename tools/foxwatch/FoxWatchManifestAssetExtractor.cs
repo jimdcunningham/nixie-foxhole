@@ -997,7 +997,11 @@ public partial class FoxWatchManifestAssetExtractor
             buildSockets = CollapseLogicalBuildSocketDuplicates(buildSockets, connector);
             buildSockets = ApplyEntrenchmentSocketVisibilityTags(buildSockets);
             buildSockets = ApplyBunkerBreachFaceMetadata(buildSockets, blueprintPackagePath, breachable == true);
-            ApplyInheritedSocketRotation(buildSockets, objects, blueprint);
+            // Moving spline sockets have a different evaluation frame and already
+            // publish their checks on the connector. Never sample their parked pose.
+            var builtOnLandscape = ExtractBoolValue(inheritedProperty("bIsBuiltOnLandscape"));
+            var landscapeProbes = ApplyInheritedSocketProperties(buildSockets, objects, blueprint,
+                collectProbes: connector == null && builtOnLandscape != false);
             // Build sites are temporary construction visuals and must remain a single,
             // floor-clipped render rather than being rebuilt from isolated components.
             var renderLayers = codeNameText.EndsWith("BuildSite", StringComparison.OrdinalIgnoreCase)
@@ -1055,7 +1059,7 @@ public partial class FoxWatchManifestAssetExtractor
                 TechId = techId,
                 bIsBuiltOnFoundation = ExtractBoolValue(inheritedProperty("bIsBuiltOnFoundation")),
                 bBuildOnWater = ExtractBoolValue(inheritedProperty("bBuildOnWater")),
-                bIsBuiltOnLandscape = ExtractBoolValue(inheritedProperty("bIsBuiltOnLandscape")),
+                bIsBuiltOnLandscape = builtOnLandscape,
                 RequiredResourceFieldCodeName = NullIfWhiteSpace(NormalizeString(ExtractText(inheritedProperty("RequiredResourceFieldCodeName")))),
                 SupportsEmplacedStructures = supportsEmplacedStructures,
                 IsEmplacedWeapon = isEmplacedWeapon,
@@ -1098,6 +1102,7 @@ public partial class FoxWatchManifestAssetExtractor
                 MaxOrders = ExtractNullableInt(inheritedProperty("MaxOrders")) ?? specializedFactoryMetadata.MaxQueueSize,
                 BuildSockets = buildSockets,
                 BuildGhostSockets = ExtractBuildGhostSockets(inheritedProperty("BuildGhostClass"), objects, blueprint, buildSockets),
+                LandscapeProbes = landscapeProbes,
                 CraneSpawns = craneSpawns,
                 FootprintPolygons = BuildFootprintPolygons(buildFootprintBoxes).Concat(
                     buildFootprintBoxes.All(box => box.IsHelper)
@@ -7600,7 +7605,7 @@ public partial class FoxWatchManifestAssetExtractor
                 {
                     var candidates = ExtractBuildSockets(exports, ghost, defaultObject);
                     sockets.AddRange(CollapseLogicalBuildSocketDuplicates(candidates.Where(IsSocket).ToList(), null));
-                    ApplyInheritedSocketRotation(sockets, exports, ghost);
+                    ApplyInheritedSocketProperties(sockets, exports, ghost);
                 }
             }
 
@@ -7629,16 +7634,37 @@ public partial class FoxWatchManifestAssetExtractor
             socket.SlopeRotationMode ??= NullIfWhiteSpace(NormalizeEnumValue(GetNamedValue(component, "SlopeRotationMode")));
         }
 
-        private void ApplyInheritedSocketRotation(
-            IEnumerable<FoxWatchManifestBuildSocket> sockets, IEnumerable<dynamic> objects, UBlueprintGeneratedClass blueprint)
+        private List<FoxWatchManifestLandscapeProbe>? ApplyInheritedSocketProperties(
+            IEnumerable<FoxWatchManifestBuildSocket> sockets, IEnumerable<dynamic> objects, UBlueprintGeneratedClass blueprint,
+            bool collectProbes = false)
         {
             // Synthesized endpoints and direct exports can lack inspected component data.
             // Match the full template path, since sibling templates can both own a BackSocket.
             var byName = sockets.ToLookup(socket => NormalizeTemplateComponentName(socket.Name), StringComparer.OrdinalIgnoreCase);
-            if (byName.Count == 0) return;
+            if (byName.Count == 0) return null;
+            Dictionary<FoxWatchManifestBuildSocket, FoxWatchManifestLandscapeProbe>? probes = null;
             foreach (var (name, component) in SurfaceComponents(objects, blueprint, new(StringComparer.OrdinalIgnoreCase)))
             foreach (var socket in byName[name])
+            {
                 ApplySocketRotation(socket, component);
+                if (!collectProbes || socket.X is not double x || socket.Y is not double y || socket.Z is not double z
+                    || socket.ComponentType?.Contains("SocketComponent", StringComparison.OrdinalIgnoreCase) != true) continue;
+                var above = ExtractDouble(GetNamedValue(component, "MaxHeightAboveLandscape"));
+                var below = ExtractDouble(GetNamedValue(component, "MaxDepthBelowLandscape"));
+                var padding = ExtractDouble(GetNamedValue(component, "MaxSurfaceSamplePadding"));
+                var enabled = ExtractBoolValue(GetNamedValue(component, "bDoLandscapeChecks"));
+                if (above == null && below == null && padding == null && enabled == null) continue;
+                // SurfaceComponents visits derived classes first. Preserve explicit
+                // zero and false overrides independently of inherited limits.
+                probes ??= new();
+                if (!probes.TryGetValue(socket, out var probe))
+                    probes[socket] = probe = new() { Name = name, X = x, Y = y, Z = z };
+                probe.MaxHeightAboveLandscapeCm ??= above;
+                probe.MaxDepthBelowLandscapeCm ??= below;
+                probe.MaxSurfaceSamplePaddingCm ??= padding;
+                probe.bDoLandscapeChecks ??= enabled;
+            }
+            return probes?.Values.ToList();
         }
 
         private List<FoxWatchManifestBuildSocket> ExtractBuildSockets(
@@ -12183,7 +12209,7 @@ public partial class FoxWatchManifestAssetExtractor
                 }
 
                 var sockets = ExtractBuildSockets(exports, blueprint, exports[0]);
-                ApplyInheritedSocketRotation(sockets, exports, blueprint);
+                ApplyInheritedSocketProperties(sockets, exports, blueprint);
                 var boxes = ExtractBuildFootprintBoxes(exports, blueprint, exports[0]);
                 return new FoxWatchManifestModificationOverlay
                 {

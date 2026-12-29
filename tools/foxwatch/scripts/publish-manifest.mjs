@@ -1855,6 +1855,7 @@ function compactStructure(value) {
         techId: null,
         buildSockets: [],
         buildGhostSockets: [],
+        landscapeProbes: [],
         footprintPolygons: [],
         lineOfSightPolygons: [],
         selectionPolygons: [],
@@ -8109,6 +8110,7 @@ try {
         const original = JSON.parse(await readFile(publishedManifestPath, 'utf8'));
         const source = JSON.parse(await readFile(sourceManifestPath, 'utf8'));
         const patched = refreshPlacement(original, source, targetFilter.only, {
+            probe: compactJsonValue,
             socket: compactBuildSocket, polygon: compactHitPolygon, volume: compactStructureVolume, connector: compactConnector,
         });
         foxholeManifestSchema.parse(patched);
