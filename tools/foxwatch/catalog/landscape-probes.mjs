@@ -28,7 +28,7 @@ const data = { catalog: (await readCatalogPin()).catalog.sha256, probes };
 const output = new URL('../../../extensions/foxhole-planner/src/landscape-probes.json', import.meta.url);
 const serialized = JSON.stringify(data, null, 2) + '\n';
 if (process.argv.includes('--check')) {
-    if (readFileSync(output, 'utf8') !== serialized) throw Error('The pinned landscape supplement needs regeneration');
+    if (readFileSync(output, 'utf8').replaceAll('\r\n', '\n') !== serialized) throw Error('The pinned landscape supplement needs regeneration');
 } else {
     writeFileSync(output, serialized);
 }

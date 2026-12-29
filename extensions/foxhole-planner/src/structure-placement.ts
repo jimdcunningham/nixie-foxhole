@@ -12,6 +12,8 @@ import { connectorSlopeLimit, exceedsConnectorSlope } from './connector-slope.ts
 import { hasFoxholePlacedSplineFoundationSupport } from './spline-foundation-support.ts';
 import { findFoxholePowerlineObstructions } from './powerline-clearance.ts';
 import { placementDiagnostic, placementSlopeDiagnostic, type FoxholePlacementDiagnostic, type FoxholePlacementKey } from './placement-diagnostics.ts';
+import { foxholePlacementSlope } from './placement-orientation.ts';
+import { hasLandscapeClearance, landscapeClearanceFailure } from './landscape-clearance.ts';
 import type { readFixedRailEndpoint } from './fixed-region-rails.ts';
 import crossingSurfaces from './trench-crossing-surfaces.json' with { type: 'json' };
 import { trenchFloorPolygon } from './trench-connector-pieces.ts';
@@ -431,7 +433,7 @@ export function foxholeTerrainSubject(entity: NixieComponentEntitySnapshotV1,
     if (isSpline(entity)) return isTrenchConnector(asset.codeName) || hasGroundSpan(asset.codeName.toLowerCase())
         || connectorSurfaceRule(asset)?.kind === 'mixed-rail';
     return Boolean(harvestRangeFor(asset.requiredResourceFieldCodeName) || harvestRangeFor(asset.codeName)
-        || localFootprint(asset).polygons.length || asset.landscapeHoles?.length
+        || localFootprint(asset).polygons.length || asset.landscapeHoles?.length || hasLandscapeClearance(asset)
         || (asset.bunker && asset.model?.structuralProfile));
 }
 
@@ -467,15 +469,16 @@ function preparePlacementScene(
     const entries = new Map<string, FoxholePlacementSceneEntry>();
     const cells = new Map<string, FoxholePlacementSceneEntry[]>();
     // Resolve the same local endpoints and end caps as the 3D trench renderer.
-    // Share a projection across connectors, including their socket targets.
-    let projection: ReturnType<typeof createFoxholeSpatialProjection> | undefined;
+    // Decks, connectors and landscape checks must all see the same world pose.
+    let spatialProjection: ReturnType<typeof createFoxholeSpatialProjection> | undefined;
+    const frameForScene = () => spatialProjection ??= createFoxholeSpatialProjection(entities);
     let context: NixieEntityRendererContextV1 | undefined;
     let catalog: Record<string, FoxholeSceneV2AssetMetadata> | undefined;
     const connectedSpans = new Set<string>();
     function resolvedSpan(entity: NixieComponentEntitySnapshotV1) {
         const input = componentData(entity, 'nixie.foxhole-planner', 'spline-connector') as unknown as FoxholeSceneV2SplineConnectorData;
         context ??= { contractVersion: 1, entities: [...entities] };
-        projection ??= createFoxholeSpatialProjection(entities);
+        const projection = frameForScene();
         if (!catalog) {
             catalog = {};
             for (const item of entities) {
@@ -498,20 +501,26 @@ function preparePlacementScene(
         return { data: resolveSpatialAttachments(entity, planar, context, catalog, projection, lookupRail), frame: projection,
             planar, context, catalog };
     }
+    function deckAt(point: FoxholeSpatialPoint, requireContact = true) {
+        const [x, y, z] = point;
+        for (const candidate of nearby({ cellKeys: footprintCells({ minX: x, maxX: x, minY: y, maxY: y }) })) {
+            if (!candidate.local?.foundationSurfaces.length || !candidate.asset) continue;
+            if (candidate.foundationHeightAt === undefined) {
+                candidate.foundationHeightAt = foxholeFoundationSurfaceAt(candidate.entity, candidate.asset, frameForScene()) ?? null;
+            }
+            const height = candidate.foundationHeightAt?.(point, undefined,
+                requireContact ? z + FOXHOLE_FOUNDATION_HEIGHT_TOLERANCE : undefined);
+            if (height !== undefined && (!requireContact || Math.abs(z - height) <= FOXHOLE_FOUNDATION_HEIGHT_TOLERANCE)) return true;
+        }
+        return false;
+    }
     function terrainRailEnds(entry: FoxholePlacementSceneEntry, limits?: Record<string, number>) {
         const { data, frame } = resolvedSpan(entry.entity);
         const ends: FoxholeSpatialPoint[] = [[data.startX, data.startY, data.startZ], [data.endX, data.endY, data.endZ]];
         return ends.flatMap(local => {
             const point = frame.toWorld(entry.entity, local);
-            const [x, y] = point;
-            // The renderer validates deck clearance. Do not measure down through a slab to the map.
-            for (const candidate of nearby({ ...entry, cellKeys: footprintCells({ minX: x, maxX: x, minY: y, maxY: y }) })) {
-                if (!candidate.local?.foundationSurfaces.length || !candidate.asset) continue;
-                if (candidate.foundationHeightAt === undefined)
-                    candidate.foundationHeightAt = foxholeFoundationSurfaceAt(candidate.entity, candidate.asset, frame) ?? null;
-                if (candidate.foundationHeightAt?.(point) !== undefined) return [];
-            }
-            return [railEndSample(point, limits)];
+            // The renderer validates rail deck clearance. Do not measure through a slab to the map.
+            return deckAt(point, false) ? [] : [railEndSample(point, limits)];
         });
     }
     function connectorPolygons(entry: FoxholePlacementSceneEntry, paving?: FoxholeSceneV2SplineFootprint) {
@@ -574,9 +583,8 @@ function preparePlacementScene(
         }
     }
     const connected = connectedStructurePairs(entities, entries);
-    let spatialProjection: ReturnType<typeof createFoxholeSpatialProjection> | undefined;
     let queryId = 0;
-    function* nearby(subject: FoxholePlacementSceneEntry) {
+    function* nearby(subject: Pick<FoxholePlacementSceneEntry, 'cellKeys'>) {
         if (!subject.cellKeys.length) {
             yield* entries.values();
             return;
@@ -626,7 +634,7 @@ function preparePlacementScene(
         }
         let foundationSupported = !requiresFoundation;
         if (requiresFoundation && entry.world) {
-            const projection = spatialProjection ??= createFoxholeSpatialProjection(entities);
+            const projection = frameForScene();
             const surfaces = foundationEntries.flatMap(candidate => {
                 if (candidate.foundationHeightAt === undefined) {
                     candidate.foundationHeightAt = foxholeFoundationSurfaceAt(candidate.entity, candidate.asset!, projection) ?? null;
@@ -720,7 +728,8 @@ function preparePlacementScene(
             .slice(0, MAX_FOUNDATION_NEIGHBORS)
             .map(candidate => candidate.entity.entityId);
     }
-    return { entries, nearby, state, matrices, connected, connectedSpans, addPavingCrossings, terrainRailEnds, resolvedSpan, foundationNeighbors };
+    return { entries, nearby, state, matrices, connected, connectedSpans, addPavingCrossings, terrainRailEnds, resolvedSpan,
+        foundationNeighbors, frameForScene, deckAt };
 }
 
 /** Project the foundation checks into entity-local overlay coordinates. */
@@ -1009,7 +1018,6 @@ export function collectFoxholeInvalidPlacements(entities: readonly NixieComponen
     // Individual renderer contexts may contain only directly connected pieces.
     const foundation = assets.get('fortempt3');
     const centers = new Set(foundation ? [foundation.codeName, ...foundation.conversionStructureIds ?? []] : []);
-    let projection: ReturnType<typeof createFoxholeSpatialProjection> | undefined;
     const previous = preview?.invalid as Partial<FoxholeInvalidPlacements> | undefined;
     // A legacy caller may pass a plain Set, which carries no reasons to reuse.
     const affected = preview && (!preview.invalid.size || previous?.diagnostics)
@@ -1056,16 +1064,30 @@ export function collectFoxholeInvalidPlacements(entities: readonly NixieComponen
         if (placement.overlapEntityIds.length) report(id, 'PlacementObstructed');
         else if (!placement.foundationSupported) report(id, 'TooFarFromFoundation');
         else if (entry.asset && centers.has(entry.asset.codeName)
-            && !hasConcreteRing(entry, nearby, projection ??= createFoxholeSpatialProjection(entities))) {
+            && !hasConcreteRing(entry, nearby, scene.frameForScene())) {
             report(id, 'BunkersRequiredForUpgrade3x3');
         } else if (blocksPlacement && foxholeTerrainSubject(entry.entity, assets) && worldFootprints(entry).some((polygon, i) => {
             const box = entry.local?.boxes[i];
             if (!box) return blocksPlacement(polygon, kind);
-            const frame = projection ??= createFoxholeSpatialProjection(entities);
+            const frame = scene.frameForScene();
             const units = FOXHOLE_BOARD_UNITS_PER_METRE / 100;
             return blocksPlacement(projectedBox(entry.local!.polygons[i]!, box.minCm * units, box.maxCm * units,
                 point => frame.toWorld(entity, point)), kind);
         })) report(id, 'PlacementObstructed');
+        if (invalid.has(id) || !asset || !world || entry.spline) continue;
+        const ground = blocksPlacement?.terrainElevation;
+        if (!asset.isBunker && !(ground && hasLandscapeClearance(asset))) continue;
+        const appearance = componentData(entity, 'nixie.foxhole-planner', 'appearance');
+        if (appearance?.packaged || appearance?.destroyed
+            || componentData(entity, 'nixie.foxhole-planner', 'asset')?.catalogId === 'foxhole.icons') continue;
+        const toWorld = (point: FoxholeSpatialPoint) => scene.frameForScene().toWorld(entity, point);
+        const slope = foxholePlacementSlope(asset, toWorld);
+        if (slope?.tooSteep) {
+            report(id, placementSlopeDiagnostic(slope.angleDeg, slope.limitDeg, !!scene.connected.get(id)?.size));
+        } else if (ground) {
+            const reason = landscapeClearanceFailure(asset, toWorld, ground, scene.deckAt);
+            if (reason) report(id, reason);
+        }
     }
     if (harvesters.length) validateHarvesters(harvesters, [...sites, ...(mapSites?.() ?? [])], FOXHOLE_BOARD_UNITS_PER_METRE, report);
     return withDiagnostics(invalid, diagnostics, scene);

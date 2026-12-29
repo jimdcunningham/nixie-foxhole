@@ -74,11 +74,11 @@ export function hasLandscapeClearance(asset?: Asset): boolean {
 export function landscapeClearanceFailure(asset: Asset,
     toWorld: (local: FoxholeSpatialPoint) => readonly [number, number, number],
     ground: (x: number, y: number) => number | null | undefined,
+    touchesDeck?: (point: FoxholeSpatialPoint) => boolean,
 ): 'StructureUnderLandscape' | 'PlacementIsFloating' | 'TooFarFromLandscape' | undefined {
     const rule = ruleFor(asset);
     if (!rule) return;
-    const offset = (point: FoxholeSpatialPoint) => {
-        const [x, y, z] = toWorld(point);
+    const offset = ([x, y, z]: readonly [number, number, number]) => {
         if (![x, y, z].every(Number.isFinite)) return;
         const height = ground(x, y);
         if (height != null && Number.isFinite(height)) return z - height;
@@ -86,14 +86,18 @@ export function landscapeClearanceFailure(asset: Asset,
     // Prefer an observed volume intersection, then excessive height, then
     // depth. The native failure order for simultaneous checks is unknown.
     for (const point of rule.boxFloors) {
-        const distance = offset(point);
+        const distance = offset(toWorld(point));
         if (distance != null && distance < -epsilon) return 'StructureUnderLandscape';
     }
     let buried = false;
     for (const { point, above, below } of rule.probes) {
-        const distance = offset(point);
+        const world = toWorld(point);
+        const distance = offset(world);
         if (distance == null) continue;
-        if (distance > above + epsilon) return 'PlacementIsFloating';
+        // A supported end can be high above the landscape. The other end still needs support.
+        if (distance > above + epsilon && !(asset.bIsBuiltOnFoundation && touchesDeck?.([...world]))) {
+            return 'PlacementIsFloating';
+        }
         if (distance < -below - epsilon) buried = true;
     }
     if (buried) return 'TooFarFromLandscape';

@@ -23,15 +23,15 @@ function rigidConstruction(asset: Asset) {
     // Dig sites have build sockets but no canBlueprint flag. Vehicles, world
     // props and path products have their own orientation and placement tools.
     return !asset.isItem && !asset.isVehicle && !asset.isWorldStructure && !asset.connector?.spline
-        && (asset.canBlueprint || (asset.isBunker && asset.buildSockets.length > 0));
+        && (asset.canBlueprint || (asset.isBunker && asset.buildSockets?.length > 0));
 }
 
 export function foxholePlacementPitch(asset?: Asset): Pitch | undefined {
     if (!asset?.isBunker || asset.isDestroyed || asset.isBreached || !rigidConstruction(asset)) return;
     if (asset.buildGhostSockets) return placementSocketPitch(asset.buildGhostSockets);
     // The associated dig site and higher tiers share those end sockets directly.
-    if (asset.buildSockets.some(socket => socket.maxRotationDeg != null)) return placementSocketPitch(asset.buildSockets);
-    return missing.get(asset.codeName.toLowerCase());
+    if (asset.buildSockets?.some(socket => socket.maxRotationDeg != null)) return placementSocketPitch(asset.buildSockets);
+    return missing.get(asset.codeName?.toLowerCase());
 }
 
 // In-game tests of rigid construction showed level poses even on steep
