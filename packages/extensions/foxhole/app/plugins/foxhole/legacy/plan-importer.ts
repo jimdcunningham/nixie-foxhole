@@ -450,6 +450,8 @@ export class LegacyPlanImporter {
                 if (mapped.snapshot) {
                     boardSnapshots.push(mapped.snapshot);
                     importedShapeCounts[type] = (importedShapeCounts[type] ?? 0) + 1;
+                } else {
+                    skippedEntityTypes[type] = (skippedEntityTypes[type] ?? 0) + 1;
                 }
                 continue;
             }
