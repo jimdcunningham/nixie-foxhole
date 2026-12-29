@@ -13,6 +13,7 @@ import { createFoxholeSplineConnectorSnapshot } from '../app/plugins/foxhole/nix
 import { readFileSync } from 'node:fs';
 import { parseNixieExtensionManifestV1 } from '@nixiejs/extension-sdk';
 import { getFoxholeManifest } from '../app/plugins/foxhole/nixie/manifest.ts';
+import { isFoxholeBuildSiteKey } from '../app/plugins/foxhole/nixie/hold-profile.ts';
 import { readNixieSceneV2EditableSpline } from '../../../nixie/desktop-extensions/scene-v2-spline-editing.ts';
 import { LegacyPlanImporter } from '../app/plugins/foxhole/legacy/plan-importer.ts';
 import { buildFoxholeItemCatalog, buildFoxholeStructureCatalog } from '../app/plugins/foxhole/nixie/catalog.ts';
@@ -47,8 +48,21 @@ test('direct plan conversion matches the pinned catalog for structures, splines 
     const actual = convertNixieSceneV1ToV2(roots, { transformVersion: 2, nodeConverters: [convertFoxholePlanNodeToV2] });
     assert.deepEqual(actual.report, expected.report);
     assert.equal(actual.content.entities.length, roots.length);
+    const cargoAssets = new Set(declarations.filter(definition => definition.components.some(component => component.componentId === 'cargo'))
+        .map(definition => definition.assetId));
+    assert.ok(cargoAssets.size > 0 && cargoAssets.size < assets.assets.length);
     for (const [index, entity] of actual.content.entities.entries()) {
-        assert.deepEqual(entity, expected.content.entities[index], entity.entityId);
+        const migrated = expected.content.entities[index]!;
+        const asset = assets.assets[index]; // The remaining roots are splines and icons.
+        if (asset) {
+            assert.equal(entity.components.some(component => component.componentId === 'cargo'), cargoAssets.has(asset.id), asset.id);
+        }
+        if (asset && !cargoAssets.has(asset.id)) {
+            assert.deepEqual(migrated.components.find(component => component.componentId === 'cargo')?.data, { items: [] }, asset.id);
+            assert.deepEqual(entity, { ...migrated, components: migrated.components.filter(component => component.componentId !== 'cargo') }, asset.id);
+        } else {
+            assert.deepEqual(entity, migrated, entity.entityId);
+        }
     }
     const components = actual.content.entities.flatMap(entity => entity.components);
     assert.equal(components.filter(component => component.componentId === 'icon').length, 2);
@@ -59,6 +73,23 @@ test('direct plan conversion matches the pinned catalog for structures, splines 
     const splines = components.filter(component => component.componentId === 'spline-connector');
     assert.ok(splines.some(component => !Object.hasOwn(component.data, 'foxholeKey')));
     assert.ok(splines.some(component => component.data.foxholeKey === 'missing-connector' && 'minLength' in component.data));
+});
+
+test('new plans keep marked cargo without a hold and the power-only production toggle', () => {
+    const assets = getFoxholeManifest('/foxhole/assets/').assets;
+    const noHold = assets.find(asset => !asset.isItem && !asset.holdProfile && !asset.stockpiles?.length
+        && !asset.connector && !isFoxholeBuildSiteKey(asset.id));
+    assert.ok(noHold);
+    const roots = [
+        { id: 'legacy-cargo', type: 'foxholeAsset', state: { foxholeKey: noHold.id, markedItemCodenames: ['Diesel'] }, children: [] },
+        { id: 'power', type: 'foxholeAsset', state: { foxholeKey: 'facilitycrane' }, children: [] },
+        { id: 'disabled', type: 'foxholeAsset', state: { foxholeKey: 'facilitycrane', disableProduction: true }, children: [] },
+    ];
+    const { content } = convertNixieSceneV1ToV2(roots, { nodeConverters: [convertFoxholePlanNodeToV2] });
+    const [cargo, power, disabled] = content.entities;
+    assert.deepEqual(cargo!.components.find(component => component.componentId === 'cargo')?.data, { items: ['Diesel'] });
+    assert.deepEqual(power!.components.find(component => component.componentId === 'production-order')?.data, { orders: [] });
+    assert.deepEqual(disabled!.components.find(component => component.componentId === 'production-order')?.data, { orders: [], disabled: true });
 });
 
 test('new plans omit only the legacy base upgrade warning and keep unrelated conversion issues', () => {

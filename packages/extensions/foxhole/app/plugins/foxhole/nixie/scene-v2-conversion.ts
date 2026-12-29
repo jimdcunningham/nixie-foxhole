@@ -1379,6 +1379,10 @@ function convertNode({ entityId, node, resolveEntityId }: NixieSceneV1NodeConver
         ));
         return false;
     });
+    // FoxWatch publishes cargo for holds, including those without a numeric limit.
+    // Keep editable arrays, any legacy selections and the existing scene conversion intact.
+    const includeCargo = source === 'scene' || !structure || !!structure.holdProfile
+        || stockpileGroups.length > 0 || supportedCargo.length > 0;
 
     const socketAttachments = convertSocketAttachments(state.socketAttachments, resolveEntityId);
     issues.push(...socketAttachments.issues);
@@ -1427,7 +1431,7 @@ function convertNode({ entityId, node, resolveEntityId }: NixieSceneV1NodeConver
             componentId: 'modification',
             version: 1,
             data: { selections },
-        }, {
+        }, ...(includeCargo ? [{
             ownerId: FOXHOLE_SCENE_V2_OWNER_ID,
             componentId: 'cargo',
             version: 1,
@@ -1438,7 +1442,7 @@ function convertNode({ entityId, node, resolveEntityId }: NixieSceneV1NodeConver
                         state.markedStockpileItems, state.markedItemCodenames,
                     ) } : {}),
             },
-        }, ...(getFoxholeSceneV2SocketAssetIds().has(assetId)
+        }] : []), ...(getFoxholeSceneV2SocketAssetIds().has(assetId)
             ? [{
                 ownerId: FOXHOLE_SCENE_V2_OWNER_ID,
                 componentId: 'socket-attachments',
