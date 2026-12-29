@@ -1,8 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Geometry3D} from '@pixi/3d';
-import {createTerrainExcavations} from '../authoring/terrain-excavations.mjs';
+import {createTerrainExcavations,excavationVolume} from '../authoring/terrain-excavations.mjs';
 const prism=(x0,x1,z0,z1,y0=-1,y1=1)=>[y0,y1].flatMap(y=>[[x0,y,z0],[x1,y,z0],[x1,y,z1],[x0,y,z1]]);
+test('a tilted excavation keeps only outward faces despite duplicates and interior points',()=>{
+ const corners=prism(-3,3,-2,2).map(([x,y,z])=>[x+10,y+x*.25-z*.125,z-20]);
+ const hull=excavationVolume(corners);
+ assert.equal(hull.planes.length,6);
+ assert.deepEqual(hull.min,[7,-2,-22]);
+ assert.deepEqual(hull.max,[13,2,-18]);
+ for(const [x,y,z,d] of hull.planes){
+  const distances=corners.map(([a,b,c])=>x*a+y*b+z*c+d);
+  assert.ok(distances.every(q=>q<=1e-9));
+  assert.equal(distances.filter(q=>Math.abs(q)<1e-9).length,4);
+ }
+ assert.deepEqual(excavationVolume([...corners,corners[2],corners[5],[10,0,-20]]),hull);
+});
 function ground(slope=0){return new Geometry3D({positions:new Float32Array([-5,-5*slope,-5,5,5*slope,-5,5,5*slope,5,-5,-5*slope,5]),normals:new Float32Array(Array.from({length:4},()=>[-slope,1,0]).flat()),uvs:new Float32Array([0,0,1,0,1,1,0,1]),indices:new Uint32Array([0,2,1,0,3,2]),quantizeNormals:false});}
 function area(g){if(!g)return 0;const p=g.attributes.aPosition.buffer.data,ix=g.indexBuffer.data;let sum=0;for(let i=0;i<ix.length;i+=3){const a=ix[i]*3,b=ix[i+1]*3,c=ix[i+2]*3;sum+=Math.abs((p[b]-p[a])*(p[c+2]-p[a+2])-(p[b+2]-p[a+2])*(p[c]-p[a]))/2;}return sum;}
 test('terrain excavation preserves exact outside surfaces, UVs and source positions and restores on clear',()=>{
