@@ -138,6 +138,8 @@ test('copy forwards the selected target and stores pinned provenance with foxhol
     assert.equal(stored.roots.length, 0);
     assert.equal(stored.assets.some(asset => asset.assetType === 'scene'), false);
     const scene = parseNixieSceneV2DocumentV1(stored.assetContents[sceneId]);
+    assert.equal(scene.entities.some(entity => entity.components.some(c =>
+        c.ownerId === 'nixie.core' && c.componentId.startsWith('legacy-source'))), false);
     const layers = scene.entities.filter(entity => entity.components.some(c => c.ownerId === 'nixie.core' && c.componentId === 'layer'));
     assert.ok(layers.some(layer => layer.components.some(c => c.componentId === 'identity' && c.data.name === 'Base Layer')));
     assert.ok(scene.entities.some(entity => entity.components.some(c => c.componentId === 'hierarchy'
@@ -211,6 +213,7 @@ test('cancel creates nothing and offline destination avoids cloud creation', asy
     assert.deepEqual(document.roots, []);
     assert.equal(document.assets.length, 1);
     assert.equal(document.assets[0].assetType, 'scene-v2');
+    assert.doesNotMatch(JSON.stringify(document.assetContents), /"legacy-source/);
     const offline = new NixieYjsProjectDocument({ projectId });
     try {
         offline.replaceSnapshot(document);

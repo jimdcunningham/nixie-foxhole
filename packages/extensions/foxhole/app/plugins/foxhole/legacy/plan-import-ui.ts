@@ -201,9 +201,12 @@ async function writeLegacyPlanRoots(options: {
     }
 
     const scene = createNixieSceneV2Asset({ projectId: options.projectId, createdAt: updatedAt });
-    const { content, report } = convertLegacyPlanScene(options.roots);
-    for (const issue of report.issues) {
-        options.report.upgradeWarnings.push({ code: issue.code, message: `${issue.nodeId} · ${issue.message}` });
+    const { content, issues } = convertLegacyPlanScene(options.roots);
+    for (const issue of issues) {
+        options.report.upgradeWarnings.push({
+            code: issue.code,
+            message: `${issue.nodeId} · ${issue.message} Legacy source data stays in the original plan.`,
+        });
     }
     // Top-level roots would trigger schema migration and create a second, legacy file.
     const document = {

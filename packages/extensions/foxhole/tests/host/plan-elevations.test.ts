@@ -26,6 +26,8 @@ test('the first native plan write already has the foundation-supported height', 
     const [expected] = recoverLegacyElevations(snapshots(legacy), catalog);
     assert.ok(expected);
     const { content } = convertLegacyPlanScene(roots);
+    assert.equal(content.entities.some(entity => entity.components.some(c =>
+        c.ownerId === 'nixie.core' && c.componentId.startsWith('legacy-source'))), false);
     const facility = snapshots(content).find(entity => entity.entityId === expected.entityId);
     assert.ok(facility);
     assert.equal(readNixieCoreTransformV2(facility)?.position.z, expected.elevation);
