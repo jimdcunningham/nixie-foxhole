@@ -10,11 +10,18 @@ import { NixieProjectArchive } from '../../../../nixie/app/plugins/nixie/project
 import { checkDiscoveryNodeTree, checkNativeDiscoveryZip } from '../../../../nixie/app/utils/discovery-archive.ts';
 
 function loadCopy(dependencies: Record<string, unknown>, functionName = 'importArchiveIntoCloudProject',
-    path = hostSourceUrl('../../../../nixie/app/plugins/nixie/project-archive-import.ts', import.meta.url)) {
+    path = hostSourceUrl(functionName === 'importNixieProjectArchive'
+        ? '../../../../nixie/app/plugins/nixie/project-archive-import.ts'
+        : '../../../../nixie/app/plugins/nixie/project-archive-transfer.ts', import.meta.url)) {
     const source = ts.createSourceFile('source.ts', readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true);
     const node = source.statements.find(statement => ts.isFunctionDeclaration(statement) && statement.name?.text === functionName)!;
     const body = node.getText(source).replace(/^export /, '').replaceAll('import.meta.dev', 'false');
-    return new Function(...Object.keys(dependencies), `${ts.transpile(body, { target: ts.ScriptTarget.ES2022 })}; return ${functionName};`)(...Object.values(dependencies));
+    const code = ts.transpile(body, { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS });
+    const load = (name: string) => {
+        assert.equal(name, './project-archive-transfer.ts');
+        return dependencies;
+    };
+    return new Function('require', ...Object.keys(dependencies), `${code}; return ${functionName};`)(load, ...Object.values(dependencies));
 }
 
 test('signed-out native Discovery copies select a local destination and retain required extensions', async () => {
