@@ -56,18 +56,14 @@ const allowsRoadCrossing=kind=>/^(?:gatet[123]|barbedwirespline|sandbag(?:half|f
 
 // Build once per region. Do not fill gaps between separate pieces of masonry
 // or infer collisions from a visual bounding box, roofs or interaction zones.
-export function obstacleBlockers(data,frame,visible=()=>true,assets=new Map(),ground=()=>null,surface,warState){
+export function obstacleBlockers(data,sourceFrame,visible=()=>true,assets=new Map(),ground=()=>null,surface,warState){
+ const frame={x:sourceFrame.x,y:sourceFrame.y,scale:sourceFrame.scale};
  const cells=new Map(),size=32*frame.scale;
  const intersects=surface?.someTriangle&&terrainContact(frame,surface);
  let query=0;
- function add(points,actor,solid,indices,vertices){
-  if(points.length<3)return;
-  const {l,r,t,b}=bounds(points);
+ function add(item){
+  const {l,r,t,b}=item;
   if(!Number.isFinite(l+r+t+b)||(l===r||t===b))return;
-  const item={l,r,t,b,actor,faces:indices,vertices,shape:solid?hull(points):points,
-    low:solid?Math.min(...points.map(p=>p.z)):-Infinity,
-    high:solid?Math.max(...points.map(p=>p.z)):Infinity};
-  if(item.shape.length<3)return;
   for(let x=Math.floor(l/size);x<=Math.floor(r/size);x++)
    for(let y=Math.floor(t/size);y<=Math.floor(b/size);y++){
     const key=x+','+y;
@@ -76,12 +72,22 @@ export function obstacleBlockers(data,frame,visible=()=>true,assets=new Map(),gr
    }
  }
  function addBody(vertices,indices,actor,m){
+  if(vertices.length<9)return;
+  // A region contains many bodies outside any plan. Index their exact extents
+  // in one pass and defer sorting the projected hull until the first nearby query.
+  const pointAt=i=>projected(m,vertices[i]/100,vertices[i+1]/100,vertices[i+2]/100,frame);
+  let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity,low=Infinity,high=-Infinity;
+  for(let i=0;i<vertices.length;i+=3){
+   const {x,y,z}=pointAt(i);
+   l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);
+   low=Math.min(low,z);high=Math.max(high,z);
+  }
   const transform=()=>{
    const points=[];
-   for(let i=0;i<vertices.length;i+=3)points.push(projected(m,vertices[i]/100,vertices[i+1]/100,vertices[i+2]/100,frame));
+   for(let i=0;i<vertices.length;i+=3)points.push(pointAt(i));
    return points;
   };
-  add(transform(),actor,true,indices,transform);
+  add({l,r,t,b,actor,faces:indices,vertices:transform,shape:null,low,high});
  }
  for(const p of data.prototypes){
   const path=p.path?.split('.')[0],shapes=profiles[path];
@@ -89,7 +95,9 @@ export function obstacleBlockers(data,frame,visible=()=>true,assets=new Map(),gr
   if(!shapes&&!binding)continue;
   const variants=binding&&p.name&&fixed.assets[binding.asset]?catalogBindingFor(p,fixed):binding;
   for(const row of p.placements){
-   const {actor}=row,m=worldPlacementMatrix(p,row);
+   const {actor}=row,matrix=worldPlacementMatrix(p,row);
+   // Deferred hulls must use the same placement as their indexed bounds.
+   const m=matrix===row.matrix?matrix.slice():matrix;
    for(let j=0;j<(shapes?.length??0);j++)addBody(shapes[j],faces[path][j],actor,m);
    if(!binding)continue;
    const id=selectFixedAsset({...variants,matrix:row.matrix},warState);
@@ -104,7 +112,7 @@ export function obstacleBlockers(data,frame,visible=()=>true,assets=new Map(),gr
    for(const {shape} of floors??[]){
     const points=[];
     for(let i=0;i<shape.length;i+=2)points.push(projected(m,shape[i],shape[i+1],0,frame));
-    add(points,actor,false);
+    if(points.length>=3)add({...bounds(points),actor,shape:points,low:-Infinity,high:Infinity});
    }
   }
  }
@@ -119,6 +127,8 @@ export function obstacleBlockers(data,frame,visible=()=>true,assets=new Map(),gr
    if(item.lastQuery===id)return false;
    item.lastQuery=id;
    if(item.l>=r||item.r<=l||item.t>=b||item.b<=t||item.actor&&!visible(item.actor))return false;
+   item.shape??=hull(item.vertices());
+   if(item.shape.length<3)return false;
    if(Number.isFinite(item.low)){
     if(intersects)return overlap(item.shape,polygon)&&intersects(item,polygon,
      Math.max(l,item.l),Math.max(t,item.t),Math.min(r,item.r),Math.min(b,item.b),min,max);

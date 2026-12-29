@@ -19,6 +19,36 @@ test('native wall segments follow individual instance angles, height and actor v
  visible=false;assert.ok(!blocked(box(4,2)));
  height=9;assert.ok(!blocked(box(2,0)));
 });
+test('a delayed hull uses its indexed pose and still respects live actor visibility',()=>{
+ const wall=mesh('Towns/Walls/CoverFullStoneWall2');
+ const pose=matrix.slice(),view={...frame};
+ wall.placements[0].matrix=pose;
+ let visible=false;
+ const blocked=obstacleBlockers({prototypes:[wall]},view,()=>visible);
+ assert.equal(blocked(box(2,0)),false);
+ pose[12]=75;
+ view.y=30;
+ visible=true;
+ assert.equal(blocked(box(2,0)),true);
+ assert.equal(blocked(box(77,30)),false);
+ visible=false;
+ assert.equal(blocked(box(2,0)),false);
+ visible=true;
+ assert.equal(blocked(box(2,0)),true);
+});
+
+test('a diagonal wall is narrower than its bounds and a collapsed hull never blocks',()=>{
+ const wall=mesh('Towns/Walls/CoverFullStoneWall2');
+ wall.placements[0].matrix=[1,0,-1,0,0,1,0,0,1,0,1,0,0,0,0,1];
+ const diagonal=obstacleBlockers({prototypes:[wall]},frame);
+ assert.equal(diagonal(box(2,2)),true);
+ assert.equal(diagonal(box(2,-2)),false);
+ wall.placements[0].matrix=[1,0,-1,0,0,1,0,0,0,0,0,0,0,0,0,1];
+ const collapsed=obstacleBlockers({prototypes:[wall]},frame);
+ assert.equal(collapsed(box(2,2)),false);
+ assert.equal(collapsed(box(2,2)),false);
+});
+
 test('native rocks, catalog base footprints and houses block but decorative props do not',()=>{
  const catalog={category:'building',catalogBinding:{kind:'fixed',asset:'townbase1'},placements:[{matrix}]};
  const assets=new Map([['townbase1',{footprintPolygons:[{shape:[0,1,2,1,2,3,0,3]}]}]]);
