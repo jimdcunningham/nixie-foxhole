@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { trenchSectionFitSupported } from '../src/scene-v2-spatial-trench.ts';
 import { parseNixieSpatialPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
 import { readFoxholeGeneratedModel } from './generated-models.ts';
 import { readModelArtifact } from '../build/model-artifact-bounds.ts';
@@ -99,6 +100,15 @@ test('all trench tiers preserve rotated native pieces, connected end geometry an
                         parseNixieSpatialPlanV1(next);
                         const bay = next.nodes.find(n => n.kind === 'model-path' && n.meshIndex === 999);
                         assert.ok(bay?.kind === 'model-path' && bay.deformationAnchors);
+                        const fitted = next.nodes.filter(node => 'sectionAngles' in node);
+                        assert.equal(fitted.includes(bay), trenchSectionFitSupported);
+                        for (const node of next.nodes) {
+                            if (node.kind !== 'model-path') continue;
+                            const rib = Object.entries(parts).some(([key,part]) =>
+                                key.startsWith('piece-trencht3rooftrim') && node.meshIndex === part.meshIndex);
+                            assert.equal(fitted.includes(node), trenchSectionFitSupported && (node === bay || rib));
+                            if (trenchSectionFitSupported && rib) assert.deepEqual(Reflect.get(node,'sectionAngles'),[-.5,.5]);
+                        }
                         const center = (bay.deformationAnchors[0]+bay.deformationAnchors[1])/2;
                         assert.ok(Math.abs(center/40-Math.round(center/40)) < 1e-6);
                         for (const [key, cm] of [['piece-trencht3roofend',8],['piece-trencht3rooftrim01',6],['piece-trencht3rooftrim01top',6]] as const) {

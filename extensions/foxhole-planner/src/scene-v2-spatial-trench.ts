@@ -1,4 +1,5 @@
 import type { NixieComponentEntitySnapshotV1, NixieSpatialNodeV1, NixieSpatialPlanV1, NixieSpatialEndpointBindingsV1 } from '@nixiejs/extension-sdk/scene-v2';
+import { parseNixieSpatialPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
 import { trenchFloorPolygon, trenchRoofPolygon } from './trench-connector-pieces.ts';
@@ -11,6 +12,21 @@ import geometry from './trench-geometry.json' with { type: 'json' };
 
 const roofHeightCm: Readonly<Record<string, number>> = geometry.roofHeightCm;
 const floorMetres: Readonly<Record<string, number>> = geometry.floorMetres;
+
+// Remove this compatibility probe once Planner's minimum SDK accepts sectionAngles.
+// The 1.15 parser rejects the entire model if it encounters an unknown field.
+function supportsSectionAngles() {
+    try {
+        const plan = parseNixieSpatialPlanV1({ contractVersion: 1, nodes: [{
+            id: 'span', kind: 'model-path', resourceId: 'sample.span', unitsPerMetre: 1, meshIndex: 0,
+            points: [0, 0, 0, 10, 0, 0], clipPolygons: [[0, -1, 10, -1, 10, 1, 0, 1]], sectionAngles: [0, .2],
+        }] });
+        return 'sectionAngles' in plan.nodes[0]!;
+    } catch {
+        return false;
+    }
+}
+export const trenchSectionFitSupported = supportsSectionAngles();
 
 /** The native dig-site GLB has two rigid end frames and two axial ropes. */
 export function renderSpatialTrenchDigSite(data: FoxholeSceneV2SplineConnectorData & {
@@ -105,6 +121,27 @@ export function renderSpatialTrench(entity: NixieComponentEntitySnapshotV1, data
         return undefined;
     const angle = Math.atan2(dy, dx), c = Math.cos(angle), s = Math.sin(angle), height = (data.endZ ?? 0) - (data.startZ ?? 0), length3 = Math.hypot(dx, dy, height);
     const layers = sceneV2TrenchLayers(asset);
+    // Clip in the straight source frame. The host maps both the skin and
+    // the complete ribs onto the two wall lines after clipping.
+    const sectionAngle = (rotation: number) => Math.asin(Math.max(-Math.SQRT1_2,
+        Math.min(Math.SQRT1_2, Math.sin(rotation - angle))));
+    const angles: [number,number] = [sectionAngle(start.rotation), sectionAngle(end.rotation)];
+    // Short opposing bends can cross at the outside lip. Limit just
+    // enough of the turn to keep the two ends ordered.
+    const reach = geometry.roofBay.halfWidth * Math.abs(Math.sin(angles[0]) - Math.sin(angles[1]));
+    if (reach >= length) {
+        const scale = Math.max(0, length - .5) / reach;
+        angles[0] = Math.asin(Math.sin(angles[0]) * scale);
+        angles[1] = Math.asin(Math.sin(angles[1]) * scale);
+    }
+    const fit = trenchSectionFitSupported && profile.parts.roofBay && angles.some(v => Math.abs(v) > 1e-7)
+        ? { sectionAngles: angles } : undefined;
+    const roofClip = () => {
+        // Oversize across the span so only the two socket planes cut geometry.
+        const margin = 2 * geometry.roofBay.halfWidth;
+        const edge = (p: typeof start, sign: number) => ({ x:p.x - s*margin*sign, y:p.y + c*margin*sign });
+        return [edge(start,-1),edge(end,-1),edge(end,1),edge(start,1)];
+    };
     const framesById = new Map(layers.map(frame => [frame.id, frame]));
     const { back, front } = trenchConnectedEnds(data);
     const pieces = sceneV2TrenchPieces(entity, data, asset, layers, start, end, settings);
@@ -154,10 +191,10 @@ export function renderSpatialTrench(entity: NixieComponentEntitySnapshotV1, data
         // Older catalogs only contain the short spline section.
         const roof = profile.parts.roofBay ?? profile.parts['piece-trencht3roof01'];
         if (roof && group.frame.id === 'piece-trencht3roofsurface') {
-            const polygon = trenchRoofPolygon(start, end);
+            const polygon = fit ? roofClip() : trenchRoofPolygon(start, end);
             const distances = polygon.map(p => (p.x - start.x) * c + (p.y - start.y) * s);
             let from = Math.min(0, ...distances);
-            const to = Math.max(length, ...distances);
+            let to = Math.max(length, ...distances);
             if (profile.parts.roofBay) {
                 // Centre a seam on the middle rib (or a bay between two).
                 // Include whole repeats upstream of the angled clip.
@@ -166,10 +203,14 @@ export function renderSpatialTrench(entity: NixieComponentEntitySnapshotV1, data
                 const pitch = geometry.roofBay.length * length / length3;
                 const seam = length / 2 - (ribs % 2 ? 0 : pitch / 2);
                 from = seam - Math.ceil((seam - from) / pitch) * pitch;
+                // Leave a complete panel beyond each end for grade projection
+                // and keep both deformation anchors strictly inside the sweep.
+                from -= pitch;
+                to += pitch;
             }
             const point = (d: number) => [start.x + c * d, start.y + s * d, (data.startZ ?? 0) + height * d / length];
             for (const meshIndex of roof.meshIndices ?? [roof.meshIndex]) {
-                nodes.push({ ...common, id: 'trench-roof-' + meshIndex, meshIndex,
+                nodes.push({ ...common, ...fit, id: 'trench-roof-' + meshIndex, meshIndex,
                     points: [...point(from), ...point(to)],
                     deformationAnchors: [-from * length3 / length, (length - from) * length3 / length],
                     clipPolygons: [polygon.flatMap(p => [p.x, p.y])] });
@@ -177,8 +218,9 @@ export function renderSpatialTrench(entity: NixieComponentEntitySnapshotV1, data
             continue;
         }
         for (const meshIndex of profile.parts[group.frame.id]!.meshIndices ?? [profile.parts[group.frame.id]!.meshIndex]) {
-            nodes.push({ ...common, id: 'trench-piece-' + nodes.length, meshIndex, sourceOrigin: [0, 0, 0], instances: group.instances,
-                clipPolygons: group.pieces.map(p => p.positions) });
+            const rib = fit && group.frame.id.startsWith('piece-trencht3rooftrim');
+            nodes.push({ ...common, ...(rib ? fit : {}), id: 'trench-piece-' + nodes.length, meshIndex, sourceOrigin: [0, 0, 0], instances: group.instances,
+                clipPolygons: rib ? [roofClip().flatMap(p => [p.x,p.y])] : group.pieces.map(p => p.positions) });
         }
     }
     if (settings['nixie.scene.roadCrossing'] === true) return { contractVersion: 1, nodes };
