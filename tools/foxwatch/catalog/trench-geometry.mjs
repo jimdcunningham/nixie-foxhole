@@ -1,6 +1,31 @@
 // node tools/foxwatch/catalog/trench-geometry.mjs <decoded bundle directory>
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { MeshoptDecoder } from 'meshoptimizer';
+await MeshoptDecoder.ready;
+
+// Side panels consist of two irregular end rings. Measure the span shared
+// by all boards so the projecting ends can overlap at every joint.
+function wallCore(doc, binary, index, offsetX) {
+    const xs = [];
+    for (const primitive of doc.meshes[index].primitives) {
+        const acc = doc.accessors[primitive.attributes.POSITION];
+        const view = doc.bufferViews[acc.bufferView], compressed = view.extensions?.EXT_meshopt_compression;
+        if (acc.componentType !== 5126) throw Error('Unexpected wall position encoding');
+        let data = binary.subarray(view.byteOffset ?? 0);
+        if (compressed) {
+            data = Buffer.alloc(view.byteLength);
+            const start = compressed.byteOffset ?? 0;
+            MeshoptDecoder.decodeGltfBuffer(data, compressed.count, compressed.byteStride,
+                binary.subarray(start, start + compressed.byteLength), compressed.mode, compressed.filter);
+        }
+        for (let i = 0; i < acc.count; i++)
+            xs.push(data.readFloatLE((acc.byteOffset ?? 0) + i * (view.byteStride ?? 12)) * 32 + offsetX);
+    }
+    const left = Math.max(...xs.filter(x => x < 0)), right = Math.min(...xs.filter(x => x >= 0));
+    if (right - left <= (Math.max(...xs) - Math.min(...xs)) / 2) throw Error('Wall requires a new seam profile');
+    return [left, right];
+}
 
 const root = new URL('../../../packages/extensions/foxhole/public/foxhole/assets/', import.meta.url);
 const { assets } = JSON.parse(readFileSync(new URL('models/manifest.v1.json', root), 'utf8'));
@@ -18,6 +43,7 @@ for (const config of configs) {
     }
 }
 const floorMetres = {};
+const wallCores = {};
 for (const [id, model] of Object.entries(assets)) {
     const parts = model.pathProfile?.parts;
     if (!parts?.floor || !parts.wallleft) continue;
@@ -27,6 +53,11 @@ for (const [id, model] of Object.entries(assets)) {
     const length = Math.max(...bounds.map(b => b.max[0])) - Math.min(...bounds.map(b => b.min[0]));
     if (!(length > 0)) throw Error('Missing floor bounds ' + id);
     floorMetres[id] = length;
+    const wall = JSON.parse(readFileSync(join(process.argv[2],
+        'packages/War/Content/Blueprints/Structures/Trenches/BPTrenchConnectorT' + id.at(-1) + '.json'), 'utf8'))
+        .find(x => x.Name === 'WallLeft_GEN_VARIABLE' && x.Properties?.StaticMesh);
+    const key = 'piece-' + wall.Properties.StaticMesh.ObjectPath.split('/').at(-1).split('.')[0].toLowerCase();
+    wallCores[key] = wallCore(doc, bytes.subarray(28 + bytes.readUInt32LE(12)), parts[key].meshIndex, model.offsetX);
 }
 writeFileSync(new URL('../../../extensions/foxhole-planner/src/trench-geometry.json', import.meta.url),
-    JSON.stringify({ floorMetres, roofHeightCm }, null, 2) + '\n');
+    JSON.stringify({ floorMetres, roofHeightCm, wallCores }, null, 2) + '\n');

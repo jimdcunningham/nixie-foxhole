@@ -1,5 +1,8 @@
 import type { TrenchEndpoint, TrenchLayerFrame } from './trench-connector.ts';
 import { trenchConnectorCorners, trenchLayerQuad } from './trench-connector.ts';
+import geometry from './trench-geometry.json' with { type: 'json' };
+
+const wallCores: Readonly<Record<string, number[]>> = geometry.wallCores;
 
 export interface TrenchPieceFrame extends TrenchLayerFrame { textureUrl: string; }
 export interface TrenchPiece {
@@ -137,13 +140,17 @@ export function stripPieces(frame: TrenchPieceFrame, id: string, a: Point, b: Po
     const length = Math.hypot(b.x - a.x, b.y - a.y), angle = Math.atan2(b.y - a.y, b.x - a.x);
     const c = Math.cos(angle), s = Math.sin(angle), w = (frame.width ?? 0) / 2;
     if (w <= 0 || length < 1e-6) return [];
-    const left = (frame.offsetX ?? 0) / 2 - w * (frame.anchorX ?? 0.5);
+    // Use the shared board span for placement and retain the full tapered
+    // mesh for rendering. Replace if native dynamic joint spacing is exposed.
+    const core = wallCores[frame.id];
+    const left = core?.[0] ?? (frame.offsetX ?? 0) / 2 - w * (frame.anchorX ?? 0.5);
+    const span = core ? core[1]! - left : w;
     const polygon = [{ x: a.x + s * 500, y: a.y - c * 500 }, { x: b.x + s * 500, y: b.y - c * 500 },
         { x: b.x - s * 500, y: b.y + c * 500 }, { x: a.x - s * 500, y: a.y + c * 500 }];
-    const step = Math.max(1, repeatDistance ?? w);
-    const count = Math.min(64, Math.max(1, Math.ceil((length - w) / step) + 1));
-    const first = centered ? (length - (w + (count - 1) * step)) / 2 : 0;
-    const distance = (i: number) => fromEnd ? length - w - first - i * step : first + i * step;
+    const step = Math.max(1, repeatDistance ?? span);
+    const count = Math.min(64, Math.max(1, Math.ceil((length - span) / step) + 1));
+    const first = centered || core ? (length - (span + (count - 1) * step)) / 2 : 0;
+    const distance = (i: number) => fromEnd ? length - span - first - i * step : first + i * step;
     return Array.from({ length: count }, (_, i) => clipPiece(nativePiece(frame, `${id}:${i}`,
         { x: a.x + c * (distance(i) - left), y: a.y + s * (distance(i) - left) }, angle, alpha), polygon));
 }

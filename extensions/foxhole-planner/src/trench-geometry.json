@@ -13,5 +13,19 @@
     "piece-trencht3rooftrim01top": 6,
     "piece-trencht3rooftrim02top": 6,
     "piece-trencht3rooftrim03top": 6
+  },
+  "wallCores": {
+    "piece-trencht2shortspline01": [
+      -45.677513122558594,
+      44.220924377441406
+    ],
+    "piece-trencht3short02": [
+      -47.998924255371094,
+      48.001075744628906
+    ],
+    "piece-trencht1short01": [
+      -44.947044372558594,
+      46.217018127441406
+    ]
   }
 }

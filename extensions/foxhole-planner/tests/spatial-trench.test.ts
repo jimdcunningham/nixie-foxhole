@@ -26,6 +26,23 @@ test('the floor slab is centered at maximum length on level and graded connector
         }
     }
 });
+test('wall boards overlap at internal joints and stop at both sockets', () => {
+    for (const id of ['trenchconnectort1','trenchconnectort2','trenchconnectort3']) {
+        const layers = sceneV2TrenchLayers(assets[id]!);
+        for (const length of [80, 160, 256]) {
+            const pieces = trenchWallPieces(layers, {x:0,y:0,rotation:0}, {x:length,y:0,rotation:0});
+            for (const side of [-1,1]) {
+                const spans = pieces.filter(p => p.id.startsWith('wall:' + side + ':')).map(p => {
+                    const xs = p.positions.filter((_,i) => i % 2 === 0);
+                    return [Math.min(...xs),Math.max(...xs)] as const;
+                }).sort((a,b) => a[0]-b[0]);
+                assert.equal(spans.length, Math.ceil(length / 96), id);
+                assert.ok(Math.abs(spans[0]![0]) < 1e-5 && Math.abs(spans.at(-1)![1]-length) < 1e-5);
+                for (let i=1;i<spans.length;i++) assert.ok(spans[i]![0] < spans[i-1]![1], id);
+            }
+        }
+    }
+});
 test('connector side berms run along both walls independently of the end caps', () => {
     for (const id of ['trenchconnectort1', 'trenchconnectort2', 'trenchconnectort3']) {
         const asset = assets[id]!, parts = asset.model!.pathProfile!.parts;
