@@ -42,6 +42,26 @@ function fixture(key: string, direct: boolean) {
 const keys = Object.keys(assets).filter(isTrenchConnector);
 assert.ok(keys.length >= 4);
 for (const key of keys) {
+    test(key + ' keeps second-point turns and snaps through a recessed floor', () => {
+        const {span, hosts, context, data} = fixture(key, false);
+        for (const entity of [span, ...hosts]) entity.components = entity.components.filter(c => c.componentId !== 'socket-attachments');
+        Object.assign(data, { startRotation: .2, endRotation: .5, endX: 155 });
+        for (const phase of ['preview','commit'] as const) {
+            const resolve = (x: number, z: number, snappingEnabled = true) => {
+                const result = finalizeFoxholeSceneV2Transform({contractVersion:1,entityId:'span',context,
+                    interaction:'placement',transform:pose(0), geometryGesture:{phase,handleId:'end',
+                        worldPoint:{x,y:0,z},snappingEnabled,hoveredEntityIds:['right']}});
+                const patch = result.transaction?.operations.find(op => op.op === 'patch' && op.componentId === 'spline-connector');
+                return {...data,...(patch?.op === 'patch' ? patch.set : {})};
+            };
+            assert.equal(resolve(160,0).endAttachmentNodeId,'right');
+            assert.equal(resolve(130,-51.2).endAttachmentNodeId,'right');
+            assert.ok(Math.abs(resolve(160,-51.2).endRotation) < 1e-6);
+            assert.equal(resolve(160,-51.2,false).endAttachmentNodeId,undefined);
+            assert.ok(Math.abs(resolve(160,0,false).endRotation - .3) < 1e-6);
+            assert.equal(resolve(160,-200).endAttachmentNodeId,undefined);
+        }
+    });
     test(key + ' preserves both sockets on host move and rotation', () => {
         for (const direct of [true, false]) {
             const { span, hosts, context, data } = fixture(key, direct);

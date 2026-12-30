@@ -495,8 +495,15 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
     // Placement and handle drags both use XY when the pointer has no depth.
     // Project only the search coordinates. Geometry and constraints need the real socket height.
     const planarPointer = !!snapPoint && snapPoint.z === undefined;
-    const capturePosition = (position: SpatialPoint, point: SpatialPoint): SpatialPoint =>
-        planarPointer ? [position[0], position[1], point[2]] : position;
+    const placingTrench = request.interaction === 'placement' && isTrenchConnector(String(connector.data.foxholeKey));
+    // A ray can hit the recessed floor (FloorQuadrilateralCover, -160 cm).
+    // Keep the XY capture radius over the excavation, retaining real socket Z
+    // for elevation, slope checks and the attachment itself.
+    const capturePosition = (position: SpatialPoint, point: SpatialPoint): SpatialPoint => {
+        const depth = position[2] - point[2];
+        return planarPointer || (placingTrench && depth >= 0 && depth <= 160 * .32 + 1e-4)
+            ? [position[0], position[1], point[2]] : position;
+    };
     const tolerances = socketTolerances(request.context.settings);
     const captureReach = socketCaptureReach(tolerances, request.context.viewport?.renderScale);
     const releaseReach = captureReach + tolerances.releaseBuffer;
@@ -829,7 +836,7 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
             : proposedPoint;
         const targets = requestedPort ? eligible.filter(candidate => candidate.entityId === requestedPort.entityId
             && (!requestedPort.portId || candidate.id.toLowerCase() === requestedPort.portId)) : eligible;
-        if (planarPointer) for (const candidate of targets) candidate.position = capturePosition(candidate.position, point);
+        if (planarPointer || placingTrench) for (const candidate of targets) candidate.position = capturePosition(candidate.position, point);
         const retained = targets.find(({ target, position }) => isRetainedEndpoint(endpoint.role, target)
             && insideSocketRange(point, position, releaseReach) && validGeometry(target));
         const selected = !gesture && !pose ? bestByEndpoint.get(endpoint)
@@ -960,11 +967,14 @@ function finalizeConnector(request: NixieTransformFinalizeRequestV1, moved: Nixi
         }
         links.push({ localSocketName: best.target.socket.name, targetEntityId: moved.entityId, targetSocketName: endpoint.socket.name });
     }
-    if (request.interaction === 'placement' && role === 'end' && isTrenchConnector(String(connector.data.foxholeKey))) {
+    if (placingTrench && role === 'end') {
         const data = { ...connector.data, ...set } as unknown as FoxholeSceneV2SplineConnectorData;
         const heading = Math.atan2(data.endY - data.startY, data.endX - data.startX);
         if (!data.startAttachmentNodeId) set.startRotation = heading;
-        if (!data.endAttachmentNodeId || unset.includes('endAttachmentNodeId')) set.endRotation = heading;
+        // Both draft tangents start aligned, including when the first click
+        // snaps. Studio applies the user's right-drag only to the second one.
+        const turn = Number(connector.data.endRotation) - Number(connector.data.startRotation);
+        if (!data.endAttachmentNodeId || unset.includes('endAttachmentNodeId')) set.endRotation = heading + turn;
     }
     const changed = Object.fromEntries(Object.entries(set).filter(([key, value]) => JSON.stringify(connector.data[key]) !== JSON.stringify(value)));
     const removed = unset.filter(field => field in connector.data);
