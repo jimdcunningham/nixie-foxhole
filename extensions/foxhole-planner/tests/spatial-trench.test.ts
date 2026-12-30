@@ -10,6 +10,22 @@ import { sceneV2TrenchLayers } from '../src/scene-v2-trench-pieces.ts';
 import { trenchWallPieces } from '../src/trench-connector-pieces.ts';
 const entity = { entityId: 'trench', revision: 1, components: [] };
 const data = (id: string) => ({ foxholeKey: id, startX: 10, startY: 20, startRotation: -.5, endX: 210, endY: 50, endRotation: .5, startZ: 5, endZ: 25, minLength: 80, maxLength: 256, minRadius: 0, maxRadius: 0, maxBuffer: 0, curveT: 1, blueprint: false });
+test('the floor slab is centered at maximum length on level and graded connectors', () => {
+    for (const [id, asset] of Object.entries(assets)) {
+        const parts = asset.model?.pathProfile?.parts;
+        if (!parts?.floor || !parts.wallleft) continue;
+        const { document } = readModelArtifact(readFoxholeGeneratedModel(id));
+        const bounds = document.meshes[parts.floor.meshIndex].primitives.map((p: any) => document.accessors[p.attributes.POSITION]);
+        const span = 32 * (Math.max(...bounds.map((b: any) => b.max[0])) - Math.min(...bounds.map((b: any) => b.min[0])));
+        for (const endZ of [5, 25]) {
+            const input = { ...data(id), startRotation: 0, endRotation: 0, endX: 266, endY: 20, endZ };
+            const floor = renderSpatialTrench(entity, input, asset)!.nodes.find(n => n.id === 'trench-floor');
+            assert.ok(floor?.kind === 'model-path' && floor.deformationAnchors);
+            assert.ok(Math.abs(floor.deformationAnchors[0] + floor.deformationAnchors[1] - span) < 1e-5, id);
+            assert.ok(floor.deformationAnchors[1] < span);
+        }
+    }
+});
 test('connector side berms run along both walls independently of the end caps', () => {
     for (const id of ['trenchconnectort1', 'trenchconnectort2', 'trenchconnectort3']) {
         const asset = assets[id]!, parts = asset.model!.pathProfile!.parts;
@@ -52,6 +68,10 @@ test('all trench tiers preserve rotated native pieces, connected end geometry an
                         const parts = asset.model!.pathProfile!.parts;
                         const panel = changed.nodes.find(n => n.kind === 'model-path' && n.meshIndex === parts['piece-trencht3roof01']!.meshIndex);
                         assert.ok(panel?.kind === 'model-path' && !panel.instances && panel.clipPolygons?.length === 1);
+                        for (const [key, cm] of [['piece-trencht3roofend',8],['piece-trencht3rooftrim01',6],['piece-trencht3rooftrim01top',6]] as const) {
+                            const trim = changed.nodes.find(n => n.kind === 'model-path' && n.meshIndex === parts[key]!.meshIndex);
+                            assert.ok(trim?.kind === 'model-path' && trim.instances?.every(i => i.offset?.[2] === cm * .32), key);
+                        }
                         assert.ok(!changed.nodes.some(n => n.kind === 'model-path' && n.meshIndex === parts['piece-trencht3roofsurface']!.meshIndex));
                         const hidden = renderSpatialTrench(modified, input, asset, { 'foxhole.structure.hideRoofs': true });
                         assert.deepEqual(hidden, plan);

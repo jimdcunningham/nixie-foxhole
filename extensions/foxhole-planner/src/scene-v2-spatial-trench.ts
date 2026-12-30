@@ -7,6 +7,10 @@ import type { TrenchPiece, TrenchPieceFrame } from './trench-connector-pieces.ts
 
 // Remove once the oldest supported FoxWatch profile includes rope geometry.
 import legacyRopes from './trench-ropes.json' with { type: 'json' };
+import geometry from './trench-geometry.json' with { type: 'json' };
+
+const roofHeightCm: Readonly<Record<string, number>> = geometry.roofHeightCm;
+const floorMetres: Readonly<Record<string, number>> = geometry.floorMetres;
 
 /** The native dig-site GLB has two rigid end frames and two axial ropes. */
 export function renderSpatialTrenchDigSite(data: FoxholeSceneV2SplineConnectorData & {
@@ -141,7 +145,8 @@ export function renderSpatialTrench(entity: NixieComponentEntitySnapshotV1, data
             groups.set(key, group);
         }
         group.pieces.push(piece);
-        group.instances.push({ distance: t * length3, rotation: heading - angle, offset: [ox * c + oy * s, -ox * s + oy * c, 0] });
+        const lift = (roofHeightCm[frame.id] ?? 0) * 0.32;
+        group.instances.push({ distance: t * length3, rotation: heading - angle, offset: [ox * c + oy * s, -ox * s + oy * c, lift] });
     }
     const common = { kind: 'model-path' as const, resourceId: asset.model.resourceId, unitsPerMetre: 32, points: [start.x, start.y, data.startZ ?? 0, end.x, end.y, data.endZ ?? 0], ...(data.endpointBindings?.start || data.endpointBindings?.end ? { endpointBindings: data.endpointBindings } : {}) };
     const nodes: NixieSpatialNodeV1[] = [];
@@ -172,10 +177,18 @@ export function renderSpatialTrench(entity: NixieComponentEntitySnapshotV1, data
         const floor = profile.parts.floor;
         if (!floor)
             throw Error('Missing trench floor prototype');
-        const buffer = 128, ratio = height / length;
+        // Centre a single slab along the grade. Shift only when a skewed
+        // socket needs more coverage, extending the sweep for oversized cuts.
+        const polygon = trenchFloorPolygon(start, end, layers, back, front);
+        const distances = polygon.map(p => (p.x - start.x) * c + (p.y - start.y) * s);
+        const low = Math.min(0, ...distances), high = Math.max(length, ...distances);
+        const span = (floorMetres[data.foxholeKey.toLowerCase()] ?? 0) * common.unitsPerMetre * length / length3;
+        const from = Math.min(low, Math.max(high - span, (length - span) / 2));
+        const point = (d: number) => [start.x + c * d, start.y + s * d, (data.startZ ?? 0) + height * d / length];
         nodes.unshift({ ...common, id: 'trench-floor', meshIndex: floor.meshIndex,
-            points: [start.x - c * buffer, start.y - s * buffer, (data.startZ ?? 0) - ratio * buffer, end.x + c * buffer, end.y + s * buffer, (data.endZ ?? 0) + ratio * buffer],
-            deformationAnchors: [buffer * length3 / length, (buffer + length) * length3 / length], clipPolygons: [trenchFloorPolygon(start, end, layers, back, front).flatMap(p => [p.x, p.y])] });
+            points: [...point(from), ...point(high)],
+            deformationAnchors: [-from * length3 / length, (length - from) * length3 / length],
+            clipPolygons: [polygon.flatMap(p => [p.x, p.y])] });
     }
     const deformationPathId = nodes.find(node => node.kind === 'model-path' && node.id !== 'trench-floor')?.id;
     return { contractVersion: 1, nodes, groundCutouts: [{

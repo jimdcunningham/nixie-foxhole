@@ -1,0 +1,17 @@
+{
+  "floorMetres": {
+    "trenchconnectort2": 12.19384765625,
+    "trenchconnectort3": 10.5,
+    "trenchconnectort1": 12.19384765625
+  },
+  "roofHeightCm": {
+    "piece-trencht3roof01": 0,
+    "piece-trencht3roofend": 8,
+    "piece-trencht3rooftrim01": 6,
+    "piece-trencht3rooftrim02": 6,
+    "piece-trencht3rooftrim03": 6,
+    "piece-trencht3rooftrim01top": 6,
+    "piece-trencht3rooftrim02top": 6,
+    "piece-trencht3rooftrim03top": 6
+  }
+}
