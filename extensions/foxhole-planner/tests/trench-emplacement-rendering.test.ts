@@ -28,10 +28,12 @@ test('Scene V2 opens each emplacement wall independently and retains its floor a
             assert.equal(layers.some(node => node.id.startsWith('structure-layer-dirt')), false);
             const hidden = new Set(plan.spatial?.hiddenModelNodes);
             assert.ok(hidden.has(`structure-layer-${direction.toLowerCase()}wall`));
+            assert.ok(!plan.spatial?.modelClips?.some(clip => clip.nodeNames.some(name => name.startsWith('structure-layer-dirt'))));
+            const floor = plan.spatial?.modelClips?.find(clip => clip.nodeNames.includes('structure-layer-floor'));
+            assert.equal(floor?.polygons.length, 2);
             if (tier !== 3) {
                 const clean = renderFoxholeSceneV2Entity(subject, { ...context, settings: { 'foxhole.structure.hideDirt': true } });
                 assert.equal(clean.spatial?.hiddenModelNodes?.filter(id => id.startsWith('structure-layer-dirt')).length, 16);
-                assert.ok(!plan.spatial?.modelClips?.some(clip => clip.nodeNames.some(name => name.startsWith('structure-layer-dirt'))));
                 const dirt = [...hidden].filter(id => id.startsWith('structure-layer-dirt'));
                 assert.deepEqual(dirt, [`structure-layer-dirt${direction.toLowerCase()}`],
                     'open only the occupied side, retaining the other seven fills and all eight corners');
