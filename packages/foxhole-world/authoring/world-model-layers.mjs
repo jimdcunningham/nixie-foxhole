@@ -20,9 +20,9 @@ export function worldModelLayer(prototype){
  if(prototype.kind==='building')return 'building';
  const mesh=(prototype.path||prototype.name||'').split('/').at(-1).split('.')[0];
  // Extracted trunks and stumps must stay visible even without decorative
- // foliage. The tree placement index uses this same layer boundary.
+ // foliage. Additional blocking bushes retain their normal rendering policy.
  const path=prototype.path?.split('.')[0];
- if(treeProfiles[path])return 'trees';
+ if(treeProfiles[path]&&!treeProfiles[path][0].vegetation)return 'trees';
  if(prototype.category==='rocks'||rockMeshes.test(mesh))return 'rocks';
  if(/^(?:DeadTree|FallenTree|Tree(?:Trunk|Stump|_|[0-9]|$)|Stump|Birch|SilverBirch|Pine|Fir(?:[0-9]|Snow|Dead|$)|(?:Aspen|Olive|Cypress)Tree(?!Bush)|PoplarTree|BeechTree|OakTree|Willow)/i.test(mesh))return 'trees';
  if(prototype.category==='vegetation'&&(obstacleProfiles[path]||prototype.catalogBinding?.kind==='fixed'))return 'structures';
