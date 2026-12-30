@@ -8,6 +8,14 @@ import { renderSpatialTrench } from '../src/scene-v2-spatial-trench.ts';
 import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
 import { createFoxholeSceneV2AssetMetadata } from '../src/scene-v2-asset-metadata.ts';
 
+test('adding spatial fill to a static asset preserves its native excavation',()=>{
+    const asset=Object.values(assets).find(a=>a.model&&!a.model.structuralProfile&&a.landscapeHoles?.length)!;
+    const profile={version:1 as const,layers:{},fills:[{id:'dirtback',componentTags:['SideBack'],nodeNames:['berm']}]};
+    const before=structuralGroundCutouts(asset,new Set());
+    assert.ok(before.length);
+    assert.deepEqual(structuralGroundCutouts({...asset,model:{...asset.model!,structuralProfile:profile}},new Set()),before);
+});
+
 const landscapeHole = { category: 'landscapeHoleBox', x: 0, y: 0, z: 0, width: 300, length: 300, height: 100 };
 
 const area = (cuts: ReturnType<typeof structuralGroundCutouts>) => cuts.reduce((sum, {polygon:p}) => sum + Math.abs(p.reduce((v,x,i) => i%2 ? v : v+x*p[(i+3)%p.length]!-p[(i+2)%p.length]!*p[i+1]!,0))/2,0);

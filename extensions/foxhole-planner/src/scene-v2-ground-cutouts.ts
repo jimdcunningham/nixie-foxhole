@@ -3,10 +3,18 @@ import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import { createFoxholeStructureFloorMaskPoints, createFoxholeTrenchEmplacementMaskPolygons, isFoxholeTrenchEmplacementCodeName } from './structure-floor-mask.ts';
 import { triangulateStructureRegion } from './scene-v2-structural-clips.ts';
 
+// Adding independently visible berms to a static model must not replace its
+// native excavation mesh or turn its selection polygon into a placement mask.
+export function hasStructuralAssembly(asset: FoxholeSceneV2AssetMetadata): boolean {
+    const profile = asset.model?.structuralProfile;
+    return !!profile && (!profile.fills?.length || !!profile.modifications?.length || Object.keys(profile.layers).length > 0);
+}
+
 /** Use native culling meshes for static models and socket-aware openings for assembled structures. */
 export function structuralGroundCutouts(asset: FoxholeSceneV2AssetMetadata, occupied: ReadonlySet<string>): NonNullable<NixieSpatialPlanV1['groundCutouts']> {
     const floor = asset.renderLayers.floor ?? asset.renderLayers.floormesh ?? {width:160,height:160,offsetX:0,offsetY:0};
-    if (!asset.model?.structuralProfile && asset.landscapeHoles?.length) {
+    const assembled = hasStructuralAssembly(asset);
+    if (!assembled && asset.landscapeHoles?.length) {
         if (asset.landscapeCullTriangles?.length) {
             // The mask mesh defines the visual outline. The overlap volumes provide the vertical range for terrain intersection.
             const minZ = Math.min(...asset.landscapeHoles.map(hole => hole.z - hole.height)) * .32;
@@ -29,7 +37,7 @@ export function structuralGroundCutouts(asset: FoxholeSceneV2AssetMetadata, occu
             return { polygon, minZ: (hole.z - hole.height) * .32, maxZ: (hole.z + hole.height) * .32 };
         });
     }
-    if (!asset.bunker || !asset.model?.structuralProfile) return [];
+    if (!asset.bunker || !assembled) return [];
     const id = asset.codeName.toLowerCase();
     let regions: Array<Array<{ x: number; y: number }>>;
     if (isFoxholeTrenchEmplacementCodeName(id)) {

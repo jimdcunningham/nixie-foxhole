@@ -9,6 +9,20 @@ import type {NixieComponentEntitySnapshotV1 as Entity} from '@nixiejs/extension-
 const make=(id:string,sockets:string[]=[]):Entity=>({entityId:'structure',revision:1,components:[
  {ownerId:'nixie.foxhole-planner',componentId:'asset',version:1,definitionAvailable:true,data:{catalogId:'foxhole.structures',assetId:id}},
  {ownerId:'nixie.foxhole-planner',componentId:'socket-attachments',version:1,definitionAvailable:true,data:{attachments:sockets.map(localSocketName=>({localSocketName,targetEntityId:'neighbor',targetSocketName:'BackSocket'}))}}]});
+test('spatial-only berms respect socket occupancy and the dirt setting',()=>{
+ const asset=assets.fortt1!,profile=asset.model!.structuralProfile!;
+ const fills=[{id:'dirtback',componentTags:['SideBack'],nodeNames:['berm']}];
+ assert.throws(()=>readFoxholeStructuralModelProfile({...profile,fills:[{...fills[0],componentTags:null}]}),/structural fills/);
+ const old=profile.fills;
+ try{
+  profile.fills=fills;
+  const hidden=(sockets:string[],hideDirt=false)=>renderFoxholeSceneV2Entity(make('fortt1',sockets),
+    {contractVersion:1,entities:[],settings:{'foxhole.structure.hideDirt':hideDirt}}).spatial?.hiddenModelNodes??[];
+  assert.ok(!hidden([]).includes('berm'));
+  assert.ok(hidden([],true).includes('berm'));
+  assert.ok(hidden(asset.buildSockets.map(socket=>socket.name)).includes('berm'));
+ }finally{if(old)profile.fills=old;else delete profile.fills;}
+});
 test('every foundation trim shape binds all authored borders and keeps its floor surface',()=>{
  for(const id of ['foundation01t1','foundation011x2t1','foundation012x2t1','foundation02t1','foundation01t3','foundation011x2t3','foundation012x2t3','foundation02t3']){
   const asset=assets[id]!;assert.ok(asset.model?.structuralProfile,id);

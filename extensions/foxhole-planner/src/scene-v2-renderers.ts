@@ -1060,6 +1060,11 @@ function renderFoxholeSceneV2EntityPlan(
     const hiddenModelNodes = !structural && renderedLayers.has('building-texture') ? [] : Object.entries((assetMetadata as FoxholeModelLayerMetadata).modelLayerNodes ?? {})
         .flatMap(([layerId, names]) => renderedLayers.has(`structure-layer-${layerId}`) ? [] : names);
     hiddenModelNodes.push(...occupiedTrenchDirtNodes(assetMetadata.codeName, occupiedTags));
+    for (const fill of structural?.fills ?? []) {
+        if (settings['foxhole.structure.hideDirt'] === true || !shouldShowFoxholeStructureRenderLayer(
+            fill, occupancy.dirtTags, { spatial: true, structureCodeName: assetMetadata.codeName },
+        )) hiddenModelNodes.push(...fill.nodeNames);
+    }
     let firingPortMounts = 0;
     if (structural?.modifications) {
         const active = !appearance.destroyed && !appearance.packaged ? selectedFoxholeSceneV2Modifications(entity,assetMetadata)

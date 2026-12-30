@@ -558,6 +558,13 @@ public sealed class FoxWatchRenderBlueprintSceneExtractor
             }
 
             var node = CreateNode(nodeIdPrefix, componentReference, meshIdBySourcePath);
+            // Preserve the authored transform and export its mesh for spatial
+            // models. Preview, icon and flat renders still omit this fill.
+            if (IsSpatialOnlyFill(nodeIdPrefix, Path.GetFileNameWithoutExtension(componentReference.MeshPath)))
+            {
+                node.Visible = false;
+                node.SpatialFillTags = [.. componentReference.ComponentTags];
+            }
             if (!string.IsNullOrWhiteSpace(componentReference.DefaultMaterialPackagePath)
                 && !string.IsNullOrWhiteSpace(node.MeshId))
             {
@@ -1825,6 +1832,7 @@ public sealed class FoxWatchRenderBlueprintSceneExtractor
             Id = $"{variantNodeIdPrefix}:{sourceNode.Id.Replace(':', '-')}",
             Name = sourceNode.Name,
             Visible = sourceNode.Visible,
+            SpatialFillTags = sourceNode.SpatialFillTags,
             Light = sourceNode.Light,
             VariantIds = sourceNode.VariantIds == null ? null : [.. sourceNode.VariantIds],
             MeshId = sourceNode.MeshId,
@@ -2434,6 +2442,7 @@ public sealed class FoxWatchRenderBlueprintSceneExtractor
             Id = node.Id,
             Name = node.Name,
             Visible = node.Visible,
+            SpatialFillTags = node.SpatialFillTags,
             Light = node.Light,
             VariantIds = node.VariantIds == null ? null : [.. node.VariantIds],
             MeshId = node.MeshId,
@@ -3031,21 +3040,6 @@ public sealed class FoxWatchRenderBlueprintSceneExtractor
             return true;
         }
 
-        // FoxWatch baseline entrenchment renders hide select FortTrenches dirt fill so wall sockets stay readable.
-        // Keep this check explicit and local so it is easy to remove later if we want the mud back in previews/icons.
-        if (meshFileName.Equals("fortt1dirt01", StringComparison.OrdinalIgnoreCase) ||
-            meshFileName.Equals("trencht1cornerdirt01", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        if ((nodeIdPrefix.Contains("fortcornert1", StringComparison.OrdinalIgnoreCase)
-                || nodeIdPrefix.Contains("fortcornerbuildsite", StringComparison.OrdinalIgnoreCase))
-            && meshFileName.Equals("fortt1cornerdirtangle01", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
         if (ShouldSkipTrenchBuildSiteDirt(nodeIdPrefix, componentReference, meshFileName))
         {
             return true;
@@ -3084,6 +3078,13 @@ public sealed class FoxWatchRenderBlueprintSceneExtractor
             || meshFileName.Equals("facilityindicatorlight", StringComparison.OrdinalIgnoreCase)
             || meshFileName.Equals("subplane", StringComparison.OrdinalIgnoreCase);
     }
+
+    private static bool IsSpatialOnlyFill(string prefix, string mesh) =>
+        mesh.Equals("fortt1dirt01", StringComparison.OrdinalIgnoreCase)
+        || mesh.Equals("trencht1cornerdirt01", StringComparison.OrdinalIgnoreCase)
+        || ((prefix.Contains("fortcornert1", StringComparison.OrdinalIgnoreCase)
+                || prefix.Contains("fortcornerbuildsite", StringComparison.OrdinalIgnoreCase))
+            && mesh.Equals("fortt1cornerdirtangle01", StringComparison.OrdinalIgnoreCase));
 
     private static bool ShouldSkipTrenchBuildSiteDirt(
         string nodeIdPrefix,

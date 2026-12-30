@@ -341,6 +341,10 @@ def resolve_node_pose_document(node_document, scene_variant=None):
 
 
 def instantiate_node(node_document, collection, mesh_assets_by_id, search_roots, render_settings, scene_variant=None, parent_object=None):
+    # Hiding an empty alone can leave its imported mesh children in the
+    # preview bounds. Only the spatial assembly binds these fill groups.
+    if node_document.get("spatialFillTags") is not None and not node_document.get("spatialGroup"):
+        return None
     if not node_matches_scene_variant(node_document, scene_variant):
         return None
 

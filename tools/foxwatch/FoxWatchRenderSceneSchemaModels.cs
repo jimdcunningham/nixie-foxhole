@@ -90,6 +90,9 @@ public sealed class FoxWatchRenderSceneNode
 
     public bool Visible { get; set; } = true;
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? SpatialFillTags { get; set; }
+
     public List<string>? VariantIds { get; set; }
 
     public string? MeshId { get; set; }

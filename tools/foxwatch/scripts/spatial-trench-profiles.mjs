@@ -1,3 +1,26 @@
+// Keep the corner fill in the cap's original parent space. It then follows
+// the same endpoint transform and disappears with the cap at a connection.
+function includeCapFill(id,part,sourceNodes,assets){
+ const side=id==='dirtback'?'SideBack':id==='dirtfront'?'SideFront':null;
+ if(!side)return;
+ const visit=node=>{
+  const parent=sourceNodes.find(source=>source.id===node.id);
+  for(const child of node.children??[])visit(child);
+  if(!node.children?.some(child=>child.name?.split(':').at(-1).toLowerCase()===id))return;
+  for(const fill of parent?.children??[]){
+   if(!fill.spatialFillTags?.includes(side)||!fill.meshId)continue;
+   const mesh=assets.meshes.find(entry=>entry.id===fill.meshId);
+   if(!mesh)throw Error('Missing trench cap fill: '+fill.meshId);
+   if(!part.assets.meshes.some(entry=>entry.id===mesh.id))part.assets.meshes.push(structuredClone(mesh));
+   const copy=structuredClone(fill);
+   delete copy.spatialFillTags;
+   copy.visible=true;
+   node.children.push(copy);
+  }
+ };
+ part.scene.roots.forEach(visit);
+}
+
 /** Export one canonical native prototype per authored component. Placement remains runtime-derived. */
 export async function prepareSpatialTrenchScene(asset,input,load){
  if(!/^trenchconnectort[123]$/.test(asset.id))return input;
@@ -16,6 +39,7 @@ export async function prepareSpatialTrenchScene(asset,input,load){
  }),['floor','trencht'+asset.id.at(-1)+'/components/floor.scene.json']];
  for(const [id,path,absent]of layers){const part=await load(path);if(!part){if(absent)continue;throw Error('Missing trench spatial prototype: '+path);}
   const key='spatial-trench-'+id,copy=structuredClone(part),ids=new Map();
+  includeCapFill(id,copy,sourceNodes,input.assets);
   for(const mesh of copy.assets.meshes){const qualified=key+':'+mesh.id;ids.set(mesh.id,qualified);mesh.id=qualified;result.assets.meshes.push(mesh);}
   result.assets.materials.push(...copy.assets.materials??[]);
   const qualify=node=>{node.id=key+':'+node.id;delete node.spatialGroup;if(node.meshId)node.meshId=ids.get(node.meshId);(node.children??[]).forEach(qualify);};copy.scene.roots.forEach(qualify);

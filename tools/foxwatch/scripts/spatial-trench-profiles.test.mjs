@@ -1,5 +1,20 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {prepareSpatialTrenchScene,spatialTrenchProfile} from './spatial-trench-profiles.mjs';
+test('cap prototypes inherit only their own sibling fill in native coordinates',async()=>{
+ const cap={name:'DirtBack',meshId:'cap'};
+ const corner={meshId:'earth',visible:false,spatialFillTags:['SideBack'],unrealLocationCentimeters:[-200,150,-160]};
+ const input={scene:{roots:[{name:'FloorQuadrilateralCover',unrealLocationCentimeters:[0,0,-160]},
+  {id:'root',children:[cap,corner,{...corner,spatialFillTags:['SideFront']}]}]},assets:{meshes:[{id:'earth'}]}};
+ const part={scene:{roots:[{id:'root',children:[cap]}]},assets:{meshes:[{id:'cap'}]}};
+ const result=await prepareSpatialTrenchScene({id:'trenchconnectort1',renderLayers:[{i:'dirtback'}]},input,async()=>part);
+ const children=result.scene.roots[0].children[0].children;
+ assert.equal(children.length,2);
+ assert.equal(children[1].visible,true);
+ assert.deepEqual(children[1].unrealLocationCentimeters,corner.unrealLocationCentimeters);
+ assert.equal(children[1].meshId,'spatial-trench-dirtback:earth');
+ assert.equal(corner.visible,false);
+ assert.equal(part.scene.roots[0].children.length,1);
+});
 test('trench profiles include absent sample prototypes and retain canonical transforms without editing inputs',async()=>{
  const input={scene:{roots:[{name:'FloorQuadrilateralCover',unrealLocationCentimeters:[0,0,-160]}]},assets:{meshes:[],materials:[]},spatialLayerGroups:{old:'old'}},asset={id:'trenchconnectort3',renderLayers:[{i:'piece-wall'}]};
  const prototype={scene:{roots:[{id:'wall',name:'wall',meshId:'wall',unrealLocationCentimeters:[0,0,0],children:[]}]},assets:{meshes:[{id:'wall',sourcePath:'wall.glb'}],materials:[]}};

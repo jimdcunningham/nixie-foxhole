@@ -3,20 +3,29 @@ import { createHash } from 'node:crypto';
 /** Keep authored component identities through Blender transform baking. */
 export function prepareSpatialStructureScene(asset,input){
     const layers=asset.renderLayers??[];
-    if(!layers.length) return input;
+    const isFill=node=>node.meshId&&Array.isArray(node.spatialFillTags);
+    const hasFill=node=>isFill(node)||node.children?.some(hasFill);
+    if(!layers.length&&!input.scene.roots.some(hasFill)) return input;
     const result=structuredClone(input);
     result.spatialLayerGroups={};
+    const nodes=[];
+    const visit=node=>{nodes.push(node);(node.children??[]).forEach(visit);};result.scene.roots.forEach(visit);
     for(const layer of layers){
         const id=layer.i??layer.id, name=layer.cn??layer.componentName;
         if(!id||!name) continue;
         const group='structure-layer-'+id;
-        const nodes=[];
-        const visit=node=>{nodes.push(node);(node.children??[]).forEach(visit);};result.scene.roots.forEach(visit);
         const exact=nodes.filter(node=>node.name===name);
         const aliases=nodes.filter(node=>node.name?.split(':').at(-1)===name.split(':').at(-1));
         const matches=exact.length?exact:!name.startsWith('mesh:')&&aliases.length===1?aliases:[];
         for(const node of matches)node.spatialGroup=group;
         if(matches.length)result.spatialLayerGroups[id]=group;
+    }
+    for(const node of nodes.filter(isFill)){
+        const fills=result.spatialFills??=[];
+        const group='structure-fill-'+fills.length;
+        node.visible=true;
+        node.spatialGroup=group;
+        fills.push({id:node.name.split(':').at(-1).toLowerCase(),componentTags:node.spatialFillTags,group});
     }
     return result;
 }
@@ -30,7 +39,13 @@ export function spatialStructureProfile(scene,exported){
         const name=exported.semanticGroups?.[part.group];
         return name?[{slotId:part.slotId,variantId:part.variantId,nodeNames:[name],replacesLayers:part.replacesLayers}]:[];
     });
-    return Object.keys(layers).length||modifications.length?{version:1,layers,...(modifications.length?{modifications}:{})}:undefined;
+    const fills=(scene.spatialFills??[]).map(({group,...fill})=>{
+        const name=exported.semanticGroups?.[group];
+        if(!name)throw Error('Missing spatial fill group: '+group);
+        return {...fill,nodeNames:[name]};
+    });
+    return Object.keys(layers).length||modifications.length||fills.length
+        ?{version:1,layers,...(modifications.length?{modifications}:{}),...(fills.length?{fills}:{})}:undefined;
 }
 
 /** Assemble optional structural parts in the original slot hierarchy, with independent visibility groups. */
@@ -48,7 +63,7 @@ export async function prepareSpatialStructureModifications(asset,input,load,shar
         if(!component)continue;
         const group='structure-layer-'+id;let found=false;
         const bind=(node,path=[])=>{const key=[...path,node.id],target=sourcePaths.get(JSON.stringify(key));
-            if(target&&(node.meshId||node.primitive||node.light)){
+            if(target&&!target.spatialFillTags&&(node.meshId||node.primitive||node.light)){
                 // A composite base contains the whole building. Keep independently
                 // authored wall/floor/dirt groups instead of absorbing them into it.
                 if(id!=='base'||!target.spatialGroup||target.spatialGroup===group)target.spatialGroup=group;

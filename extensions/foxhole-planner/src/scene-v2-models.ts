@@ -32,6 +32,7 @@ export interface FoxholeSpatialPathProfile {
 export interface FoxholeStructuralModelProfile {
     version: 1;
     layers: Record<string,string[]>;
+    fills?: Array<{id:string;componentTags:string[];nodeNames:string[]}>;
     modifications?: Array<{slotId:string;variantId:string;nodeNames:string[];replacesLayers:string[]}>;
 }
 export function readFoxholeStructuralModelProfile(value: unknown): FoxholeStructuralModelProfile | undefined {
@@ -44,7 +45,11 @@ export function readFoxholeStructuralModelProfile(value: unknown): FoxholeStruct
     if(profile.modifications!==undefined&&(!Array.isArray(profile.modifications)||profile.modifications.length>128
         ||profile.modifications.some(part=>!part||!token(part.slotId)||!token(part.variantId)||!names(part.nodeNames)
             ||!names(part.replacesLayers)||part.replacesLayers.some(id=>!profile.layers[id]))))throw Error('Invalid Foxhole structural modifications');
-    if(new Set([...Object.values(profile.layers).flat(),...(profile.modifications??[]).flatMap(part=>part.nodeNames)]).size>256)
+    if(profile.fills!==undefined&&(!Array.isArray(profile.fills)||profile.fills.length>128
+        ||profile.fills.some(fill=>!fill||!token(fill.id)||!names(fill.componentTags)||!names(fill.nodeNames)
+            ||!fill.nodeNames.length)))throw Error('Invalid Foxhole structural fills');
+    if(new Set([...Object.values(profile.layers).flat(),...(profile.modifications??[]).flatMap(part=>part.nodeNames),
+        ...(profile.fills??[]).flatMap(fill=>fill.nodeNames)]).size>256)
         throw Error('Foxhole structural profile exceeds visibility budget');
     return structuredClone(profile);
 }

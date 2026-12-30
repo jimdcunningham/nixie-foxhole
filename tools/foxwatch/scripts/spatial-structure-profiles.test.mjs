@@ -1,6 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {prepareSpatialStructureScene,prepareSpatialStructureModifications,spatialStructureProfile} from './spatial-structure-profiles.mjs';
+test('only spatial exports restore marked fill, independently of composite preview layers',async()=>{
+ const fill={id:'a',name:'Fort:DirtBack',meshId:'dirt',visible:false,spatialFillTags:['SideBack']};
+ const scene={scene:{roots:[{id:'root',children:[fill,{id:'b',meshId:'other',visible:false}]}]}};
+ const asset={id:'fort',renderLayers:[{i:'base',cn:'Fort'}]};
+ const prepared=await prepareSpatialStructureModifications(asset,prepareSpatialStructureScene(asset,scene),async()=>scene);
+ const [restored,other]=prepared.scene.roots[0].children;
+ assert.equal(fill.visible,false);
+ assert.equal(restored.visible,true);
+ assert.equal(other.visible,false);
+ assert.equal(restored.spatialGroup,'structure-fill-0');
+ assert.throws(()=>spatialStructureProfile(prepared,{}),/Missing spatial fill/);
+ assert.deepEqual(spatialStructureProfile(prepared,{semanticGroups:{'structure-fill-0':'berm'}}).fills,
+   [{id:'dirtback',componentTags:['SideBack'],nodeNames:['berm']}]);
+ assert.equal(prepareSpatialStructureScene({},scene).scene.roots[0].children[0].visible,true);
+});
 test('authored component names bind repeated geometry without relying on bounds or export order',()=>{
  const scene={scene:{roots:[{name:'Root',children:[{name:'Front',meshId:'same',children:[]},{name:'Back',meshId:'same',children:[]}]}]}};
  const asset={renderLayers:[{i:'frontwall',cn:'Front'},{i:'backwall',cn:'Back'}]};

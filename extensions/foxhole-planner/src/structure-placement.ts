@@ -3,7 +3,7 @@ import type {
     NixieEntityRendererContextV1,
 } from '@nixiejs/extension-sdk/scene-v2';
 import { normalizeFoxholeBuildSocketName } from './bunker-statistics-sockets.ts';
-import { structuralGroundCutouts } from './scene-v2-ground-cutouts.ts';
+import { hasStructuralAssembly, structuralGroundCutouts } from './scene-v2-ground-cutouts.ts';
 import { resolveSpatialAttachments } from './scene-v2-spatial-sockets.ts';
 import { placementBox, pinnedSpan, projectedBox, type PlacementPolygon } from './placement-height.ts';
 import { groundSpanPolygons, hasGroundSpan } from './spline-volume-geometry.ts';
@@ -400,7 +400,7 @@ function localFootprint(asset: FoxholeSceneV2AssetMetadata) {
             !p.ignoreMask && p.bCheckForObstructions !== false && (!p.source || (p.source === 'helper'
                 && asset.structureVolumes?.some(v => v.category === 'useArea' && foxholeFootprintMatchesVolume(p, v))))) });
     }
-    if (!polygons.length && (asset.landscapeHoles?.length || (asset.bunker && asset.model?.structuralProfile))) {
+    if (!polygons.length && (asset.landscapeHoles?.length || (asset.bunker && hasStructuralAssembly(asset)))) {
         // Cutouts are board units. Do not use interaction volumes as walls.
         polygons = structuralGroundCutouts(asset, new Set()).map(({ polygon }) =>
             Array.from({ length: polygon.length / 2 }, (_, i) => ({ x: polygon[i * 2]!, y: polygon[i * 2 + 1]! })));
@@ -475,7 +475,7 @@ export function foxholeTerrainSubject(entity: NixieComponentEntitySnapshotV1,
         || connectorSurfaceRule(asset)?.kind === 'mixed-rail';
     return Boolean(harvestRangeFor(asset.requiredResourceFieldCodeName) || harvestRangeFor(asset.codeName)
         || localFootprint(asset).polygons.length || asset.landscapeHoles?.length || hasLandscapeClearance(asset)
-        || (asset.bunker && asset.model?.structuralProfile));
+        || (asset.bunker && hasStructuralAssembly(asset)));
 }
 
 
