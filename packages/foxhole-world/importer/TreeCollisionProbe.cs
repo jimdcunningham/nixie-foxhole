@@ -1,35 +1,69 @@
 using CUE4Parse.FileProvider;
+using CUE4Parse.UE4.Assets;
 using CUE4Parse.UE4.Assets.Exports;
+using CUE4Parse.UE4.Assets.Exports.Component.StaticMesh;
 using CUE4Parse.UE4.Assets.Objects;
-using Newtonsoft.Json.Linq;
+using CUE4Parse.UE4.Objects.Core.Math;
+using CUE4Parse.UE4.Objects.PhysicsEngine;
+using CUE4Parse.UE4.Objects.UObject;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 public static class TreeCollisionProbe {
- // Local XY in centimetres. Project trunk capsules and approximate stump hulls by inscribed circles.
- public static void Run(DefaultFileProvider provider,string output){
-  var trees=new SortedDictionary<string,List<double[]>>();
-  foreach(var path in provider.Files.Keys.Where(p=>p.Contains("/Environment/Foliage/")&&p.EndsWith(".uasset"))){
-   var mesh=Path.GetFileNameWithoutExtension(path);
-   if(mesh.Contains("Bush",StringComparison.OrdinalIgnoreCase)||!System.Text.RegularExpressions.Regex.IsMatch(mesh,"Tree|Birch|Pine|^Fir|Stump|Willow"))continue;
-   var shapes=new List<double[]>();
-   foreach(var body in provider.LoadPackage(path).GetExports().Where(a=>a.ExportType=="BodySetup")){
-    var raw=body.GetOrDefault<FStructFallback>("AggGeom");
-    if(raw==null)continue;
-    var geom=JObject.Parse(Newtonsoft.Json.JsonConvert.SerializeObject(raw));
-    foreach(var capsule in geom["SphylElems"]??new JArray()){
-     var c=capsule["Center"]!;
-     shapes.Add(new[]{(double)c["X"]!,(double)c["Y"]!,(double)capsule["Radius"]!});
+ // The runtime lookup is per mesh. Extend coverage only where every observed
+ // placement uses FoliageBlocking. Mixed profiles need per-component metadata.
+ static HashSet<string> BlockingFoliage(DefaultFileProvider provider) {
+  var blocking = new HashSet<string>();
+  var other = new HashSet<string>();
+  foreach (var path in provider.Files.Keys.Where(p =>
+      Regex.IsMatch(p, @"^War/Content/Maps/(Master/[^/]+|HomeRegion[CW])\.umap$"))) {
+   var map = (Package)provider.LoadPackage(path);
+   for (int i = 0; i < map.ExportMap.Length; i++) {
+    if (!map.ExportMap[i].ClassIndex.Name.Contains("StaticMeshComponent")) continue;
+    if (map.ExportsLazy[i].Value is not UStaticMeshComponent component || !SceneProbe.HasPlacements(component)) continue;
+    var mesh = component.GetStaticMesh().ResolvedObject?.GetPathName().Split('.')[0];
+    if (mesh == null || !mesh.Contains("/Environment/Foliage/")) continue;
+    var body = component.GetOrDefault<FStructFallback>("BodyInstance");
+    var profile = body?.GetOrDefault<FName>("CollisionProfileName").Text;
+    (profile == "FoliageBlocking" ? blocking : other).Add(mesh);
+   }
+  }
+  blocking.ExceptWith(other);
+  if (blocking.Count == 0) throw new InvalidDataException("No native blocking foliage found in map exports.");
+  return blocking;
+ }
+
+ static float[] Point(FVector v) => [v.X, v.Y, v.Z];
+
+ // Run tree-collision <raw.json>, then node authoring/tree-collision.mjs <raw.json>.
+ // Local Unreal XYZ in centimetres. Preserve the native capsule axis and both
+ // hemisphere centres. FKConvexElem has a local transform even on some stumps.
+ public static void Run(DefaultFileProvider provider, string output) {
+  var blocking = BlockingFoliage(provider);
+  var trees = new SortedDictionary<string,List<object>>(StringComparer.Ordinal);
+  foreach (var path in provider.Files.Keys.Where(p => p.Contains("/Environment/Foliage/") && p.EndsWith(".uasset"))) {
+   var key = path[..^7];
+   var mesh = Path.GetFileNameWithoutExtension(path);
+   // Keep the existing tree-layer inventory, including damaged asset variants.
+   // Additional collision profiles must not change the vegetation layer.
+   var vegetation = mesh.Contains("Bush", StringComparison.OrdinalIgnoreCase)
+       || !Regex.IsMatch(mesh, "Tree|Birch|Pine|^Fir|Stump|Willow");
+   if (vegetation && !blocking.Contains(key)) continue;
+   var shapes = new List<object>();
+   foreach (var body in provider.LoadPackage(path).GetExports().OfType<UBodySetup>()) {
+    if (body.AggGeom is not { } geom) continue;
+    foreach (var capsule in geom.SphylElems) {
+     var half = new FQuat(capsule.Rotation).RotateVector(new FVector(0, 0, capsule.Length / 2));
+     shapes.Add(new { type = "capsule", a = Point(capsule.Center - half),
+         b = Point(capsule.Center + half), radius = capsule.Radius, vegetation });
     }
-    foreach(var convex in geom["ConvexElems"]??new JArray()){
-     var box=convex["ElemBox"]!;
-     var lo=box["Min"]!;var hi=box["Max"]!;
-     if((double)lo["Z"]!>10||(double)hi["Z"]!<0)continue;
-     double mid(string axis)=>((double)lo[axis]!+(double)hi[axis]!)/2;
-     shapes.Add(new[]{mid("X"),mid("Y"),Math.Min((double)hi["X"]!-mid("X"),(double)hi["Y"]!-mid("Y"))});
+    foreach (var convex in geom.ConvexElems) {
+     var vertices = convex.VertexData.Select(v => Point(convex.Transform.TransformPosition(v))).ToArray();
+     shapes.Add(new { type = "convex", vertices, vegetation });
     }
    }
-   if(shapes.Count>0)trees.Add(path[..^7],shapes);
+   if (shapes.Count > 0) trees.Add(key, shapes);
   }
-  File.WriteAllText(output,JsonSerializer.Serialize(trees,new JsonSerializerOptions{WriteIndented=true})+"\n");
+  File.WriteAllText(output, JsonSerializer.Serialize(trees) + "\n");
  }
 }
