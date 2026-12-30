@@ -25,7 +25,7 @@ import {craneSpawnPlacements} from '../authoring/crane-spawn-placements.mjs';
 import {catalogBindingFor,catalogMapAssetsAt} from '../authoring/catalog-world-policy.mjs';
 import {createLayerDemand} from './layer-demand.mjs';
 import {loadRailGeometry} from '../authoring/rail-geometry.mjs';
-import {createRegionRevealQueue} from './progressive-loading.mjs';
+import {createRegionRevealQueue,prepareRegionChunks} from './progressive-loading.mjs';
 import {readWorldCatalog,loadRegionCatalog} from './load-region-catalog.mjs';
 import {loadRegionCranes} from './load-region-cranes.mjs';
 import {SurfaceDecalPass} from '../authoring/surface-decal-pass.mjs';
@@ -429,13 +429,15 @@ async function loadRoads(seamsReady,ctx){
     }
    }else{
     const bridgeRoadSeams=await seamsReady;
-    for(const c of meta.chunks){
+    // Preparing a cold region can take seconds. Keep unfinished roads hidden across turns.
+    await prepareRegionChunks(meta.chunks,async c=>{
      const {p,n,uv}=splitVertices(verts,c.vertexOffset,c.vertexCount),roadIndices=ix.slice(c.indexOffset,c.indexOffset+c.indexCount),cut=bridgeRoadSeams.cut({p,n,uv,indices:roadIndices});
      const shoulder=roadShoulders.addChunk({p:cut.p,indices:cut.indices}),prepared=roadTransitions.prepareChunk({chunk:c,...cut}),sourceTriangles=cut.indices.length/3;
      await roadTransitions.addPrepared({...prepared,sourceTriangles,root:roads,baseMaterial:materials.get(c.material)});
      snapshot.chunks.push({material:c.material,sourceTriangles,transitionTriangles:prepared.transitionTriangles,groups:snapshotRoadGroups(prepared.groups),shoulder});
-    }
+    },{signal,progressive});
    }
+   signal.throwIfAborted();
    roadShoulders.finish();
    if(frame&&!roadHit&&!signal.aborted){
     roadHit=roadMeshBlockers((cached??snapshot).chunks,frame);
@@ -550,7 +552,14 @@ async function loadRoads(seamsReady,ctx){
    // decoration are texture detail. Trees and physical blockers retain their
    // own layers, and collision queries always use the full world metadata.
    ...Object.fromEntries(worldModelLayers.map(key=>[key,{needed:f=>(key!=='vegetation'||!solidMap||!!wireframeGeometry)&&enabled(f,key),load:taskSignal=>streamModels(key,taskSignal),unload:()=>retireModels(key)}])),
-   roads:{needed:f=>enabled(f,'roads'),dependencies:['weather','bridges'],load:async taskSignal=>{const ctx=taskContext(taskSignal,'Transport');try{await loadRoads(modelGroups.get('bridges').world.bridgeRoadSeams,ctx);taskSignal.throwIfAborted();framePreparation?.prepare();refresh();retireRoads=()=>{targets.roads=[];roadShoulders.clear?.();ctx.rollback();};}catch(error){targets.roads=[];roadShoulders.parts=[];ctx.rollback();throw error;}},unload:()=>{retireRoads?.();retireRoads=null;}},
+   roads:{needed:f=>enabled(f,'roads'),dependencies:['weather','bridges'],load:async taskSignal=>{
+    const ctx=taskContext(taskSignal,'Transport');
+    const retire=()=>{targets.roads=[];roadShoulders.clear();ctx.rollback();};
+    try{
+     await loadRoads(modelGroups.get('bridges').world.bridgeRoadSeams,ctx);
+     taskSignal.throwIfAborted();framePreparation?.prepare();refresh();retireRoads=retire;
+    }catch(error){retire();throw error;}
+   },unload:()=>{retireRoads?.();retireRoads=null;}},
    decals:{needed:f=>!solidMap&&enabled(f,'decals'),dependencies:['weather','bridges'],load:async taskSignal=>{const ctx=taskContext(taskSignal,'Surface Decals');let detail;try{detail=await loadDetails('decals',taskSignal,{decals:true,puddles:false,effects:false});await loadRoadDecals({region,...ctx,root:ctx.root,terrain:sample,hexBit,weatherSurfaceBit,weatherMaterial,groundBit:excavationMask.bit,bridgeRoadSeams:modelGroups.get('bridges').world.bridgeRoadSeams,includeRails:false});taskSignal.throwIfAborted();targets.decals=[ctx.root];framePreparation?.prepare();refresh();retireDecals=()=>{detail?.dispose();targets.decals=[];ctx.rollback();};}catch(error){detail?.dispose();targets.decals=[];ctx.rollback();throw error;}},unload:()=>{retireDecals?.();retireDecals=null;}},
    puddles:{needed:f=>!solidMap&&enabled(f,'puddles'),dependencies:['weather'],load:taskSignal=>loadDetails('puddles',taskSignal,{decals:false,puddles:true,effects:false}),unload:()=>detailGroups.get('puddles')?.dispose()},
    ...Object.fromEntries(effectLayers.map(category=>[category+'Effects',{needed:f=>!solidMap&&enabled(f,'effects')&&enabled(f,category),load:taskSignal=>loadDetails(category+'Effects',taskSignal,{decals:false,puddles:false,effects:true},category),unload:()=>detailGroups.get(category+'Effects')?.dispose()}])),

@@ -1,6 +1,71 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createRegionRevealQueue,readyAssets,prioritizeRegionPrototypes} from '../runtime/progressive-loading.mjs';
+import {createRegionRevealQueue,prepareRegionChunks,readyAssets,prioritizeRegionPrototypes} from '../runtime/progressive-loading.mjs';
+import {createLayerDemand} from '../runtime/layer-demand.mjs';
+
+test('cold chunks stay ordered and resume with a fresh time budget',async()=>{
+ let time=0;
+ const calls=[];
+ await prepareRegionChunks([1,2,3,4,5],async id=>{
+  calls.push(id);await Promise.resolve();time+=16;
+ },{progressive:true,now:()=>time,yieldWork:async()=>{calls.push('yield');time+=500;}});
+ assert.deepEqual(calls,[1,2,'yield',3,4,'yield',5]);
+});
+
+test('non-progressive assembly and short batches never schedule extra work',async()=>{
+ const calls=[];
+ await prepareRegionChunks([1,2],id=>calls.push(id),{progressive:false,now:assert.fail,yieldWork:assert.fail});
+ await prepareRegionChunks([3,4],id=>calls.push(id),{progressive:true,now:()=>0,yieldWork:assert.fail});
+ assert.deepEqual(calls,[1,2,3,4]);
+});
+
+test('switching a layer off at a chunk boundary discards the partial load and allows a retry',async()=>{
+ const attempts=[],published=[];
+ let time=0;
+ const demand=createLayerDemand({tasks:{roads:{
+  needed:layers=>layers.roads,
+  async load(signal){
+   const parts=[];attempts.push(parts);
+   await prepareRegionChunks([1,2,3],part=>{parts.push(part);time+=40;},{
+    signal,progressive:true,now:()=>time,
+    async yieldWork(){if(attempts.length===1)demand.setLayers({roads:false});}
+   });
+   published.push(parts);
+  }
+ }}});
+ try{
+  demand.setLayers({roads:true});await demand.whenIdle();
+  assert.deepEqual(attempts,[[1]]);assert.deepEqual(published,[]);
+  demand.setLayers({roads:true});await demand.whenIdle();
+  assert.deepEqual(attempts,[[1],[1,2,3]]);assert.deepEqual(published,[[1,2,3]]);
+ }finally{demand.dispose();}
+});
+
+test('cancellation before the first chunk or inside the final chunk prevents publication',async()=>{
+ const controller=new AbortController(),options={signal:controller.signal,progressive:true};
+ await assert.rejects(prepareRegionChunks([1],()=>controller.abort(),options),{name:'AbortError'});
+ await assert.rejects(prepareRegionChunks([2],assert.fail,options),{name:'AbortError'});
+});
+
+test('canceling while waiting on a throttled fallback timer releases the chunk queue',async t=>{
+ const controller=new AbortController(),calls=[];
+ let time=0;
+ const prior=Object.getOwnPropertyDescriptor(globalThis,'scheduler');
+ Object.defineProperty(globalThis,'scheduler',{configurable:true,value:undefined});
+ t.after(()=>{if(prior)Object.defineProperty(globalThis,'scheduler',prior);else delete globalThis.scheduler;});
+ const pending={};
+ const timer=t.mock.method(globalThis,'setTimeout',()=>pending);
+ const cancel=t.mock.method(globalThis,'clearTimeout',()=>{});
+ const work=prepareRegionChunks([1,2],id=>{calls.push(id);time+=40;},{
+  signal:controller.signal,progressive:true,now:()=>time
+ });
+ await Promise.resolve();
+ assert.equal(timer.mock.callCount(),1);
+ controller.abort();
+ await assert.rejects(work,{name:'AbortError'});
+ assert.equal(cancel.mock.calls[0].arguments[0],pending);
+ assert.deepEqual(calls,[1]);
+});
 
 test('reveal work is budgeted, yields, and abort rejects unpublished batches',async()=>{
  const controller=new AbortController(),turns=[],events=[];let time=0;

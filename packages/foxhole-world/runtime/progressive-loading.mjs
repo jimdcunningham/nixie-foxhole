@@ -8,6 +8,31 @@ export function createRegionRevealQueue({signal,budgetMs=4,now=()=>performance.n
  return {run(build){if(closed||signal?.aborted)return Promise.reject(reason());return new Promise((resolve,reject)=>{jobs.push({build,resolve,reject});if(timer===null)timer=schedule(drain);});},dispose};
 }
 
+function yieldRegionWork(signal) {
+ if(globalThis.scheduler?.yield)return globalThis.scheduler.yield();
+ // A hidden tab can throttle timers. Let a retired layer drain immediately.
+ return new Promise(resolve=>{
+  const resume=()=>{clearTimeout(timer);signal?.removeEventListener('abort',resume);resolve();};
+  const timer=setTimeout(resume,0);
+  signal?.addEventListener('abort',resume,{once:true});
+ });
+}
+
+/** Keep chunks in source order and give the browser a turn between expensive batches. */
+export async function prepareRegionChunks(chunks,prepare,{signal,progressive,budgetMs=32,now=()=>performance.now(),yieldWork=yieldRegionWork}={}){
+ signal?.throwIfAborted();
+ let start=progressive?now():0;
+ for(const chunk of chunks){
+  if(progressive&&now()-start>=budgetMs){
+   await yieldWork(signal);
+   signal?.throwIfAborted();
+   start=now();
+  }
+  await prepare(chunk);
+  signal?.throwIfAborted();
+ }
+}
+
 /** Start shared downloads together; reveal complete assets in availability order. */
 export async function* readyAssets(assets,load,{progressive=false,signal}={}) {
  const tasks=new Map(assets.map(asset=>[asset,Promise.resolve().then(()=>load(asset)).then(()=>({asset}),error=>({asset,error}))]));
