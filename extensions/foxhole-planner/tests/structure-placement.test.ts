@@ -768,6 +768,22 @@ test('a rotated fortress keeps both roof panels and tolerates rounded seams but 
     assert.ok(collectFoxholeInvalidPlacements([center, at(0.99, 0)], assets).has(center.entityId));
 });
 
+test('rounded sockets keep bunker links across tiers without excusing stale links or unlinked overlaps', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const mm = FOXHOLE_BOARD_UNITS_PER_METRE / 1000;
+    for (const key of ['fortt1', 'fortt2', 'fortt3']) {
+        const step = 2 * assets.get(key)!.buildSockets.find(s => s.name.endsWith('FrontFortSocket'))!.x;
+        const left = entity('left', key);
+        const right = entity('right', key, step - 4.3 * mm);
+        const invalid = () => collectFoxholeInvalidPlacements([left, right], assets);
+        assert.deepEqual(invalid(), new Set(['left', 'right']), key);
+        attach(right, left, 'BackFortSocket', 'FrontFortSocket');
+        assert.deepEqual(invalid(), new Set(), key);
+        right.components.find(c => c.componentId === 'transform')!.data.x = step - 6 * mm;
+        assert.deepEqual(invalid(), new Set(['left', 'right']), key);
+    }
+});
+
 test('dragging a linked fortress into its neighbor invalidates both before the links are finalized', () => {
     const assets = new Map(Object.entries(foxholeSceneV2Assets));
     const center = entity('center', 'fortgarrisonstation');
@@ -803,6 +819,13 @@ test('3x3 support follows every live neighbor pose for the foundation and its en
         assert.deepEqual(incomplete, new Set(['center']), key);
         assert.equal(incomplete.diagnosticFor('center')?.key, 'BunkersRequiredForUpgrade3x3', key);
         assert.equal(saved.diagnosticFor('center'), undefined, key);
+        const corner = ring[7]!.components.find(c => c.componentId === 'transform')!.data;
+        const mm = FOXHOLE_BOARD_UNITS_PER_METRE / 1000;
+        corner.x = 160 + 4 * mm;
+        assert.deepEqual(invalid(), new Set(), key + ' rounded corner');
+        corner.y = 160 + 4 * mm;
+        assert.deepEqual(invalid(), new Set(['center']), key + ' misaligned corner');
+        corner.x = corner.y = 160;
         for (const piece of ring) {
             const missing = entities.filter(item => item !== piece);
             const previous = { entities: missing, invalid: collectFoxholeInvalidPlacements(missing, assets) };

@@ -295,7 +295,7 @@ function connectedStructurePairs(entities: readonly NixieComponentEntitySnapshot
                 const frame = frameForScene();
                 const a = bunkerSocketPosition(sourceEntry, link.localSocketName ?? link.socketName, frame);
                 const b = bunkerSocketPosition(targetEntry, link.targetSocketName, frame);
-                if (!a || !b || Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > bunkerSeam) continue;
+                if (!a || !b || !bunkerPointsAlign(a, b)) continue;
             }
             connected.get(entity.entityId)!.add(link.targetEntityId);
             target.add(entity.entityId);
@@ -445,6 +445,12 @@ function worldPolygon(entry: FoxholePlacementSceneEntry, polygon: readonly Foxho
 // to 1.25 mm past each socket plane, so two aligned decks can intersect by 2.5 mm.
 const bunkerSeam = FOXHOLE_BOARD_UNITS_PER_METRE / 1000;
 const deckSeam = 3 * FOXHOLE_BOARD_UNITS_PER_METRE / 1000;
+
+// Saved rotated grids exhibited up to 4.3 mm of socket drift. Allow 5 mm for
+// matching authored links and grid slots only, independent of footprint overlap.
+function bunkerPointsAlign(a: FoxholeSpatialPoint, b: FoxholeSpatialPoint): boolean {
+    return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= 5 * FOXHOLE_BOARD_UNITS_PER_METRE / 1000;
+}
 
 function touchesEdge(a: readonly FoxholeSceneV2Point[], b: readonly FoxholeSceneV2Point[], tolerance: number): boolean {
     return a.some((start, i) => {
@@ -1005,8 +1011,6 @@ function hasConcreteRing(center: FoxholePlacementSceneEntry,
     const right = sockets.find(s => normalizeFoxholeBuildSocketName(s.name) === 'RightFortSocket');
     if (!front || !right) return false;
     const at = (x: number, y: number) => projection.toWorld(center.entity, [x * front.x + y * right.x, x * front.y + y * right.y, 0]);
-    const close = (a: FoxholeSpatialPoint, b: FoxholeSpatialPoint) =>
-        Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= FOXHOLE_BOARD_UNITS_PER_METRE / 1000;
     const slots: { position: FoxholeSpatialPoint; seams: FoxholeSpatialPoint[] }[] = [];
     for (const x of [-2, 0, 2]) for (const y of [-2, 0, 2]) {
         if (!x && !y) continue;
@@ -1020,14 +1024,14 @@ function hasConcreteRing(center: FoxholePlacementSceneEntry,
         const asset = candidate.asset;
         if (!asset || !concreteSupports.has(asset.codeName?.toLowerCase()) || asset.tier !== center.asset!.tier) continue;
         const position = projection.toWorld(candidate.entity, [0, 0, 0]);
-        const index = slots.findIndex(slot => close(position, slot.position));
+        const index = slots.findIndex(slot => bunkerPointsAlign(position, slot.position));
         if (index < 0 || !allowsLargeStructure(candidate, false)) continue;
         const { seams } = slots[index]!;
         if (asset.codeName.toLowerCase() === 'fortcornert3' && seams.length !== 2) continue;
         // A triangular corner must expose both straight faces toward the ring.
         const faces = asset.buildSockets.filter(s => ['FrontFortSocket', 'BackFortSocket', 'LeftFortSocket', 'RightFortSocket']
             .includes(normalizeFoxholeBuildSocketName(s.name))).map(s => projection.toWorld(candidate.entity, [s.x, s.y, 0]));
-        if (!seams.every(seam => faces.some(face => close(face, seam)))) continue;
+        if (!seams.every(seam => faces.some(face => bunkerPointsAlign(face, seam)))) continue;
         slots.splice(index, 1);
         if (!slots.length) return true;
     }
