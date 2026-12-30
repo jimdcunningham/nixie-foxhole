@@ -17,6 +17,7 @@ import {createWorldActorVisibility} from '../authoring/world-actor-visibility.mj
 import {modelCells,createModelCellStream} from './model-cells.mjs';
 import {obstacleBlockers,roadMeshBlockers} from './obstacle-blockers.mjs';
 import {treeBlockers} from './tree-blockers.mjs';
+import {createTreeCollisionDebug} from './tree-collision-debug.mjs';
 import {RoadTour,buildRoadNetwork,buildClearanceSampler} from '../authoring/road-tour.mjs';
 import {createChunkedTerrainLod} from './terrain-chunks.mjs';
 import {buildTerrainPreview} from './terrain-preview.mjs';
@@ -110,7 +111,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
  const loadFlags=()=>adaptiveStreaming?layerFlags:progressive?residentFlags:{};
  function prepareNode(node=root){setRegionFrustumCulling(node,frustumCulling);framePreparation?.prepare(node);}
  const streamingBusy=()=>[...modelStreams.values()].some(stream=>stream.busy);
- function cleanup(){if(cleaned)return;cleaned=true;grass?.destroy();signal.removeEventListener('abort',destroy);reveal?.dispose();demand?.dispose();releasePreparation?.();releaseEnvironmentPreparation?.();provider.destroy();terrainChunks?.destroy();for(const pass of passes)pass.destroy();for(const group of modelGroups.values()){group.catalog?.destroy();group.cranes?.destroy();group.world?.dispose();}windMaterials.destroy();root.removeFromParent();root.destroy({children:true});for(const g of ownedGeometry)if(!g.destroyed)g.destroy(true);for(const m of ownedMaterial)if(!m.destroyed)m.destroy();containedWater.clear();fireMaterials.clear();excavationMask.destroy();waterMask.destroy();packedWeather?.destroy(true);}
+ function cleanup(){if(cleaned)return;cleaned=true;treeDebug?.dispose();grass?.destroy();signal.removeEventListener('abort',destroy);reveal?.dispose();demand?.dispose();releasePreparation?.();releaseEnvironmentPreparation?.();provider.destroy();terrainChunks?.destroy();for(const pass of passes)pass.destroy();for(const group of modelGroups.values()){group.catalog?.destroy();group.cranes?.destroy();group.world?.dispose();}windMaterials.destroy();root.removeFromParent();root.destroy({children:true});for(const g of ownedGeometry)if(!g.destroyed)g.destroy(true);for(const m of ownedMaterial)if(!m.destroyed)m.destroy();containedWater.clear();fireMaterials.clear();excavationMask.destroy();waterMask.destroy();packedWeather?.destroy(true);}
  function retire(){
   if(retirement)return retirement;
   retirement=(async()=>{
@@ -180,6 +181,17 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
   if(batch instanceof BatchedMesh3D)batch[Symbol.for('nixie.spatial.static-forward-batch')]=true;
   return batch;
  });
+ let showTreeCollision=false,treeDebug;
+ function syncTreeCollision(){
+  if(disposed||!showTreeCollision){
+   treeDebug?.dispose();
+   treeDebug=undefined;
+  }else if(placementData&&!treeDebug){
+   treeDebug=createTreeCollisionDebug(placementData);
+   root.addChild(treeDebug.root);
+   prepareNode(treeDebug.root);
+  }
+ }
  let roadHit,placementData,blockers,obstacles,placementAssets,placementRevision=0;
  const scene={get placementReady(){return !!placementData;},
   get placementRevision(){return placementRevision;},
@@ -188,7 +200,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
   intersectsRoad(polygon){return !!roadHit?.(polygon);},
   blocksPlacement(polygon,assets,subjectKind){
    if(!placementData)return false;
-   if((blockers??=treeBlockers(placementData,frame))(polygon))return true;
+   if((blockers??=treeBlockers(placementData,frame,scene.sampleGround))(polygon))return true;
    if(assets!==placementAssets){placementAssets=assets;obstacles=null;}
    obstacles??=obstacleBlockers(placementData,frame,actorVisible,assets,scene.sampleGround,sample,warState);
    return obstacles(polygon)||!!roadHit?.(polygon,subjectKind);
@@ -211,6 +223,14 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
   setWarState(state){if(state===warState)return;warState=state;obstacles=null;placementRevision++;syncPlanningOverlays();applyWarState();},
   setTerrainMapImage(loader){if(!terrainMapImage.set(loader)||terrainSurface!=='map')return Promise.resolve(false);return liveTerrainPass.updateMapTexture(terrainMapImage.read);},
   setPlanningOverlays(options={}){const waterChanged=waterOverlaysEnabled(terrainOverlays)!==waterOverlaysEnabled(options);terrainOverlays=options;syncPlanningOverlays(waterChanged);},
+  setTreeCollision(enabled){
+   if(!frame||disposed||enabled===showTreeCollision)return;
+   showTreeCollision=enabled;
+   syncTreeCollision();
+   if(enabled&&!placementData)void metadata().catch(error=>{
+    if(!disposed)console.warn('Unable to load tree collision data',error);
+   });
+  },
   setModelLights(enabled){if(enabled!==modelLights){modelLights=enabled;catalogLights.invalidate();}},
   setWaterReflections(enabled){waterReflections=enabled!==false;if(waterMat)waterMat.data.waterReflectionStrength=waterReflections?1:0;for(const material of containedWater)material.data.waterReflectionStrength=waterReflections?1:0;},
   prepareWindShadows:prepareVegetationWindShadows,
@@ -334,6 +354,7 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
   if(!solidMap)grassData=data.landscapeGrass;
   if(frame){
    placementData=data;
+   syncTreeCollision();
   }
   return data;
  });

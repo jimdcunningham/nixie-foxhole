@@ -35,6 +35,7 @@ export interface BakedRegion {
     setWarState?(state?: { items?: readonly unknown[]; } | null): void;
     setTerrainMapImage?(loader?: () => Promise<Texture | null>): Promise<boolean>;
     setPlanningOverlays?(options: { waterOverlays?: boolean; rdz?: boolean; topo?: boolean; borders?: boolean; divisions?: boolean; faction?: boolean; grid?: boolean; gridCell?: number[] | null; front?: boolean; hotspots?: boolean; baseRings?: number[][]; frontImage?: Uint8Array | Uint8ClampedArray | null; heatImage?: Uint8Array | Uint8ClampedArray | null; heatAlpha?: number; }): void;
+    setTreeCollision?(enabled: boolean): void;
     setModelLights?(enabled: boolean): void;
     setWaterReflections?(enabled: boolean): void;
     prepareWaterSurfaceDepth?(view: import('@pixi/3d').View3D): void;

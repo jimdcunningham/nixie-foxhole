@@ -109,6 +109,12 @@ test('Planner overlay menus link to its own Scene V2 renderer settings', async (
     const volumes = plannerItems[plannerItems.indexOf(experimental) + 1];
     assert.ok(ranges && volumes?.type === 'submenu' && volumes.label === 'Structure Volumes');
     assert.equal(volumes.accessibleInDev, true);
+    const trees = manifest.contributes.settings.find(setting => setting.id === 'nixie.foxhole-planner.debug.treeCollision');
+    assert.equal(trees?.defaultValue, false);
+    assert.equal(trees?.accessibleInDev, true);
+    const treeToggle = menus.find(row => row.type === 'toggle-setting' && row.settingId === trees?.id);
+    assert.equal(treeToggle?.menu, experimental.id);
+    assert.equal(treeToggle?.accessibleInDev, true);
     const terrainClippingId = 'nixie.foxhole-planner.debug.terrainClipping';
     const terrainClipping = manifest.contributes.settings.find(setting => setting.id === terrainClippingId);
     assert.equal(terrainClipping?.defaultValue, true);

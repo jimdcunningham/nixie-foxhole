@@ -837,6 +837,17 @@
         "defaultValue": false
       },
       {
+        "id": "nixie.foxhole-planner.debug.treeCollision",
+        "name": "Tree Collision",
+        "description": "Show mapped trunk capsules and stump hulls in 2.5D and 3D.",
+        "group": "foxhole.debug",
+        "settingsPageSectionId": "foxhole-debug",
+        "accessibleInDev": true,
+        "scope": "user",
+        "type": "boolean",
+        "defaultValue": false
+      },
+      {
         "id": "nixie.foxhole-planner.debug.placementWarnings",
         "name": "Foxhole Structure Placement Warnings",
         "description": "Show overlapping structures, missing foundations and mapped tree or stump obstructions in 3D.",
@@ -1115,160 +1126,20 @@
         "type": "boolean",
         "defaultValue": false
       },
-      {
-        "id": "foxhole.debug.structure.volume.footprint",
-        "name": "Foxhole Structure Volume Footprint",
-        "description": "Show the extracted footprint structure volume.",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
-      {
-        "id": "foxhole.debug.structure.volume.useArea",
-        "name": "Foxhole Structure Volume Use Area",
-        "description": "Show the extracted use area structure volume.",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
-      {
-        "id": "foxhole.debug.structure.volume.seatTrigger",
-        "name": "Foxhole Structure Seat Triggers",
-        "description": "Show extracted seat entry trigger volumes for structures and vehicles.",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
-      {
-        "id": "foxhole.debug.structure.volume.killVolume",
-        "name": "Foxhole Structure Volume Kill Volume",
-        "description": "Show the extracted kill volume structure volume.",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
-      {
-        "id": "foxhole.debug.structure.volume.garageFootprint",
-        "name": "Foxhole Structure Volume Garage Footprint",
-        "description": "Show the extracted garage footprint structure volume.",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
-      {
-        "id": "foxhole.debug.structure.volume.parkingSpot",
-        "name": "Foxhole Structure Volume Parking Spot",
-        "description": "Show the extracted parking spot structure volume.",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
-      {
-        "id": "foxhole.debug.structure.volume.loadingArea",
-        "name": "Foxhole Structure Volume Loading Area",
-        "description": "Show the extracted loading area structure volume.",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
-      {
-        "id": "foxhole.debug.structure.volume.interiorArea",
-        "name": "Foxhole Structure Volume Interior Area",
-        "description": "Show the extracted interior area structure volume.",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
-      {
-        "id": "foxhole.debug.structure.volume.noBuild",
-        "name": "Foxhole Structure Volume No Build",
-        "description": "Show the extracted no build structure volume.",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
-      {
-        "id": "foxhole.debug.structure.volume.docking",
-        "name": "Foxhole Structure Volume Docking",
-        "description": "Show the extracted docking structure volume.",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
-      {
-        "id": "foxhole.debug.structure.volume.temperature",
-        "name": "Foxhole Structure Volume Temperature",
-        "description": "Show the extracted temperature structure volume.",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
-      {
-        "id": "foxhole.debug.structure.volume.passenger",
-        "name": "Foxhole Structure Volume Passenger",
-        "description": "Show the extracted passenger structure volume.",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
-      {
-        "id": "foxhole.debug.structure.volume.iceBlocker",
-        "name": "Foxhole Structure Volume Ice Blocker",
-        "description": "Show the extracted ice blocker structure volume.",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
-      {
-        "id": "foxhole.debug.structure.volume.other",
-        "name": "Foxhole Structure Volume Other Volumes",
-        "description": "Show the extracted other volumes structure volume.",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
+      {"id":"foxhole.debug.structure.volume.footprint","name":"Foxhole Structure Volume Footprint","description":"Show the extracted footprint structure volume.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
+      {"id":"foxhole.debug.structure.volume.useArea","name":"Foxhole Structure Volume Use Area","description":"Show the extracted use area structure volume.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
+      {"id":"foxhole.debug.structure.volume.seatTrigger","name":"Foxhole Structure Seat Triggers","description":"Show extracted seat entry trigger volumes for structures and vehicles.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
+      {"id":"foxhole.debug.structure.volume.killVolume","name":"Foxhole Structure Volume Kill Volume","description":"Show the extracted kill volume structure volume.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
+      {"id":"foxhole.debug.structure.volume.garageFootprint","name":"Foxhole Structure Volume Garage Footprint","description":"Show the extracted garage footprint structure volume.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
+      {"id":"foxhole.debug.structure.volume.parkingSpot","name":"Foxhole Structure Volume Parking Spot","description":"Show the extracted parking spot structure volume.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
+      {"id":"foxhole.debug.structure.volume.loadingArea","name":"Foxhole Structure Volume Loading Area","description":"Show the extracted loading area structure volume.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
+      {"id":"foxhole.debug.structure.volume.interiorArea","name":"Foxhole Structure Volume Interior Area","description":"Show the extracted interior area structure volume.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
+      {"id":"foxhole.debug.structure.volume.noBuild","name":"Foxhole Structure Volume No Build","description":"Show the extracted no build structure volume.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
+      {"id":"foxhole.debug.structure.volume.docking","name":"Foxhole Structure Volume Docking","description":"Show the extracted docking structure volume.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
+      {"id":"foxhole.debug.structure.volume.temperature","name":"Foxhole Structure Volume Temperature","description":"Show the extracted temperature structure volume.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
+      {"id":"foxhole.debug.structure.volume.passenger","name":"Foxhole Structure Volume Passenger","description":"Show the extracted passenger structure volume.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
+      {"id":"foxhole.debug.structure.volume.iceBlocker","name":"Foxhole Structure Volume Ice Blocker","description":"Show the extracted ice blocker structure volume.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
+      {"id":"foxhole.debug.structure.volume.other","name":"Foxhole Structure Volume Other Volumes","description":"Show the extracted other volumes structure volume.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
       {
         "id": "foxhole.debug.structure.vehicleSeats",
         "name": "Foxhole Structure Vehicle Seats",
@@ -1366,6 +1237,18 @@
         "type": "toggle-setting",
         "settingId": "nixie.foxhole-planner.debug.placementWarnings",
         "label": "Placement Validation"
+      },
+      {
+        "id": "nixie.foxhole-planner.overlay.tree-collision",
+        "menu": "nixie.foxhole-planner.overlays.experimental",
+        "order": 17,
+        "when": "project",
+        "accessibleInDev": true,
+        "icon": "ph:tree-evergreen",
+        "closeOnClick": false,
+        "type": "toggle-setting",
+        "settingId": "nixie.foxhole-planner.debug.treeCollision",
+        "label": "Tree Collision"
       },
       {
         "id": "nixie.foxhole-planner.overlay.foundation-support",
@@ -2304,7 +2187,7 @@
         "contractVersion": 1,
         "id": "planning-map",
         "systemId": "render.planning-map",
-        "settingIds": ["foxhole.map.enabled","foxhole.map.regionKeys","foxhole.map.background","foxhole.map.darkBackground","foxhole.map.names","foxhole.map.majorLabels","foxhole.map.minorLabels","foxhole.map.borders","foxhole.map.base_map","foxhole.map.colors","foxhole.map.base_map_full","foxhole.map.roads","foxhole.map.roads_tiers","foxhole.map.rdz","foxhole.map.dark_rdz","foxhole.map.glaciers","foxhole.map.bulwark","foxhole.map.rail_bridge","foxhole.map.rocks","foxhole.map.underwater_rocks_stripes","foxhole.map.crop.enabled","foxhole.map.crop.x","foxhole.map.crop.y","foxhole.map.crop.width","foxhole.map.crop.height","foxhole.map.icons","foxhole.map.coloredIcons","foxhole.map.iconCategories.bases","foxhole.map.iconCategories.resources","foxhole.map.iconCategories.structures","foxhole.map.iconBlacklist"]
+        "settingIds": ["nixie.foxhole-planner.debug.treeCollision","foxhole.map.enabled","foxhole.map.regionKeys","foxhole.map.background","foxhole.map.darkBackground","foxhole.map.names","foxhole.map.majorLabels","foxhole.map.minorLabels","foxhole.map.borders","foxhole.map.base_map","foxhole.map.colors","foxhole.map.base_map_full","foxhole.map.roads","foxhole.map.roads_tiers","foxhole.map.rdz","foxhole.map.dark_rdz","foxhole.map.glaciers","foxhole.map.bulwark","foxhole.map.rail_bridge","foxhole.map.rocks","foxhole.map.underwater_rocks_stripes","foxhole.map.crop.enabled","foxhole.map.crop.x","foxhole.map.crop.y","foxhole.map.crop.width","foxhole.map.crop.height","foxhole.map.icons","foxhole.map.coloredIcons","foxhole.map.iconCategories.bases","foxhole.map.iconCategories.resources","foxhole.map.iconCategories.structures","foxhole.map.iconBlacklist"]
       },
       {
         "contractVersion": 1,

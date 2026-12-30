@@ -14,6 +14,13 @@ test('ten panel groups cover every renderer preference exactly once', () => {
     }
 });
 
+test('tree collision is opt-in and independent of visible foliage', () => {
+    assert.equal(readFoxholeMapSettings({}, () => undefined).treeCollision, false);
+    const settings = readFoxholeMapSettings({}, id => id === 'nixie.foxhole-planner.debug.treeCollision');
+    assert.equal(settings.worldLayers.trees, false);
+    assert.equal(settings.treeCollision, true);
+});
+
 test('partly visible saved groups stay active and unrelated toggles preserve their member preferences', () => {
     const saved = { 'foxhole.map.world.rocks': false, 'foxhole.map.world.vegetation': true, 'foxhole.map.world.shell': false };
     const read = (values: Record<string, boolean>) => readFoxholeMapSettings({}, id => values[id]).worldLayers;

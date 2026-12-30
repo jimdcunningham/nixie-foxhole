@@ -267,6 +267,7 @@ export interface FoxholeMapSettings {
     compactModelTextures: boolean;
     levelOfDetail: NixieGraphicsModelDetail;
     adaptiveTextures: boolean;
+    treeCollision?: boolean;
     modelLights: boolean;
     waterReflections: boolean;
     vegetationShadows: boolean;
@@ -1007,6 +1008,7 @@ export function readFoxholeMapSettings(
         vegetationShadows: shadows !== 'off' && shadows !== 'low',
         frustumCulling: true,
         levelOfDetail: normalizeGraphicsModelDetail(getUserSetting?.(NIXIE_GRAPHICS_MODEL_DETAIL_SETTING_ID)),
+        treeCollision: getUserSetting?.('nixie.foxhole-planner.debug.treeCollision') === true,
         modelLights: getUserSetting?.(FOXHOLE_STRUCTURE_DEBUG_SETTING_IDS.modelLights) === true,
         waterReflections: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.waterReflections, false),
         vegetationWind: readBooleanSetting(FOXHOLE_MAP_SETTING_KEYS.vegetationWind, true),
