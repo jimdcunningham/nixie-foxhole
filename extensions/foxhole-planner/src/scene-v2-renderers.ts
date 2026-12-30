@@ -19,6 +19,7 @@ import { getFoxholeSceneV2ModelComponentData } from './scene-v2-models.ts';
 import { foxholeModelWaterStencils } from './aquatic-placement.ts';
 import { resolveFoxholeTrenchSelectionBounds } from './structure-selection-bounds.ts';
 import { canFoxholeSocketConnectionOpenWalls } from './socket-wall-visibility.ts';
+import trenchGeometry from './trench-geometry.json' with { type: 'json' };
 import type { FoxholeModelLayerMetadata } from './model-layer-nodes.ts';
 import { structuralModelClips, occupiedTrenchDirtNodes } from './scene-v2-structural-clips.ts';
 import { structuralGroundCutouts } from './scene-v2-ground-cutouts.ts';
@@ -861,7 +862,19 @@ function renderFoxholeSceneV2EntityPlan(
             ? assetMetadataById[splineAsset.destroyedAssetId]
             : undefined;
         const powerlineObstructions = findFoxholePowerlineObstructions(entity, resolved, context, assetMetadataById);
+        const opensEnd = (role: 'start' | 'end') => {
+            const link = trenchEndRotationTarget(entity, role, context.entities);
+            const neighbor = link?.target;
+            if (!neighbor || appearance.blueprint || resolved.blueprint || link.connector?.data.blueprint === true
+                || readFoxholeSceneV2Appearance(neighbor).blueprint) return false;
+            const key = neighbor.components.find(c => c.ownerId === 'nixie.foxhole-planner'
+                && c.componentId === 'asset' && c.definitionAvailable)?.data.assetId ?? link.connector?.data.foxholeKey;
+            return typeof key === 'string' && canFoxholeSocketConnectionOpenWalls(resolved.foxholeKey, key);
+        };
         const rendered = { ...resolved,
+            // Standalone renders have only the stored socket links to go on.
+            ...(isTrenchConnector(resolved.foxholeKey) && context.entities.length && !(context.entities.length === 1 && context.entities[0] === entity)
+                ? { openTrenchEnds: { back: opensEnd('start'), front: opensEnd('end') } } : {}),
             blueprint: (resolved.blueprint || appearance.blueprint) && !appearance.destroyed && !appearance.packaged,
             tint: appearance.tint ?? resolved.tint,
             brightness: appearance.brightness ?? resolved.brightness,
@@ -1060,6 +1073,11 @@ function renderFoxholeSceneV2EntityPlan(
     const hiddenModelNodes = !structural && renderedLayers.has('building-texture') ? [] : Object.entries((assetMetadata as FoxholeModelLayerMetadata).modelLayerNodes ?? {})
         .flatMap(([layerId, names]) => renderedLayers.has(`structure-layer-${layerId}`) ? [] : names);
     hiddenModelNodes.push(...occupiedTrenchDirtNodes(assetMetadata.codeName, occupiedTags));
+    const roofCaps: Readonly<Record<string, Record<string, string>>> = trenchGeometry.roofCaps;
+    const caps = roofCaps[assetMetadata.codeName.toLowerCase()];
+    if (caps) for (const [side, name] of Object.entries(caps)) {
+        if (occupiedTags.has(side)) hiddenModelNodes.push(name);
+    }
     for (const fill of structural?.fills ?? []) {
         if (settings['foxhole.structure.hideDirt'] === true || !shouldShowFoxholeStructureRenderLayer(
             fill, occupancy.dirtTags, { spatial: true, structureCodeName: assetMetadata.codeName },

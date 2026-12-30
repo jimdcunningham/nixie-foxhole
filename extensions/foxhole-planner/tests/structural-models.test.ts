@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFoxholeGeneratedModel } from './generated-models.ts';
+import geometry from '../src/trench-geometry.json' with { type: 'json' };
 import assets from '../src/scene-v2-assets-node.ts';
 import {bindFoxholeModelLayerNodes} from '../src/model-layer-nodes.ts';
 import {renderFoxholeSceneV2Entity} from '../src/scene-v2-renderers.ts';
@@ -84,6 +85,23 @@ test('joined trench sides swap solid meshes for authored openings and retain the
    assert.ok(profile.layers['openwall'+key]!.every(name=>hidden.includes(name)!==joined));
   }
   assert.ok(profile.layers.floor!.every(name=>!hidden.includes(name)));
+ }
+});
+test('only built joins open the matching roof cap alongside the wall',()=>{
+ for(const [id,caps] of Object.entries(geometry.roofCaps)){
+  const asset=assets[id]!,profile=asset.model!.structuralProfile!;
+  const roof=profile.modifications!.find(p=>p.variantId==='trenchroof')!;
+  for(const socket of asset.buildSockets)for(const target of ['fortt3','fortbuildsite']){
+   const entity=modified(id,[roof],[socket.name]),neighbor=make(target);neighbor.entityId='neighbor';
+   const plan=renderFoxholeSceneV2Entity(entity,{contractVersion:1,entities:[entity,neighbor]});
+   const hidden=plan.spatial!.hiddenModelNodes??[];
+   for(const [side,cap] of Object.entries(caps)){
+    const open=target==='fortt3' && socket.name.toLowerCase().endsWith(side+'socket');
+    assert.equal(hidden.includes(cap),open,id+':'+socket.name+':'+target+':'+side);
+    assert.equal(hidden.includes(profile.layers[side+'wall']![0]!),open);
+   }
+   assert.ok(!hidden.includes(roof.nodeNames[0]!));
+  }
  }
 });
 test('roof modifications follow visibility settings and malformed recipes fail at binding',()=>{

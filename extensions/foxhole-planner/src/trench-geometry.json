@@ -31,5 +31,17 @@
   "roofBay": {
     "length": 80,
     "halfWidth": 58.11328125
+  },
+  "roofCaps": {
+    "trencht3": {
+      "back": "TrenchT3RoofEnd.001",
+      "front": "TrenchT3RoofEnd.002"
+    },
+    "trenchintt3": {
+      "back": "TrenchT3RoofEnd.001",
+      "front": "TrenchT3RoofEnd.002",
+      "left": "TrenchT3RoofEnd.003",
+      "right": "TrenchT3RoofEnd.004"
+    }
   }
 }

@@ -14,6 +14,7 @@ export function sceneV2TrenchLayers(asset: FoxholeSceneV2AssetMetadata): TrenchP
 }
 
 export function trenchConnectedEnds(data: FoxholeSceneV2SplineConnectorData) {
+    if (data.openTrenchEnds) return data.openTrenchEnds;
     return {
         back: Boolean(data.startAttachmentNodeId || (data.startSocketName && data.socketAttachments?.[data.startSocketName])),
         front: Boolean(data.endAttachmentNodeId || (data.endSocketName && data.socketAttachments?.[data.endSocketName])),
@@ -53,15 +54,20 @@ export function sceneV2TrenchPieces(entity: NixieComponentEntitySnapshotV1, data
             const id = 'mod:' + row.slotId + ':' + row.variantId;
             if (row.variantId === 'trenchroof') {
                 if (settings['foxhole.structure.hideRoofs'] !== true)
-                    pieces.push(...roofPieces(layers, id, start, end, 1));
+                    pieces.push(...roofPieces(layers, id, start, end, 1, back, front));
                 continue;
             }
             if (!['sandbags', 'barbedwire'].includes(row.variantId))
                 continue;
-            const side = slot.y < 0 ? -1 : 1, a = offsetEndpoint(side < 0 ? start : end, side * 70.4, side < 0 ? 4.8 : -4.8), b = offsetEndpoint(side < 0 ? end : start, side * 70.4, side < 0 ? -4.8 : 4.8), heading = Math.atan2(b.y - a.y, b.x - a.x);
+            // Straight trench slots mirror local Y or reverse the run. These
+            // prototypes face +Y, so run back toward the start on the left.
+            const side = slot.y < 0 ? -1 : 1;
+            const a = offsetEndpoint(side < 0 ? end : start, side * 70.4, side * 4.8);
+            const b = offsetEndpoint(side < 0 ? start : end, side * 70.4, -side * 4.8);
+            const heading = Math.atan2(b.y - a.y, b.x - a.x);
             if (row.variantId === 'sandbags') {
                 const frames = Array.from({ length: 4 }, (_, i) => pieceFrame(layers, 'TrenchConnectorSandbagsAngledSpline0' + (i + 1))).filter((f): f is TrenchPieceFrame => !!f);
-                pieces.push(...intervalPieces(frames, id, a, b, 25.6, { start: 25.6, end: 12.8, fromEnd: side > 0 }));
+                pieces.push(...intervalPieces(frames, id, a, b, 25.6, { start: 25.6, end: 12.8, fromEnd: side < 0 }));
                 const cap = pieceFrame(layers, 'TrenchConnectorSandbagsAngledSplineEnd');
                 if (cap)
                     pieces.push(nativePiece(cap, id + ':start', { x: a.x + Math.cos(heading) * 8, y: a.y + Math.sin(heading) * 8 }, heading + Math.PI), nativePiece(cap, id + ':end', { x: b.x - Math.cos(heading) * 8, y: b.y - Math.sin(heading) * 8 }, heading));
@@ -69,7 +75,7 @@ export function sceneV2TrenchPieces(entity: NixieComponentEntitySnapshotV1, data
             else {
                 const post = pieceFrame(layers, 'TrenchBarbedWirePillarT' + data.foxholeKey.at(-1)), wire = pieceFrame(layers, 'TrenchBarbedWireT' + data.foxholeKey.at(-1));
                 if (wire)
-                    pieces.push(...stripPieces(wire, id + ':wire', a, b, 1, undefined, side > 0));
+                    pieces.push(...stripPieces(wire, id + ':wire', a, b, 1, undefined, side < 0));
                 if (post)
                     pieces.push(nativePiece(post, id + ':start', a, heading), nativePiece(post, id + ':end', b, heading));
             }
@@ -77,7 +83,7 @@ export function sceneV2TrenchPieces(entity: NixieComponentEntitySnapshotV1, data
     return pieces;
 }
 
-function roofPieces(layers: readonly TrenchPieceFrame[], id: string, start: TrenchEndpoint, end: TrenchEndpoint, alpha: number): TrenchPiece[] {
+function roofPieces(layers: readonly TrenchPieceFrame[], id: string, start: TrenchEndpoint, end: TrenchEndpoint, alpha: number, back: boolean, front: boolean): TrenchPiece[] {
     const panel = pieceFrame(layers, 'TrenchT3RoofSurface') ?? pieceFrame(layers, 'TrenchT3Roof01');
     if (!panel)
         return [];
@@ -98,7 +104,8 @@ function roofPieces(layers: readonly TrenchPieceFrame[], id: string, start: Tren
     if (cap) {
         // The source mesh pivot is 500cm from its end; use the blueprint's
         // opposing +/-500cm offsets instead of centring the image on a socket.
-        pieces.push(nativePiece(cap, `${id}:start`, offsetEndpoint(start, 0, 160), start.rotation + Math.PI, alpha), nativePiece(cap, `${id}:end`, offsetEndpoint(end, 0, -160), end.rotation, alpha));
+        if (!back) pieces.push(nativePiece(cap, `${id}:start`, offsetEndpoint(start, 0, 160), start.rotation + Math.PI, alpha));
+        if (!front) pieces.push(nativePiece(cap, `${id}:end`, offsetEndpoint(end, 0, -160), end.rotation, alpha));
     }
     return pieces.filter(p => p.positions.length >= 6);
 }

@@ -100,19 +100,23 @@ test('all trench tiers preserve rotated native pieces, connected end geometry an
                         parseNixieSpatialPlanV1(next);
                         const bay = next.nodes.find(n => n.kind === 'model-path' && n.meshIndex === 999);
                         assert.ok(bay?.kind === 'model-path' && bay.deformationAnchors);
-                        const fitted = next.nodes.filter(node => 'sectionAngles' in node);
-                        assert.equal(fitted.includes(bay), trenchSectionFitSupported);
+                        assert.equal('sectionAngles' in bay, trenchSectionFitSupported);
                         for (const node of next.nodes) {
                             if (node.kind !== 'model-path') continue;
                             const rib = Object.entries(parts).some(([key,part]) =>
                                 key.startsWith('piece-trencht3rooftrim') && node.meshIndex === part.meshIndex);
-                            assert.equal(fitted.includes(node), trenchSectionFitSupported && (node === bay || rib));
+                            assert.equal('sectionAngles' in node, trenchSectionFitSupported && (node === bay || rib));
                             if (trenchSectionFitSupported && rib) assert.deepEqual(Reflect.get(node,'sectionAngles'),[-.5,.5]);
                         }
                         const center = (bay.deformationAnchors[0]+bay.deformationAnchors[1])/2;
                         assert.ok(Math.abs(center/40-Math.round(center/40)) < 1e-6);
                         for (const [key, cm] of [['piece-trencht3roofend',8],['piece-trencht3rooftrim01',6],['piece-trencht3rooftrim01top',6]] as const) {
                             const trim = changed.nodes.find(n => n.kind === 'model-path' && n.meshIndex === parts[key]!.meshIndex);
+                            if (key === 'piece-trencht3roofend') {
+                                const caps = trim?.kind === 'model-path' ? trim.instances ?? [] : [];
+                                assert.equal(caps.length, 2 - Number(Boolean(mask & 1)) - Number(Boolean(mask & 2)));
+                                if (!caps.length) continue;
+                            }
                             assert.ok(trim?.kind === 'model-path' && trim.instances?.every(i => i.offset?.[2] === cm * .32), key);
                         }
                         assert.ok(!changed.nodes.some(n => n.kind === 'model-path' && n.meshIndex === parts['piece-trencht3roofsurface']!.meshIndex));
@@ -121,6 +125,33 @@ test('all trench tiers preserve rotated native pieces, connected end geometry an
                     }
                 }
             }
+});
+test('connector wire, posts and sandbag bodies follow the facing of straight trench side defenses', () => {
+    for (const [id, asset] of Object.entries(assets)) {
+        const parts = asset.model?.pathProfile?.parts;
+        if (!parts?.wallleft || !parts.floor) continue;
+        for (const [slotId, slot] of Object.entries(asset.modifications)) {
+            for (const variantId of ['barbedwire', 'sandbags']) {
+                if (!slot.variants[variantId]) continue;
+                const modified = { ...entity, components: [{ ownerId: 'nixie.foxhole-planner', componentId: 'modification',
+                    version: 1, definitionAvailable: true, data: { selections: [{slotId, variantId}] } }] };
+                const input = { ...data(id), startRotation: 0, endRotation: 0, endY: 20 };
+                const plan = renderSpatialTrench(modified, input, asset)!;
+                const meshes = new Set(Object.entries(parts).filter(([key]) => key.includes(variantId) && !key.endsWith('end'))
+                    .map(([,part]) => part.meshIndex));
+                let count = 0;
+                for (const node of plan.nodes) {
+                    if (node.kind !== 'model-path' || !meshes.has(node.meshIndex)) continue;
+                    for (const instance of node.instances ?? []) {
+                        count++;
+                        assert.ok(Math.cos(instance.rotation ?? 0) * Math.sign(slot.y) > .999);
+                        assert.equal(Math.sign(instance.offset![1]), Math.sign(slot.y));
+                    }
+                }
+                assert.ok(count, id + slotId + variantId);
+            }
+        }
+    }
 });
 test('intersection floors and emplacement approaches publish convex clip unions for every connection mask', () => {
     for (const id of ['trenchintt1', 'trenchintt2', 'trenchintt3', 'trenchempt1', 'trenchempt2', 'trenchempt3'])

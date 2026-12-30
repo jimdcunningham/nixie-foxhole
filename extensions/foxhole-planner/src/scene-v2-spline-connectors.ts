@@ -52,6 +52,8 @@ export interface FoxholeSceneV2SplineConnectorData {
     startFixedRailEnd?: string;
     endFixedRailEnd?: string;
     socketAttachments?: Record<string, unknown>;
+    /** Render-only wall openings after resolving construction state. */
+    openTrenchEnds?: { back: boolean; front: boolean };
     /** Derived render-only placement state; never persisted. */
     powerlineObstructed?: boolean;
     blueprint: boolean;

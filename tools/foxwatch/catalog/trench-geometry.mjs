@@ -44,6 +44,33 @@ for (const config of configs) {
 }
 const roofBytes = readFileSync(new URL(assets.trencht3.path, root));
 const roofDoc = JSON.parse(roofBytes.subarray(20, 20 + roofBytes.readUInt32LE(12)));
+// Bind the tagged cap components to exported node names by side. Blender
+// suffixes depend on export order, and RoofEndFront itself is a full bay.
+const roofCaps = {};
+for (const [id, model] of Object.entries(assets)) {
+    if (!model.structuralProfile?.modifications?.some(part => part.variantId === 'trenchroof')) continue;
+    const source = JSON.parse(readFileSync(join(process.argv[2],
+        'packages/War/Content/Blueprints/Structures/Trenches/Modifications/BP' + model.codeName + 'Roof.json'), 'utf8'));
+    const bytes = readFileSync(new URL(model.path, root));
+    const doc = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)));
+    for (const { Properties: part } of source) {
+        if (!part?.StaticMesh || !part.ComponentTags?.includes('RoofVisibility')) continue;
+        const side = part.ComponentTags.find(tag => /^(Side|Dirt)(Front|Back|Left|Right)$/.test(tag))
+            ?.replace(/^(Side|Dirt)/, '').toLowerCase();
+        if (!side) continue;
+        const mesh = part.StaticMesh.ObjectPath.split('/').at(-1).split('.')[0];
+        if (!configs.some(config => config.Mesh?.ObjectPath === part.StaticMesh.ObjectPath)) continue;
+        const matches = doc.nodes.filter(node => {
+            if (node.mesh == null || node.name.split('.')[0] !== mesh) return false;
+            const { min, max } = doc.accessors[doc.meshes[node.mesh].primitives[0].attributes.POSITION];
+            const x = min[0] + max[0], z = min[2] + max[2];
+            return side === (Math.abs(x) > Math.abs(z) ? (x > 0 ? 'front' : 'back') : (z > 0 ? 'right' : 'left'));
+        });
+        if (matches.length !== 1) throw Error('Ambiguous roof cap: ' + id + ':' + side);
+        (roofCaps[id] ??= {})[side] = matches[0].name;
+    }
+    if (!roofCaps[id]) throw Error('Missing tagged roof caps: ' + id);
+}
 const bay = roofDoc.meshes.find(m => m.name.split('.')[0] === 'TrenchT3RoofLongEnd');
 const bounds = roofDoc.accessors[bay.primitives[0].attributes.POSITION];
 const roofBay = { length: (bounds.max[0] - bounds.min[0]) * 32,
@@ -66,4 +93,4 @@ for (const [id, model] of Object.entries(assets)) {
     wallCores[key] = wallCore(doc, bytes.subarray(28 + bytes.readUInt32LE(12)), parts[key].meshIndex, model.offsetX);
 }
 writeFileSync(new URL('../../../extensions/foxhole-planner/src/trench-geometry.json', import.meta.url),
-    JSON.stringify({ floorMetres, roofHeightCm, wallCores, roofBay }, null, 2) + '\n');
+    JSON.stringify({ floorMetres, roofHeightCm, wallCores, roofBay, roofCaps }, null, 2) + '\n');

@@ -40,6 +40,24 @@ function fixture(key: string, direct: boolean) {
 }
 
 const keys = Object.keys(assets).filter(isTrenchConnector);
+test('connector roof and wall caps stay on construction joins in either attachment direction', () => {
+    const key = 'trenchconnectort3';
+    const parts = assets[key]!.model!.pathProfile!.parts;
+    for (const direct of [true, false]) for (const index of [0, 1]) {
+        const { span, hosts, context } = fixture(key, direct);
+        hosts[index]!.components[1]!.data.assetId = 'trenchbuildsite';
+        span.components.push(component('modification', { selections: [{ slotId: 'BPTrenchConnectorRoofModSlot', variantId: 'trenchroof' }] }));
+        const plan = renderFoxholeSceneV2Entity(span, context);
+        const has = (id: string) => plan.root.kind === 'group' && plan.root.children.some(node => node.id === 'trench-' + id);
+        assert.equal(has('cap:wallback'), index === 0);
+        assert.equal(has('cap:wallfront'), index === 1);
+        for (const end of ['start', 'end']) {
+            assert.equal(has('mod:BPTrenchConnectorRoofModSlot:trenchroof:' + end), end === (index ? 'end' : 'start'));
+        }
+        const cap = plan.spatial?.nodes.find(n => n.kind === 'model-path' && n.meshIndex === parts['piece-trencht3roofend']!.meshIndex);
+        assert.ok(cap?.kind === 'model-path' && cap.instances?.length === 1);
+    }
+});
 assert.ok(keys.length >= 4);
 for (const key of keys) {
     test(key + ' keeps second-point turns and snaps through a recessed floor', () => {
