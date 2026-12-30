@@ -15,6 +15,32 @@ const { FoxholeMapRenderer } = await import('../../app/plugins/foxhole/nixie/map
 const { readFoxholeMapSettings } = await import('../../app/plugins/foxhole/nixie/map-settings.ts');
 hook.deregister();
 
+test('map culling on camera movement keeps the board render instructions intact', context => {
+    context.mock.method(PIXI.CanvasTextMetrics, 'measureText', () => ({ width: 80, height: 16 }));
+    const adapter = PIXI.DOMAdapter.get();
+    const world = new PIXI.Container({ isRenderGroup: true });
+    try {
+        PIXI.DOMAdapter.set({ ...adapter, createCanvas: () => ({ getContext: () => null }) as unknown as HTMLCanvasElement });
+        const renderer = new FoxholeMapRenderer({ getZoom: () => 1 } as unknown as ConstructorParameters<typeof FoxholeMapRenderer>[0]);
+        const root = world.addChild(renderer.root);
+        const marker = root.addChild(new PIXI.Container());
+        try {
+            for (const culled of [true, false]) {
+                world.renderGroup!.structureDidChange = false;
+                marker.culled = culled;
+                assert.equal(world.renderGroup!.structureDidChange, false);
+                assert.equal(root.renderGroup?.structureDidChange, true);
+                root.renderGroup!.structureDidChange = false;
+            }
+        } finally {
+            (renderer as unknown as { mapModUnsubscribe?: () => void }).mapModUnsubscribe?.();
+        }
+    } finally {
+        PIXI.DOMAdapter.set(adapter);
+        world.destroy({ children: true });
+    }
+});
+
 test('portable region/subcell grid geometry and sticky label positions match actual Native helpers across all regions', async context => {
     // The host measures text for raster resolution. Grid geometry and label
     // anchors are independent of the browser's font metrics.

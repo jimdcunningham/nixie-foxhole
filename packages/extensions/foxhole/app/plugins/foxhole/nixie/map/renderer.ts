@@ -241,7 +241,8 @@ interface FoxholeMapHoverTooltipData {
 type FoxholeRegionCasualtyLabelMode = 'hourly' | 'total';
 
 export class FoxholeMapRenderer {
-    readonly root = new PIXI.Container();
+    // Culling tiles and labels while panning must not rebuild the board's draw instructions.
+    readonly root = new PIXI.Container({ isRenderGroup: true });
     readonly boardGridLayer = new PIXI.RenderLayer({ label: 'foxhole-map-board-grid' });
     private static readonly LIVE_OVERLAY_MAX_BASE_ZOOM = 1200;
     private static readonly GRID_MAX_BASE_ZOOM = 100;
