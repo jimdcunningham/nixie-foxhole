@@ -151,13 +151,22 @@ export function renderSpatialTrench(entity: NixieComponentEntitySnapshotV1, data
     const common = { kind: 'model-path' as const, resourceId: asset.model.resourceId, unitsPerMetre: 32, points: [start.x, start.y, data.startZ ?? 0, end.x, end.y, data.endZ ?? 0], ...(data.endpointBindings?.start || data.endpointBindings?.end ? { endpointBindings: data.endpointBindings } : {}) };
     const nodes: NixieSpatialNodeV1[] = [];
     for (const group of groups.values()) {
-        // FoxWatch stretches Roof01 into a 10 m preview texture. Sweep the
-        // original spline mesh at its native pitch so its UVs repeat too.
-        const roof = profile.parts['piece-trencht3roof01'];
+        // Older catalogs only contain the short spline section.
+        const roof = profile.parts.roofBay ?? profile.parts['piece-trencht3roof01'];
         if (roof && group.frame.id === 'piece-trencht3roofsurface') {
             const polygon = trenchRoofPolygon(start, end);
             const distances = polygon.map(p => (p.x - start.x) * c + (p.y - start.y) * s);
-            const from = Math.min(0, ...distances), to = Math.max(length, ...distances);
+            let from = Math.min(0, ...distances);
+            const to = Math.max(length, ...distances);
+            if (profile.parts.roofBay) {
+                // Centre a seam on the middle rib (or a bay between two).
+                // Include whole repeats upstream of the angled clip.
+                const ribs = [...groups.values()].filter(g => g.frame.id.startsWith('piece-trencht3rooftrim')
+                    && g.frame.id.endsWith('top')).reduce((sum,g) => sum + g.instances.length, 0);
+                const pitch = geometry.roofBay.length * length / length3;
+                const seam = length / 2 - (ribs % 2 ? 0 : pitch / 2);
+                from = seam - Math.ceil((seam - from) / pitch) * pitch;
+            }
             const point = (d: number) => [start.x + c * d, start.y + s * d, (data.startZ ?? 0) + height * d / length];
             for (const meshIndex of roof.meshIndices ?? [roof.meshIndex]) {
                 nodes.push({ ...common, id: 'trench-roof-' + meshIndex, meshIndex,

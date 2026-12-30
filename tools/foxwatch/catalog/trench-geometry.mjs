@@ -42,6 +42,12 @@ for (const config of configs) {
         roofHeightCm[key] = z;
     }
 }
+const roofBytes = readFileSync(new URL(assets.trencht3.path, root));
+const roofDoc = JSON.parse(roofBytes.subarray(20, 20 + roofBytes.readUInt32LE(12)));
+const bay = roofDoc.meshes.find(m => m.name.split('.')[0] === 'TrenchT3RoofLongEnd');
+const bounds = roofDoc.accessors[bay.primitives[0].attributes.POSITION];
+const roofBay = { length: (bounds.max[0] - bounds.min[0]) * 32,
+    halfWidth: Math.max(Math.abs(bounds.max[2]), Math.abs(bounds.min[2])) * 32 };
 const floorMetres = {};
 const wallCores = {};
 for (const [id, model] of Object.entries(assets)) {
@@ -60,4 +66,4 @@ for (const [id, model] of Object.entries(assets)) {
     wallCores[key] = wallCore(doc, bytes.subarray(28 + bytes.readUInt32LE(12)), parts[key].meshIndex, model.offsetX);
 }
 writeFileSync(new URL('../../../extensions/foxhole-planner/src/trench-geometry.json', import.meta.url),
-    JSON.stringify({ floorMetres, roofHeightCm, wallCores }, null, 2) + '\n');
+    JSON.stringify({ floorMetres, roofHeightCm, wallCores, roofBay }, null, 2) + '\n');

@@ -1,5 +1,19 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {prepareSpatialTrenchScene,spatialTrenchProfile} from './spatial-trench-profiles.mjs';
+test('the concrete connector exports just one full bay alongside its short roof',async()=>{
+ const asset={id:'trenchconnectort3',renderLayers:[{i:'piece-trencht3roof01'}]};
+ const input={scene:{roots:[{name:'FloorQuadrilateralCover',unrealLocationCentimeters:[0,0,-160]},
+  {name:'BPTrenchConnectorRoofModSlot',unrealLocationCentimeters:[0,0,-120]}]},assets:{meshes:[]}};
+ const part={scene:{roots:[{id:'short',meshId:'short'}]},assets:{meshes:[{id:'short'}]}};
+ const mod={scene:{roots:[{children:[{name:'RoofEndFront',meshId:'panel'},{name:'RoofEndBack',meshId:'panel'}]}]},
+  assets:{meshes:[{id:'panel',sourcePath:'panel.glb'}]}};
+ const result=await prepareSpatialTrenchScene(asset,input,async path=>path==='trencht3/modifications/trenchroof.scene.json'?mod:part);
+ const key=result.spatialTrenchParts.roofBay;
+ assert.equal(result.assets.meshes.filter(m=>m.sourcePath==='panel.glb').length,1);
+ assert.equal(result.scene.roots.find(n=>n.id===key).children[0].meshId,key);
+ assert.ok(result.spatialTrenchParts['piece-trencht3roof01']);
+ await assert.rejects(prepareSpatialTrenchScene(asset,input,async()=>part),/Missing concrete trench roof bay/);
+});
 test('cap prototypes inherit only their own sibling fill in native coordinates',async()=>{
  const cap={name:'DirtBack',meshId:'cap'};
  const corner={meshId:'earth',visible:false,spatialFillTags:['SideBack'],unrealLocationCentimeters:[-200,150,-160]};

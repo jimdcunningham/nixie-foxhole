@@ -58,11 +58,16 @@ export function offsetEndpoint(p: TrenchEndpoint, across: number, along = 0): Po
 
 export function trenchRoofPolygon(start: TrenchEndpoint, end: TrenchEndpoint): Point[] {
     const length = Math.hypot(end.x - start.x, end.y - start.y), angle = Math.atan2(end.y - start.y, end.x - start.x);
-    const convergence = Math.abs(Math.sin(start.rotation - angle) - Math.sin(end.rotation - angle));
-    // The roof overhang is wider than the trench. At minimum length and opposing
-    // 45-degree handles its inner corners would cross; trim only that overhang.
-    const width = convergence > 1e-6 ? Math.min(58.1, Math.max(0, length - 0.5) / convergence) : 58.1;
-    return [offsetEndpoint(start, -width), offsetEndpoint(end, -width), offsetEndpoint(end, width), offsetEndpoint(start, width)];
+    // The panel sweeps along the span. Intersect its parallel edges with
+    // the socket planes instead of rotating (and narrowing) its cross-section.
+    const width = geometry.roofBay.halfWidth;
+    const skew = (p: TrenchEndpoint) => width * Math.max(-1, Math.min(1, Math.tan(p.rotation - angle)));
+    const a = skew(start), b = skew(end);
+    // Keep the inner edge ordered on short opposing bends.
+    const factor = Math.min(1, Math.max(0, length - .5) / Math.max(1e-6, Math.abs(a - b)));
+    const corner = (p: TrenchEndpoint, along: number, side: number) =>
+        offsetEndpoint({ ...p, rotation: angle }, side * width, -side * along * factor);
+    return [corner(start,a,-1), corner(end,b,-1), corner(end,b,1), corner(start,a,1)];
 }
 
 export function polygonCentroid(points: readonly Point[]): Point {

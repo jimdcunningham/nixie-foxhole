@@ -47,6 +47,23 @@ export async function prepareSpatialTrenchScene(asset,input,load){
   if(!Number.isFinite(z))throw Error('Missing authored trench prototype height: '+id);
   result.scene.roots.push({id:key,name:key,visible:true,spatialGroup:key,unrealLocationCentimeters:[0,0,z],children:copy.scene.roots});result.spatialTrenchParts[id]=key;
  }
+ // Roof01 maps only a narrow patch of the atlas. Keep its profile for
+ // older clients, and expose the matching full bay from the straight roof
+ // for renderers that can align the texture joins beneath the ribs.
+ if(result.spatialTrenchParts['piece-trencht3roof01']){
+  const roof=await load('trencht3/modifications/trenchroof.scene.json');
+  const nodes=[];
+  const walk=node=>{nodes.push(node);node.children?.forEach(walk);};
+  roof?.scene.roots.forEach(walk);
+  const panel=nodes.find(node=>node.name==='RoofEndFront');
+  const mesh=roof?.assets.meshes.find(entry=>entry.id===panel?.meshId);
+  if(!mesh||!panel)throw Error('Missing concrete trench roof bay');
+  const key='spatial-trench-roof-bay';
+  result.assets.meshes.push({...mesh,id:key});
+  result.scene.roots.push({id:key,name:key,visible:true,spatialGroup:key,
+   unrealLocationCentimeters:[0,0,roofZ],children:[{...panel,id:key+':panel',meshId:key,children:[]}]});
+  result.spatialTrenchParts.roofBay=key;
+ }
  return result;
 }
 export function spatialTrenchProfile(scene,document,exported){

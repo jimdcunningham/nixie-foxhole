@@ -7,9 +7,17 @@ import assets from '../src/scene-v2-assets-node.ts';
 import { renderSpatialTrench, renderSpatialTrenchDigSite } from '../src/scene-v2-spatial-trench.ts';
 import { structuralModelClips, triangulateStructureRegion } from '../src/scene-v2-structural-clips.ts';
 import { sceneV2TrenchLayers } from '../src/scene-v2-trench-pieces.ts';
-import { trenchWallPieces } from '../src/trench-connector-pieces.ts';
+import { trenchWallPieces, trenchRoofPolygon } from '../src/trench-connector-pieces.ts';
+import geometry from '../src/trench-geometry.json' with { type: 'json' };
 const entity = { entityId: 'trench', revision: 1, components: [] };
 const data = (id: string) => ({ foxholeKey: id, startX: 10, startY: 20, startRotation: -.5, endX: 210, endY: 50, endRotation: .5, startZ: 5, endZ: 25, minLength: 80, maxLength: 256, minRadius: 0, maxRadius: 0, maxBuffer: 0, curveT: 1, blueprint: false });
+test('angled concrete roof clips retain full panel width and ordered sides', () => {
+    for (const length of [80, 256]) for (const a of [-Math.PI/4,0,Math.PI/4]) for (const b of [-Math.PI/4,0,Math.PI/4]) {
+        const corners = trenchRoofPolygon({x:0,y:0,rotation:a},{x:length,y:0,rotation:b});
+        assert.ok(corners.every(p => Math.abs(p.y) === geometry.roofBay.halfWidth));
+        assert.ok(corners[0]!.x < corners[1]!.x && corners[3]!.x < corners[2]!.x);
+    }
+});
 test('the floor slab is centered at maximum length on level and graded connectors', () => {
     for (const [id, asset] of Object.entries(assets)) {
         const parts = asset.model?.pathProfile?.parts;
@@ -83,8 +91,16 @@ test('all trench tiers preserve rotated native pieces, connected end geometry an
                     assert.ok(changed.nodes.length > plan.nodes.length, selection.variantId);
                     if (selection.variantId === 'trenchroof') {
                         const parts = asset.model!.pathProfile!.parts;
-                        const panel = changed.nodes.find(n => n.kind === 'model-path' && n.meshIndex === parts['piece-trencht3roof01']!.meshIndex);
+                        const panel = changed.nodes.find(n => n.kind === 'model-path' && n.meshIndex === (parts.roofBay ?? parts['piece-trencht3roof01']!).meshIndex);
                         assert.ok(panel?.kind === 'model-path' && !panel.instances && panel.clipPolygons?.length === 1);
+                        const upgraded = structuredClone(asset);
+                        upgraded.model!.pathProfile!.parts.roofBay = {meshIndex:999,origin:[0,0,0]};
+                        const next = renderSpatialTrench(modified,input,upgraded)!;
+                        parseNixieSpatialPlanV1(next);
+                        const bay = next.nodes.find(n => n.kind === 'model-path' && n.meshIndex === 999);
+                        assert.ok(bay?.kind === 'model-path' && bay.deformationAnchors);
+                        const center = (bay.deformationAnchors[0]+bay.deformationAnchors[1])/2;
+                        assert.ok(Math.abs(center/40-Math.round(center/40)) < 1e-6);
                         for (const [key, cm] of [['piece-trencht3roofend',8],['piece-trencht3rooftrim01',6],['piece-trencht3rooftrim01top',6]] as const) {
                             const trim = changed.nodes.find(n => n.kind === 'model-path' && n.meshIndex === parts[key]!.meshIndex);
                             assert.ok(trim?.kind === 'model-path' && trim.instances?.every(i => i.offset?.[2] === cm * .32), key);
