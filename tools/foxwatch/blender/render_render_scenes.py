@@ -37,6 +37,7 @@ from render_scene_common import (  # noqa: E402
     ensure_directory,
     load_json,
     normalize_search_roots,
+    normalize_material_name,
     project_world_point_to_render,
     render_output_key,
     resolve_preview_direction,
@@ -1267,7 +1268,79 @@ def generate_flat_topdown_from_source(
             bpy.data.images.remove(outline_lineart_image)
 
 
-def generate_pencil_fallback_from_icon(icon_path: str, fallback_path: str) -> bool:
+def uses_rope_silhouette(document, collection):
+    # Dig sites have freestanding rope spans. Built structures can also have
+    # rope bindings on mixed-material meshes, e.g. the ruined bunker base.
+    if document["structure"].get("categoryId") != "bunker" or not document["render"].get("clipFloor"):
+        return False
+    return any(
+        len(obj.material_slots) == 1 and obj.active_material is not None
+        and normalize_material_name(obj.active_material.name) == "RepeatingRope"
+        for obj in collection.all_objects if obj.type == "MESH" and not obj.hide_render
+    )
+
+
+def rope_icon_pixels(pixels, width, height):
+    # At thumbnail scale a native rope can be less than half a pixel wide.
+    # Freestyle can erase the span. Give the native preview silhouette a
+    # soft one-pixel edge for the white icon, leaving the preview untouched.
+    output = [1.0] * len(pixels)
+    alpha = pixels[3::4]
+    for i in range(width * height):
+        x = i % width
+        adjacent = max(alpha[i - 1] if x else 0, alpha[i + 1] if x + 1 < width else 0,
+                       alpha[i - width] if i >= width else 0, alpha[i + width] if i + width < len(alpha) else 0)
+        output[4 * i + 3] = max(alpha[i], adjacent * 0.75)
+    return output
+
+
+def pencil_icon_pixels(pixels, width, height):
+    output_pixels = [0.0] * len(pixels)
+    visible_source_pixels = 0
+    visible_output_pixels = 0
+    for index in range(width * height):
+        pixel_index = index * 4
+        red = pixels[pixel_index]
+        green = pixels[pixel_index + 1]
+        blue = pixels[pixel_index + 2]
+        alpha = pixels[pixel_index + 3]
+        if alpha <= 0.001:
+            continue
+
+        visible_source_pixels += 1
+
+        luminance = (0.2126 * red) + (0.7152 * green) + (0.0722 * blue)
+        line_cut = clamp01((0.82 - luminance) / 0.6)
+        output_alpha = clamp01(alpha * (1.0 - line_cut))
+        if output_alpha <= 0.01:
+            continue
+
+        visible_output_pixels += 1
+
+        output_pixels[pixel_index] = 1.0
+        output_pixels[pixel_index + 1] = 1.0
+        output_pixels[pixel_index + 2] = 1.0
+        output_pixels[pixel_index + 3] = output_alpha
+
+    result_is_readable = (
+        visible_source_pixels > 0
+        and (visible_output_pixels / visible_source_pixels) >= PENCIL_FALLBACK_MIN_VISIBLE_SOURCE_RATIO
+    )
+    if visible_source_pixels > 0 and not result_is_readable:
+        for index in range(width * height):
+            pixel_index = index * 4
+            alpha = pixels[pixel_index + 3]
+            if alpha <= 0.001:
+                continue
+
+            output_pixels[pixel_index] = 1.0
+            output_pixels[pixel_index + 1] = 1.0
+            output_pixels[pixel_index + 2] = 1.0
+            output_pixels[pixel_index + 3] = alpha
+    return output_pixels, result_is_readable
+
+
+def generate_default_icon(icon_path: str, fallback_path: str, *, silhouette=False) -> bool:
     if not os.path.exists(icon_path):
         return False
 
@@ -1281,48 +1354,11 @@ def generate_pencil_fallback_from_icon(icon_path: str, fallback_path: str) -> bo
             return False
 
         pixels = list(image.pixels)
-        output_pixels = [0.0] * len(pixels)
-        visible_source_pixels = 0
-        visible_output_pixels = 0
-        for index in range(width * height):
-            pixel_index = index * 4
-            red = pixels[pixel_index]
-            green = pixels[pixel_index + 1]
-            blue = pixels[pixel_index + 2]
-            alpha = pixels[pixel_index + 3]
-            if alpha <= 0.001:
-                continue
-
-            visible_source_pixels += 1
-
-            luminance = (0.2126 * red) + (0.7152 * green) + (0.0722 * blue)
-            line_cut = clamp01((0.82 - luminance) / 0.6)
-            output_alpha = clamp01(alpha * (1.0 - line_cut))
-            if output_alpha <= 0.01:
-                continue
-
-            visible_output_pixels += 1
-
-            output_pixels[pixel_index] = 1.0
-            output_pixels[pixel_index + 1] = 1.0
-            output_pixels[pixel_index + 2] = 1.0
-            output_pixels[pixel_index + 3] = output_alpha
-
-        result_is_readable = (
-            visible_source_pixels > 0
-            and (visible_output_pixels / visible_source_pixels) >= PENCIL_FALLBACK_MIN_VISIBLE_SOURCE_RATIO
-        )
-        if visible_source_pixels > 0 and not result_is_readable:
-            for index in range(width * height):
-                pixel_index = index * 4
-                alpha = pixels[pixel_index + 3]
-                if alpha <= 0.001:
-                    continue
-
-                output_pixels[pixel_index] = 1.0
-                output_pixels[pixel_index + 1] = 1.0
-                output_pixels[pixel_index + 2] = 1.0
-                output_pixels[pixel_index + 3] = alpha
+        if silhouette:
+            output_pixels = rope_icon_pixels(pixels, width, height)
+            result_is_readable = any(output_pixels[3::4])
+        else:
+            output_pixels, result_is_readable = pencil_icon_pixels(pixels, width, height)
 
         fallback_image = bpy.data.images.new(
             name=f"FoxWatchPencilFallback:{os.path.basename(fallback_path)}",
@@ -1353,9 +1389,6 @@ def generate_pencil_fallback_from_icon(icon_path: str, fallback_path: str) -> bo
                     image_settings.webp_lossless = previous_webp_lossless
         finally:
             bpy.data.images.remove(fallback_image)
-
-        if visible_source_pixels <= 0:
-            return False
 
         return result_is_readable
     finally:
@@ -1810,22 +1843,15 @@ def main():
                         render_state["mode"],
                     )
                     if mode == "preview" and scene_variant is None and should_generate_default_icon(scene_document):
-                        lineart_source_file = tempfile.NamedTemporaryFile(suffix=".icon.default.source.png", delete=False)
-                        lineart_source_path = lineart_source_file.name
-                        lineart_source_file.close()
-                        try:
-                            render_fallback_source(lineart_source_path)
-                            fallback_is_readable = generate_pencil_fallback_from_icon(
-                                lineart_source_path,
-                                resolve_default_icon_output_path(output_path),
-                            )
-                            if not fallback_is_readable:
-                                print(
-                                    f"Pencil fallback for {structure_id} was too sparse; using its alpha silhouette"
-                                )
-                        finally:
-                            if os.path.exists(lineart_source_path):
-                                os.remove(lineart_source_path)
+                        default_path = resolve_default_icon_output_path(output_path)
+                        if uses_rope_silhouette(scene_document, collection):
+                            generate_default_icon(output_path, default_path, silhouette=True)
+                        else:
+                            with tempfile.TemporaryDirectory() as temp:
+                                source_path = os.path.join(temp, "lineart.png")
+                                render_fallback_source(source_path)
+                                if not generate_default_icon(source_path, default_path):
+                                    print(f"Pencil fallback for {structure_id} was too sparse; using its alpha silhouette")
                     if mode in {"topdown", "flat"}:
                         anchor_projection = (
                             project_world_point_to_render(

@@ -2941,8 +2941,9 @@ public sealed class FoxWatchRenderSceneGenerator
             return false;
         }
 
-        return IsEntrenchmentStructureForFloorClipping(structure)
-            || (structure.CodeName?.StartsWith("TrenchConnector", StringComparison.OrdinalIgnoreCase) == true);
+        // Built and destroyed connectors show their underground walls. The dig
+        // site uses the normal floor cut so the buried ends of stakes stay hidden.
+        return IsEntrenchmentStructureForFloorClipping(structure) || IsTrenchConnectorStructure(structure);
     }
 
     private static bool IsStandaloneDestroyedOrBreachedStructure(FoxWatchManifestStructure structure)

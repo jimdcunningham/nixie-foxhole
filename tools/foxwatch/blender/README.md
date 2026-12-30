@@ -12,7 +12,9 @@ Current status:
   - `topdown`: straight-down board texture output as lossy WebP
   - `preview`: 45 degree orthographic view written as **PNG** lossless master (publish converts to WebP)
 - Blender does **not** run a separate `icon` mode. Publish derives `icon.rendered` from the preview PNG master.
-- When no blueprint default icon exists, Blender may emit `icon.default.png` (pencil fallback) for publish to convert to lossless WebP.
+- When no blueprint default icon exists, Blender may emit `icon.default.png` for publish to convert to lossless WebP. Most use the pencil fallback. Floor-clipped entrenchment dig sites with freestanding rope spans use the preview alpha with a soft one-pixel edge so narrow ropes survive thumbnail scaling. This affects only the white icon.
+
+To verify dig sites after rendering, set `FOXWATCH_DIG_SCENES` to the generated bunker scene directory containing `index.render-scenes.v1.json` and `FOXWATCH_DIG_RENDERS` to Blender's `--output-dir`. Run `node --test tools/foxwatch/scripts/dig-site-icons.generated.test.mjs` from the repo root.
 
 Board textures use the shared [top-down readability profile](./readability-profile.md), including geometry-derived contact shadows and preserved material cutouts.
 
