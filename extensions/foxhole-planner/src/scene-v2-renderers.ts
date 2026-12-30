@@ -861,7 +861,6 @@ function renderFoxholeSceneV2EntityPlan(
         const destroyedAsset = appearance.destroyed && splineAsset?.destroyedAssetId
             ? assetMetadataById[splineAsset.destroyedAssetId]
             : undefined;
-        const powerlineObstructions = findFoxholePowerlineObstructions(entity, resolved, context, assetMetadataById);
         const opensEnd = (role: 'start' | 'end') => {
             const link = trenchEndRotationTarget(entity, role, context.entities);
             const neighbor = link?.target;
@@ -877,13 +876,17 @@ function renderFoxholeSceneV2EntityPlan(
                 ? { openTrenchEnds: { back: opensEnd('start'), front: opensEnd('end') } } : {}),
             blueprint: (resolved.blueprint || appearance.blueprint) && !appearance.destroyed && !appearance.packaged,
             tint: appearance.tint ?? resolved.tint,
-            brightness: appearance.brightness ?? resolved.brightness,
-            ...(powerlineObstructions.length ? { powerlineObstructed: true } : {}) };
+            brightness: appearance.brightness ?? resolved.brightness };
         const overstretched = useFoxholeConnectorOverstretchPreview(resolved, splineAsset);
         const trench = Boolean(splineAsset && isTrenchConnector(resolved.foxholeKey));
         const { start, end } = foxholeSceneV2ConnectorEndpoints(resolved);
         const projection = createFoxholeSpatialProjection(context.entities);
         const spatialResolved = resolveFoxholeSpatialSplineAttachments(entity, rendered, context, assetMetadataById, projection);
+        if (resolved.foxholeKey === 'powerline') {
+            const obstructed = findFoxholePowerlineObstructions(entity, spatialResolved, context, assetMetadataById,
+                undefined, undefined, projection).length > 0;
+            rendered.powerlineObstructed = spatialResolved.powerlineObstructed = obstructed;
+        }
         const limit = connectorSlopeLimit(rendered.foxholeKey, assetMetadataById);
         const tooSteep = limit !== undefined && !appearance.destroyed && !appearance.packaged && exceedsConnectorSlope(
             projection.toWorld(entity, [spatialResolved.startX, spatialResolved.startY, spatialResolved.startZ]),

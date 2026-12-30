@@ -1142,7 +1142,7 @@ function* splineFailures(scene: PlacementScene, entry: FoxholePlacementSceneEntr
         }
     }
     if (planar.foxholeKey === 'powerline') {
-        if (findFoxholePowerlineObstructions(entity, planar, context, catalog, scene.matrices, scene.powerlineCandidates).length) {
+        if (findFoxholePowerlineObstructions(entity, data, context, catalog, scene.matrices, scene.powerlineCandidates, frame).length) {
             yield 'PlacementObstructed';
         }
         const length = foxholeConnectorLengthFailure(planar);

@@ -2,6 +2,7 @@ import { pipeInsets, spatialConnectorPath } from './connector-grade.ts';
 import { isTrenchConnectorBuildSite } from './trench-connector.ts';
 import { renderSpatialTrench, renderSpatialTrenchDigSite } from './scene-v2-spatial-trench.ts';
 import { createFoxholeSpatialProjection } from './scene-v2-spatial-transforms.ts';
+import { POWERLINE_SEGMENTS, powerlinePath } from './powerline-path.ts';
 import { renderFoxholeSpatialRepeats } from './scene-v2-spatial-repeats.ts';
 import { renderFoxholeStraightSpatialSpan } from './scene-v2-straight-spans.ts';
 import type { NixieComponentEntitySnapshotV1, NixieSpatialEndpointBindingsV1,
@@ -22,14 +23,12 @@ export function renderFoxholeSpatialConnector(entity: NixieComponentEntitySnapsh
         return renderSpatialTrenchDigSite(data, asset) ?? { contractVersion: 1, model: null, nodes: [] };
     }
     if (data.foxholeKey === 'powerline') {
-        const count = 32, startZ = data.startZ ?? 0, endZ = data.endZ ?? 0;
+        const count = POWERLINE_SEGMENTS, startZ = data.startZ ?? 0, endZ = data.endZ ?? 0;
         const projection = createFoxholeSpatialProjection(entities);
         const start = projection.toWorld(entity, [data.startX, data.startY, startZ]);
         const end = projection.toWorld(entity, [data.endX, data.endY, endZ]);
-        const distance = Math.hypot(end[0] - start[0], end[1] - start[1]);
+        const { distance, at } = powerlinePath(start, end);
         const invalid = data.powerlineObstructed === true || isFoxholeConnectorLengthInvalid(data);
-        // Sag follows world gravity and height, independently of the cable's rebased local origin.
-        const sag = Math.max(0, Math.min(distance * 0.04, Math.min(start[2], end[2]) * 0.4));
         // Presentation budget at full crosswind, independent of the cable's local scale.
         // BPPowerLine defines gravity and stiffness but no ambient oscillation. This is
         // visual tuning only, to be replaced if a native wind response becomes available.
@@ -39,9 +38,7 @@ export function renderFoxholeSpatialConnector(entity: NixieComponentEntitySnapsh
         const points = Array.from({ length: count + 1 }, (_, i) => {
             if (i === 0) return [data.startX, data.startY, startZ];
             if (i === count) return [data.endX, data.endY, endZ];
-            const t = i / count;
-            return projection.toLocal(entity, [start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t,
-                start[2] + (end[2] - start[2]) * t - 4 * sag * t * (1 - t)]);
+            return projection.toLocal(entity, at(i / count));
         }).flat();
         if (distance < 1e-8) return undefined;
         return { contractVersion: 1, nodes: [{ id: 'power-cable', kind: 'tube', points, radius: 0.8,
