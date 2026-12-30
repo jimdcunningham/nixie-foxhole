@@ -1,7 +1,7 @@
 import type { NixieSpatialPlanV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import { createFoxholeCornerWallMaskPoints, createFoxholeStructureFloorMaskPoints, createFoxholeTrenchEmplacementMaskPolygons, isFoxholeTrenchEmplacementCodeName } from './structure-floor-mask.ts';
-import { isFoxholeFloorRenderLayer } from './structure-render-layer-visibility.ts';
+import { isFoxholeDirtRenderLayer, isFoxholeFloorRenderLayer } from './structure-render-layer-visibility.ts';
 type Point = {
     x: number;
     y: number;
@@ -45,7 +45,8 @@ export function structuralModelClips(asset: FoxholeSceneV2AssetMetadata, occupie
         return [];
     return Object.entries(asset.renderLayers).flatMap(([id, layer]) => {
         const nodeNames = profile.layers[id];
-        if (!nodeNames?.length)
+        // The berm extends outside the wall silhouette. Its socket controls removal.
+        if (!nodeNames?.length || (isFoxholeTrenchEmplacementCodeName(asset.codeName) && isFoxholeDirtRenderLayer({ ...layer, id })))
             return [];
         const floor = isFoxholeFloorRenderLayer({ ...layer, id }, asset.codeName);
         const outline = floor ? createFoxholeStructureFloorMaskPoints(asset.codeName, layer, 160, occupied) : createFoxholeCornerWallMaskPoints(asset.codeName, { ...layer, id }, 160, occupied);

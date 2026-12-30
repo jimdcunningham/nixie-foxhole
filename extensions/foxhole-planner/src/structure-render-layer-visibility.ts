@@ -513,10 +513,13 @@ export function shouldShowFoxholeStructureRenderLayer(
         hideWalls?: boolean;
         hideDirt?: boolean;
         hideCorners?: boolean;
+        spatial?: boolean;
         structureCodeName?: string | null;
     },
 ): boolean {
-    if (/^trenchempt[123]$/i.test(String(options?.structureCodeName ?? '').trim()) && isFoxholeDirtRenderLayer(layer)) {
+    // Keep the flat emplacement silhouette clean. Its model needs the perimeter
+    // fill, except where the socket tags below open a connected side.
+    if (!options?.spatial && /^trenchempt[123]$/i.test(String(options?.structureCodeName ?? '').trim()) && isFoxholeDirtRenderLayer(layer)) {
         return false;
     }
     if (options?.hideRoofs === true && isFoxholeRoofRenderLayer(layer, options.structureCodeName)) {

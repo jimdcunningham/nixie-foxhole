@@ -316,6 +316,7 @@ function renderFoxholeSceneV2Asset(
     settings: Record<string, boolean> = {},
     { occupiedTags, dirtTags }: ReturnType<typeof resolveStructureOccupiedTags>,
     railPose?: ReturnType<typeof poseFoxholeRailBogies>,
+    spatial = false,
 ): NixieExtensionRenderNodeV1[] {
     const appearance = readFoxholeSceneV2Appearance(entity);
     const modifications = selectedFoxholeSceneV2Modifications(entity, assetMetadata);
@@ -389,7 +390,7 @@ function renderFoxholeSceneV2Asset(
         : [];
     const layerNodes = useLayers
         ? layers
-            .filter(layer => shouldShowFoxholeStructureRenderLayer(layer, isFoxholeDirtRenderLayer(layer) ? dirtTags : occupiedTags, { structureCodeName: assetMetadata.codeName,
+            .filter(layer => shouldShowFoxholeStructureRenderLayer(layer, isFoxholeDirtRenderLayer(layer) ? dirtTags : occupiedTags, { spatial, structureCodeName: assetMetadata.codeName,
                 hideRoofs: settings['foxhole.structure.hideRoofs'], hideFloors: settings['foxhole.structure.hideFloors'],
                 hideWalls: settings['foxhole.structure.hideWalls'], hideDirt: settings['foxhole.structure.hideDirt'], hideCorners: settings['foxhole.structure.hideCorners'] }))
             .flatMap((layer): NixieExtensionRenderNodeV1[] => {
@@ -1054,7 +1055,7 @@ function renderFoxholeSceneV2EntityPlan(
     const rendered = renderFoxholeSceneV2Asset(entity, assetId, assetMetadata, settings, occupancy, railPose);
     const structural = assetMetadata.model?.structuralProfile;
     const spatialRendered = structural ? renderFoxholeSceneV2Asset(entity, assetId, assetMetadata,
-        {...settings, 'foxhole.structure.useStaticRender': false}, occupancy) : rendered;
+        {...settings, 'foxhole.structure.useStaticRender': false}, occupancy, undefined, true) : rendered;
     const renderedLayers = new Set(spatialRendered.map(node => node.id));
     const hiddenModelNodes = !structural && renderedLayers.has('building-texture') ? [] : Object.entries((assetMetadata as FoxholeModelLayerMetadata).modelLayerNodes ?? {})
         .flatMap(([layerId, names]) => renderedLayers.has(`structure-layer-${layerId}`) ? [] : names);

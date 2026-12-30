@@ -17,13 +17,25 @@ test('Scene V2 opens each emplacement wall independently and retains its floor a
                             targetEntityId: 'neighbor', targetSocketName: 'BackSocket' }] } },
                 ],
             };
-            const plan = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(subject));
+            const neighbor = { ...subject, entityId: 'neighbor', components: subject.components.slice(0, 1) };
+            const context = { contractVersion: 1 as const, entities: [subject, neighbor] };
+            const plan = parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(subject, context));
             const layers = plan.root.children.filter(node => node.id.startsWith('structure-layer-'));
             assert.equal(layers.some(node => node.id === `structure-layer-${direction.toLowerCase()}wall`), false);
             assert.equal(layers.some(node => node.id === `structure-layer-dirt${direction.toLowerCase()}`), false);
             assert.equal(layers.filter(node => node.id.endsWith('wall')).length, 7);
             assert.equal(layers.filter(node => /^structure-layer-corner\d+$/.test(node.id)).length, 8);
             assert.equal(layers.some(node => node.id.startsWith('structure-layer-dirt')), false);
+            const hidden = new Set(plan.spatial?.hiddenModelNodes);
+            assert.ok(hidden.has(`structure-layer-${direction.toLowerCase()}wall`));
+            if (tier !== 3) {
+                const clean = renderFoxholeSceneV2Entity(subject, { ...context, settings: { 'foxhole.structure.hideDirt': true } });
+                assert.equal(clean.spatial?.hiddenModelNodes?.filter(id => id.startsWith('structure-layer-dirt')).length, 16);
+                assert.ok(!plan.spatial?.modelClips?.some(clip => clip.nodeNames.some(name => name.startsWith('structure-layer-dirt'))));
+                const dirt = [...hidden].filter(id => id.startsWith('structure-layer-dirt'));
+                assert.deepEqual(dirt, [`structure-layer-dirt${direction.toLowerCase()}`],
+                    'open only the occupied side, retaining the other seven fills and all eight corners');
+            }
             for (const node of layers) {
                 assert.equal(node.kind, 'mesh', `${tier} ${node.id} needs the clipped silhouette`);
                 if (node.kind === 'mesh') {
