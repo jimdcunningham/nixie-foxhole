@@ -183,10 +183,12 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
  });
  let showTreeCollision=false,treeDebug;
  function syncTreeCollision(){
-  if(disposed||!showTreeCollision){
-   treeDebug?.dispose();
-   treeDebug=undefined;
-  }else if(placementData&&!treeDebug){
+  if(disposed||!placementData)return;
+  // A live WebGPU batch can retain bindings to the overlay's storage buffer.
+  // Allocate on first use and release it with the rest of the region in cleanup().
+  if(treeDebug){
+   treeDebug.root.visible=showTreeCollision;
+  }else if(showTreeCollision){
    treeDebug=createTreeCollisionDebug(placementData);
    root.addChild(treeDebug.root);
    prepareNode(treeDebug.root);

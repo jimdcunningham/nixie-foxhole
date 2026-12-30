@@ -56,6 +56,10 @@ function fixture(progressive,layers,{solidMap=false,adaptiveStreaming=progressiv
   createTerrainExcavationMask:()=>({bit:{name:'fixtureExcavation'},contains:([x,y,z])=>x===0.25&&y===8&&z===0.25,bind(){},set(){},destroy(){}}),LiveTerrainPass:Terrain,RoadShoulderPass:Shoulders,SurfaceDecalPass:Pass,SceneColorFinishEffect:Pass,
   catalogLightBudgetFor,effectLayers,setRegionFrustumCulling,createWorldActorVisibility,buildTerrainPreview,terrainTexturePoolFor:()=>({}),createChunkedTerrainLod:options=>{terrainPolicies.push(options.adaptive);const chunks=createChunkedTerrainLod(options),update=chunks.update.bind(chunks);chunks.update=(...args)=>{updates.terrain++;return update(...args);};return chunks;},createRegionRevealQueue,createRegionLayerVisibility,completeLoadTasks,createLayerDemand,craneSpawnPlacements:()=>[],catalogBindingFor:()=>null,loadRailGeometry:async()=>({}),
   createRegionFramePreparation:()=>({frame:new Float32Array([0,0,32,0]),prepare(){}}),framedMaterialBits:bits=>bits,
+  createTreeCollisionDebug:()=>{
+   const root=new Container({label:'Tree collision'});
+   return {root,dispose(){root.removeFromParent();root.destroy();}};
+  },
   parseGlb:path=>({json:{accessors:[{max:[1,8,1]}]},view:index=>index===2?new Uint32Array(path.includes('water')&&!waterGeometry?[]:[0,1,2]):new Float32Array([0,0,0,1,0,0,0,0,1])}),WIDTH:2184,HEIGHT:1890,heightSampler:()=>()=>8,
   packWeatherSurfaceTextures:()=>({destroy(){}}),unpackRoadAssembly,packRoadAssembly:()=>new Uint8Array(),
   buildRegionShell:homeRegion?buildHexShell:()=>({positions:new Float32Array(),normals:new Float32Array(),indices:new Uint32Array()}),shellDepthBit:{name:"shell"},REGION_SHELL_COLOR:0x191919,weatherSurfaceBit:{name:"weather"},
@@ -101,6 +105,29 @@ test('actual loader exposes terrain geometry and ground before material/model co
  scene.setLayers({terrain:false,rocks:false,shell:false});assert.equal(preview.visible,false);assert.equal(shell.visible,false);scene.setLayers({terrain:true,rocks:false,shell:true});assert.equal(preview.visible,true);assert.equal(shell.visible,true);
  const war={items:[]};scene.setWarState(war);await f.layout.promise;assert.equal(f.states.at(-1),war);
  f.models.resolve();f.surface.resolve();const completed=await f.pending;assert.equal(completed,scene);assert.notEqual(scene.passes[0].current.geometry,preview.geometry,'the final direct pass owns adaptive geometry independently of the loading preview');assert.equal(scene.root.children.some(child=>child.label==='Loading Terrain'),false);assert.equal(preview.destroyed,true);assert.equal(scene.root.children.filter(child=>child.label==='Region Shell').length,1);assert.equal(scene.root.children.find(child=>child.label==='Region Shell'),shell,'preview shell is retained at completion');assert.equal(scene.root.children.some(child=>child.label==='World rocks'),false,'disabled rocks are never prepared');scene.destroy();assert.equal(f.disposed,1);assert.equal(scene.root.destroyed,true);
+});
+
+test('tree collision keeps its batch alive across toggles until region teardown',async()=>{
+ const f=fixture(false);
+ await f.layout.promise;
+ f.models.resolve();f.surface.resolve();
+ const scene=await f.pending;
+ const overlays=()=>scene.root.children.filter(child=>child.label==='Tree collision');
+ assert.equal(overlays().length,0);
+ scene.setTreeCollision(true);
+ const [overlay]=overlays();
+ assert.ok(overlay.visible);
+ scene.setTreeCollision(false);
+ assert.equal(overlay.visible,false);
+ assert.equal(overlay.destroyed,false);
+ scene.setTreeCollision(true);
+ assert.equal(overlays().length,1);
+ assert.equal(overlays()[0],overlay);
+ assert.equal(overlay.visible,true);
+ scene.setTreeCollision(false);
+ scene.destroy();
+ assert.equal(overlay.destroyed,true);
+ assert.equal(overlays().length,0);
 });
 
 test('atomic loading returns no partial scene and waits for complete materials',async()=>{
