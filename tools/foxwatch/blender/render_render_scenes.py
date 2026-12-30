@@ -5,6 +5,7 @@ import json
 import math
 import os
 import re
+import statistics
 import sys
 import tempfile
 import time
@@ -1280,17 +1281,40 @@ def uses_rope_silhouette(document, collection):
     )
 
 
+def rope_edge_strength(alpha, width):
+    # The isometric spans cross most columns. Median vertical coverage
+    # ignores the much taller posts and includes antialiased edge pixels.
+    spans = []
+    for x in range(width):
+        coverage = 0.0
+        for a in alpha[x::width]:
+            if a:
+                coverage += a
+            elif coverage:
+                spans.append(coverage)
+                coverage = 0.0
+        if coverage:
+            spans.append(coverage)
+    if not spans:
+        return 0.0
+
+    # Fade out the soft edge between 2 and 3 pixels at 256px master size.
+    thickness = statistics.median(spans) * 256 / width
+    return 0.75 * clamp01(3.0 - thickness)
+
+
 def rope_icon_pixels(pixels, width, height):
-    # At thumbnail scale a native rope can be less than half a pixel wide.
-    # Freestyle can erase the span. Give the native preview silhouette a
-    # soft one-pixel edge for the white icon, leaving the preview untouched.
     output = [1.0] * len(pixels)
     alpha = pixels[3::4]
+    strength = rope_edge_strength(alpha, width)
+    if not strength:
+        output[3::4] = alpha
+        return output
     for i in range(width * height):
         x = i % width
         adjacent = max(alpha[i - 1] if x else 0, alpha[i + 1] if x + 1 < width else 0,
                        alpha[i - width] if i >= width else 0, alpha[i + width] if i + width < len(alpha) else 0)
-        output[4 * i + 3] = max(alpha[i], adjacent * 0.75)
+        output[4 * i + 3] = max(alpha[i], adjacent * strength)
     return output
 
 
