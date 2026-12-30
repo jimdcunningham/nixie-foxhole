@@ -19,6 +19,24 @@ function placedTrench(key: string) {
 }
 
 for (const key of ['trenchconnectort1', 'trenchconnectort2', 'trenchconnectort3', 'trenchconnectorbuildsite']) {
+    test(`${key} accepts skewed spans until their wall geometry folds`, () => {
+        const catalog = new Map(Object.entries(assets));
+        const check = (length: number, startRotation: number, endRotation: number) => {
+            const { entity, connector } = placedTrench(key);
+            Object.assign(connector.data, { startX: 0, startY: 0, startZ: 0, endX: length, endY: 0, endZ: 0,
+                startRotation, endRotation });
+            return collectFoxholeInvalidPlacements([entity], catalog).diagnosticFor(key)?.key;
+        };
+        const radians = Math.PI / 180;
+        // Great Manacle has a ~152-unit connector between perpendicular faces.
+        assert.equal(check(152, -36 * radians, 54 * radians), undefined);
+        assert.equal(check(80, -36 * radians, 54 * radians), 'ConnectorConfigurationInvalid');
+        assert.equal(check(80, 60 * radians, 60 * radians), undefined);
+        assert.equal(check(80, -60 * radians, 60 * radians), 'ConnectorConfigurationInvalid');
+        assert.equal(check(128, Math.PI / 2, Math.PI / 2), 'ConnectorConfigurationInvalid');
+        assert.equal(check(128, Math.PI, Math.PI), 'ConnectorConfigurationInvalid');
+    });
+
     test(`${key} reports grade, length and shape together and respects road crossings`, () => {
         const { entity, connector } = placedTrench(key);
         Object.assign(connector.data, { startX: 0, startY: 0, startZ: 0, endX: 320, endY: 0, endZ: 160,

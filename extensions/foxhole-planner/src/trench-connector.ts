@@ -56,18 +56,26 @@ export function isTrenchConnectorViable(start: TrenchEndpoint, end: TrenchEndpoi
     return trenchConnectorFailures(start, end, underground).next().done === true;
 }
 
+// BPTrenchConnectorCommon exports a slope limit but no planar bend limit.
+// Until native shape checks are available, require both walls to advance
+// past both socket faces. Projecting the two opposite posts onto each face
+// normal gives the centre span projection plus or minus this post offset.
+function hasOpenTrenchSpan(start: TrenchEndpoint, end: TrenchEndpoint): boolean {
+    const dx = end.x - start.x, dy = end.y - start.y;
+    const offset = TRENCH_CONNECTOR_HALF_WIDTH * Math.abs(Math.sin(end.rotation - start.rotation));
+    const advance = (rotation: number) => dx * Math.cos(rotation) + dy * Math.sin(rotation);
+    return Math.min(advance(start.rotation), advance(end.rotation)) > offset + 1e-8;
+}
+
 export function* trenchConnectorFailures(start: TrenchEndpoint, end: TrenchEndpoint, underground = false) {
     const length = Math.hypot(end.x - start.x, end.y - start.y);
-    const angle = Math.atan2(end.y - start.y, end.x - start.x);
-    const difference = (rotation: number) => Math.abs(Math.atan2(Math.sin(rotation - angle), Math.cos(rotation - angle)));
     // Clamped endpoint coordinates can round just beyond either length limit.
     // https://foxhole.wiki.gg/wiki/Trench_Connector documents 20 m for
     // underground spans. Replace when the native crossing limit is exported.
     const maximum = underground ? 20 * 32 : 256;
     if (length < 80 - CONNECTOR_LENGTH_TOLERANCE) yield 'ConnectorTooShort';
     if (length > maximum + CONNECTOR_LENGTH_TOLERANCE) yield 'ConnectorTooLong';
-    if (!Number.isFinite(length) || !(difference(start.rotation) <= Math.PI / 4 + 1e-8
-        && difference(end.rotation) <= Math.PI / 4 + 1e-8)) yield 'ConnectorConfigurationInvalid';
+    if (!Number.isFinite(length) || !hasOpenTrenchSpan(start, end)) yield 'ConnectorConfigurationInvalid';
 }
 
 /**
