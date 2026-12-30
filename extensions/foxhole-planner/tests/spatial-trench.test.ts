@@ -27,6 +27,14 @@ test('all trench tiers preserve rotated native pieces, connected end geometry an
                     const changed = renderSpatialTrench(modified, input, asset)!;
                     parseNixieSpatialPlanV1(changed);
                     assert.ok(changed.nodes.length > plan.nodes.length, selection.variantId);
+                    if (selection.variantId === 'trenchroof') {
+                        const parts = asset.model!.pathProfile!.parts;
+                        const panel = changed.nodes.find(n => n.kind === 'model-path' && n.meshIndex === parts['piece-trencht3roof01']!.meshIndex);
+                        assert.ok(panel?.kind === 'model-path' && !panel.instances && panel.clipPolygons?.length === 1);
+                        assert.ok(!changed.nodes.some(n => n.kind === 'model-path' && n.meshIndex === parts['piece-trencht3roofsurface']!.meshIndex));
+                        const hidden = renderSpatialTrench(modified, input, asset, { 'foxhole.structure.hideRoofs': true });
+                        assert.deepEqual(hidden, plan);
+                    }
                 }
             }
 });

@@ -1,7 +1,7 @@
 import type { NixieComponentEntitySnapshotV1, NixieSpatialNodeV1, NixieSpatialPlanV1, NixieSpatialEndpointBindingsV1 } from '@nixiejs/extension-sdk/scene-v2';
 import type { FoxholeSceneV2AssetMetadata } from './scene-v2-asset-metadata.ts';
 import type { FoxholeSceneV2SplineConnectorData } from './scene-v2-spline-connectors.ts';
-import { trenchFloorPolygon } from './trench-connector-pieces.ts';
+import { trenchFloorPolygon, trenchRoofPolygon } from './trench-connector-pieces.ts';
 import { sceneV2TrenchLayers, sceneV2TrenchPieces, trenchConnectedEnds } from './scene-v2-trench-pieces.ts';
 import type { TrenchPiece, TrenchPieceFrame } from './trench-connector-pieces.ts';
 
@@ -145,11 +145,28 @@ export function renderSpatialTrench(entity: NixieComponentEntitySnapshotV1, data
     }
     const common = { kind: 'model-path' as const, resourceId: asset.model.resourceId, unitsPerMetre: 32, points: [start.x, start.y, data.startZ ?? 0, end.x, end.y, data.endZ ?? 0], ...(data.endpointBindings?.start || data.endpointBindings?.end ? { endpointBindings: data.endpointBindings } : {}) };
     const nodes: NixieSpatialNodeV1[] = [];
-    for (const group of groups.values())
+    for (const group of groups.values()) {
+        // FoxWatch stretches Roof01 into a 10 m preview texture. Sweep the
+        // original spline mesh at its native pitch so its UVs repeat too.
+        const roof = profile.parts['piece-trencht3roof01'];
+        if (roof && group.frame.id === 'piece-trencht3roofsurface') {
+            const polygon = trenchRoofPolygon(start, end);
+            const distances = polygon.map(p => (p.x - start.x) * c + (p.y - start.y) * s);
+            const from = Math.min(0, ...distances), to = Math.max(length, ...distances);
+            const point = (d: number) => [start.x + c * d, start.y + s * d, (data.startZ ?? 0) + height * d / length];
+            for (const meshIndex of roof.meshIndices ?? [roof.meshIndex]) {
+                nodes.push({ ...common, id: 'trench-roof-' + meshIndex, meshIndex,
+                    points: [...point(from), ...point(to)],
+                    deformationAnchors: [-from * length3 / length, (length - from) * length3 / length],
+                    clipPolygons: [polygon.flatMap(p => [p.x, p.y])] });
+            }
+            continue;
+        }
         for (const meshIndex of profile.parts[group.frame.id]!.meshIndices ?? [profile.parts[group.frame.id]!.meshIndex]) {
             nodes.push({ ...common, id: 'trench-piece-' + nodes.length, meshIndex, sourceOrigin: [0, 0, 0], instances: group.instances,
                 clipPolygons: group.pieces.map(p => p.positions) });
         }
+    }
     if (settings['nixie.scene.roadCrossing'] === true) return { contractVersion: 1, nodes };
     if (settings['foxhole.structure.hideFloors'] !== true) {
         const floor = profile.parts.floor;
