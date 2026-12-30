@@ -2,6 +2,7 @@ import { railLengthTolerance } from './rail-path-sockets.ts';
 import { buildArcLengthTable, evaluateSplinePathViolations, isSplinePathViable } from '@nixiejs/extension-sdk/scene-v2';
 import type { SplinePathConstraints, SplinePathEndpoint } from '@nixiejs/extension-sdk/scene-v2';
 import { isTrenchConnector } from './trench-connector.ts';
+import { CONNECTOR_LENGTH_TOLERANCE } from './connector-length.ts';
 import { isFoxholeReferenceRoad, requiresStraightConnectorSocketAlignment, resolveConnectorBehavior, usesSocketFacingEndRotation } from './connector-behavior.ts';
 import { isWaterWallSpline } from './water-wall-spline.ts';
 import { isBarbedWireFence, sampleBarbedWireFencePath } from './barbed-wire-fence.ts';
@@ -67,7 +68,7 @@ export function foxholeConnectorLengthFailure(data: FoxholeSceneV2SplineConnecto
     const { minLength, maxLength } = connectorLengthLimits(data, asset);
     const tolerance = resolveConnectorBehavior(data.foxholeKey, asset?.connector).railTrack
         ? railLengthTolerance(asset?.connector?.maxLengthCm, data)
-        : LENGTH_EPSILON;
+        : CONNECTOR_LENGTH_TOLERANCE;
     if (chord < minLength - tolerance) return 'ConnectorTooShort';
     if (chord > maxLength + tolerance) return 'ConnectorTooLong';
 }

@@ -1,3 +1,5 @@
+import { CONNECTOR_LENGTH_TOLERANCE } from './connector-length.ts';
+
 export interface TrenchEndpoint { x: number; y: number; rotation: number; }
 
 export function isTrenchConnectorBuildSite(key?: string): boolean {
@@ -62,8 +64,8 @@ export function* trenchConnectorFailures(start: TrenchEndpoint, end: TrenchEndpo
     // https://foxhole.wiki.gg/wiki/Trench_Connector documents 20 m for
     // underground spans. Replace when the native crossing limit is exported.
     const maximum = underground ? 20 * 32 : 256;
-    if (length < 80 - 1e-8) yield 'ConnectorTooShort';
-    if (length > maximum + 1e-8) yield 'ConnectorTooLong';
+    if (length < 80 - CONNECTOR_LENGTH_TOLERANCE) yield 'ConnectorTooShort';
+    if (length > maximum + CONNECTOR_LENGTH_TOLERANCE) yield 'ConnectorTooLong';
     if (!Number.isFinite(length) || !(difference(start.rotation) <= Math.PI / 4 + 1e-8
         && difference(end.rotation) <= Math.PI / 4 + 1e-8)) yield 'ConnectorConfigurationInvalid';
 }
