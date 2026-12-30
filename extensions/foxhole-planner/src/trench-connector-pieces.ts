@@ -156,9 +156,9 @@ export function trenchWallPieces(layers: readonly TrenchPieceFrame[], start: Tre
         const a = offsetEndpoint(side < 0 ? end : start, side * 48);
         const b = offsetEndpoint(side < 0 ? start : end, side * 48);
         const wall = pieceFrame(layers, tier === 1 ? 'TrenchT1Short01' : tier === 2 ? 'TrenchT2ShortSpline01' : 'TrenchT3Short02');
-        const dirt = tier === 3 ? pieceFrame(layers, 'TrenchT3ShortSpline01') : undefined;
-        // The dirt mesh includes a tapered edge beyond its 400cm repeat, so the
-        // authored interval deliberately overlaps adjacent native instances.
+        // BPTrenchConnectorCommonT1T2 and CommonT3 both use a 400 cm
+        // DirtSpline interval. The tapered edges extend past that repeat.
+        const dirt = pieceFrame(layers, 'TrenchT1ShortDirtSpline01') ?? pieceFrame(layers, 'TrenchT3ShortSpline01');
         if (dirt) result.push(...stripPieces(dirt, `dirt:${side}`, a, b, 1, 128, side < 0));
         if (wall) {
             const pieces = stripPieces(wall, `wall:${side}`, a, b, 1, undefined, side < 0);

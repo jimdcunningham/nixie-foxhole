@@ -10,6 +10,27 @@ import { sceneV2TrenchLayers } from '../src/scene-v2-trench-pieces.ts';
 import { trenchWallPieces } from '../src/trench-connector-pieces.ts';
 const entity = { entityId: 'trench', revision: 1, components: [] };
 const data = (id: string) => ({ foxholeKey: id, startX: 10, startY: 20, startRotation: -.5, endX: 210, endY: 50, endRotation: .5, startZ: 5, endZ: 25, minLength: 80, maxLength: 256, minRadius: 0, maxRadius: 0, maxBuffer: 0, curveT: 1, blueprint: false });
+test('connector side berms run along both walls independently of the end caps', () => {
+    for (const id of ['trenchconnectort1', 'trenchconnectort2', 'trenchconnectort3']) {
+        const asset = assets[id]!, parts = asset.model!.pathProfile!.parts;
+        const strip = parts['piece-trencht1shortdirtspline01'] ?? parts['piece-trencht3shortspline01']!;
+        for (const length of [80, 256]) {
+            const input = {...data(id), startRotation:0, endRotation:0, endX:10+length, endY:20,
+                startAttachmentNodeId:'a',endAttachmentNodeId:'b'};
+            const strips = (settings: Record<string,boolean>) => renderSpatialTrench(entity,input,asset,settings)!.nodes
+                .flatMap(node=>node.kind==='model-path' && node.meshIndex===strip.meshIndex ? [node] : []);
+            const sides = strips({});
+            assert.equal(sides.length,2,id);
+            assert.equal(strips({'foxhole.structure.hideDirt':true}).length,0);
+            assert.equal(strips({'foxhole.structure.hideWalls':true}).length,2);
+            for(const side of sides) {
+                assert.equal(side.instances?.length,length===80?1:2);
+                if(length===256) assert.ok(Math.abs(Math.abs(side.instances![1]!.distance-side.instances![0]!.distance)
+                    -Math.hypot(length,20)/2)<1e-5);
+            }
+        }
+    }
+});
 test('all trench tiers preserve rotated native pieces, connected end geometry and selected modifications', () => {
     for (const id of ['trenchconnectort1', 'trenchconnectort2', 'trenchconnectort3'])
         for (const length of [80, 160, 256])
