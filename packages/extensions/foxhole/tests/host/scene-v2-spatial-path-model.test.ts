@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { Texture } from 'pixi.js';
-import { Model3D } from '@pixi/3d';
+import { GeometryAtlas, Model3D } from '@pixi/3d';
 import type { Mesh3D } from '@pixi/3d';
 import { MeshoptDecoder } from 'meshoptimizer';
 import { glbToGltf } from '../../../../../node_modules/@pixi/3d/dist/assets/loaders/gltf/utils/glbToGltf.mjs';
@@ -45,7 +45,13 @@ test('the real pipeline renderer bends a packaged profile and keeps both exporte
     const generated = buildNixieSpatialPath(node, source);
     const meshes = generated.children as Mesh3D[];
     assert.equal(meshes.length, 3);
-    assert.ok(meshes.every(mesh => mesh.geometry.dynamic), 'deformable path meshes remain outside static shared GPU buffers');
+    const initial = meshes.map(mesh => mesh.geometry);
+    const atlas = new GeometryAtlas({ referenceGeometry: initial[0]! });
+    for (const geometry of initial) {
+        assert.equal(geometry.dynamic, false, 'stationary pipe and fittings can share the atlas');
+        atlas.add(geometry);
+        assert.equal(geometry._geometryAtlasAllocation?.atlas, atlas);
+    }
     assert.ok(meshes.every(mesh => mesh.geometry.vertexCount < mesh.geometry.indexBuffer.data.length),
         'generated path meshes retain indexed vertices instead of duplicating every triangle');
     assert.ok(meshes[0]!.geometry.bounds3D.max.x > 300 && meshes[0]!.geometry.bounds3D.min.y < -80);
@@ -59,6 +65,11 @@ test('the real pipeline renderer bends a packaged profile and keeps both exporte
     assert.equal(meshes[0]!.material, source.materials[0]);
     const fittingStarts = [meshes[1]!, meshes[2]!].map(mesh => Array.from(mesh.geometry.positions.slice(0, 3)));
     deformNixieSpatialPath(generated, [10, 20, 30], [40, 50, 60]);
+    for (const [index, mesh] of meshes.entries()) {
+        assert.equal(initial[index]!._geometryAtlasAllocation, null);
+        assert.equal(mesh.geometry.dynamic, true, 'moving the joints detaches all three meshes');
+        assert.equal(mesh.hitVolume, mesh.geometry);
+    }
     assertClose(Array.from(meshes[1]!.geometry.positions.slice(0, 3)), fittingStarts[0]!.map((value, axis) => value + [10, 20, 30][axis]!));
     assertClose(Array.from(meshes[2]!.geometry.positions.slice(0, 3)), fittingStarts[1]!.map((value, axis) => value + [40, 50, 60][axis]!));
     deformNixieSpatialPath(generated, [0, 0, 0], [0, 0, 0]);
@@ -70,6 +81,7 @@ test('the real pipeline renderer bends a packaged profile and keeps both exporte
     assert.ok(repeatedPoint.children.every(mesh => Array.from((mesh as Mesh3D).geometry.positions).every(Number.isFinite)), 'duplicate samples retain aligned transport frames');
     destroyNixieSpatialPath(repeatedPoint);
     destroyNixieSpatialPath(edited); destroyNixieSpatialPath(generated);
+    atlas.destroy();
     assert.equal(source.materials[0]!.destroyed, false, 'shared resource materials survive path replacement');
     const original = new Model3D({ source, autoUpdate: false }); original.destroy({ children: true });
     source.textures.length = 0; source.destroy();
@@ -79,18 +91,27 @@ test('tube endpoint previews deform existing geometry without rebuilding its top
     const path = buildNixieSpatialPath({ id: 'cable', kind: 'tube', points: [0, 0, 4, 50, 20, 6], radius: 2, color: 0x52c7e8, radialSegments: 8 });
     const mesh = path.children[0] as Mesh3D;
     const geometry = mesh.geometry;
-    assert.equal(geometry.dynamic, true);
+    assert.equal(geometry.dynamic, false);
+    const atlas = new GeometryAtlas({ referenceGeometry: geometry });
+    atlas.add(geometry);
+    const positions = geometry.attributes.aPosition!.buffer;
     const indices = geometry.indexBuffer.data;
     const before = Array.from(geometry.positions);
     deformNixieSpatialPath(path, [5, 10, 15], [20, 25, 30]);
-    assert.equal(mesh.geometry, geometry);
-    assert.equal(geometry.indexBuffer.data, indices);
-    assertClose(Array.from(geometry.positions.slice(0, 3)), before.slice(0, 3).map((value, axis) => value + [5, 10, 15][axis]!));
-    const last = geometry.positions.length - 3;
-    assertClose(Array.from(geometry.positions.slice(last)), before.slice(last).map((value, axis) => value + [20, 25, 30][axis]!));
+    const live = mesh.geometry;
+    assert.equal(geometry._geometryAtlasAllocation, null);
+    assert.equal(live.dynamic, true);
+    assert.equal(mesh.hitVolume, live);
+    assert.equal(live.attributes.aPosition!.buffer, positions);
+    assert.equal(live.indexBuffer.data, indices);
+    assertClose(Array.from(live.positions.slice(0, 3)), before.slice(0, 3).map((value, axis) => value + [5, 10, 15][axis]!));
+    const last = live.positions.length - 3;
+    assertClose(Array.from(live.positions.slice(last)), before.slice(last).map((value, axis) => value + [20, 25, 30][axis]!));
     deformNixieSpatialPath(path, [0, 0, 0], [0, 0, 0]);
-    assertClose(Array.from(geometry.positions), before);
+    assert.equal(mesh.geometry, live);
+    assertClose(Array.from(live.positions), before);
     destroyNixieSpatialPath(path);
+    atlas.destroy();
 });
 
 test('spring sway animates retained interior vertices while pinning both endpoints', () => {
