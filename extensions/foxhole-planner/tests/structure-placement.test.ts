@@ -587,10 +587,18 @@ test('player roads and both railway gauges bury connected trench spans just like
         }
         path.foxholeKey = 'facilityroad';
         const prepare = createFoxholePlacementSnapshotCache();
+        assert.ok(collectFoxholeRoadCrossings(scene, assets, () => false, prepare).has('span'));
         const before = prepare(scene, assets);
         const inserted = [entity('box', 'storagebox', 2000), ...scene];
         assert.ok(collectFoxholeRoadCrossings(inserted, assets, () => false, prepare).has('span'));
         assert.equal(prepare(inserted, assets).baseEntries, before.entries);
+        assert.ok(before.index.pavingCrossings?.has('span'));
+        assert.equal(prepare(inserted, assets).index.pavingCrossings, before.index.pavingCrossings);
+        const moved = structuredClone(paving);
+        moved.components.find(c => c.componentId === 'spline-connector')!.data.endX = 80;
+        const shortened = inserted.map(e => e === paving ? moved : e);
+        assert.ok(collectFoxholeRoadCrossings(shortened, assets, () => true, prepare).has('span'));
+        assert.equal(collectFoxholeRoadCrossings(shortened, assets, () => false, prepare).size, 0);
         const render = (crossing: boolean) => parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(trench,
             { contractVersion: 1, entities: scene, settings: { 'nixie.scene.roadCrossing': crossing } }));
         const plan = render(crosses());

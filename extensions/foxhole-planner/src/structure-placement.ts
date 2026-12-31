@@ -563,6 +563,7 @@ interface PlacementIndex {
     matrices: Map<string, FoxholeSceneV2Matrix>;
     connected: Map<string, Set<string>>;
     connectedSpans: Set<string>;
+    pavingCrossings?: ReadonlySet<string>;
     parentIds: Set<string>;
     unresolved: Set<string>;
 }
@@ -886,6 +887,13 @@ function preparePlacementScene(
     // stay out of ordinary structure collisions and terrain placement checks.
     function addPavingCrossings(crossings: Set<string>) {
         if (crossings.size === connectedSpans.size) return;
+        // Map roads are queried afresh. Only authored spline intersections
+        // survive an unrelated insertion, independently of the map result.
+        const paving = index.pavingCrossings ??= findPavingCrossings();
+        for (const id of paving) crossings.add(id);
+    }
+    function findPavingCrossings() {
+        const crossings = new Set<string>();
         for (const entry of entries.values()) {
             if (!entry.spline || !entry.world) continue;
             const key = componentData(entry.entity, 'nixie.foxhole-planner', 'spline-connector')?.foxholeKey;
@@ -900,10 +908,11 @@ function preparePlacementScene(
                 if (!connectedSpans.has(id) || crossings.has(id) || !boundsOverlap(bounds, trench.bounds)) continue;
                 if (trench.polygons?.some(floor => strips.some(strip => foxholePolygonsOverlap(floor, strip)))) {
                     crossings.add(id);
-                    if (crossings.size === connectedSpans.size) return;
+                    if (crossings.size === connectedSpans.size) return crossings;
                 }
             }
         }
+        return crossings;
     }
     function foundationNeighbors(id: string) {
         const entry = entries.get(id);
@@ -924,7 +933,10 @@ function preparePlacementScene(
             .slice(0, MAX_FOUNDATION_NEIGHBORS)
             .map(candidate => candidate.entity.entityId);
     }
-    const index = { entries, cells, largeFootprints, matrices, connected, connectedSpans, parentIds, unresolved };
+    const index: PlacementIndex = { entries, cells, largeFootprints, matrices, connected, connectedSpans, parentIds, unresolved };
+    if (base?.pavingCrossings && !isSpline(changes[0]!) && !foxholeCrossingSubject(changes[0]!)) {
+        index.pavingCrossings = base.pavingCrossings;
+    }
     return { index, addedId: base ? changes[0]!.entityId : undefined, baseEntries: base?.entries,
         entries, nearby, state, matrices, connected, connectedSpans, addPavingCrossings, terrainRailEnds, resolvedSpan,
         foundationNeighbors, frameForScene, deckAt, powerlineCandidates, parentIds };
