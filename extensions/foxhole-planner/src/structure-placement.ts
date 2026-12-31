@@ -1022,21 +1022,57 @@ export function prepareFoxholeFoundationSupportNeighbors(entities: readonly Nixi
 }
 
 
-export function foxholeCrossingSubject(entity: NixieComponentEntitySnapshotV1) {
-    const data = componentData(entity, 'nixie.foxhole-planner', 'spline-connector') as unknown as FoxholeSceneV2SplineConnectorData | undefined;
-    if (data) return isTrenchConnector(data.foxholeKey);
+function crossingLinks(entity: NixieComponentEntitySnapshotV1) {
     const links = componentData(entity, 'nixie.foxhole-planner', 'socket-attachments')?.attachments;
-    return Array.isArray(links) && links.length > 0;
+    return Array.isArray(links) ? links : undefined;
+}
+
+function crossingMetadata(entity: NixieComponentEntitySnapshotV1) {
+    const data = componentData(entity, 'nixie.foxhole-planner', 'spline-connector') as unknown as FoxholeSceneV2SplineConnectorData | undefined;
+    const links = crossingLinks(entity);
+    return { subject: data ? isTrenchConnector(data.foxholeKey) : !!links?.length, links };
+}
+
+export function foxholeCrossingSubject(entity: NixieComponentEntitySnapshotV1) {
+    return crossingMetadata(entity).subject;
 }
 
 // The attachment schema caps this at 128 entries. Preserve slot order without
 // sending scene IDs or changing the authored network used for snapping.
+function crossingMask(links: ReturnType<typeof crossingLinks>, crossings: ReadonlySet<string>) {
+    if (!links?.length || !crossings.size) return;
+    let mask = '';
+    for (let i = 0; i < links.length; i++) {
+        const link = links[i];
+        if (link && typeof link === 'object' && !Array.isArray(link)
+            && typeof link.targetEntityId === 'string' && crossings.has(link.targetEntityId)) {
+            mask = mask.padEnd(i, '0') + '1';
+        }
+    }
+    return mask ? mask.padEnd(links.length, '0') : undefined;
+}
+
 export function foxholeRoadCrossingAttachments(entity: NixieComponentEntitySnapshotV1, crossings: ReadonlySet<string>) {
-    const links = componentData(entity, 'nixie.foxhole-planner', 'socket-attachments')?.attachments;
-    if (!Array.isArray(links)) return;
-    const mask = links.map(link => link && typeof link === 'object' && !Array.isArray(link)
-        && typeof link.targetEntityId === 'string' && crossings.has(link.targetEntityId) ? '1' : '0').join('');
-    return mask.includes('1') ? mask : undefined;
+    return crossingMask(crossingLinks(entity), crossings);
+}
+
+/** Only the immutable entity contributes these hints. Catalog, terrain and
+ * adjacent spans can change independently, so always read the live crossings. */
+export function createFoxholeCrossingReaders(isRetained: (entity: NixieComponentEntitySnapshotV1) => boolean) {
+    const retained = new WeakMap<NixieComponentEntitySnapshotV1, ReturnType<typeof crossingMetadata>>();
+    return {
+        crossingSubject(entity: NixieComponentEntitySnapshotV1) {
+            const cached = retained.get(entity);
+            if (cached) return cached.subject;
+            const metadata = crossingMetadata(entity);
+            if (isRetained(entity)) retained.set(entity, metadata);
+            return metadata.subject;
+        },
+        roadCrossingAttachments(entity: NixieComponentEntitySnapshotV1, crossings: ReadonlySet<string>) {
+            const cached = retained.get(entity);
+            return crossingMask(cached ? cached.links : crossingLinks(entity), crossings);
+        },
+    };
 }
 
 export function collectFoxholeRoadCrossings(entities: readonly NixieComponentEntitySnapshotV1[],

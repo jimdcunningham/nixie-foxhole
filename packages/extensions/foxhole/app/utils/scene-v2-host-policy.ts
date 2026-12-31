@@ -4,11 +4,12 @@ import { foxholeRailPresentation } from './spatial-foxhole-rail-bed.ts';
 import { splineJunctionAnchors } from '../../../../../extensions/foxhole-planner/src/scene-v2-attachment-sockets.ts';
 import { readFoxholeModelLightHints } from '../../../../../extensions/foxhole-planner/src/model-light-hints.ts';
 import { foxholePlanarBrightness } from '../../../../../extensions/foxhole-planner/src/scene-v2-brightness.ts';
-import { type FoxholePlacementPreview, bunkerSplineDependencyKey, createFoxholePlacementSnapshotCache, collectFoxholeRoadCrossings, foxholeCrossingSubject, foxholeRoadCrossingAttachments, collectFoxholeInvalidPlacements, FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID, FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
+import { type FoxholePlacementPreview, bunkerSplineDependencyKey, createFoxholePlacementSnapshotCache, collectFoxholeRoadCrossings, createFoxholeCrossingReaders, collectFoxholeInvalidPlacements, FOXHOLE_FOUNDATION_SUPPORT_SETTING_ID, FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
     foxholeFoundationSupportPoseRole, foxholeTerrainSubject, prepareFoxholeFoundationSupportNeighbors } from '../../../../../extensions/foxhole-planner/src/structure-placement.ts';
 import { readFoxholePreviewAssetsVersion, readPreviewRailEndpoint } from './scene-v2-preview-assets.ts';
 import { canReuseFoxholeGroupTranslation, foxholePlacementCandidateFilter } from '../../../../../extensions/foxhole-planner/src/placement-preview-filter.ts';
 import { registerNixieInternalSceneV2Adapter } from '#nixie-internal/desktop-extensions/internal-scene-v2-adapters.ts';
+import { isRetainedNixieSceneV2Entity } from '#nixie-internal/desktop-extensions/scene-v2-component-host.ts';
 import type { NixieInternalSceneV2Adapter } from '#nixie-internal/desktop-extensions/internal-scene-v2-adapters.ts';
 import { regionIdForKey } from '../../../../foxhole-world/runtime/region-id.mjs';
 
@@ -42,8 +43,7 @@ export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
     placementWarnings: {
         settingId: FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
         terrainSubject: entity => foxholeTerrainSubject(entity, readFoxholePreviewAssetsVersion()),
-        crossingSubject: foxholeCrossingSubject,
-        roadCrossingAttachments: foxholeRoadCrossingAttachments,
+        ...createFoxholeCrossingReaders(isRetainedNixieSceneV2Entity),
         roadCrossings: (entities, intersects) => collectFoxholeRoadCrossings(entities, readFoxholePreviewAssetsVersion(), intersects, preparePlacementSnapshot),
         invalidEntities(entities, blocksPlacement, preview?: FoxholePlacementPreview, previous?: Omit<FoxholePlacementPreview, 'entityId'>) {
             const assets = readFoxholePreviewAssetsVersion();
