@@ -38,6 +38,14 @@ export function worldModelLayer(prototype){
 const normalized=new WeakMap();
 export function normalizeWorldModelLayers(data){
  if(normalized.has(data))return normalized.get(data);
- let changed=false;const prototypes=data.prototypes.map(p=>{const category=worldModelLayer(p);if(p.kind==='building'||category===p.category)return p;changed=true;return {...p,category};});
+ let changed=false;const prototypes=data.prototypes.map(p=>{
+  // Older building exports store the native actor ID in the placement name.
+  if(p.kind==='building'){
+   if(!p.placements?.some(row=>!row.actor&&row.name))return p;
+   changed=true;
+   return {...p,placements:p.placements.map(row=>row.actor||!row.name?row:{...row,actor:row.name})};
+  }
+  const category=worldModelLayer(p);if(category===p.category)return p;changed=true;return {...p,category};
+ });
  const result=changed?{...data,prototypes}:data;normalized.set(data,result);normalized.set(result,result);return result;
 }

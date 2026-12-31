@@ -1,9 +1,21 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {createWorldActorVisibility} from '../authoring/world-actor-visibility.mjs';
+import {normalizeWorldModelLayers} from '../authoring/world-model-layers.mjs';
 import nativeRules from '../authoring/native-placement-rules.json' with {type:'json'};
 const identity=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
 const p=(type,actor,x,z)=>({name:type+'/Mesh',placements:[{actor,matrix:[...identity.slice(0,12),x,0,z,1]}]});
 const icon=(type,x,z)=>({iconType:type,x:.5+x/2184,y:.5-z/1890});
+test('Callahan’s Passage resolves named legacy refinery placements against live markers',()=>{
+ const region='callahans',rules=nativeRules.regions[region].actors;
+ const names=['BPStorageFacility8_18838','BPRefinery_2'];
+ const data=normalizeWorldModelLayers({prototypes:[{kind:'building',name:'Refinery',placements:names.map(name=>({name,type:rules[name].type,matrix:identity}))}]});
+ const policy=createWorldActorVisibility({region,prototypes:data.prototypes});
+ for(const name of names){
+  const [x,,z]=rules[name].position;
+  policy.setWarState({items:[icon(17,x,z)]});
+  for(const row of data.prototypes[0].placements)assert.equal(policy.visible(row.actor),row.name===name);
+ }
+});
 test('Speaking Woods can switch between its logistics buildings and alternate houses',()=>{
  const rules=nativeRules.regions.speakingwoods.actors;
  const prototypes=Object.entries(rules).map(([name,rule])=>p(rule.type,name,0,0));
