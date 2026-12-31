@@ -89,6 +89,21 @@ test('immutable excavation snapshots reuse stationary prisms while moved and rem
  }
 });
 
+test('cached references use original bounds and repack identical bytes after insertions and removals',t=>{
+ // The padded maximum is just below 1032. Rounding it to float32 before
+ // computing coverage would incorrectly add the next 8m square.
+ const edge=prism(1030-.00101,4),crossing=prism(-32.01,32),near=prism(1036,4);
+ for(const openTop of [true,false]){
+  const stable=createTerrainExcavationMask({openTop,stableVolumes:true}),fresh=createTerrainExcavationMask({openTop});
+  t.after(()=>{stable.destroy();fresh.destroy();});
+  for(const volumes of [[edge],[crossing,edge,near],[near,edge],[edge,crossing],[edge],[]]){
+   stable.set(volumes,100);fresh.set(volumes,100);
+   assert.deepEqual(stable.source.resource,fresh.source.resource);
+   if(volumes.length===1)assert.equal(new Float32Array(stable.source.resource.buffer)[(30*70+67)*4+2],1);
+  }
+ }
+});
+
 test('large preview grids reuse storage and reject overflow before overwriting live cells',t=>{
  const mask=createTerrainExcavationMask({stableVolumes:true});
  t.after(()=>mask.destroy());

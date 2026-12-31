@@ -32,12 +32,22 @@ function prepareExcavation(points,shapes,openTop,pad=0){
    // inside sloped bunker openings. Vertical footprint and lower faces remain.
    if(openTop)shape.planes=shape.planes.filter(p=>p[1]<=0);if(shapes.size>=512)shapes.delete(shapes.keys().next().value);shapes.set(shapeKey,shape);
   }
-  const volume={min:shape.min.map((v,k)=>v+anchor[k]),max:shape.max.map((v,k)=>v+anchor[k]),
-   planes:shape.planes.map(p=>[p[0],p[1],p[2],p[3]-p[0]*anchor[0]-p[1]*anchor[1]-p[2]*anchor[2]])};
-  if(volume.planes.length<4||volume.max[0]<GRID[0]||volume.min[0]>=GRID[0]+GRID[2]*GRID[3]||volume.max[2]<GRID[1]||volume.min[2]>=GRID[1]+GRID[2]*ROWS)return null;
-  const x0=Math.max(0,Math.floor((volume.min[0]-pad-GRID[0])/GRID[2])),x1=Math.min(GRID[3]-1,Math.floor((volume.max[0]+pad-GRID[0])/GRID[2]));
-  const z0=Math.max(0,Math.floor((volume.min[2]-pad-GRID[1])/GRID[2])),z1=Math.min(ROWS-1,Math.floor((volume.max[2]+pad-GRID[1])/GRID[2]));
-  return {x0,x1,z0,z1,data:[volume.min[0],volume.min[2],volume.max[0],volume.max[2],volume.planes.length,0,0,0,...volume.planes.flat()]};
+  const minX=shape.min[0]+anchor[0],maxX=shape.max[0]+anchor[0],minZ=shape.min[2]+anchor[2],maxZ=shape.max[2]+anchor[2];
+  if(shape.planes.length<4||maxX<GRID[0]||minX>=GRID[0]+GRID[2]*GRID[3]||maxZ<GRID[1]||minZ>=GRID[1]+GRID[2]*ROWS)return null;
+  const x0=Math.max(0,Math.floor((minX-pad-GRID[0])/GRID[2])),x1=Math.min(GRID[3]-1,Math.floor((maxX+pad-GRID[0])/GRID[2]));
+  const z0=Math.max(0,Math.floor((minZ-pad-GRID[1])/GRID[2])),z1=Math.min(ROWS-1,Math.floor((maxZ+pad-GRID[1])/GRID[2]));
+  // Cell IDs and masks depend only on the prism. Decide coverage before
+  // rounding to GPU precision, including cells reached only by root padding.
+  const bounds=[minX,minZ,maxX,maxZ],cells=[];
+  for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)cells.push(z*GRID[3]+x,coverageMask(bounds,x,z));
+  const data=new Float32Array(8+4*shape.planes.length);
+  data.set(bounds);data[4]=shape.planes.length;
+  let at=8;
+  for(const p of shape.planes){
+   data[at++]=p[0];data[at++]=p[1];data[at++]=p[2];
+   data[at++]=p[3]-p[0]*anchor[0]-p[1]*anchor[1]-p[2]*anchor[2];
+  }
+  return {cells,data};
 }
 
 // Count references first so each cell can write straight to its final span.
@@ -46,31 +56,30 @@ function prepareExcavation(points,shapes,openTop,pad=0){
 function packExcavationGrid(volumes,prepare,allocate=size=>new Float32Array(size),counts=new Uint32Array(GRID[3]*ROWS)){
  const entries=[];
  counts.fill(0);
- let size=counts.length*4;
+ let size=counts.length*4,refs=0;
  for(const points of volumes){
   const prepared=prepare(points);
   if(!prepared)continue;
   entries.push(prepared);
-  const {x0,x1,z0,z1,data}=prepared;
-  size+=data.length;
-  for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)counts[z*GRID[3]+x]++;
+  const {cells,data}=prepared;
+  size+=data.length;refs+=cells.length*2;
+  if(size+refs>MAX_TEXELS*4)throw Error('The terrain excavation mask exceeds its storage budget.');
+  for(let i=0;i<cells.length;i+=2)counts[cells[i]]++;
  }
  let next=size;
- for(let cell=0;cell<counts.length;cell++)size+=counts[cell]*4;
- if(size>MAX_TEXELS*4)throw Error('The terrain excavation mask exceeds its storage budget.');
- const rows=allocate(size);
+ const rows=allocate(size+refs);
  for(let cell=0;cell<counts.length;cell++){
   const count=counts[cell];if(!count)continue;
   rows[cell*4]=next/4;rows[cell*4+1]=count;
   counts[cell]=next;next+=count*4;
  }
  let offset=counts.length*4;
- for(const {x0,x1,z0,z1,data} of entries){
+ for(const {cells,data} of entries){
   rows.set(data,offset);
-  for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++){
+  for(let i=0;i<cells.length;i+=2){
    // Spare lanes in the existing header and reference keep the texture size
    // unchanged. A single scalar fetch rejects a whole empty square.
-   const cell=z*GRID[3]+x,mask=coverageMask(data,x,z);
+   const cell=cells[i],mask=cells[i+1];
    rows[cell*4+2]|=mask;
    rows[counts[cell]]=offset/4;rows[counts[cell]+1]=mask;counts[cell]+=4;
   }
