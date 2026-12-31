@@ -131,6 +131,55 @@ test('Topo keeps smoothed relief across the overview, then releases it when disa
   assert.equal(c.manager.stats.detailChunks,0);
  }finally{c.manager.destroy();}
 });
+test('adaptive WebGPU chunks retain exact source indices across 16-bit template boundaries',async()=>{
+ const size=64,count=19,points=size*size,components=[],source=new Float32Array(count*points*3);
+ for(let i=0;i<count;i++){
+  components.push({size,offset:i*points});
+  for(let j=0;j<points;j++)source.set([i*10+j%size,0,Math.floor(j/size)],(i*points+j)*3);
+ }
+ const meta={components},budget=createTerrainGeometryBudget(),c=harness({meta,source,renderer:{gpu:{}},budget});
+ await c.manager.initialize();
+ const full=await buildTerrainLod(meta,source,1);
+ await settleChunk(c,{...c.near,planes:null},100);
+ const draws=c.manager.getDraws(null);
+ assert.equal(draws.length,2);
+ const mesh=draws[0].geometry.mesh;
+ assert.ok(mesh.indices instanceof Uint16Array);
+ assert.equal(mesh.bytes,terrainLodAllocation(components,1,false,true).bytes);
+ assert.equal(budget.stats.detailBytes,mesh.bytes);
+ assert.deepEqual(mesh.positions,full.positions);
+ assert.deepEqual(mesh.normals,full.normals);
+ function verify(ranges,offset,end){
+  for(const {geometry,start,baseVertex,size} of ranges){
+   assert.equal(geometry.mesh,mesh);
+   for(let i=0;i<size;i++)assert.equal(mesh.indices[start+i]+baseVertex,full.indices[offset++]);
+  }
+  assert.equal(offset,end);
+ }
+ verify(draws,0,full.indices.length);
+ const clip=halfSpace.slice();clip[3]=-205;clip[7]=300;
+ verify(c.manager.getDraws(clip),15*6*(size-1)**2,full.indices.length);
+ c.manager.frustumCulling=false;
+ verify(c.manager.getDraws(clip),0,full.indices.length);
+ c.manager.destroy();assert.equal(budget.stats.totalBytes,0);
+});
+
+test('adaptive index width includes skirt vertices and falls back when mixed grids overflow',async()=>{
+ for(const sizes of [[256],[257,2],[64,32],[128,128,128,128],[256,256,256,256]]){
+  let vertices=0;
+  const components=sizes.map(size=>{const offset=vertices;vertices+=size*size;return {size,offset};});
+  const source=new Float32Array(vertices*3);
+  for(const step of [1,2]){
+   const mesh=await buildTerrainLod({components},source,step,{compact:true});
+   assert.equal(mesh.bytes,terrainLodAllocation(components,step,false,true).bytes);
+   if(mesh.indices.length!==mesh.triangles*3)continue;
+   assert.equal(mesh.indices instanceof Uint16Array,mesh.positions.length/3<=65536);
+   const full=await buildTerrainLod({components},source,step);
+   assert.deepEqual(Uint32Array.from(mesh.indices),full.indices);
+  }
+ }
+});
+
 test('adaptive chunks draw only intersecting grids, preserving source order and skirts',async()=>{
  const size=8,points=size*size,components=[],source=new Float32Array(4*points*3);
  // All four components share one chunk, but only three touch the half-space.

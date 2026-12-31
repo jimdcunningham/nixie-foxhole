@@ -21,8 +21,17 @@ export function terrainGeometryStep(camera,bounds,spacing=1,distance){
  return 1;
 }
 
+// WebGPU can restart a full grid template with baseVertex. A mixed or
+// skirted mesh can still use 16-bit indices if every vertex fits directly.
+export function terrainIndexLength16(components,step,vertices,triangles,{repeatGrid,compact}){
+ if(compact&&vertices<=65536)return triangles*3;
+ const firstSize=components[0]?.size;
+ if(!(repeatGrid||compact)||step!==1||!firstSize||firstSize>256||!components.every(c=>c.size===firstSize))return 0;
+ return Math.min(components.length,Math.floor(65536/(firstSize*firstSize)))*6*(firstSize-1)**2;
+}
+
 /** Preserve component transforms, the final row/column and native fine topology. */
-export async function buildTerrainLod(meta,source,step,{signal,yieldWork=yieldTask,repeatGrid=false,onComponent,contours=null}={}){
+export async function buildTerrainLod(meta,source,step,{signal,yieldWork=yieldTask,repeatGrid=false,compact=false,onComponent,contours=null}={}){
  if(!TERRAIN_GEOMETRY_STEPS.includes(step))throw Error('Invalid terrain geometry step');
  let vertices=0,triangles=0,packedPositions=step===1&&source instanceof Float32Array;
  for(const c of meta.components){
@@ -33,13 +42,9 @@ export async function buildTerrainLod(meta,source,step,{signal,yieldWork=yieldTa
  // In source order, the full-detail render geometry and height sampler can
  // read the same positions. Reordered chunks and meshes with skirts copy.
  packedPositions&&=source.length===vertices*3;
- // Identically sized landscapes repeat the same topology. WebGPU can address
- // runs of these grids with baseVertex, using one 16-bit index template.
- const firstSize=meta.components[0]?.size;
- const repeat=repeatGrid&&step===1&&firstSize<=256&&meta.components.every(c=>c.size===firstSize);
- const indices=repeat
-  ?new Uint16Array(Math.min(meta.components.length,Math.floor(65536/(firstSize*firstSize)))*6*(firstSize-1)**2)
-  :new Uint32Array(triangles*3);
+ const shortLength=terrainIndexLength16(meta.components,step,vertices,triangles,{repeatGrid,compact});
+ const indices=shortLength?new Uint16Array(shortLength):new Uint32Array(triangles*3);
+ const repeat=indices.length<triangles*3;
  const positions=packedPositions?source:new Float32Array(vertices*3),normals=new Float32Array(vertices*3);let vo=0,io=0,slice=performance.now();
  const heights=contours?new Float32Array(vertices):null;
  let axis=[],lastSize;

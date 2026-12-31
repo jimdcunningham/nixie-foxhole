@@ -1,8 +1,17 @@
 import {createContourFilter} from './terrain-contour-filter.mjs';
-import {buildTerrainLod,terrainDistance,terrainGeometryStep,TERRAIN_GEOMETRY_STEPS} from './terrain-geometry-lod.mjs';
+import {buildTerrainLod,terrainDistance,terrainGeometryStep,terrainIndexLength16,TERRAIN_GEOMETRY_STEPS} from './terrain-geometry-lod.mjs';
 import {terrainGeometryBudgetFor} from './terrain-geometry-budget.mjs';
 
-export function terrainLodAllocation(components,step,contours=false){let vertices=0,triangles=0;for(const c of components){const n=Math.ceil((c.size-1)/step)+1;vertices+=n*n+(step>1?8*n:0);triangles+=2*(n-1)**2+(step>1?8*(n-1):0);}return {vertices,triangles,bytes:vertices*(contours?28:24)+triangles*12};}
+export function terrainLodAllocation(components,step,contours=false,compact=false){
+ let vertices=0,triangles=0;
+ for(const c of components){
+  const n=Math.ceil((c.size-1)/step)+1;
+  vertices+=n*n+(step>1?8*n:0);
+  triangles+=2*(n-1)**2+(step>1?8*(n-1):0);
+ }
+ const shortLength=terrainIndexLength16(components,step,vertices,triangles,{compact});
+ return {vertices,triangles,bytes:vertices*(contours?28:24)+(shortLength?shortLength*2:triangles*12)};
+}
 
 /** Exact source bounds include tilted/warped and overlapping components. */
 export async function partitionTerrain(meta,source,{size=256,signal,yieldWork=()=>new Promise(r=>setTimeout(r,0))}={}){
@@ -84,6 +93,7 @@ async function pump(){if(working)return;working=true;try{while(jobs.length){jobs
  * vertex buffers. Off-screen detail can be evicted without removing relief. */
 export function createChunkedTerrainLod({meta,source,create,release,createView,releaseView,apply,signal,frame,renderer,contours:filterContours=false,adaptive=true,indexedDraws=true,frustumCulling=true,budget=terrainGeometryBudgetFor(renderer),build=buildTerrainLod,now=()=>performance.now()}){
  const contours=filterContours?createContourFilter(meta.components,source):null;
+ const compact=!!(indexedDraws&&renderer?.gpu);
  let chunks=[],base,baseMesh,releaseBase,disposed=false,pending,lastUpdate=-Infinity;const work=new Set();
  let resident=!adaptive&&indexedDraws?terrainComponentRanges():null;
  function track(task){work.add(task);void task.then(()=>work.delete(task),()=>work.delete(task));return task;}
@@ -151,13 +161,13 @@ export function createChunkedTerrainLod({meta,source,create,release,createView,r
     if(chunk.spare?.token===token)drop(chunk,'spare');
     snapshot();
    };
-   while(step<32){allocation=terrainLodAllocation(chunk.components,step,contours);token=budget.reserve(allocation.bytes,chunk.priority,evict);if(token)break;step=TERRAIN_GEOMETRY_STEPS[TERRAIN_GEOMETRY_STEPS.indexOf(step)+1];}
+   while(step<32){allocation=terrainLodAllocation(chunk.components,step,contours,compact);token=budget.reserve(allocation.bytes,chunk.priority,evict);if(token)break;step=TERRAIN_GEOMETRY_STEPS[TERRAIN_GEOMETRY_STEPS.indexOf(step)+1];}
    if(!token||chunk.fine?.step===step){token?.release();chunk.retryAt=now()+1000;return;}
    const ranges=indexedDraws&&chunk.components.length>1?terrainComponentRanges():null;
-   try{const mesh=await build({...meta,components:chunk.components},source,step,{signal:controller.signal,contours,onComponent:ranges?.add});controller.signal.throwIfAborted();signal?.throwIfAborted();if(disposed)throw new DOMException('Terrain retired','AbortError');
+   try{const mesh=await build({...meta,components:chunk.components},source,step,{signal:controller.signal,contours,compact,onComponent:ranges?.add});controller.signal.throwIfAborted();signal?.throwIfAborted();if(disposed)throw new DOMException('Terrain retired','AbortError');
     const geometry=create(mesh);if(!token.commit()){release(geometry);throw new DOMException('Terrain allocation retired','AbortError');}
     drop(chunk,'spare');
-    activate(chunk,{geometry,step,bytes:mesh.bytes,triangles:mesh.triangles,token,ranges});
+    activate(chunk,{geometry,step,bytes:mesh.bytes,triangles:mesh.triangles,indexCount:mesh.indices.length,token,ranges});
    }catch(error){token.release();throw error;}
   };
   track(enqueue(run,chunk.priority,controller.signal).catch(error=>{if(error?.name!=='AbortError'){stats.error=String(error);chunk.retryAt=now()+10000;}}).finally(()=>{if(pending===job)pending=null;snapshot();}));
@@ -203,8 +213,8 @@ export function createChunkedTerrainLod({meta,source,create,release,createView,r
     if(!terrainBoundsVisible(chunk.bounds,planes))continue;
     if(chunk.fine)coarse=false;
     const fine=chunk.fine;
-    if(planes&&fine?.ranges?.count===chunk.components.length){
-     const rendered=fine.ranges.append(draws,fine.geometry,fine.triangles*3,planes);
+    if(fine?.ranges?.count===chunk.components.length&&(planes||fine.indexCount<fine.triangles*3)){
+     const rendered=fine.ranges.append(draws,fine.geometry,fine.indexCount,planes);
      if(!rendered)continue;
      triangles+=rendered;
     }else{
