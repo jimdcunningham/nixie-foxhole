@@ -26,7 +26,21 @@ export function createWorldActorVisibility({region,prototypes,rules=nativeRules.
   const next=Array.isArray(state?.items)?state.items:null;if(next===lastItems)return false;lastItems=next;items=next;masks=[];resolved.clear();
   if(items){
    const bits=Object.values(rules).reduce((all,r)=>all|(r.include||0)|(r.exclude||0),0),candidates=[];
-   for(let mask=1;mask<=bits;mask*=2)if(bits&mask){let score=0,evidence=0;for(const [name,actor]of actors){const rule=rules[name];if(!(rule?.include||rule?.exclude)||!iconFamilies[actor.type])continue;const expected=present(actor.type,actor.matrix);if(expected)evidence++;if(expected!==allowed(rule,mask))score+=expected?4:1;}candidates.push({mask,score,evidence});}
+   // Exclude-only buildings can belong to the base layout with no variant bit set.
+   // Keep that layout eligible only with positive evidence from its own buildings.
+   for(let mask=0;mask<=bits;mask=mask?mask*2:1){
+    if(mask&&!(bits&mask))continue;
+    let score=0,evidence=0,matched=false;
+    for(const [name,actor]of actors){
+     const rule=rules[name];
+     if(!(rule?.include||rule?.exclude)||!iconFamilies[actor.type])continue;
+     const expected=present(actor.type,actor.matrix),shown=allowed(rule,mask);
+     if(expected)evidence++;
+     if(expected&&shown)matched=true;
+     if(expected!==shown)score+=expected?4:1;
+    }
+    if(mask||matched)candidates.push({mask,score,evidence});
+   }
    if(candidates.some(c=>c.evidence)){const best=Math.min(...candidates.map(c=>c.score));masks=candidates.filter(c=>c.score===best).map(c=>c.mask);}
   }
   summary.ready=!!items;summary.layerMasks=masks;summary.hiddenActors=[...actors.keys()].filter(a=>!visible(a)).length;summary.visibleOilRigs=[...actors].filter(([name,a])=>a.type===rigType&&visible(name)).length;revision++;return true;
