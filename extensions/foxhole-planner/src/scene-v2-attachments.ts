@@ -89,9 +89,10 @@ export type FoxholeSceneV2MatrixCache = WeakMap<NixieComponentEntitySnapshotV1, 
 export function resolveFoxholeSceneV2WorldMatrices(
     context: NixieEntityRendererContextV1,
     cache?: FoxholeSceneV2MatrixCache,
+    inherited?: ReadonlyMap<string, FoxholeSceneV2Matrix>,
 ): Map<string, FoxholeSceneV2Matrix> {
     const entities = new Map(context.entities.map(entity => [entity.entityId, entity]));
-    const resolved = new Map<string, FoxholeSceneV2Matrix>();
+    const resolved = new Map<string, FoxholeSceneV2Matrix>(inherited);
     const resolving = new Set<string>();
     const resolve = (entityId: string): FoxholeSceneV2Matrix => {
         const existing = resolved.get(entityId);

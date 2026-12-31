@@ -13,7 +13,7 @@ import { hasFoxholePlacedSplineFoundationSupport } from './spline-foundation-sup
 import { findFoxholePowerlineObstructions } from './powerline-clearance.ts';
 import { placementDiagnostic, placementSlopeDiagnostic, type FoxholePlacementDiagnostic, type FoxholePlacementKey } from './placement-diagnostics.ts';
 import { foxholePlacementSlope } from './placement-orientation.ts';
-import { entrenchmentClearanceFailures, hasLandscapeClearance, landscapeClearanceFailures } from './landscape-clearance.ts';
+import { entrenchmentClearanceFailures, hasLandscapeClearance, landscapeClearanceFailures, landscapeDeckProbes } from './landscape-clearance.ts';
 import type { readFixedRailEndpoint } from './fixed-region-rails.ts';
 import crossingSurfaces from './trench-crossing-surfaces.json' with { type: 'json' };
 import { trenchFloorPolygon } from './trench-connector-pieces.ts';
@@ -199,10 +199,8 @@ interface FoxholePlacementSceneEntry {
     polygons?: FoxholeSceneV2Point[][];
     trenchSpan?: FoxholeSceneV2SplineConnectorData;
     pipeEnds?: PipeEnd[];
-    foundationHeightAt?: ReturnType<typeof foxholeFoundationSurfaceAt> | null;
     levelDecks?: FoxholeLevelFoundationDeck[];
     cellKeys: string[];
-    lastQuery?: number;
 }
 
 interface PipeEnd {
@@ -265,17 +263,27 @@ function bunkerSocketPosition(entry: FoxholePlacementSceneEntry, name: unknown,
 // A preview can retain old links. Test the actual 3D seam, since a pitched
 // trench has a shorter horizontal reach even when both ends line up exactly.
 function connectedStructurePairs(entities: readonly NixieComponentEntitySnapshotV1[], entries: ReadonlyMap<string, FoxholePlacementSceneEntry>,
-    frameForScene: () => ReturnType<typeof createFoxholeSpatialProjection>): Map<string, Set<string>> {
-    const connected = new Map(entities.map(entity => [entity.entityId, new Set<string>()]));
+    frameForScene: () => ReturnType<typeof createFoxholeSpatialProjection>, unresolved: Set<string>,
+    prior?: Map<string, Set<string>>): Map<string, Set<string>> {
+    const connected = new Map(prior);
+    for (const entity of entities) connected.set(entity.entityId, new Set());
+    function connect(source: string, target: string) {
+        connected.get(source)!.add(target);
+        let reverse = connected.get(target)!;
+        if (prior?.get(target) === reverse) connected.set(target, reverse = new Set(reverse));
+        reverse.add(source);
+    }
     for (const entity of entities) {
         // A placed trench span may only carry the endpoint references.
         const span = componentData(entity, 'nixie.foxhole-planner', 'spline-connector');
+        if (span) for (const id of [span.startAttachmentNodeId, span.endAttachmentNodeId]) {
+            if (typeof id === 'string' && !entries.has(id)) unresolved.add(id);
+        }
         if (span && typeof span.foxholeKey === 'string' && (isTrenchConnector(span.foxholeKey) || hasGroundSpan(span.foxholeKey))) {
             for (const role of ['start', 'end']) {
                 const id = span[role + 'AttachmentNodeId'];
                 if (typeof id !== 'string' || !span[role + 'AttachmentSocketName'] || !connected.has(id)) continue;
-                connected.get(entity.entityId)!.add(id);
-                connected.get(id)!.add(entity.entityId);
+                connect(entity.entityId, id);
             }
         }
         const attachments = componentData(entity, 'nixie.foxhole-planner', 'socket-attachments')?.attachments;
@@ -288,6 +296,7 @@ function connectedStructurePairs(entities: readonly NixieComponentEntitySnapshot
             // A valid reciprocal link already established the pair. If it failed
             // the position check, still try this direction independently.
             const target = connected.get(link.targetEntityId);
+            if (!target) unresolved.add(link.targetEntityId);
             if (!target || target.has(entity.entityId)) continue;
             const sourceEntry = entries.get(entity.entityId);
             const targetEntry = entries.get(link.targetEntityId);
@@ -297,8 +306,7 @@ function connectedStructurePairs(entities: readonly NixieComponentEntitySnapshot
                 const b = bunkerSocketPosition(targetEntry, link.targetSocketName, frame);
                 if (!a || !b || !bunkerPointsAlign(a, b)) continue;
             }
-            connected.get(entity.entityId)!.add(link.targetEntityId);
-            target.add(entity.entityId);
+            connect(entity.entityId, link.targetEntityId);
         }
     }
     return connected;
@@ -548,6 +556,17 @@ function sameWorld(a?: FoxholeSceneV2Matrix, b?: FoxholeSceneV2Matrix) {
     return a === b || (!!a && !!b && a.tx === b.tx && a.ty === b.ty && a.a === b.a && a.b === b.b && a.c === b.c && a.d === b.d);
 }
 
+interface PlacementIndex {
+    entries: Map<string, FoxholePlacementSceneEntry>;
+    cells: Map<string, FoxholePlacementSceneEntry[]>;
+    largeFootprints: FoxholePlacementSceneEntry[];
+    matrices: Map<string, FoxholeSceneV2Matrix>;
+    connected: Map<string, Set<string>>;
+    connectedSpans: Set<string>;
+    parentIds: Set<string>;
+    unresolved: Set<string>;
+}
+
 function preparePlacementScene(
     entities: readonly NixieComponentEntitySnapshotV1[],
     lookup: (assetId: string) => FoxholeSceneV2AssetMetadata | undefined,
@@ -555,18 +574,23 @@ function preparePlacementScene(
     projections?: WeakMap<NixieComponentEntitySnapshotV1, ProjectedStructure>,
     trenches?: WeakMap<NixieComponentEntitySnapshotV1, TrenchSpan>,
     matrixCache?: FoxholeSceneV2MatrixCache,
+    base?: PlacementIndex,
 ) {
-    const matrices = resolveFoxholeSceneV2WorldMatrices({ contractVersion: 1, entities: [...entities] }, matrixCache);
-    const entries = new Map<string, FoxholePlacementSceneEntry>();
-    const cells = new Map<string, FoxholePlacementSceneEntry[]>();
+    // A stamp appends one entity to the immutable committed snapshot. Share
+    // projected geometry and copy only the buckets and links it touches.
+    const changes = base ? [entities[entities.length - 1]!] : [...entities];
+    const matrices = resolveFoxholeSceneV2WorldMatrices({ contractVersion: 1, entities: changes }, matrixCache, base?.matrices);
+    const entries = new Map(base?.entries);
+    const cells = new Map(base?.cells);
     // Resolve the same local endpoints and end caps as the 3D trench renderer.
     // Decks, connectors and landscape checks must all see the same world pose.
     let spatialProjection: ReturnType<typeof createFoxholeSpatialProjection> | undefined;
     const frameForScene = () => spatialProjection ??= createFoxholeSpatialProjection(entities);
     let context: Parameters<typeof resolveFoxholeSceneV2SplineAttachments>[2] | undefined;
     let catalog: Record<string, FoxholeSceneV2AssetMetadata> | undefined;
-    const connectedSpans = new Set<string>();
-    const parentIds = new Set<string>();
+    const connectedSpans = new Set(base?.connectedSpans);
+    const parentIds = new Set(base?.parentIds);
+    const unresolved = new Set(base?.unresolved);
     const layers = new Map<FoxholeSceneV2AssetMetadata, ReturnType<typeof sceneV2TrenchLayers>>();
     // Footprints, diagnostics and terrain probes for one immutable pose share endpoint resolution.
     const spans = new Map<string, ReturnType<typeof resolveSpan>>();
@@ -613,14 +637,22 @@ function preparePlacementScene(
         }
         return { data, frame: projection, planar, context, catalog, trench };
     }
+    // Surface functions close over a spatial projection. Keep them on the
+    // current solve so shared deck entries never retain old preview scenes.
+    const deckSurfaces = new Map<FoxholePlacementSceneEntry, ReturnType<typeof foxholeFoundationSurfaceAt> | null>();
+    function deckSurface(entry: FoxholePlacementSceneEntry) {
+        let surface = deckSurfaces.get(entry);
+        if (surface === undefined) {
+            surface = foxholeFoundationSurfaceAt(entry.entity, entry.asset!, frameForScene()) ?? null;
+            deckSurfaces.set(entry, surface);
+        }
+        return surface;
+    }
     function deckAt(point: FoxholeSpatialPoint, requireContact = true) {
         const [x, y, z] = point;
         for (const candidate of nearby({ cellKeys: footprintCells({ minX: x, maxX: x, minY: y, maxY: y }) })) {
             if (!candidate.local?.foundationSurfaces.length || !candidate.asset) continue;
-            if (candidate.foundationHeightAt === undefined) {
-                candidate.foundationHeightAt = foxholeFoundationSurfaceAt(candidate.entity, candidate.asset, frameForScene()) ?? null;
-            }
-            const height = candidate.foundationHeightAt?.(point, undefined,
+            const height = deckSurface(candidate)?.(point, undefined,
                 requireContact ? z + FOXHOLE_FOUNDATION_HEIGHT_TOLERANCE : undefined);
             if (height !== undefined && (!requireContact || Math.abs(z - height) <= FOXHOLE_FOUNDATION_HEIGHT_TOLERANCE)) return true;
         }
@@ -680,8 +712,8 @@ function preparePlacementScene(
         return floor;
     }
 
-    const largeFootprints: FoxholePlacementSceneEntry[] = [];
-    for (const entity of entities) {
+    const largeFootprints = base?.largeFootprints.slice() ?? [];
+    for (const entity of changes) {
         const parent = componentData(entity, 'nixie.core', 'hierarchy')?.parentId;
         if (typeof parent === 'string') parentIds.add(parent);
         const asset = entityAsset(entity, lookup);
@@ -716,8 +748,8 @@ function preparePlacementScene(
         if (!cellKeys.length) largeFootprints.push(entry);
         for (const key of cellKeys) {
             const bucket = cells.get(key);
-            if (bucket) bucket.push(entry);
-            else cells.set(key, [entry]);
+            if (bucket && !base) bucket.push(entry);
+            else cells.set(key, bucket ? [...bucket, entry] : [entry]);
         }
     }
     let cableObstacles: { entity: NixieComponentEntitySnapshotV1; bounds: FoxholePlacementBounds }[] | undefined;
@@ -737,18 +769,17 @@ function preparePlacementScene(
         }
         return candidates;
     }
-    const connected = connectedStructurePairs(entities, entries, frameForScene);
-    let queryId = 0;
+    const connected = connectedStructurePairs(changes, entries, frameForScene, unresolved, base?.connected);
     function* nearby(subject: Pick<FoxholePlacementSceneEntry, 'cellKeys'>) {
         if (!subject.cellKeys.length) {
             yield* entries.values();
             return;
         }
-        const currentQuery = ++queryId;
+        const seen = new Set<FoxholePlacementSceneEntry>();
         for (const key of subject.cellKeys) {
             for (const entry of cells.get(key) ?? []) {
-                if (entry.lastQuery === currentQuery) continue;
-                entry.lastQuery = currentQuery;
+                if (seen.has(entry)) continue;
+                seen.add(entry);
                 yield entry;
             }
         }
@@ -791,10 +822,8 @@ function preparePlacementScene(
         if (requiresFoundation && entry.world) {
             const projection = frameForScene();
             const surfaces = foundationEntries.flatMap(candidate => {
-                if (candidate.foundationHeightAt === undefined) {
-                    candidate.foundationHeightAt = foxholeFoundationSurfaceAt(candidate.entity, candidate.asset!, projection) ?? null;
-                }
-                return candidate.foundationHeightAt ? [candidate.foundationHeightAt] : [];
+                const surface = deckSurface(candidate);
+                return surface ? [surface] : [];
             });
             const touchesDeck = (local: FoxholeSceneV2Point, touchesSeam?: (point: FoxholeSpatialPoint) => boolean) => {
                 const point = projection.toWorld(entry.entity, [local.x, local.y, 0]);
@@ -882,7 +911,9 @@ function preparePlacementScene(
             .slice(0, MAX_FOUNDATION_NEIGHBORS)
             .map(candidate => candidate.entity.entityId);
     }
-    return { entries, nearby, state, matrices, connected, connectedSpans, addPavingCrossings, terrainRailEnds, resolvedSpan,
+    const index = { entries, cells, largeFootprints, matrices, connected, connectedSpans, parentIds, unresolved };
+    return { index, addedId: base ? changes[0]!.entityId : undefined, baseEntries: base?.entries,
+        entries, nearby, state, matrices, connected, connectedSpans, addPavingCrossings, terrainRailEnds, resolvedSpan,
         foundationNeighbors, frameForScene, deckAt, powerlineCandidates, parentIds };
 }
 
@@ -907,7 +938,8 @@ export function inspectFoxholeStructureFoundationSupport(entity: NixieComponentE
 
 type PlacementCatalog = ReadonlyMap<string, FoxholeSceneV2AssetMetadata>;
 type PlacementSnapshot = readonly NixieComponentEntitySnapshotV1[];
-const prepareCatalogScene = (entities: PlacementSnapshot, assets: PlacementCatalog) =>
+const prepareCatalogScene = (entities: PlacementSnapshot, assets: PlacementCatalog,
+    _previous?: { entities: PlacementSnapshot; entityId?: string }) =>
     preparePlacementScene(entities, id => assets.get(id));
 
 /** Only the host supplies immutable snapshot arrays. Mutable callers use fresh geometry by default. */
@@ -916,12 +948,23 @@ export function createFoxholePlacementSnapshotCache(lookupRail?: RailLookup): ty
     const projections = new WeakMap<NixieComponentEntitySnapshotV1, ProjectedStructure>();
     const matrixCache: FoxholeSceneV2MatrixCache = new WeakMap();
     const trenchesByCatalog = new WeakMap<PlacementCatalog, WeakMap<NixieComponentEntitySnapshotV1, TrenchSpan>>();
-    return (entities, assets) => {
+    return (entities, assets, previous) => {
         const cached = snapshots.get(entities);
         if (cached?.assets === assets) return cached.scene;
         let trenches = trenchesByCatalog.get(assets);
         if (!trenches) trenchesByCatalog.set(assets, trenches = new WeakMap());
-        const scene = preparePlacementScene(entities, id => assets.get(id), lookupRail, projections, trenches, matrixCache);
+        let base: PlacementIndex | undefined;
+        if (previous && entities.length === previous.entities.length + 1) {
+            const prior = snapshots.get(previous.entities);
+            const id = entities[entities.length - 1]!.entityId;
+            // Adding a missing parent or attachment can change existing world
+            // poses. Fall back to a full solve for those and for replacements.
+            if (prior?.assets === assets && (!previous.entityId || previous.entityId === id)
+                && prior.scene.entries.size === previous.entities.length && !prior.scene.entries.has(id)
+                && !prior.scene.parentIds.has(id) && !prior.scene.index.unresolved.has(id)
+                && previous.entities.every((entity, i) => entities[i] === entity)) base = prior.scene.index;
+        }
+        const scene = preparePlacementScene(entities, id => assets.get(id), lookupRail, projections, trenches, matrixCache, base);
         snapshots.set(entities, { assets, scene });
         return scene;
     };
@@ -1046,7 +1089,42 @@ export interface FoxholePlacementPreview {
 
 type PlacementScene = ReturnType<typeof prepareCatalogScene>;
 
-function affectedPlacements(before: PlacementScene, after: PlacementScene, movingId: string | undefined, centers: ReadonlySet<string>) {
+// A rail end or landscape probe can query deckAt well outside its owner's collision
+// footprint. Index the same point cells once per immutable base, only on deck placement.
+const deckProbeCells = new WeakMap<PlacementScene, Map<string, Set<string>>>();
+
+function indexDeckProbes(scene: PlacementScene) {
+    const cached = deckProbeCells.get(scene);
+    if (cached) return cached;
+    const cells = new Map<string, Set<string>>();
+    function add(id: string, x: number, y: number) {
+        // An unindexable point makes deckAt search all decks.
+        const key = footprintCells({ minX: x, maxX: x, minY: y, maxY: y })[0] ?? '';
+        let ids = cells.get(key);
+        if (!ids) cells.set(key, ids = new Set());
+        ids.add(id);
+    }
+    for (const [id, entry] of scene.entries) {
+        const { asset, entity, spline } = entry;
+        if (!asset) continue;
+        if (spline) {
+            const rule = connectorSurfaceRule(asset);
+            // Adding a deck cannot uncover an already supported rail end.
+            if (rule?.kind === 'mixed-rail') {
+                for (const { x, y } of scene.terrainRailEnds(entry, rule.limits)) add(id, x, y);
+            }
+        } else {
+            for (const { point } of landscapeDeckProbes(asset) ?? []) {
+                const [x, y] = scene.frameForScene().toWorld(entity, point);
+                add(id, x, y);
+            }
+        }
+    }
+    deckProbeCells.set(scene, cells);
+    return cells;
+}
+
+function changedPlacementIds(before: PlacementScene, after: PlacementScene, movingId: string | undefined) {
     // Finalizing a single pose can also change socket partners and attached spans.
     const changed = new Set(movingId ? [movingId] : []);
     for (const [id, entry] of after.entries) {
@@ -1059,6 +1137,14 @@ function affectedPlacements(before: PlacementScene, after: PlacementScene, movin
                 || previous.bounds?.maxX !== entry.bounds?.maxX || previous.bounds?.maxY !== entry.bounds?.maxY))) changed.add(id);
     }
     for (const id of before.entries.keys()) if (!after.entries.has(id)) changed.add(id);
+    return changed;
+}
+
+function affectedPlacements(before: PlacementScene, after: PlacementScene, movingId: string | undefined,
+    centers: ReadonlySet<string>, hasTerrain: boolean) {
+    const added = after.addedId !== undefined && after.baseEntries === before.entries ? after.entries.get(after.addedId) : undefined;
+    const changed = added ? new Set([added.entity.entityId]) : changedPlacementIds(before, after, movingId);
+    if (!changed) return;
     // Z and tilt changes in a parent need not move any descendant in the 2D index.
     for (const id of changed) if (before.parentIds.has(id) || after.parentIds.has(id)) return;
     const affected = new Set(changed);
@@ -1077,12 +1163,25 @@ function affectedPlacements(before: PlacementScene, after: PlacementScene, movin
         for (const id of moved) {
             const entry = scene.entries.get(id);
             if (!entry) continue;
-            checkRings ||= !!(entry.asset?.isBunker || entry.asset?.bunker);
+            // The catalog also supplies bunker metadata on ordinary assets.
+            // Only candidates accepted by hasConcreteRing can affect a remote center.
+            checkRings ||= concreteSupports.has(entry.asset?.codeName?.toLowerCase() ?? '');
             checkDecks ||= !!entry.local?.foundationSurfaces.length;
             checkHarvesters ||= !!harvestRangeFor(entry.asset?.codeName);
             if (!entry.bounds) continue;
             for (const neighbor of scene.nearby(entry)) affected.add(neighbor.entity.entityId);
         }
+    }
+    // Regular support checks use nearby(entry), so the symmetric query above already
+    // covers every support footprint touched by a new deck. Only terrain probes reach farther.
+    if (added?.local?.foundationSurfaces.length && added.cellKeys.length) {
+        if (hasTerrain) {
+            const probes = indexDeckProbes(before);
+            for (const key of [...added.cellKeys, '']) {
+                for (const id of probes.get(key) ?? []) affected.add(id);
+            }
+        }
+        checkDecks = false;
     }
     // Ring diagonals, rail ends, landscape probes and resource capacity can reach outside a footprint.
     for (const id of affected) {
@@ -1097,7 +1196,7 @@ function affectedPlacements(before: PlacementScene, after: PlacementScene, movin
                     : requiresFoundationSupport(asset) || hasLandscapeClearance(asset))))) affected.add(id);
         }
     }
-    return affected;
+    return { affected, checkHarvesters };
 }
 
 export interface FoxholeInvalidPlacements extends ReadonlySet<string> {
@@ -1267,7 +1366,7 @@ export function collectFoxholeInvalidPlacements(entities: readonly NixieComponen
     blocksPlacement?: PlacementBlocker,
     mapSites?: () => readonly HarvestSite[], prepare = prepareCatalogScene, preview?: FoxholePlacementPreview,
     previous?: Omit<FoxholePlacementPreview, 'entityId'>): FoxholeInvalidPlacements {
-    const scene = prepare(entities, assets);
+    const scene = prepare(entities, assets, preview ?? previous);
     const { entries } = scene;
     // Only this full-scene pass can prove a diagonal neighbor is missing.
     // Individual renderer contexts may contain only directly connected pieces.
@@ -1277,8 +1376,9 @@ export function collectFoxholeInvalidPlacements(entities: readonly NixieComponen
     const base = preview ?? previous;
     const prior = base?.invalid as Partial<FoxholeInvalidPlacements> | undefined;
     // A legacy caller may pass a plain Set, which carries no reasons to reuse.
-    const affected = base && (!base.invalid.size || prior?.diagnostics)
-        ? affectedPlacements(prepare(base.entities, assets), scene, preview?.entityId, centers) : undefined;
+    const update = base && (!base.invalid.size || prior?.diagnostics)
+        ? affectedPlacements(prepare(base.entities, assets), scene, preview?.entityId, centers, !!blocksPlacement) : undefined;
+    const affected = update?.affected;
     const invalid = new Set(affected ? base?.invalid : undefined);
     const diagnostics = new Map(affected ? prior?.diagnostics : undefined);
     const rows = new Map(affected && previous && !preview ? diagnosticRows.get(previous.invalid) : undefined);
@@ -1296,8 +1396,12 @@ export function collectFoxholeInvalidPlacements(entities: readonly NixieComponen
     }
     const sites: HarvestSite[] = [];
     const harvesters: Harvester[] = [];
-    for (const [id, entry] of entries) {
-        if (affected && !affected.has(id)) continue;
+    // Harvest capacity is allocated in scene order. Other checks only need the affected IDs.
+    const candidates = update && !update.checkHarvesters ? update.affected : entries.keys();
+    for (const id of candidates) {
+        if (update?.checkHarvesters && !update.affected.has(id)) continue;
+        const entry = entries.get(id);
+        if (!entry) continue;
         const { asset, world, entity } = entry;
         if (asset && world && (asset.requiredResourceFieldCodeName || harvestRangeFor(asset.codeName))
             && !asset.isDestroyed && !asset.isBreached) {

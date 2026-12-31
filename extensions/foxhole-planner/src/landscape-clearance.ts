@@ -69,6 +69,11 @@ export function hasLandscapeClearance(asset?: Asset): boolean {
     return !!asset && !!ruleFor(asset);
 }
 
+// Only these native probes can call touchesDeck in landscapeClearanceFailures.
+export function landscapeDeckProbes(asset: Asset) {
+    return asset.bIsBuiltOnFoundation ? ruleFor(asset)?.probes : undefined;
+}
+
 /**
  * The rigid dig-site ghosts have no exported landscape tolerances. A snapped
  * piece can pass the pitch test while an entire end is in the air. Use the
