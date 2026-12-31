@@ -32,6 +32,7 @@ export const foxholeSceneV2HostPolicy: NixieInternalSceneV2Adapter = {
     repairLegacyAttachments: entities => repairLegacyAttachments(entities, readFoxholePreviewAssetsVersion()),
     rail: foxholeRailPresentation,
     cableMotion: 'scene-wind',
+    sceneIssuesSettingId: FOXHOLE_PLACEMENT_WARNING_SETTING_ID,
     sceneIssues({ entity, settings, placementDiagnostic }) {
         if (settings[FOXHOLE_PLACEMENT_WARNING_SETTING_ID] !== true) return [];
         const failure = placementDiagnostic();

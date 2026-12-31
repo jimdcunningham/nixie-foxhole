@@ -3,6 +3,19 @@ import test from 'node:test';
 import { NixieSceneV2ComponentHost } from '#nixie-internal/desktop-extensions/scene-v2-component-host.ts';
 import { foxholeSceneV2HostPolicy } from '../app/utils/scene-v2-host-policy.ts';
 const product = (componentId: string) => ({ contractVersion: 1 as const, id: 'test', components: [{ ownerId: 'nixie.foxhole-planner', componentId, version: 1, data: {} }] });
+test('the scene scan and individual diagnostics follow the same placement setting', () => {
+    const setting = foxholeSceneV2HostPolicy.placementWarnings!.settingId;
+    assert.equal(foxholeSceneV2HostPolicy.sceneIssuesSettingId, setting);
+    const entity = { entityId: 'probe', revision: 0, components: [] };
+    for (const enabled of [false, true]) {
+        let calls = 0;
+        foxholeSceneV2HostPolicy.sceneIssues!({
+            entity, entities: [entity], settings: { [setting]: enabled }, preview: false,
+            placementDiagnostic() { calls++; return undefined; },
+        });
+        assert.equal(calls, enabled ? 1 : 0);
+    }
+});
 test('crossing masks retain immutable links but follow live sets and mutable previews', () => {
     const policy = foxholeSceneV2HostPolicy.placementWarnings!;
     const host = new NixieSceneV2ComponentHost();
