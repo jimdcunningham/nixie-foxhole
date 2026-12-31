@@ -9,6 +9,8 @@ import statistics
 import sys
 import tempfile
 import time
+from copy import deepcopy
+from itertools import product
 from typing import Optional
 
 import bpy
@@ -1613,6 +1615,59 @@ def allowed_modes_for_scene(scene_document: dict, requested_modes: list[str]) ->
     return [mode for mode in requested_modes if mode in configured_mode_set]
 
 
+def concrete_connector_preview(document, index_directory):
+    def nodes(roots):
+        for node in roots:
+            yield node
+            yield from nodes(node.get("children", []))
+
+    def span(parts, prefix):
+        return math.dist(*(parts[prefix + end]["unrealLocationCentimeters"]
+                           for end in ("FrontSocket", "BackSocket")))
+
+    preview = deepcopy(document)
+    parts = {node["name"]: node for node in nodes(preview["scene"]["roots"])}
+    # The generic spline export uses the blueprint's unplaced target as a
+    # local vector. Both side roots already point along the straight span.
+    for side in ("Right", "Left"):
+        key = "TrenchConnectorCommonT3:DirtSpline" + side
+        root, target = parts[key], parts[key + "Target"]
+        length = math.dist(root["unrealLocationCentimeters"], target["unrealLocationCentimeters"])
+        for child in root["children"]:
+            # Center the wall and keep the trim at its authored distances.
+            offset = (length / 2 if child["name"] == "TrenchT3ShortSpline01"
+                      else math.hypot(*child["unrealLocationCentimeters"]))
+            child["unrealLocationCentimeters"] = [offset, 0, 0]
+            child["unrealRotationDegrees"] = [0, 0, 0]
+
+    # The quad cover is a procedural placeholder. Use the same concrete
+    # floor as the spatial connector, scaled by the native socket spans.
+    trench_path = os.path.join(index_directory, "trencht3", "scene.json")
+    if os.path.isfile(trench_path):
+        trench = load_json(trench_path)
+        donor = {node["name"]: node for node in nodes(trench["scene"]["roots"])}
+        floor = parts["FloorQuadrilateralCover"]
+        mesh_id = donor["Floor"]["meshId"]
+        floor["meshId"] = mesh_id
+        floor["scale"][0] = span(parts, "TrenchConnectorCommon:") / span(donor, "TrenchCommon:")
+        slab = next(mesh for mesh in trench["assets"]["meshes"] if mesh["id"] == mesh_id)
+        preview["assets"]["meshes"].append(slab)
+    else:
+        print("Missing trencht3 scene for connector preview floor, retaining the native cover")
+    return preview
+
+
+def render_documents(document, index_directory, modes):
+    if (document["render"]["outputKey"] != "trenchconnectort3"
+            or "preview" not in allowed_modes_for_scene(document, modes)):
+        yield document, modes
+        return
+    other_modes = [mode for mode in modes if mode != "preview"]
+    if other_modes:
+        yield document, other_modes
+    yield concrete_connector_preview(document, index_directory), ["preview"]
+
+
 def render_cache_group(entry):
     structure_id = normalize_allowed_id(entry.get("structureId"))
     if structure_id in {"mods", "packaged-pallets"}:
@@ -1672,10 +1727,11 @@ def prepare_render_cache(args, index_document, selected_entries, modes, search_r
             scenes, paths, images = [], [], []
             for entry in entries:
                 document = load_json(os.path.join(os.path.dirname(args.index), entry["outputPath"]))
-                scenes.append((entry["outputPath"], document))
-                output_paths, output_images = planned_cache_outputs(args, entry, document, modes)
-                paths.extend(output_paths)
-                images.extend(output_images)
+                for view, view_modes in render_documents(document, os.path.dirname(args.index), modes):
+                    scenes.append((entry["outputPath"], view))
+                    output_paths, output_images = planned_cache_outputs(args, entry, view, view_modes)
+                    paths.extend(output_paths)
+                    images.extend(output_images)
             if not paths:
                 continue
             fingerprint = cache.fingerprint(scenes, paths)
@@ -1755,7 +1811,9 @@ def main():
         output_directory = ensure_structure_output_directory(args.output_dir, asset_type, structure_id)
         allowed_scene_variants = {variant_id.lower() for variant_id in args.scene_variant}
         rendered_scene_variant = False
-        for scene_variant in scene_variant_ids(scene_document, allowed_scene_variants):
+        documents = render_documents(scene_document, index_directory, modes)
+        variants = scene_variant_ids(scene_document, allowed_scene_variants)
+        for (scene_document, view_modes), scene_variant in product(documents, variants):
             rendered_scene_variant = True
             collection = import_render_scene(
                 scene_document,
@@ -1774,7 +1832,7 @@ def main():
             if args.debug_bounds:
                 create_bounds_debug_box(collection, collection_bounds[0], collection_bounds[1])
 
-            for mode in allowed_modes_for_scene(scene_document, modes):
+            for mode in allowed_modes_for_scene(scene_document, view_modes):
                 preview_variants = preview_variants_for_mode(scene_document, mode)
                 for preview_variant in preview_variants:
                     role_started_at = time.perf_counter()
