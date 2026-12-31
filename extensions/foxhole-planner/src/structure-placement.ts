@@ -19,6 +19,7 @@ import crossingSurfaces from './trench-crossing-surfaces.json' with { type: 'jso
 import { trenchFloorPolygon } from './trench-connector-pieces.ts';
 import { sceneV2TrenchLayers, trenchConnectedEnds } from './scene-v2-trench-pieces.ts';
 import { isTrenchConnector, isTrenchConnectorBuildSite, trenchConnectorFailures } from './trench-connector.ts';
+import { trenchEndAttachment } from './trench-end-rotation.ts';
 import { harvestRangeFor, validateHarvesters, type HarvestSite, type Harvester } from './harvest-range.ts';
 import { resolveFoxholeSceneV2SplineAttachments, resolveFoxholeSceneV2WorldMatrices, transformFoxholeSceneV2Point,
     type FoxholeSceneV2Matrix, type FoxholeSceneV2MatrixCache } from './scene-v2-attachments.ts';
@@ -1022,15 +1023,19 @@ export function prepareFoxholeFoundationSupportNeighbors(entities: readonly Nixi
 }
 
 
-function crossingLinks(entity: NixieComponentEntitySnapshotV1) {
-    const links = componentData(entity, 'nixie.foxhole-planner', 'socket-attachments')?.attachments;
-    return Array.isArray(links) ? links : undefined;
-}
-
 function crossingMetadata(entity: NixieComponentEntitySnapshotV1) {
     const data = componentData(entity, 'nixie.foxhole-planner', 'spline-connector') as unknown as FoxholeSceneV2SplineConnectorData | undefined;
-    const links = crossingLinks(entity);
-    return { subject: data ? isTrenchConnector(data.foxholeKey) : !!links?.length, links };
+    if (data) {
+        if (!isTrenchConnector(data.foxholeKey)) return { subject: false };
+        // A connector may own either endpoint directly or have a reverse socket
+        // on that side. Keep the mask in back/front order for both representations.
+        return { subject: true, links: [trenchEndAttachment(entity, 'start')?.targetId,
+            trenchEndAttachment(entity, 'end')?.targetId] };
+    }
+    const rows = componentData(entity, 'nixie.foxhole-planner', 'socket-attachments')?.attachments;
+    const links = Array.isArray(rows) ? rows.map(row => row && typeof row === 'object' && !Array.isArray(row)
+        && typeof row.targetEntityId === 'string' ? row.targetEntityId : undefined) : undefined;
+    return { subject: !!links?.length, links };
 }
 
 export function foxholeCrossingSubject(entity: NixieComponentEntitySnapshotV1) {
@@ -1039,13 +1044,12 @@ export function foxholeCrossingSubject(entity: NixieComponentEntitySnapshotV1) {
 
 // The attachment schema caps this at 128 entries. Preserve slot order without
 // sending scene IDs or changing the authored network used for snapping.
-function crossingMask(links: ReturnType<typeof crossingLinks>, crossings: ReadonlySet<string>) {
+function crossingMask(links: readonly (string | undefined)[] | undefined, crossings: ReadonlySet<string>) {
     if (!links?.length || !crossings.size) return;
     let mask = '';
     for (let i = 0; i < links.length; i++) {
         const link = links[i];
-        if (link && typeof link === 'object' && !Array.isArray(link)
-            && typeof link.targetEntityId === 'string' && crossings.has(link.targetEntityId)) {
+        if (link && crossings.has(link)) {
             mask = mask.padEnd(i, '0') + '1';
         }
     }
@@ -1053,7 +1057,7 @@ function crossingMask(links: ReturnType<typeof crossingLinks>, crossings: Readon
 }
 
 export function foxholeRoadCrossingAttachments(entity: NixieComponentEntitySnapshotV1, crossings: ReadonlySet<string>) {
-    return crossingMask(crossingLinks(entity), crossings);
+    return crossingMask(crossingMetadata(entity).links, crossings);
 }
 
 /** Only the immutable entity contributes these hints. Catalog, terrain and
@@ -1070,7 +1074,7 @@ export function createFoxholeCrossingReaders(isRetained: (entity: NixieComponent
         },
         roadCrossingAttachments(entity: NixieComponentEntitySnapshotV1, crossings: ReadonlySet<string>) {
             const cached = retained.get(entity);
-            return crossingMask(cached ? cached.links : crossingLinks(entity), crossings);
+            return crossingMask((cached ?? crossingMetadata(entity)).links, crossings);
         },
     };
 }

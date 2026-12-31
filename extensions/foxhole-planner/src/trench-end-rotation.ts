@@ -6,23 +6,31 @@ import { isTrenchConnector } from './trench-connector.ts';
 type End = 'start' | 'end';
 type Targets = readonly Entity[] | ((id: string) => Entity | undefined);
 
-export function trenchEndRotationTarget(entity: Entity, end: End, entities: Targets) {
+const normalizeSocket = (value: unknown) => normalizeFoxholeBuildSocketName(value).toLowerCase();
+
+export function trenchEndAttachment(entity: Entity, end: End) {
     const data = entity.components.find(component => component.ownerId === 'nixie.foxhole-planner'
         && component.componentId === 'spline-connector' && component.definitionAvailable)?.data;
     if (typeof data?.foxholeKey !== 'string' || !isTrenchConnector(data.foxholeKey)) return null;
-    const normalizeSocket = (value: unknown) => normalizeFoxholeBuildSocketName(value).toLowerCase();
     const socketName = normalizeSocket(data[`${end}SocketName`] ?? (end === 'start' ? 'BackSocket' : 'FrontSocket'));
     const occupancy = entity.components.find(component => component.ownerId === 'nixie.foxhole-planner'
         && component.componentId === 'socket-attachments' && component.definitionAvailable)?.data.attachments;
     const reverse = Array.isArray(occupancy) ? occupancy.find(row => row && typeof row === 'object' && !Array.isArray(row)
         && normalizeSocket(row.localSocketName) === socketName) : undefined;
     const reverseLink = reverse && typeof reverse === 'object' && !Array.isArray(reverse) ? reverse : undefined;
-    const targetId = data[`${end}AttachmentNodeId`] ?? reverseLink?.targetEntityId;
+    const targetId = data[`${end}AttachmentNodeId`] || reverseLink?.targetEntityId;
     if (typeof targetId !== 'string') return null;
+    const targetSocket = normalizeSocket(data[`${end}AttachmentSocketName`] || reverseLink?.targetSocketName);
+    return { targetId, targetSocket };
+}
+
+export function trenchEndRotationTarget(entity: Entity, end: End, entities: Targets) {
+    const link = trenchEndAttachment(entity, end);
+    if (!link) return null;
+    const { targetId, targetSocket } = link;
     const target = typeof entities === 'function' ? entities(targetId) : entities.find(candidate => candidate.entityId === targetId);
     const connector = target?.components.find(component => component.ownerId === 'nixie.foxhole-planner'
         && component.definitionAvailable && (component.componentId === 'spline-connector' || component.componentId === 'connector'));
-    const targetSocket = normalizeSocket(data[`${end}AttachmentSocketName`] ?? reverseLink?.targetSocketName);
     const peerEnd = (['start', 'end'] as const).find(role => targetSocket && targetSocket === normalizeSocket(
         connector?.data[`${role}SocketName`] ?? (role === 'start' ? 'BackSocket' : 'FrontSocket')));
     return { target, connector, peerEnd, targetSocket };

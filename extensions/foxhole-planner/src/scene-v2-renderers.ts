@@ -862,6 +862,8 @@ function renderFoxholeSceneV2EntityPlan(
             ? assetMetadataById[splineAsset.destroyedAssetId]
             : undefined;
         const opensEnd = (role: 'start' | 'end') => {
+            const buriedEnds = context.settings?.['nixie.scene.roadCrossingAttachments'];
+            if (typeof buriedEnds === 'string' && buriedEnds[role === 'start' ? 0 : 1] === '1') return false;
             const link = trenchEndRotationTarget(entity, role, context.entities);
             const neighbor = link?.target;
             if (!neighbor || appearance.blueprint || resolved.blueprint || link.connector?.data.blueprint === true

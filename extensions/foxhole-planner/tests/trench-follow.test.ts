@@ -1,4 +1,4 @@
-import { collectFoxholeInvalidPlacements } from '../src/structure-placement.ts';
+import { collectFoxholeInvalidPlacements, createFoxholeCrossingReaders } from '../src/structure-placement.ts';
 import { renderFoxholeSceneV2Entity } from '../src/scene-v2-renderers.ts';
 import { FOXHOLE_SPATIAL_INVALID_COLOR } from '../src/scene-v2-tint.ts';
 import { resolveFoxholeSceneV2SplineAttachments } from '../src/scene-v2-attachments.ts';
@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { NixieComponentEntitySnapshotV1 as Entity } from '@nixiejs/extension-sdk/scene-v2';
 import assets from '../src/scene-v2-assets-node.ts';
-import { isTrenchConnector } from '../src/trench-connector.ts';
+import { isTrenchConnector, isTrenchConnectorBuildSite } from '../src/trench-connector.ts';
 import { resolveFoxholeSpatialSplineAttachments } from '../src/scene-v2-spatial-attachments.ts';
 import { finalizeFoxholeSceneV2Transform } from '../src/scene-v2-transform-finalizer.ts';
 
@@ -40,6 +40,48 @@ function fixture(key: string, direct: boolean) {
 }
 
 const keys = Object.keys(assets).filter(isTrenchConnector);
+test('only the end facing a buried connector closes, regardless of which piece owns the join', () => {
+    const reader = createFoxholeCrossingReaders(() => true);
+    for (const key of keys.filter(key => !isTrenchConnectorBuildSite(key))) {
+        const parts = assets[key]!.model!.pathProfile!.parts;
+        for (const ownership of ['direct', 'reverse', 'empty']) for (const index of [0, 1]) {
+            const direct = ownership === 'direct';
+            const { span, hosts, context, data } = fixture(key, direct);
+            const neighbor = hosts[index]!;
+            neighbor.components[1]!.data.assetId = key;
+            neighbor.components.push(component('spline-connector', fixture(key, false).data));
+            // Imported joins can have a single reverse socket, even at the front.
+            const opposite = index ? 'start' : 'end';
+            data[`${opposite}AttachmentNodeId`] = hosts[1 - index]!.entityId;
+            data[`${opposite}AttachmentSocketName`] = index ? 'FrontSocket' : 'BackSocket';
+            if (ownership === 'empty') {
+                const end = index ? 'end' : 'start';
+                data[`${end}AttachmentNodeId`] = '';
+                data[`${end}AttachmentSocketName`] = '';
+            }
+            const links = span.components[3]!.data.attachments;
+            assert.ok(Array.isArray(links));
+            span.components[3]!.data.attachments = direct ? [] : [links[index]!];
+            const original = structuredClone(span);
+            assert.ok(reader.crossingSubject(span));
+            for (const buried of [false, true, false]) {
+                const mask = reader.roadCrossingAttachments(span, new Set(buried ? [neighbor.entityId] : []));
+                const plan = renderFoxholeSceneV2Entity(span, { ...context,
+                    settings: mask ? { 'nixie.scene.roadCrossingAttachments': mask } : {} });
+                assert.ok(plan.root.kind === 'group');
+                for (const [side, role] of ['wallback', 'wallfront'].entries()) {
+                    const expected = buried && side === index;
+                    const label = [key, role, ownership, index, buried].join(' ');
+                    assert.equal(plan.root.children.some(n => n.id === 'trench-cap:' + role), expected, label);
+                    assert.equal(plan.spatial?.nodes.some(n => n.kind === 'model-path'
+                        && n.meshIndex === parts[role]!.meshIndex), expected, label);
+                }
+                assert.equal(plan.spatial?.groundCutouts?.length, 1);
+            }
+            assert.deepEqual(span, original);
+        }
+    }
+});
 test('connector roof and wall caps stay on construction joins in either attachment direction', () => {
     const key = 'trenchconnectort3';
     const parts = assets[key]!.model!.pathProfile!.parts;

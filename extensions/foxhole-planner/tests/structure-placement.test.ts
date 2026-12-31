@@ -572,13 +572,20 @@ test('player roads and both railway gauges bury connected trench spans just like
         const path = spline(paving, 'facilityroad');
         const scene = [trench, left, right, paving];
         const crosses = () => collectFoxholeRoadCrossings(scene, assets, () => false).has('span');
+        const bank = entity('bank', id, -480);
+        spline(bank, id).endAttachmentNodeId = 'span';
+        const bankMask = (worldRoad = false) => foxholeRoadCrossingAttachments(bank,
+            collectFoxholeRoadCrossings(scene, assets, () => worldRoad));
         assert.equal(crosses(), false);
         span.endAttachmentNodeId = 'right';
         for (const key of surfaces) {
             path.foxholeKey = key;
             assert.ok(crosses(), id + ' under ' + key);
+            assert.equal(bankMask(), '01', id + ' ends at ' + key);
             path.endX = 80;
             assert.equal(crosses(), false, key + ' shortened');
+            assert.equal(bankMask(), undefined, key + ' no longer crosses');
+            assert.equal(bankMask(true), '01', id + ' ends at a world road');
             path.endX = 480;
         }
         for (const key of ['cranerailtrackspline', 'facilitypipe', 'powerline']) {
