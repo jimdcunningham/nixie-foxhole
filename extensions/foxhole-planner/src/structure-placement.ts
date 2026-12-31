@@ -575,12 +575,19 @@ function preparePlacementScene(
     trenches?: WeakMap<NixieComponentEntitySnapshotV1, TrenchSpan>,
     matrixCache?: FoxholeSceneV2MatrixCache,
     base?: PlacementIndex,
+    insertion = entities.length - 1,
 ) {
-    // A stamp appends one entity to the immutable committed snapshot. Share
-    // projected geometry and copy only the buckets and links it touches.
-    const changes = base ? [entities[entities.length - 1]!] : [...entities];
+    // Previews append, but committed lists are sorted by ID. Preserve the
+    // traversal order of a fresh solve, including capped neighbor queries.
+    const changes = base ? [entities[insertion]!] : [...entities];
+    const following = base && insertion < entities.length - 1 ? new Set(entities.slice(insertion + 1)) : undefined;
+    function insertEntry(bucket: FoxholePlacementSceneEntry[], entry: FoxholePlacementSceneEntry) {
+        const at = following ? bucket.findIndex(other => following.has(other.entity)) : -1;
+        if (at < 0) bucket.push(entry);
+        else bucket.splice(at, 0, entry);
+    }
     const matrices = resolveFoxholeSceneV2WorldMatrices({ contractVersion: 1, entities: changes }, matrixCache, base?.matrices);
-    const entries = new Map(base?.entries);
+    const entries = new Map(following ? undefined : base?.entries);
     const cells = new Map(base?.cells);
     // Resolve the same local endpoints and end caps as the 3D trench renderer.
     // Decks, connectors and landscape checks must all see the same world pose.
@@ -742,14 +749,20 @@ function preparePlacementScene(
                 projections.set(entity, entry.projected);
             }
         }
-        entries.set(entity.entityId, entry);
+        if (following && base) {
+            for (const item of entities) entries.set(item.entityId, item === entity ? entry : base.entries.get(item.entityId)!);
+        } else entries.set(entity.entityId, entry);
         const { bounds, cellKeys } = entry;
         if (!bounds) continue;
-        if (!cellKeys.length) largeFootprints.push(entry);
+        if (!cellKeys.length) insertEntry(largeFootprints, entry);
         for (const key of cellKeys) {
             const bucket = cells.get(key);
             if (bucket && !base) bucket.push(entry);
-            else cells.set(key, bucket ? [...bucket, entry] : [entry]);
+            else {
+                const updated = bucket?.slice() ?? [];
+                insertEntry(updated, entry);
+                cells.set(key, updated);
+            }
         }
     }
     let cableObstacles: { entity: NixieComponentEntitySnapshotV1; bounds: FoxholePlacementBounds }[] | undefined;
@@ -948,23 +961,32 @@ export function createFoxholePlacementSnapshotCache(lookupRail?: RailLookup): ty
     const projections = new WeakMap<NixieComponentEntitySnapshotV1, ProjectedStructure>();
     const matrixCache: FoxholeSceneV2MatrixCache = new WeakMap();
     const trenchesByCatalog = new WeakMap<PlacementCatalog, WeakMap<NixieComponentEntitySnapshotV1, TrenchSpan>>();
+    // Road crossings can be requested before placement warnings supply the
+    // previous snapshot. Never keep a closed document alive for this hint.
+    let latest: WeakRef<PlacementSnapshot> | undefined;
     return (entities, assets, previous) => {
+        const priorEntities = previous?.entities ?? latest?.deref();
+        if (previous?.entityId === undefined) latest = new WeakRef(entities);
         const cached = snapshots.get(entities);
         if (cached?.assets === assets) return cached.scene;
         let trenches = trenchesByCatalog.get(assets);
         if (!trenches) trenchesByCatalog.set(assets, trenches = new WeakMap());
         let base: PlacementIndex | undefined;
-        if (previous && entities.length === previous.entities.length + 1) {
-            const prior = snapshots.get(previous.entities);
-            const id = entities[entities.length - 1]!.entityId;
+        let insertion = 0;
+        if (priorEntities && entities.length === priorEntities.length + 1) {
+            const prior = snapshots.get(priorEntities);
+            while (insertion < priorEntities.length && entities[insertion] === priorEntities[insertion]) insertion++;
+            const added = entities[insertion]!;
+            const id = added.entityId;
             // Adding a missing parent or attachment can change existing world
             // poses. Fall back to a full solve for those and for replacements.
-            if (prior?.assets === assets && (!previous.entityId || previous.entityId === id)
-                && prior.scene.entries.size === previous.entities.length && !prior.scene.entries.has(id)
+            if (prior?.assets === assets && (!previous?.entityId || previous.entityId === id)
+                && prior.scene.entries.size === priorEntities.length && !prior.scene.entries.has(id)
                 && !prior.scene.parentIds.has(id) && !prior.scene.index.unresolved.has(id)
-                && previous.entities.every((entity, i) => entities[i] === entity)) base = prior.scene.index;
+                && (previous?.entityId !== undefined || (!isSpline(added) && !foxholeCrossingSubject(added)))
+                && priorEntities.every((entity, i) => i < insertion || entities[i + 1] === entity)) base = prior.scene.index;
         }
-        const scene = preparePlacementScene(entities, id => assets.get(id), lookupRail, projections, trenches, matrixCache, base);
+        const scene = preparePlacementScene(entities, id => assets.get(id), lookupRail, projections, trenches, matrixCache, base, insertion);
         snapshots.set(entities, { assets, scene });
         return scene;
     };

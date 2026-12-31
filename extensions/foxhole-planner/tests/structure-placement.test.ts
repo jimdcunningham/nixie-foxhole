@@ -514,6 +514,12 @@ test('road crossings show full dig sites and outer corner braces after construct
         assert.ok(crosses(),id);
         assert.equal(roadBlocked(),false,id);
         assert.equal(collectFoxholeRoadCrossings(scene,assets,()=>false).size,0);
+        const prepare = createFoxholePlacementSnapshotCache();
+        const before = prepare(scene, assets);
+        const inserted = [trench, entity('box', 'storagebox', 2000), ...scene.slice(1)];
+        assert.ok(collectFoxholeRoadCrossings(inserted, assets, () => true, prepare).has('span'));
+        assert.equal(prepare(inserted, assets).entries.get('span'), before.entries.get('span'));
+        assert.equal(collectFoxholeRoadCrossings(inserted, assets, () => false, prepare).size, 0);
         const render = (crossing:boolean) => parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(trench,
             {contractVersion:1,entities:scene,settings:{'nixie.scene.roadCrossing':crossing}})).spatial!;
         const crossingNodes = render(true).nodes;
@@ -580,6 +586,11 @@ test('player roads and both railway gauges bury connected trench spans just like
             assert.equal(crosses(), false, key);
         }
         path.foxholeKey = 'facilityroad';
+        const prepare = createFoxholePlacementSnapshotCache();
+        const before = prepare(scene, assets);
+        const inserted = [entity('box', 'storagebox', 2000), ...scene];
+        assert.ok(collectFoxholeRoadCrossings(inserted, assets, () => false, prepare).has('span'));
+        assert.equal(prepare(inserted, assets).baseEntries, before.entries);
         const render = (crossing: boolean) => parseNixieExtensionRenderPlanV1(renderFoxholeSceneV2Entity(trench,
             { contractVersion: 1, entities: scene, settings: { 'nixie.scene.roadCrossing': crossing } }));
         const plan = render(crosses());
@@ -718,6 +729,34 @@ test('host placement queries reuse geometry only for the same snapshot and asset
     assert.deepEqual(invalid(moved), new Set());
     assert.notEqual(prepare(moved, assets), scene);
     assert.notEqual(prepare(snapshot, new Map(assets)), scene);
+});
+
+test('one committed insert preserves index traversal order and falls back for changed dependencies', () => {
+    const assets = new Map(Object.entries(foxholeSceneV2Assets));
+    const a = entity('a', 'fortt3'), b = entity('b', 'fortt3'), c = entity('c', 'fortt3');
+    const prepare = createFoxholePlacementSnapshotCache();
+    const original = [a, c];
+    const before = prepare(original, assets);
+    const inserted = [a, b, c];
+    const after = prepare(inserted, assets);
+    assert.equal(after.baseEntries, before.entries);
+    assert.deepEqual([...after.entries.keys()], ['a', 'b', 'c']);
+    const neighbors = (scene: typeof before) => [...scene.nearby(scene.entries.get('a')!)].map(e => e.entity.entityId);
+    assert.deepEqual(neighbors(after), neighbors(createFoxholePlacementSnapshotCache()(inserted, assets)));
+    assert.deepEqual(neighbors(before), ['a', 'c']);
+    for (const next of [[a, b, entity('c', 'fortt3', 320)], [c, b, a], [a, b, a]]) {
+        prepare(original, assets);
+        assert.equal(prepare(next, assets).baseEntries, undefined);
+    }
+    const child = entity('child', 'fortt3');
+    child.components.push({ ownerId: 'nixie.core', componentId: 'hierarchy', version: 1,
+        definitionAvailable: true, data: { parentId: 'b' } });
+    const linked = entity('linked', 'fortt3');
+    attach(linked, b, 'FrontSocket', 'BackSocket');
+    for (const dependent of [child, linked]) {
+        prepare([dependent], assets);
+        assert.equal(prepare([dependent, b], assets).baseEntries, undefined);
+    }
 });
 
 test('stationary bunker geometry follows ancestors and catalog replacements across host snapshots', () => {
