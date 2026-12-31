@@ -65,6 +65,18 @@
       "provenance": "MIT-licensed @pixi/3d 0.1.0-beta.2 library distribution, copied byte-for-byte from Nixie vendor/pixi-3d; contains third-party renderer code and source maps, no game assets. License included inside the package.",
       "sha256": "f515c1b603da64e2d546ffc74a71d14a0218f9819b09d250310b55b9ff04013a"
     },
+    "extensions/foxhole-planner/public/fonts/jost-regular-cyrillic.woff2": {
+      "sha256": "9e5bf9b5addbb3f34febe4a59c52d93ffb24958502d40888f0dc4693a2f5e05c",
+      "provenance": "Jost Regular 3.710, Cyrillic subset. Byte-identical to https://fonts.gstatic.com/s/jost/v20/92zPtBhPNqw79Ij1E865zBUv7myjJTVFNIg8mg.woff2 from Google Fonts. SIL OFL 1.1 included in public/fonts/jost-OFL.txt."
+    },
+    "extensions/foxhole-planner/public/fonts/jost-regular-latin-ext.woff2": {
+      "sha256": "470fd7161407f66c9ff835c12e8e80032849bc8154fb44c0280e9b0ba92180a7",
+      "provenance": "Jost Regular 3.710, Latin Extended subset. Byte-identical to https://fonts.gstatic.com/s/jost/v20/92zPtBhPNqw79Ij1E865zBUv7myjJTVPNIg8mg.woff2 from Google Fonts. SIL OFL 1.1 included in public/fonts/jost-OFL.txt."
+    },
+    "extensions/foxhole-planner/public/fonts/jost-regular-latin.woff2": {
+      "sha256": "f94cffda16515fbb1667a2662d6b46f5610a942fd02fe88d67ff98f776288962",
+      "provenance": "Jost Regular 3.710, Latin subset. Byte-identical to https://fonts.gstatic.com/s/jost/v20/92zPtBhPNqw79Ij1E865zBUv7myjJTVBNIg.woff2 from Google Fonts. SIL OFL 1.1 included in public/fonts/jost-OFL.txt."
+    },
     "extensions/foxhole-planner/public/audio/coupler-clank.wav": {
       "sha256": "4a3c58557241d248193d011543cec7806bf17c0c24828e7a1001ce8409858d57",
       "provenance": "Edited CC0 Freesound recording 512475 by michael_grinnell. Source and edits documented in extensions/foxhole-planner/audio-sources.md."
