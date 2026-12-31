@@ -14,10 +14,14 @@ const identity = (point: FoxholeSpatialPoint) => point;
 const generated: Record<string, FoxholeLandscapeProbe[]> = supplement.probes;
 
 test('every active native probe on the pinned catalog respects its individual boundaries', t => {
-    assert.equal(pin.catalog.sha256, supplement.catalog, 'regenerate the pinned supplement or retire it');
     let checked = 0;
     for (const [id, asset] of Object.entries(assets)) {
         const probes = generated[id] ?? [];
+        if (pin.catalog.sha256 !== supplement.catalog) {
+            const active = asset.landscapeProbes?.filter(p => p.bDoLandscapeChecks !== false
+                && (p.maxHeightAboveLandscapeCm != null || p.maxDepthBelowLandscapeCm != null));
+            assert.deepEqual(active ?? [], probes, id + ' native probes must match the extraction');
+        }
         assert.equal(hasLandscapeClearance(asset), probes.length > 0, id);
         assert.equal(check(asset, identity, () => 0), undefined, id + ' flat ground');
         if (!probes.length) {

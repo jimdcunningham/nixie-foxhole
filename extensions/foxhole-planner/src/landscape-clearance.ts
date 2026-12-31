@@ -88,7 +88,10 @@ export function* entrenchmentClearanceFailures(asset: Asset,
 ): Generator<'PlacementIsFloating' | 'TooFarFromLandscape'> {
     const model = asset.model;
     if (!asset.isBunker || asset.connector || asset.isDestroyed || asset.isBreached || asset.isItem || asset.isVehicle
-        || asset.isWorldStructure || asset.requiresFoundation || asset.landscapeProbes || hasLandscapeClearance(asset)
+        || asset.isWorldStructure || asset.requiresFoundation || hasLandscapeClearance(asset)
+        // Disabled socket probes do not provide native terrain tolerances.
+        || asset.landscapeProbes?.some(p => p.bDoLandscapeChecks !== false
+            && (p.maxHeightAboveLandscapeCm != null || p.maxDepthBelowLandscapeCm != null))
         || !model || !(model.height > 0) || !Number.isFinite(model.height + model.offsetZ)) return;
     const digSite = !asset.canBlueprint && asset.hasHigherTierSibling && asset.buildSockets?.length;
     if (!pitched && !digSite) return;

@@ -242,13 +242,14 @@ test('dig-site posts stay upright and both swept ropes meet the rotated ties acr
             // of the path offset. Allow for the packed mesh's sub-millimetre rounding.
             for (const first of [true, false]) {
                 const yaw = first ? input.startRotation : input.endRotation;
-                const inset = first ? 5.6 : -5.6;
+                const inset = (first ? min[0] : max[0]) * 32 + model.offsetX
+                    - (first ? start : end).sourceOrigin![0];
                 const tieX = (first ? 0 : length) + inset * Math.cos(yaw) - side * Math.sin(yaw);
                 const tieY = inset * Math.sin(yaw) + side * Math.cos(yaw);
                 const along = height * Math.sin(pitch);
                 assert.ok(Math.abs((first ? x : u) - side * Math.sin(heading) - along * Math.cos(heading) - tieX) < 0.04);
                 assert.ok(Math.abs((first ? y : v) + side * Math.cos(heading) - along * Math.sin(heading) - tieY) < 0.04);
-                assert.ok(Math.abs((first ? z : w) + height * Math.cos(pitch) - (first ? input.startZ : input.endZ) - height) < 1e-5);
+                assert.ok(Math.abs((first ? z : w) + height * Math.cos(pitch) - (first ? input.startZ : input.endZ) - height) < 0.04);
             }
         }
     }

@@ -421,7 +421,9 @@ test('renders persisted Foxhole modification selections as manifest-owned overla
     }));
 
     const overlay = plan.root.children.find(node => node.id === 'modification-1');
-    assert.equal(surfaceNodes(plan).filter(node => node.id.startsWith('structure-layer-')).length, 12);
+    const layers = surfaceNodes(plan).filter(node => node.id.startsWith('structure-layer-'));
+    assert.deepEqual(layers.map(node => node.id).sort(),
+        Object.keys(assets.artilleryait2!.renderLayers!).map(id => 'structure-layer-' + id).sort());
     assert.equal(overlay?.kind, 'sprite');
     assert.equal(overlay?.kind === 'sprite' && overlay.resourceId, 'foxhole.mod.shared-bunkbed-47e016ce52d5');
     assert.ok(overlay?.kind === 'sprite' && Math.abs(overlay.x! - (-55.2065)) < 1e-9);
