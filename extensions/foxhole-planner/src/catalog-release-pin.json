@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "baseUrl": "https://assets.nixiejs.com/",
   "catalog": {
-    "url": "https://assets.nixiejs.com/foxhole-planner/objects/44cf6104766a154cc15de6613fd568ceac9e017e1fbd88c8bcf628a96c2a6808.json",
-    "sha256": "44cf6104766a154cc15de6613fd568ceac9e017e1fbd88c8bcf628a96c2a6808",
-    "byteLength": 12933628
+    "url": "https://assets.nixiejs.com/foxhole-planner/objects/2f838c89ae90e04b0664c536995aa7bb9d88d0855098e1ae8cca8d79b5613927.json",
+    "sha256": "2f838c89ae90e04b0664c536995aa7bb9d88d0855098e1ae8cca8d79b5613927",
+    "byteLength": 13182025
   },
   "completion": {
-    "url": "https://assets.nixiejs.com/foxhole-planner/objects/10d3357b0101d1dc0ae601eb59006390820126a28350ebd0fc47219826a81726.json",
-    "sha256": "10d3357b0101d1dc0ae601eb59006390820126a28350ebd0fc47219826a81726",
+    "url": "https://assets.nixiejs.com/foxhole-planner/objects/2ff0a878483a43d132ca456dc8913e77e1a96c0f8a0816c42101690db4328659.json",
+    "sha256": "2ff0a878483a43d132ca456dc8913e77e1a96c0f8a0816c42101690db4328659",
     "byteLength": 2121
   }
 }

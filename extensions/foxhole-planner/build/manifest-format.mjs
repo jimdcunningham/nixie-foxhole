@@ -12,8 +12,10 @@ function formatManifest(value, depth = 0, maxDepth = 4) {
     const indent = '  '.repeat(depth);
     const lines = entries.map(([key, entry]) => {
         const name = array ? '' : JSON.stringify(key) + ': ';
-        // The packer also caps the source manifest. Keep each resource declaration on one line.
-        const entryDepth = depth === 1 && key === 'resources' ? 3 : maxDepth;
+        // Keep resources and repetitive debug toggles compact under the packer's source limit.
+        const compact = (depth === 1 && key === 'resources')
+            || (depth === 2 && array && entry?.accessibleInDev && entry.type === 'boolean');
+        const entryDepth = compact ? 3 : maxDepth;
         return indent + '  ' + name + formatManifest(entry, depth + 1, entryDepth);
     });
     return (array ? '[' : '{') + '\n' + lines.join(',\n') + '\n' + indent + (array ? ']' : '}');

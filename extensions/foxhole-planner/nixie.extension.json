@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "nixie.foxhole-planner",
   "name": "Foxhole Planner",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "Plan Foxhole bases, facilities, logistics, and defenses with live war maps.",
   "engines": {
     "nixie": "^1.15.0"
@@ -670,28 +670,8 @@
         "type": "boolean",
         "defaultValue": false
       },
-      {
-        "id": "foxhole.debug.ranges.vehicleWeapons",
-        "name": "Foxhole Vehicle Weapon Ranges",
-        "description": "Show unverified gunner-seat range overlays for Foxhole vehicles.",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
-      {
-        "id": "foxhole.structure.lineOfSight",
-        "name": "Foxhole Structure Line of Sight",
-        "description": "Clip direct-fire ground coverage behind visible scene models.",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
+      {"id":"foxhole.debug.ranges.vehicleWeapons","name":"Foxhole Vehicle Weapon Ranges","description":"Show unverified gunner-seat range overlays for Foxhole vehicles.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
+      {"id":"foxhole.structure.lineOfSight","name":"Foxhole Structure Line of Sight","description":"Clip direct-fire ground coverage behind visible scene models.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
       {
         "id": "nixie.foxhole-planner.stats.exportSections",
         "name": "Statistics Export Sections",
@@ -825,28 +805,8 @@
         "type": "boolean",
         "defaultValue": true
       },
-      {
-        "id": "foxhole.debug.structure.socketLabels",
-        "name": "Foxhole Structure Socket Labels",
-        "description": "Show names beside visible Foxhole structure sockets.",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
-      {
-        "id": "nixie.foxhole-planner.debug.treeCollision",
-        "name": "Tree Collision",
-        "description": "Show mapped trunk capsules and stump hulls in 2.5D and 3D.",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
+      {"id":"foxhole.debug.structure.socketLabels","name":"Foxhole Structure Socket Labels","description":"Show names beside visible Foxhole structure sockets.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
+      {"id":"nixie.foxhole-planner.debug.treeCollision","name":"Tree Collision","description":"Show mapped trunk capsules and stump hulls in 2.5D and 3D.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
       {
         "id": "nixie.foxhole-planner.debug.placementWarnings",
         "name": "Foxhole Structure Placement Warnings",
@@ -856,17 +816,7 @@
         "type": "boolean",
         "defaultValue": true
       },
-      {
-        "id": "nixie.foxhole-planner.debug.foundationSupport",
-        "name": "Foxhole Foundation Support",
-        "description": "Show foundation build surfaces, support footprints, and placement samples over decks or narrow gaps.",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
+      {"id":"nixie.foxhole-planner.debug.foundationSupport","name":"Foxhole Foundation Support","description":"Show foundation build surfaces, support footprints, and placement samples over decks or narrow gaps.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
       {
         "id": "nixie.foxhole-planner.debug.terrainClipping",
         "name": "Foxhole Terrain Clipping",
@@ -876,51 +826,11 @@
         "type": "boolean",
         "defaultValue": true
       },
-      {
-        "id": "foxhole.structure.hideFloors",
-        "name": "Foxhole Structure Hide Floors",
-        "group": "foxhole.debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
-      {
-        "id": "foxhole.structure.hideWalls",
-        "name": "Foxhole Structure Hide Walls",
-        "group": "foxhole.debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
-      {
-        "id": "foxhole.structure.hideDirt",
-        "name": "Foxhole Structure Hide Dirt",
-        "group": "foxhole.debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
-      {
-        "id": "foxhole.structure.hideCorners",
-        "name": "Foxhole Structure Hide Corners",
-        "group": "foxhole.debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
-      {
-        "id": "foxhole.structure.useStaticRender",
-        "name": "Foxhole Structure Use Static Render",
-        "group": "foxhole.debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
+      {"id":"foxhole.structure.hideFloors","name":"Foxhole Structure Hide Floors","group":"foxhole.debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
+      {"id":"foxhole.structure.hideWalls","name":"Foxhole Structure Hide Walls","group":"foxhole.debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
+      {"id":"foxhole.structure.hideDirt","name":"Foxhole Structure Hide Dirt","group":"foxhole.debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
+      {"id":"foxhole.structure.hideCorners","name":"Foxhole Structure Hide Corners","group":"foxhole.debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
+      {"id":"foxhole.structure.useStaticRender","name":"Foxhole Structure Use Static Render","group":"foxhole.debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
       {
         "id": "foxhole.structure.breachIndicators",
         "name": "Foxhole Structure Breach Indicators",
@@ -1092,40 +1002,9 @@
         "type": "boolean",
         "defaultValue": false
       },
-      {
-        "id": "foxhole.debug.structure.allSockets",
-        "name": "Foxhole Structure All Sockets",
-        "description": "Show every extracted socket debug overlay for Foxhole structures, including generic build sockets.",
-        "icon": "ph:plugs-connected",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
-      {
-        "id": "foxhole.debug.structure.modificationSlots",
-        "name": "Foxhole Structure Modification Slots",
-        "description": "Show extracted modification slot anchors for Foxhole structures.",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
-      {
-        "id": "foxhole.debug.structure.spotlights",
-        "name": "Foxhole Structure Spotlights",
-        "description": "Show the extracted spotlight footprints on Foxhole structures.",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
+      {"id":"foxhole.debug.structure.allSockets","name":"Foxhole Structure All Sockets","description":"Show every extracted socket debug overlay for Foxhole structures, including generic build sockets.","icon":"ph:plugs-connected","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
+      {"id":"foxhole.debug.structure.modificationSlots","name":"Foxhole Structure Modification Slots","description":"Show extracted modification slot anchors for Foxhole structures.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
+      {"id":"foxhole.debug.structure.spotlights","name":"Foxhole Structure Spotlights","description":"Show the extracted spotlight footprints on Foxhole structures.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
       {"id":"foxhole.debug.structure.volume.footprint","name":"Foxhole Structure Volume Footprint","description":"Show the extracted footprint structure volume.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
       {"id":"foxhole.debug.structure.volume.useArea","name":"Foxhole Structure Volume Use Area","description":"Show the extracted use area structure volume.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
       {"id":"foxhole.debug.structure.volume.seatTrigger","name":"Foxhole Structure Seat Triggers","description":"Show extracted seat entry trigger volumes for structures and vehicles.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
@@ -1140,28 +1019,8 @@
       {"id":"foxhole.debug.structure.volume.passenger","name":"Foxhole Structure Volume Passenger","description":"Show the extracted passenger structure volume.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
       {"id":"foxhole.debug.structure.volume.iceBlocker","name":"Foxhole Structure Volume Ice Blocker","description":"Show the extracted ice blocker structure volume.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
       {"id":"foxhole.debug.structure.volume.other","name":"Foxhole Structure Volume Other Volumes","description":"Show the extracted other volumes structure volume.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
-      {
-        "id": "foxhole.debug.structure.vehicleSeats",
-        "name": "Foxhole Structure Vehicle Seats",
-        "description": "Show extracted vehicle seat positions for Foxhole assets.",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
-      {
-        "id": "foxhole.debug.structure.hitboxes",
-        "name": "Foxhole Structure Hitboxes",
-        "description": "Show authored or extracted Foxhole hitboxes.",
-        "group": "foxhole.debug",
-        "settingsPageSectionId": "foxhole-debug",
-        "accessibleInDev": true,
-        "scope": "user",
-        "type": "boolean",
-        "defaultValue": false
-      },
+      {"id":"foxhole.debug.structure.vehicleSeats","name":"Foxhole Structure Vehicle Seats","description":"Show extracted vehicle seat positions for Foxhole assets.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
+      {"id":"foxhole.debug.structure.hitboxes","name":"Foxhole Structure Hitboxes","description":"Show authored or extracted Foxhole hitboxes.","group":"foxhole.debug","settingsPageSectionId":"foxhole-debug","accessibleInDev":true,"scope":"user","type":"boolean","defaultValue":false},
       {
         "id": "foxhole.structure.modelLights",
         "scope": "user",
