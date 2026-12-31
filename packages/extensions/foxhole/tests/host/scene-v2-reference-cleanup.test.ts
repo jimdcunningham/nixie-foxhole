@@ -2,13 +2,13 @@ import { hostSourceUrl } from "../host-source-url.mjs";
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { parseNixieExtensionManifestV1 } from '@nixiejs/extension-sdk';
+import { parseNixieExtensionSourceManifest } from '@nixiejs/extension-sdk';
 import { NixieSceneV2EditorRuntimeController } from '../../../../nixie/app/utils/nixie-scene-v2-editor-runtime.ts';
 import { collectNixieSceneV2ReferenceCleanup } from '../../../../nixie/desktop-extensions/scene-v2-reference-cleanup.ts';
 import { listFoxholeSceneV2Products } from '../../../../../extensions/foxhole-planner/src/scene-v2-products.ts';
 
 function fixture(name: 'foxhole-planner' | 'scene-v2-diagram') {
-    const manifest = parseNixieExtensionManifestV1(JSON.parse(readFileSync(hostSourceUrl(`../../../../../extensions/${name}/nixie.extension.json`, import.meta.url), 'utf8')));
+    const manifest = parseNixieExtensionSourceManifest(JSON.parse(readFileSync(hostSourceUrl(`../../../../../extensions/${name}/nixie.extension.json`, import.meta.url), 'utf8')));
     const controller = new NixieSceneV2EditorRuntimeController();
     const batches: unknown[] = [];
     let accept = true;

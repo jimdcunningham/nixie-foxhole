@@ -2,7 +2,7 @@ import { hostSourceUrl } from "../host-source-url.mjs";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { parseNixieExtensionManifestV1 } from '@nixiejs/extension-sdk';
+import { parseNixieExtensionSourceManifest } from '@nixiejs/extension-sdk';
 import { readNixieSceneV2SpatialAxes } from '../../../../nixie/desktop-extensions/scene-v2-spatial.ts';
 import { readNixieSceneV2EditableSpline } from '../../../../nixie/desktop-extensions/scene-v2-spline-editing.ts';
 import { isNixieSceneV2Layer } from '../../../../nixie/desktop-extensions/scene-v2-layer.ts';
@@ -73,7 +73,7 @@ function fixture() {
 
 function splineFixture(name: 'scene-v2-diagram' | 'foxhole-planner') {
     const f = fixture();
-    const manifest = parseNixieExtensionManifestV1(JSON.parse(readFileSync(hostSourceUrl(`../../../../../extensions/${name}/nixie.extension.json`, import.meta.url), 'utf8')));
+    const manifest = parseNixieExtensionSourceManifest(JSON.parse(readFileSync(hostSourceUrl(`../../../../../extensions/${name}/nixie.extension.json`, import.meta.url), 'utf8')));
     f.runtime.load({ type: 'scene-v2', contractVersion: 1, entities: [] }, [{ ownerId: manifest.id,
         contribution: manifest.contributes.components! }]);
     const product = manifest.contributes.products!.find(entry => entry.components.some(component =>
