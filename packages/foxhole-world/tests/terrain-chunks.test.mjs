@@ -102,6 +102,53 @@ test('reverse zoom reuses the previous detail mesh and releases both levels off-
  c.manager.destroy();assert.equal(c.released.length,3);assert.equal(budget.stats.totalBytes,0);
 });
 
+test('returning to culled WebGPU grids reuses exact buffers within the renderer budget',async()=>{
+ const budget=createTerrainGeometryBudget(100000),c=harness({renderer:{gpu:{}},budget});
+ const outside=halfSpace.slice();outside[7]=-1;
+ const away={...c.near,planes:outside};
+ await c.manager.initialize();
+ const fine=await settleChunk(c,c.near,100);
+ const bytes=fine.mesh.bytes,base=budget.stats.baseBytes;
+ await settleChunk(c,away,1100);
+ assert.equal(c.manager.stats.detailChunks,0);
+ assert.equal(c.manager.stats.cachedBytes,bytes);
+ assert.equal(budget.stats.parkedBytes,bytes);
+ assert.equal(budget.stats.totalBytes,base+bytes);
+ assert.deepEqual(c.manager.getDraws(outside),[]);
+ assert.notEqual(c.manager.getDraws(halfSpace)[0],fine);
+ c.setTime(3000);c.manager.update(c.near);
+ assert.equal(c.manager.getDraws(halfSpace)[0],fine);
+ assert.equal(c.manager.stats.cacheHits,1);
+ assert.equal(c.manager.stats.pending,false);
+ assert.equal(budget.stats.parkedBytes,0);
+ await settleChunk(c,away,3100);
+ const visible=budget.reserve(100000-base,0.001,()=>{});
+ assert.ok(visible);
+ assert.deepEqual(c.released,[fine]);
+ assert.equal(budget.stats.parkedBytes,0);
+ visible.release();
+ assert.notEqual(await settleChunk(c,c.near,4100),fine);
+ await settleChunk(c,away,5100);
+ c.manager.destroy();assert.equal(budget.stats.totalBytes,0);assert.equal(budget.stats.parkedBytes,0);
+});
+
+test('culled terrain is bounded across regions and released when hidden',async()=>{
+ const budget=createTerrainGeometryBudget(26000);
+ const a=harness({renderer:{gpu:{}},budget}),b=harness({renderer:{gpu:{}},budget});
+ const outside=halfSpace.slice();outside[7]=-1;
+ for(const c of [a,b]){
+  await c.manager.initialize();
+  const fine=await settleChunk(c,c.near,100);
+  await settleChunk(c,{...c.near,planes:outside},1100);
+  assert.equal(budget.stats.parkedBytes,fine.mesh.bytes);
+  assert.ok(budget.stats.parkedBytes<=budget.stats.limitBytes/8);
+ }
+ assert.equal(a.released.length,1);assert.equal(b.released.length,0);
+ b.setTime(2500);b.manager.update(b.near,false);
+ assert.equal(b.released.length,1);assert.equal(budget.stats.parkedBytes,0);
+ a.manager.destroy();b.manager.destroy();assert.equal(budget.stats.totalBytes,0);
+});
+
 test('zoom cache yields to visible terrain before other detail under memory pressure',async()=>{
  const budget=createTerrainGeometryBudget(100000),c=harness({budget});
  await c.manager.initialize();

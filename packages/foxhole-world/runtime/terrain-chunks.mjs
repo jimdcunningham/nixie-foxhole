@@ -183,8 +183,22 @@ export function createChunkedTerrainLod({meta,source,create,release,createView,r
     const wanted=onScreen?Math.min(topo?2:32,terrainGeometryStep(camera,chunk.bounds,chunk.spacing,distance)):32;
     chunk.wanted=wanted;chunk.fine?.token.touch(chunk.priority);
     if(wanted!==chunk.candidate){chunk.candidate=wanted;chunk.since=time;if(pending?.chunk===chunk&&pending.step!==wanted)pending.controller.abort();}
+    // A return to the same resolution needs neither a rebuild nor the
+    // refinement delay. Normal zoom changes still use hysteresis.
+    if(!chunk.fine&&chunk.spare?.step===wanted){activate(chunk,chunk.spare);stats.cacheHits++;continue;}
     if(time-chunk.since<(wanted<(chunk.fine?.step||32)?200:800))continue;
-    if(wanted===32){drop(chunk);drop(chunk,'spare');continue;}
+    if(wanted===32){
+     // Only cache detail that left the frustum. Zooming out or explicitly
+     // hiding the terrain still releases detail, as does region retirement.
+     if(visible&&!onScreen&&compact){
+      if(chunk.fine){
+       drop(chunk,'spare');
+       lastDraws=null;chunk.spare=chunk.fine;chunk.fine=null;
+      }
+      if(chunk.spare?.token.park())continue;
+     }
+     drop(chunk);drop(chunk,'spare');continue;
+    }
     if(chunk.spare?.step===wanted){activate(chunk,chunk.spare);stats.cacheHits++;continue;}
     if(chunk.fine?.step!==wanted&&time>=chunk.retryAt&&(!candidate||chunk.priority>candidate.priority))candidate=chunk;
    }
