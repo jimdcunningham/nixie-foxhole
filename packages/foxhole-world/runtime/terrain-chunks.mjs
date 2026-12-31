@@ -36,31 +36,29 @@ export function terrainBoundsVisible(bounds,planes){
 // A resident region keeps all its vertices, even when only a few components
 // intersect the camera. Bounds come from the actual rendered positions. A
 // component can be warped, rotated or stored out of order in the source.
-function residentTerrainRanges(){
+function terrainComponentRanges(){
  const components=[],ranges=[];
  let nextIndex=0;
- function add(positions,baseVertex,n){
+ function add(positions,baseVertex,endVertex,count){
   let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
-  for(let i=baseVertex*3,end=i+n*n*3;i<end;i+=3){
+  for(let i=baseVertex*3,end=endVertex*3;i<end;i+=3){
    const x=positions[i],y=positions[i+1],z=positions[i+2];
    x0=Math.min(x0,x);y0=Math.min(y0,y);z0=Math.min(z0,z);
    x1=Math.max(x1,x);y1=Math.max(y1,y);z1=Math.max(z1,z);
   }
-  const count=6*(n-1)**2;
   components.push({min:[x0,y0,z0],max:[x1,y1,z1],start:nextIndex,count,baseVertex});
   nextIndex+=count;
  }
- function draws(geometry,mesh,planes,stats){
-  const capacity=mesh.indices.length,repeat=capacity<nextIndex;
+ function append(result,geometry,capacity,planes,stats){
+  const repeat=capacity<nextIndex,first=result.length;
   let previousEnd=-1,range,visible=0,indices=0;
-  const result=[];
   for(const component of components){
    if(planes&&!terrainBoundsVisible(component,planes))continue;
    // Combine adjacent source components without copying or uploading indices.
    // WebGL uses an absolute index offset. WebGPU can restart a shared template
    // at any component by offsetting its vertex fetches instead.
    if(component.start!==previousEnd||range.size+component.count>capacity){
-    range=ranges[result.length]??={geometry,start:0,baseVertex:0,size:0};
+    range=ranges[result.length-first]??={geometry,start:0,baseVertex:0,size:0};
     range.start=repeat?0:component.start;
     range.baseVertex=repeat?component.baseVertex:0;
     range.size=0;
@@ -69,10 +67,11 @@ function residentTerrainRanges(){
    range.size+=component.count;previousEnd=component.start+component.count;
    visible++;indices+=component.count;
   }
-  stats.visibleChunks=visible;stats.draws=result.length;stats.triangles=indices/3;
-  return indices===capacity&&result.length===1&&!range.baseVertex?[geometry]:result;
+  if(indices===capacity&&result.length===first+1&&!range.baseVertex)result[first]=geometry;
+  if(stats){stats.visibleChunks=visible;stats.draws=result.length;stats.triangles=indices/3;}
+  return indices/3;
  }
- return {add,draws,get count(){return components.length;}};
+ return {add,append,get count(){return components.length;}};
 }
 
 const jobs=[];let working=false;
@@ -86,7 +85,7 @@ async function pump(){if(working)return;working=true;try{while(jobs.length){jobs
 export function createChunkedTerrainLod({meta,source,create,release,createView,releaseView,apply,signal,frame,renderer,contours:filterContours=false,adaptive=true,indexedDraws=true,frustumCulling=true,budget=terrainGeometryBudgetFor(renderer),build=buildTerrainLod,now=()=>performance.now()}){
  const contours=filterContours?createContourFilter(meta.components,source):null;
  let chunks=[],base,baseMesh,releaseBase,disposed=false,pending,lastUpdate=-Infinity;const work=new Set();
- let resident=!adaptive&&indexedDraws?residentTerrainRanges():null;
+ let resident=!adaptive&&indexedDraws?terrainComponentRanges():null;
  function track(task){work.add(task);void task.then(()=>work.delete(task),()=>work.delete(task));return task;}
  const planeScratch=new Float64Array(24),drawPlaneScratch=new Float64Array(24);
  const stats={step:32,chunks:0,visibleChunks:0,detailChunks:0,draws:0,triangles:0,residentTriangles:0,bytes:0,cachedBytes:0,cacheHits:0,pending:false,error:null,budget:budget.stats};
@@ -144,10 +143,11 @@ export function createChunkedTerrainLod({meta,source,create,release,createView,r
    };
    while(step<32){allocation=terrainLodAllocation(chunk.components,step,contours);token=budget.reserve(allocation.bytes,chunk.priority,evict);if(token)break;step=TERRAIN_GEOMETRY_STEPS[TERRAIN_GEOMETRY_STEPS.indexOf(step)+1];}
    if(!token||chunk.fine?.step===step){token?.release();chunk.retryAt=now()+1000;return;}
-   try{const mesh=await build({...meta,components:chunk.components},source,step,{signal:controller.signal,contours});controller.signal.throwIfAborted();signal?.throwIfAborted();if(disposed)throw new DOMException('Terrain retired','AbortError');
+   const ranges=indexedDraws&&chunk.components.length>1?terrainComponentRanges():null;
+   try{const mesh=await build({...meta,components:chunk.components},source,step,{signal:controller.signal,contours,onComponent:ranges?.add});controller.signal.throwIfAborted();signal?.throwIfAborted();if(disposed)throw new DOMException('Terrain retired','AbortError');
     const geometry=create(mesh);if(!token.commit()){release(geometry);throw new DOMException('Terrain allocation retired','AbortError');}
     drop(chunk,'spare');
-    activate(chunk,{geometry,step,bytes:mesh.bytes,triangles:mesh.triangles,token});
+    activate(chunk,{geometry,step,bytes:mesh.bytes,triangles:mesh.triangles,token,ranges});
    }catch(error){token.release();throw error;}
   };
   track(enqueue(run,chunk.priority,controller.signal).catch(error=>{if(error?.name!=='AbortError'){stats.error=String(error);chunk.retryAt=now()+10000;}}).finally(()=>{if(pending===job)pending=null;snapshot();}));
@@ -175,19 +175,31 @@ export function createChunkedTerrainLod({meta,source,create,release,createView,r
    if(disposed||!base)return[];
    const planes=frustumCulling?nativeTerrainPlanes(worldPlanes,frame,drawPlaneScratch):null;
    if(!adaptive){
-    if(resident?.count)return resident.draws(base,baseMesh,planes,stats);
+    if(resident?.count){
+     const draws=[];
+     resident.append(draws,base,baseMesh.indices.length,planes,stats);
+     return draws;
+    }
     const visible=terrainBoundsVisible({min:meta.min,max:meta.max},planes);
     stats.visibleChunks=stats.draws=visible?1:0;stats.triangles=visible?baseMesh.triangles:0;return visible?[base]:[];
    }
    const draws=[];
-   let triangles=0,coarse=true;
+   let triangles=0,coarse=true,visibleChunks=0;
    for(const chunk of chunks){
     if(!terrainBoundsVisible(chunk.bounds,planes))continue;
     if(chunk.fine)coarse=false;
-    triangles+=chunk.fine?.triangles||chunk.indexCount/3;
-    draws.push(chunk.fine?.geometry||chunk.view);
+    const fine=chunk.fine;
+    if(planes&&fine?.ranges?.count===chunk.components.length){
+     const rendered=fine.ranges.append(draws,fine.geometry,fine.triangles*3,planes);
+     if(!rendered)continue;
+     triangles+=rendered;
+    }else{
+     triangles+=fine?.triangles||chunk.indexCount/3;
+     draws.push(fine?.geometry||chunk.view);
+    }
+    visibleChunks++;
    }
-   stats.visibleChunks=draws.length;
+   stats.visibleChunks=visibleChunks;
    if(coarse&&draws.length===chunks.length){draws.length=1;draws[0]=base;}
    stats.draws=draws.length;stats.triangles=triangles;
    return draws;

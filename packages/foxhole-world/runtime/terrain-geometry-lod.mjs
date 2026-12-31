@@ -71,7 +71,7 @@ export async function buildTerrainLod(meta,source,step,{signal,yieldWork=yieldTa
     normals[p]=len?nx/len:0;normals[p+1]=len?ny/len:1;normals[p+2]=len?nz/len:0;
    }
   }
-  onComponent?.(positions,base,n);
+  const firstIndex=io;
   if(io<indices.length)for(let y=0;y<n-1;y++)for(let x=0;x<n-1;x++){const a=base+y*n+x,b=a+1,d=a+n,e=d+1;indices[io++]=a;indices[io++]=b;indices[io++]=d;indices[io++]=b;indices[io++]=e;indices[io++]=d;}
   if(step>1){
    const at=(x,y,k)=>source[(c.offset+y*size+x)*3+k];
@@ -79,6 +79,9 @@ export async function buildTerrainLod(meta,source,step,{signal,yieldWork=yieldTa
    const edges=[axis.map((_,i)=>base+i),axis.map((_,i)=>base+i*n+n-1),axis.map((_,i)=>base+(n-1)*n+n-1-i),axis.map((_,i)=>base+(n-1-i)*n)];
    for(const edge of edges){const start=vo;for(const id of edge){const from=id*3,top=vo++*3,bottom=vo++*3;for(let k=0;k<3;k++){positions[top+k]=positions[bottom+k]=positions[from+k];normals[top+k]=normals[bottom+k]=normals[from+k];}positions[bottom+1]-=depth;if(heights){heights[top/3]=heights[id];heights[bottom/3]=heights[id]-depth;}}for(let i=0;i<n-1;i++){const a=start+i*2;indices[io++]=a;indices[io++]=a+1;indices[io++]=a+2;indices[io++]=a+2;indices[io++]=a+1;indices[io++]=a+3;}}
   }
+  // A repeated grid omits later index copies. Skirted grids include extra
+  // vertices below the surface which must participate in visibility tests.
+  onComponent?.(positions,base,vo,repeat?6*(n-1)**2:io-firstIndex);
   if(performance.now()-slice>4){await yieldWork();signal?.throwIfAborted();slice=performance.now();}
  }
  return {positions,normals,indices,heights,step,triangles,bytes:positions.byteLength+normals.byteLength+indices.byteLength+(heights?.byteLength??0)};

@@ -131,3 +131,32 @@ test('Topo keeps smoothed relief across the overview, then releases it when disa
   assert.equal(c.manager.stats.detailChunks,0);
  }finally{c.manager.destroy();}
 });
+test('adaptive chunks draw only intersecting grids, preserving source order and skirts',async()=>{
+ const size=8,points=size*size,components=[],source=new Float32Array(4*points*3);
+ // All four components share one chunk, but only three touch the half-space.
+ for(const [i,x] of [0,170,50,100].entries()){
+  components.push({size,offset:i*points});
+  for(let j=0;j<points;j++)source.set([x+j%size,3,Math.floor(j/size)],(i*points+j)*3);
+ }
+ for(const step of [1,2,4]){
+  const c=harness({meta:{components},source});
+  await c.manager.initialize();
+  await settleChunk(c,{...c.near,orthographicHeight:step*400},1);
+  const full=c.manager.getDraws()[0];
+  assert.equal(full.mesh.step,step);
+  const perGrid=full.mesh.indices.length/4;
+  const clipped=c.manager.getDraws(halfSpace);
+  assert.equal(c.manager.stats.triangles,perGrid);
+  assert.equal(c.manager.stats.visibleChunks,1);
+  assert.equal(c.manager.stats.draws,2);
+  assert.deepEqual(clipped.map(r=>[r.start,r.size,r.baseVertex]),[[0,perGrid,0],[2*perGrid,2*perGrid,0]]);
+  assert.ok(clipped.every(r=>r.geometry===full));
+  const below=halfSpace.slice();below[15]=0;
+  assert.equal(c.manager.getDraws(below).length,step===1?0:2);
+  if(step===1)assert.equal(c.manager.stats.visibleChunks,0);
+  c.manager.frustumCulling=false;
+  assert.deepEqual(c.manager.getDraws(halfSpace),[full]);
+  assert.equal(c.manager.stats.triangles,full.mesh.triangles);
+  c.manager.destroy();
+ }
+});
