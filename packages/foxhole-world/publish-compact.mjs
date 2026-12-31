@@ -310,9 +310,19 @@ export async function publishCompactWorld({input,target,regions,catalog,terrainT
   }
   if(manifest.resources[id+'/world.json']){
    const cleaned=removeEmptyFoliagePlacements(await loadDocument(id+'/world.json'));
-   const hasEdits=cleaned.world.prototypes.some(p=>p.localMatrix&&p.placements.some(r=>r.componentEdit));
-   if(hasEdits)bakeComponentOverrides(cleaned.world);
-   if(cleaned.removed||hasEdits)overrides.set(id+'/world.json',Buffer.from(JSON.stringify(cleaned.world)));
+   const hasEdits=cleaned.world.prototypes.some(p=>p.localMatrix&&p.placements.some(r=>r.componentEdit||r.componentMatrix));
+   // Older prepared maps lack the inline edits emitted by ExtraProbe. Never
+   // transfer a scan to another revision of the map, even for the same region.
+   let scan;
+   if(!hasEdits){
+    const blob=manifest.resources[id+'/world.json'].blob;
+    const file=await resolveFile(path.join(root,'component-overrides',blob+'.json')).catch(error=>{
+     if(error.code!=='ENOENT')throw error;
+    });
+    if(file)scan=JSON.parse(await fs.readFile(file,'utf8'));
+   }
+   if(hasEdits||scan)bakeComponentOverrides(cleaned.world,scan);
+   if(cleaned.removed||hasEdits||scan)overrides.set(id+'/world.json',Buffer.from(JSON.stringify(cleaned.world)));
    if(catalog)reuse=prepareCatalogWorld(cleaned.world,catalog);
    if(reuse?.placements.length){
     overrides.set(id+'/world.json',Buffer.from(JSON.stringify(reuse.world)));catalogAssets=reuse.assets;

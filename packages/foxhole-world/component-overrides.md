@@ -6,6 +6,7 @@ Fresh ExtraProbe imports keep sparse map edits on the affected blueprint placeme
 2. Run `node regenerate-component-overrides.mjs <original-assets/world> <scan-folder> <overlay>`. Start with the original, unpatched compact assets. Match the installed game build to those assets because actor names can change across builds.
 3. Review `changes.json` outside the served asset directory. Copy the generated content directory and index over a separate staging copy of the original world. Retain all unchanged content and shared models.
 4. Check the staged assets with `buildAssetPublicationInventory({assetsRoot, worldOnly:true})` before catalog packing. Do not deploy the index without the assets it references.
+5. If you will export from the older prepared input again, copy the overlay's `component-overrides/` directory alongside its `viewer/` and `blobs/` directories. Keep the scans out of the served assets. Compact export uses a scan only when the original prepared world blob matches exactly and the placements have no embedded edits. A new source blob requires a fresh import or a matching scan.
 
 ## Local 1.12 hotfix audit
 

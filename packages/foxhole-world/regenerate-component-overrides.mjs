@@ -50,6 +50,13 @@ for (const [id, region] of Object.entries(index.regions)) {
     report[id] = counts;
     console.log(id, Object.keys(counts).length);
     if (mode !== '--grass' && !Object.values(counts).some(c => c.moved || c.hidden)) continue;
+    // Keep the native scan outside the served assets. The prepared blob digest
+    // ties it to precisely the source placements used by this compact export.
+    if (mode !== '--grass' && /^[a-f0-9]{64}$/.test(entry.blob)) {
+        const folder = path.join(target, 'component-overrides');
+        fs.mkdirSync(folder, {recursive: true});
+        fs.writeFileSync(path.join(folder, entry.blob + '.json'), JSON.stringify(input));
+    }
     const slot = manifest.physicalResources.findIndex(r => r.path === entry.resource.path);
     if (slot < 0) throw Error('Incomplete manifest for ' + id);
     manifest.physicalResources[slot] = entry.resource = store(world);
