@@ -104,7 +104,18 @@ export async function loadCompactRegion({baseUrl,entry,signal:externalSignal,fra
  let retirement,refinement,streamRetirements=[];let resolveDisposal,rejectDisposal;const disposal=new Promise((resolve,reject)=>{resolveDisposal=resolve;rejectDisposal=reject;});void disposal.catch(()=>{});
  let sample,sampleWater,sourceWaterMaxHeight,releasePreparation,releaseEnvironmentPreparation;
  let nativeGroundTerrain, nativeGroundWater;
- function terrainGeometry(parsed){const p=parsed.view(0),n=parsed.view(1),indices=parsed.view(2),uv=new Float32Array(p.length/3*2);for(let i=0;i<p.length/3;i++){uv[i*2]=(p[i*3]+WIDTH/2)/WIDTH;uv[i*2+1]=(HEIGHT/2-p[i*3+2])/HEIGHT;}return geo(new Geometry3D({positions:p,normals:n,indices,uvs:uv,quantizeNormals:false}));}
+ function terrainGeometry(parsed,includeUvs=true){
+  const positions=parsed.view(0),normals=parsed.view(1),indices=parsed.view(2);
+  let uvs;
+  if(includeUvs){
+   uvs=new Float32Array(positions.length/3*2);
+   for(let i=0;i<positions.length/3;i++){
+    uvs[i*2]=(positions[i*3]+WIDTH/2)/WIDTH;
+    uvs[i*2+1]=(HEIGHT/2-positions[i*3+2])/HEIGHT;
+   }
+  }
+  return geo(new Geometry3D({positions,normals,indices,uvs,quantizeNormals:false}));
+ }
  // Progressive publication is independent of camera-driven residency. Retain
  // enabled layers after their first request in the progressive resident mode.
  const residentFlags=Object.fromEntries(['terrain','water','shell','building','structures','rocks','trees','vegetation','infrastructure','roads','decals','puddles','effects'].map(key=>[key,layers[key]!==false]));
@@ -568,7 +579,11 @@ async function loadRoads(seamsReady,ctx){
      waterMat.alpha=0.54;
      waterMat.baseColor=solidMapColors.waterTint;
     }
-    liveTerrainPass.planning.bindWater(waterMat,waterOverlaysEnabled(terrainOverlays));if(!solidMap)waterMat.data.waterReflectionStrength=waterReflections?1:0;targets.water.push(ctx.root.addChild(new Mesh3D({label:'Native Water',geometry:ctx.geo(terrainGeometry(parsed)),material:waterMat,castShadow:false})));}taskSignal.throwIfAborted();sampleWater=waterSample;sourceWaterMaxHeight=parsed.json.accessors[0]?.max?.[1];nativeGroundWater={positions,indices,maximum:sourceWaterMaxHeight};framePreparation?.prepare();refresh();}catch(error){targets.water=[];waterMat=null;sampleWater=null;nativeGroundWater=null;ctx.rollback();throw error;}}},
+    // The stencil occupies the normal texture slot. Solid water uses world
+    // positions for overlays, so omit UVs to prevent Pixi treating stencil
+    // bytes as a tangent-space normal map. Native water supplies its own normals.
+    const geometry=ctx.geo(terrainGeometry(parsed,!solidMap||!!wireframeGeometry));
+    liveTerrainPass.planning.bindWater(waterMat,waterOverlaysEnabled(terrainOverlays));if(!solidMap)waterMat.data.waterReflectionStrength=waterReflections?1:0;targets.water.push(ctx.root.addChild(new Mesh3D({label:'Native Water',geometry,material:waterMat,castShadow:false})));}taskSignal.throwIfAborted();sampleWater=waterSample;sourceWaterMaxHeight=parsed.json.accessors[0]?.max?.[1];nativeGroundWater={positions,indices,maximum:sourceWaterMaxHeight};framePreparation?.prepare();refresh();}catch(error){targets.water=[];waterMat=null;sampleWater=null;nativeGroundWater=null;ctx.rollback();throw error;}}},
    weather:{needed:()=>false,load:solidMap?async()=>{}:weather},
    bridges:{needed:()=>false,load:taskSignal=>models('bridges',taskSignal,true),unload:()=>modelGroups.get('bridges')?.dispose?.()},
    // Solid is the construction view. Terrain plants, shrubs and other

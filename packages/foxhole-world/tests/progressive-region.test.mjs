@@ -336,10 +336,16 @@ test('water overlays respect initial style, toggle in place and leave terrain ov
    scene.setPlanningOverlays({...options,waterOverlays:solidMap,topo:true});check(solidMap);
    if(solidMap){
     assert.deepEqual(initial,['blend',0.54,solidMapColors.waterTint]);
+    assert.ok(water.geometry.normals);
+    assert.equal(water.geometry.uvs,undefined,'Pixi must not light Solid water with packed stencil bytes');
+    assert.ok(material._extraBits.some(bit=>bit.name==='fixtureExcavation'),'water cutouts remain active');
     assert.deepEqual([material.alphaMode,material.alpha,material.baseColor],initial);
     scene.setLayers({...terrainWater,terrain:false});assert.equal(material.alphaMode,'blend');
     scene.setLayers(terrainWater);assert.equal(material.alphaMode,'blend');
-   }else assert.deepEqual([material.alphaMode,material.alpha,material.baseColor],initial);
+   }else{
+    assert.ok(water.geometry.uvs);
+    assert.deepEqual([material.alphaMode,material.alpha,material.baseColor],initial);
+   }
    scene.setPlanningOverlays({...options,waterOverlays:solidMap});
    assert.deepEqual([material.alphaMode,material.alpha,material.baseColor],initial);
    scene.setPlanningOverlays({...options,waterOverlays:!solidMap});check(!solidMap);
