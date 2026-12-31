@@ -62,11 +62,13 @@ test('Planner package declares only standalone public dependencies', async () =>
         assert.equal(version.startsWith('workspace:'), false, `Planner has a workspace dependency on ${name}`);
     }
     const sdkVersion = extensionPackage.dependencies?.['@nixiejs/extension-sdk'];
+    assert.match(sdkVersion ?? '', /^\d+\.\d+\.\d+$/);
     if (extensionPackage.name === 'nixie-sdk-standalone-foxhole-planner') {
         const installed = JSON.parse(await fs.readFile(join(extensionRoot, 'node_modules/@nixiejs/extension-sdk/package.json'), 'utf8'));
         assert.equal(installed.name, '@nixiejs/extension-sdk');
-        assert.equal(sdkVersion, `file:./vendor/nixiejs-extension-sdk-${installed.version}.tgz`);
-    } else {
-        assert.match(sdkVersion ?? '', /^\d+\.\d+\.\d+$/);
+        assert.equal(sdkVersion, installed.version);
+        // The clean install records the archive in the lockfile before pinning the build manifest.
+        const lock = JSON.parse(await fs.readFile(join(extensionRoot, 'package-lock.json'), 'utf8'));
+        assert.equal(lock.packages[''].dependencies[installed.name], `file:./vendor/nixiejs-extension-sdk-${installed.version}.tgz`);
     }
 });
