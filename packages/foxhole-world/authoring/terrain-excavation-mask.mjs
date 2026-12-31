@@ -3,6 +3,20 @@ import {excavationVolume} from './terrain-excavations.mjs';
 
 const GRID=[-1120,-960,32,70],ROWS=60,TEXTURE_WIDTH=256,MAX_TEXELS=131072;
 
+// One bit per 8m square in a 32m cell. Round out by 1mm to cover float32
+// rounding of both the bounds and the shader's grid-relative coordinates.
+// This only rejects candidates. The original bounds and planes cut the soil.
+function coverageMask(bounds,x,z){
+ const left=GRID[0]+x*GRID[2],top=GRID[1]+z*GRID[2];
+ const fromX=Math.max(0,Math.floor((bounds[0]-left-.001)/8)),toX=Math.min(3,Math.floor((bounds[2]-left+.001)/8));
+ const fromZ=Math.max(0,Math.floor((bounds[1]-top-.001)/8)),toZ=Math.min(3,Math.floor((bounds[3]-top+.001)/8));
+ if(fromX>toX||fromZ>toZ)return 0; // Only the vegetation padding reached this cell.
+ const row=((1<<(toX-fromX+1))-1)<<fromX;
+ let mask=0;
+ for(let j=fromZ;j<=toZ;j++)mask|=row<<(j*4);
+ return mask;
+}
+
 /** Vertical excavation reaches the surface, retaining the real floor and XY footprint.
  * Raising the structure above the soil still leaves the ground intact beneath it.
  */
@@ -54,8 +68,11 @@ function packExcavationGrid(volumes,prepare,allocate=size=>new Float32Array(size
  for(const {x0,x1,z0,z1,data} of entries){
   rows.set(data,offset);
   for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++){
-   const cell=z*GRID[3]+x;
-   rows[counts[cell]]=offset/4;counts[cell]+=4;
+   // Spare lanes in the existing header and reference keep the texture size
+   // unchanged. A single scalar fetch rejects a whole empty square.
+   const cell=z*GRID[3]+x,mask=coverageMask(data,x,z);
+   rows[cell*4+2]|=mask;
+   rows[counts[cell]]=offset/4;rows[counts[cell]+1]=mask;counts[cell]+=4;
   }
   offset+=data.length;
  }
@@ -118,11 +135,18 @@ export function terrainExcavationBit(group='material',textureSlot='groundExcavat
  }
  fn excavationTexel(index:i32,info:vec4<f32>)->vec4<f32>{return vec4<f32>(excavationScalar(index*4,info),excavationScalar(index*4+1,info),excavationScalar(index*4+2,info),excavationScalar(index*4+3,info));}
  fn excavationContains(p:vec3<f32>,info:vec4<f32>)->bool{
-  let cell=vec2<i32>(floor((p.xz-vec2<f32>(-1120.0,-960.0))/32.0));
+  let grid=(p.xz-vec2<f32>(-1120.0,-960.0))/32.0;
+  let cell=vec2<i32>(floor(grid));
   if(any(cell<vec2<i32>(0))||cell.x>=70||cell.y>=60){return false;}
-  let header=excavationTexel(cell.y*70+cell.x,info);
-  for(var i=0;i<i32(header.y);i++){
-   let offset=i32(excavationTexel(i32(header.x)+i,info).x);let bounds=excavationTexel(offset,info);
+  let subcell=vec2<u32>(fract(grid)*4.0);
+  let bit=1u<<(subcell.y*4u+subcell.x);
+  let header=(cell.y*70+cell.x)*4;
+  if((u32(excavationScalar(header+2,info))&bit)==0u){return false;}
+  let start=i32(excavationScalar(header,info))*4;
+  let end=start+i32(excavationScalar(header+1,info))*4;
+  for(var i=start;i<end;i+=4){
+   if((u32(excavationScalar(i+1,info))&bit)==0u){continue;}
+   let offset=i32(excavationScalar(i,info));let bounds=excavationTexel(offset,info);
    if(any(p.xz<bounds.xy)||any(p.xz>bounds.zw)){continue;}
    let count=i32(excavationTexel(offset+1,info).x);var inside=true;
    for(var j=0;j<count;j++){let plane=excavationTexel(offset+2+j,info);if(dot(plane.xyz,p)+plane.w>0.0001){inside=false;break;}}
@@ -136,11 +160,18 @@ export function terrainExcavationBit(group='material',textureSlot='groundExcavat
  }
  vec4 excavationTexel(int index,vec4 info){return vec4(excavationScalar(index*4,info),excavationScalar(index*4+1,info),excavationScalar(index*4+2,info),excavationScalar(index*4+3,info));}
  bool excavationContains(vec3 p,vec4 info){
-  ivec2 cell=ivec2(floor((p.xz-vec2(-1120.0,-960.0))/32.0));
+  vec2 grid=(p.xz-vec2(-1120.0,-960.0))/32.0;
+  ivec2 cell=ivec2(floor(grid));
   if(any(lessThan(cell,ivec2(0)))||cell.x>=70||cell.y>=60)return false;
-  vec4 header=excavationTexel(cell.y*70+cell.x,info);
-  for(int i=0;i<int(header.y);i++){
-   int offset=int(excavationTexel(int(header.x)+i,info).x);vec4 bounds=excavationTexel(offset,info);
+  uvec2 subcell=uvec2(fract(grid)*4.0);
+  uint bit=1u<<(subcell.y*4u+subcell.x);
+  int header=(cell.y*70+cell.x)*4;
+  if((uint(excavationScalar(header+2,info))&bit)==0u)return false;
+  int start=int(excavationScalar(header,info))*4;
+  int end=start+int(excavationScalar(header+1,info))*4;
+  for(int i=start;i<end;i+=4){
+   if((uint(excavationScalar(i+1,info))&bit)==0u)continue;
+   int offset=int(excavationScalar(i,info));vec4 bounds=excavationTexel(offset,info);
    if(any(lessThan(p.xz,bounds.xy))||any(greaterThan(p.xz,bounds.zw)))continue;
    int count=int(excavationTexel(offset+1,info).x);bool inside=true;
    for(int j=0;j<count;j++){vec4 plane=excavationTexel(offset+2+j,info);if(dot(plane.xyz,p)+plane.w>0.0001){inside=false;break;}}

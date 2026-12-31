@@ -28,6 +28,40 @@ test('float32 grid cells retain overlapping, rotated, tilted, negative-coordinat
  assert.equal(excavationGridContains(moved,[200,1,200]),true);
  assert.equal(excavationGridContains(buildExcavationGrid([],100),[200,1,200]),false);
 });
+test('bare terrain rejects a crowded cell before reading any excavation bounds',()=>{
+ const volumes=Array.from({length:12},(_,i)=>prism(2.5+i%3,2.5+Math.floor(i/3)));
+ const grid=buildExcavationGrid([...volumes,prism(28,28)],100);
+ const header=(30*70+35)*4,start=grid[header]*4; // [0,32) on both axes
+ assert.equal(grid[header+1],13);
+ assert.equal(grid[header+2],0x8001,'only opposite corners need the reference loop');
+ for(let i=0;i<13;i++)assert.equal(grid[start+i*4+1],i===12?0x8000:1);
+});
+
+test('subcell rejection preserves exact float32 bounds at inner, cell and region edges',()=>{
+ const centers=[[-1118,-958],[-30,-26],[-6,-6],[6-1e-6,6+1e-6],[18,30],[30,30],[1118,958]];
+ const volumes=centers.map(([x,z])=>prism(x,z));
+ volumes.push(prism().map(([x,y,z])=>[x*18+z,y,z*9-x]));
+ for(const openTop of [false,true]){
+  const grid=buildExcavationGrid(volumes,100,new Map(),openTop);
+  for(let cell=0;cell<70*60;cell++){
+   const header=cell*4;
+   for(let i=0;i<grid[header+1];i++){
+    const reference=(grid[header]+i)*4,bounds=grid[reference]*4;
+    const xs=[grid[bounds],grid[bounds+2]],zs=[grid[bounds+1],grid[bounds+3]];
+    // Probe both edges and every 8m boundary inside this footprint.
+    for(const pair of [xs,zs])for(let p=Math.ceil(pair[0]/8)*8;p<pair[1];p+=8)pair.push(p);
+    for(const x of xs)for(const z of zs){
+     const gx=Math.floor(Math.fround(x+1120)/8),gz=Math.floor(Math.fround(z+960)/8);
+     if(Math.floor(gx/4)!==cell%70||Math.floor(gz/4)!==Math.floor(cell/70))continue;
+     const bit=1<<((gz%4)*4+gx%4);
+     assert.ok(grid[header+2]&bit,'cell contains candidate');
+     assert.ok(grid[reference+1]&bit,'candidate reaches the subcell');
+    }
+   }
+  }
+ }
+});
+
 test('repeated group movement reuses one small data texture within the eight-slot road material limit',()=>{
  const mask=createTerrainExcavationMask(),material=new Material3D({extraBits:[packedWeatherSurfaceBit,mask.bit]});mask.bind(material);
  assert.equal(material._textures.length,8);
