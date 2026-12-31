@@ -88,11 +88,20 @@ export function createChunkedTerrainLod({meta,source,create,release,createView,r
  let resident=!adaptive&&indexedDraws?terrainComponentRanges():null;
  function track(task){work.add(task);void task.then(()=>work.delete(task),()=>work.delete(task));return task;}
  const planeScratch=new Float64Array(24),drawPlaneScratch=new Float64Array(24);
+ // Pixi updates the frustum in place. Reuse only the most recent draw list
+ // for an identical native frustum and the same set of active geometries.
+ const lastPlanes=new Float64Array(24);
+ let lastDraws=null;
+ function sameFrustum(planes){
+  for(let i=0;i<24;i++)if(lastPlanes[i]!==planes[i])return false;
+  return true;
+ }
  const stats={step:32,chunks:0,visibleChunks:0,detailChunks:0,draws:0,triangles:0,residentTriangles:0,bytes:0,cachedBytes:0,cacheHits:0,pending:false,error:null,budget:budget.stats};
  const abort=()=>{pending?.controller.abort(signal?.reason);};signal?.addEventListener('abort',abort,{once:true});
  function drop(chunk,key='fine'){
   const mesh=chunk[key];
   if(!mesh)return;
+  if(key==='fine')lastDraws=null;
   chunk[key]=null;
   release(mesh.geometry);
   mesh.token.release();
@@ -100,6 +109,7 @@ export function createChunkedTerrainLod({meta,source,create,release,createView,r
  // A reverse zoom can immediately reuse the previous detail level, including its
  // GPU buffers. Keep it in the same renderer budget, behind all visible detail.
  function activate(chunk,next){
+  lastDraws=null;
   const old=chunk.fine;
   chunk.fine=next;
   next.token.touch(chunk.priority);
@@ -174,10 +184,14 @@ export function createChunkedTerrainLod({meta,source,create,release,createView,r
   getDraws(worldPlanes){
    if(disposed||!base)return[];
    const planes=frustumCulling?nativeTerrainPlanes(worldPlanes,frame,drawPlaneScratch):null;
+   if(planes&&lastDraws&&sameFrustum(planes))return lastDraws;
+   lastDraws=null;
+   if(planes)lastPlanes.set(planes);
    if(!adaptive){
     if(resident?.count){
      const draws=[];
      resident.append(draws,base,baseMesh.indices.length,planes,stats);
+     if(planes)lastDraws=draws;
      return draws;
     }
     const visible=terrainBoundsVisible({min:meta.min,max:meta.max},planes);
@@ -202,9 +216,10 @@ export function createChunkedTerrainLod({meta,source,create,release,createView,r
    stats.visibleChunks=visibleChunks;
    if(coarse&&draws.length===chunks.length){draws.length=1;draws[0]=base;}
    stats.draws=draws.length;stats.triangles=triangles;
+   if(planes)lastDraws=draws;
    return draws;
   },
   async whenDisposed(){while(work.size)await Promise.allSettled([...work]);},
-  destroy(){if(disposed)return;disposed=true;signal?.removeEventListener('abort',abort);pending?.controller.abort();for(const chunk of chunks){drop(chunk);drop(chunk,'spare');if(chunk.view)releaseView(chunk.view);}if(base)release(base);releaseBase?.();base=null;baseMesh=null;resident=null;chunks=[];snapshot();}
+  destroy(){if(disposed)return;disposed=true;lastDraws=null;signal?.removeEventListener('abort',abort);pending?.controller.abort();for(const chunk of chunks){drop(chunk);drop(chunk,'spare');if(chunk.view)releaseView(chunk.view);}if(base)release(base);releaseBase?.();base=null;baseMesh=null;resident=null;chunks=[];snapshot();}
  };
 }

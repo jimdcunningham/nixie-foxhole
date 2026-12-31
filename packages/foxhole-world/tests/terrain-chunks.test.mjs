@@ -160,3 +160,27 @@ test('adaptive chunks draw only intersecting grids, preserving source order and 
   c.manager.destroy();
  }
 });
+
+test('idle terrain draws expire on frustum mutation, refinement, eviction and culling changes',async()=>{
+ const c=harness(),planes=halfSpace.slice();
+ await c.manager.initialize();
+ const initial=c.manager.getDraws(planes);
+ assert.equal(c.manager.getDraws(planes.slice()),initial);
+ const fine=await settleChunk(c,c.near,1);
+ assert.notEqual(initial[0],fine);
+ const refined=c.manager.getDraws(planes);
+ assert.equal(refined[0],fine);
+ assert.equal(c.manager.getDraws(planes),refined);
+ planes[7]=-10;
+ assert.deepEqual(c.manager.getDraws(planes),[]);
+ c.manager.frustumCulling=false;
+ assert.equal(c.manager.getDraws(planes).length,2);
+ c.manager.frustumCulling=true;
+ assert.deepEqual(c.manager.getDraws(planes),[]);
+ planes[7]=100;
+ assert.equal(c.manager.getDraws(planes)[0],fine);
+ await settleChunk(c,c.far,1100);
+ assert.equal(c.manager.getDraws(planes)[0],initial[0]);
+ c.manager.destroy();
+ assert.deepEqual(c.manager.getDraws(planes),[]);
+});
