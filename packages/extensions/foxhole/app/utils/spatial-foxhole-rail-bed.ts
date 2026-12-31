@@ -33,6 +33,10 @@ function isFoxholeRailSpan(node: NixieSpatialNodeV1): node is ModelPath {
     return node.kind === 'model-path' && node.id === 'rail-span';
 }
 
+function buildRailBedPath(node: ModelPath, source: Scene3DSource,
+    routes?: Parameters<typeof buildNixieSpatialPath>[2], cutout?: SpatialPathCutout) {
+    return buildNixieSpatialPath(node, source, routes, cutout, undefined, 'unbanked');
+}
 
 export interface RailBedProfile {
     flat: number;
@@ -152,7 +156,7 @@ export class NixieFoxholeRailBed {
     private constructor(private node: ModelPath, private readonly source: Scene3DSource,
         private readonly profile: RailBedProfile, private readonly deckPrimitives: readonly (readonly boolean[])[]) {
         this.#meshPoints = node.points;
-        this.root.addChild(buildNixieSpatialPath(node, source));
+        this.root.addChild(buildRailBedPath(node, source));
     }
 
     canRetarget(node: NixieSpatialNodeV1, source: Scene3DSource | undefined): node is ModelPath {
@@ -211,7 +215,7 @@ export class NixieFoxholeRailBed {
                             const clip = this.deckPrimitives[meshIndex]?.[primitiveIndex] === false ? supportCutout : wallCutout;
                             return clip(vertices, indices, centerAt, primitiveIndex);
                         } : undefined;
-                    replacement.push(buildNixieSpatialPath(flat ? this.node
+                    replacement.push(buildRailBedPath(flat ? this.node
                         : { ...this.node, meshIndex, startInset: start, endInset: length - end }, this.source, routes, cutout));
                     const support = this.profile.supports.get(meshIndex) ?? -1;
                     if (support < 0 || end - start < this.profile.supportPitch) continue;
@@ -229,7 +233,7 @@ export class NixieFoxholeRailBed {
                     if (instances.length) supports.set(support, instances);
                 }
                 for (const [meshIndex, instances] of supports) {
-                    replacement.push(buildNixieSpatialPath({ ...this.node, meshIndex, instances, sourceOrigin: [0, 0, 0] }, this.source, routes, supportCutout));
+                    replacement.push(buildRailBedPath({ ...this.node, meshIndex, instances, sourceOrigin: [0, 0, 0] }, this.source, routes, supportCutout));
                 }
             } catch (error) {
                 replacement.forEach(destroyNixieSpatialPath);
@@ -248,6 +252,9 @@ export class NixieFoxholeRailBed {
 export const foxholeRailPresentation: NixieInternalRailPresentation = {
     readModel: readFoxholeRailModel,
     isSpan: isFoxholeRailSpan,
+    // These are the render roles emitted by renderFoxholeSpatialRepeats.
+    unbanked: node => node.kind === 'model-path' && (node.id === 'rail-span' || node.id === 'rail-bed'
+        || node.id === 'rail-sleepers' || node.id === 'rail-switches'),
     describeDeck: describeFoxholeSpatialRailDeck,
     createBed: (node, source) => NixieFoxholeRailBed.create(node, source),
 };

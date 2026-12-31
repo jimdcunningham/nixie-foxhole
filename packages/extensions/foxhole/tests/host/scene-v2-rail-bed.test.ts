@@ -9,6 +9,30 @@ import { sampleSpatialCameraElevation } from '#nixie-internal/app/plugins/nixie/
 import { registerNixieInternalSceneV2Adapter } from '#nixie-internal/desktop-extensions/internal-scene-v2-adapters.ts';
 import { registerNixieSceneV2ModelAnchor } from '#nixie-internal/app/plugins/nixie/scene-v2/spatial-model-resource.ts';
 import { destroyNixieSpatialPath } from '#nixie-internal/app/plugins/nixie/scene-v2/spatial-path-model.ts';
+import assets from '../../../../../extensions/foxhole-planner/src/scene-v2-assets-node.ts';
+import { createFoxholeSceneV2SplineProductData } from '../../../../../extensions/foxhole-planner/src/scene-v2-connector-products.ts';
+import type { FoxholeSceneV2SplineConnectorData } from '../../../../../extensions/foxhole-planner/src/scene-v2-spline-connectors.ts';
+import { renderFoxholeSpatialRepeats } from '../../../../../extensions/foxhole-planner/src/scene-v2-spatial-repeats.ts';
+import { railPathSocketPolicy } from '../../../../../extensions/foxhole-planner/src/rail-path-sockets.ts';
+
+test('all generated rail profiles share an unbanked frame, including switches and sleepers', () => {
+    const keys = Object.keys(assets).filter(railPathSocketPolicy);
+    assert.ok(keys.length >= 7);
+    const roles = new Set<string>();
+    for (const key of keys) {
+        const asset = assets[key]!;
+        const template = createFoxholeSceneV2SplineProductData(key, asset.connector!) as unknown as FoxholeSceneV2SplineConnectorData;
+        const plan = renderFoxholeSpatialRepeats({ ...template, startX: 0, startY: 0, startZ: 0,
+            endX: 384, endY: 0, endZ: 40, socketAttachments: { 'RailPath-1250-f': 'branch' } }, asset)!;
+        assert.ok(plan.nodes.length, key);
+        for (const node of plan.nodes) {
+            roles.add(node.id);
+            assert.ok(foxholeRailPresentation.unbanked!(node), key + ' ' + node.id);
+            assert.equal(foxholeRailPresentation.unbanked!({ ...node, id: 'other-path' }), false);
+        }
+    }
+    assert.ok(roles.has('rail-switches') && roles.has('rail-bed') && roles.has('rail-sleepers') && roles.has('rail-span'));
+});
 
 const small = resolveFoxholeRailBedProfile([
     'SmallGaugeTrack_Trackbed01.001', 'SmallGaugeTrack_Trackbed03.001',
@@ -147,6 +171,24 @@ test('the spatial bed swaps actual meshes after an elevation change and retains 
     assert.equal(bed.root.children[0], retained);
     assert.equal(bed.sync(pose.getGlobalTransform(), 0, noTerrain, false, neighbors), true);
     assert.notEqual(bed.root.children[0], retained, 'release replaces the approximation with a precise cut for the new route');
+    const climb = NixieFoxholeRailBed.create({ ...node, points: [0, 0, 0, 10, 0, 0, 60, 10, 12, 90, 60, 20, 90, 70, 20] }, source)!;
+    const checkJoint = () => {
+        // The last partial repeat adds interpolated vertices down the side walls.
+        const top = [-Infinity, -Infinity];
+        for (const section of climb.root.children) {
+            const positions = (section.children[0] as Mesh3D).geometry.positions!;
+            for (let i = 0; i < positions.length; i += 3) {
+                if (Math.abs(positions[i + 1]! + 70) > 1e-4) continue;
+                const side = positions[i]! < 90 ? 0 : 1;
+                top[side] = Math.max(top[side]!, positions[i + 2]!);
+            }
+        }
+        assert.ok(top.every(z => Math.abs(z - 20) < 1e-4), JSON.stringify(top));
+    };
+    checkJoint();
+    assert.equal(climb.sync(pose.getGlobalTransform(), 0, noTerrain, false, []), true);
+    checkJoint();
+    destroyNixieSpatialPath(climb.root);
     destroyNixieSpatialPath(bed.root);
     pose.destroy();
 });
